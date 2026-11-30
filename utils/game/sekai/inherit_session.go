@@ -115,12 +115,13 @@ type inheritRegion struct {
 	inheritQuery string
 	// suiteQuery is appended to the first suite request.
 	suiteQuery string
-	// captchaQuery is appended to the WAF CAPTCHA challenge page URL.
-	captchaQuery string
+	// wafCaptcha marks a region whose inherit endpoints (/api/inherit/user/…,
+	// the checking and the executing call) sit behind the AWS WAF CAPTCHA.
+	wafCaptcha bool
 }
 
 var inheritRegions = map[harukiUtils.SupportedInheritUploadServer]inheritRegion{
-	ServerJP: {server: ServerJP, cookieURL: "https://issue.sekai.colorfulpalette.org/api/signature", suiteQuery: "?isLogin=true", captchaQuery: "?lang=ja-JP"},
+	ServerJP: {server: ServerJP, cookieURL: "https://issue.sekai.colorfulpalette.org/api/signature", suiteQuery: "?isLogin=true", wafCaptcha: true},
 	ServerEN: {server: ServerEN, inheritQuery: "&isAdult=True&tAge=16"},
 }
 

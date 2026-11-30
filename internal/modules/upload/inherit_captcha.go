@@ -9,18 +9,24 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// The game put its API behind an AWS WAF CAPTCHA. A valid token is a shared,
-// per-server resource: once a human has solved the challenge from this
-// backend's inherit egress, the issued x-aws-waf-token is reused for every
-// inherit call to that server until it expires. It is kept in Redis so all
-// replicas share it, and injected into each session at creation, so a job
-// only meets the 405 captcha challenge when no valid token is cached.
+// The game put its inherit endpoints behind an AWS WAF CAPTCHA. A valid token
+// is a shared, per-server resource: once a human has solved the challenge
+// through the inherit-captcha service on this backend's inherit egress, the
+// issued x-aws-waf-token is reused for every inherit call to that server until
+// it expires. It is kept in Redis so all replicas share it, and injected into
+// a session right before each gated call.
 const (
 	inheritWAFTokenKeyPrefix = "inherit:waf-token:"
-	// inheritWAFTokenTTL caps how long a cached token is reused. AWS WAF's
-	// default CAPTCHA immunity is 300s; 4 minutes stays safely inside it, so
-	// an expiring token is re-solved rather than sent stale.
-	inheritWAFTokenTTL = 4 * time.Minute
+	// inheritWAFTokenTTL is how long a solved token is reused when the captcha
+	// service does not say. The game's tokens proved good for about a minute;
+	// 45 seconds stays inside that, so an expiring token is solved again
+	// rather than sent stale.
+	inheritWAFTokenTTL = 45 * time.Second
+	// inheritWAFTokenMaxTTL caps what the captcha service may ask for (AWS
+	// WAF's default CAPTCHA immunity).
+	inheritWAFTokenMaxTTL = 5 * time.Minute
+	// inheritWAFTokenMaxLen bounds a token accepted from the captcha service.
+	inheritWAFTokenMaxLen = 4096
 )
 
 func inheritWAFTokenKey(server harukiUtils.SupportedInheritUploadServer) string {
@@ -59,10 +65,28 @@ func (s *inheritService) wafTokenTTL(ctx context.Context, server harukiUtils.Sup
 }
 
 // storeWAFToken caches a freshly solved AWS WAF token for server, shared by
-// every inherit session until it expires.
-func (s *inheritService) storeWAFToken(ctx context.Context, server harukiUtils.SupportedInheritUploadServer, token string) error {
+// every inherit session until it expires. A ttl outside (0, max] falls back to
+// the default.
+func (s *inheritService) storeWAFToken(ctx context.Context, server harukiUtils.SupportedInheritUploadServer, token string, ttl time.Duration) error {
 	if s.redis == nil {
 		return redis.Nil
 	}
-	return s.redis.Set(ctx, inheritWAFTokenKey(server), token, inheritWAFTokenTTL).Err()
+	if ttl <= 0 || ttl > inheritWAFTokenMaxTTL {
+		ttl = inheritWAFTokenTTL
+	}
+	return s.redis.Set(ctx, inheritWAFTokenKey(server), token, ttl).Err()
+}
+
+// dropWAFToken forgets the cached token for server when it still is token:
+// the WAF just refused it, so the next job should ask for a fresh solve
+// instead of sending it again until it expires. A token solved since is kept.
+func (s *inheritService) dropWAFToken(server harukiUtils.SupportedInheritUploadServer, token string) {
+	if s.redis == nil || token == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if cached, err := s.redis.Get(ctx, inheritWAFTokenKey(server)).Result(); err == nil && cached == token {
+		_ = s.redis.Del(ctx, inheritWAFTokenKey(server)).Err()
+	}
 }

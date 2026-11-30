@@ -212,11 +212,6 @@ func newInheritTestEnv(t *testing.T) *inheritTestEnv {
 	svc.wsSessionActive = func(context.Context, string, string, string) bool { return true }
 	svc.limiter = newInheritConcurrencyLimiter(4)
 	svc.breaker = newInheritCircuitBreaker(5, time.Minute, time.Second)
-	// A fresh WAF token so ensureFreshToken passes without a captcha pause;
-	// captcha-pause tests clear it.
-	for _, srv := range []harukiUtils.SupportedInheritUploadServer{"jp", "en"} {
-		_ = rdb.Redis.Set(context.Background(), inheritWAFTokenKey(srv), "test-waf-token", time.Hour).Err()
-	}
 	svc.confirmTimeout = 2 * time.Second
 	svc.slotWait = 100 * time.Millisecond
 	svc.issueBackoff = func(int) time.Duration { return time.Millisecond }
@@ -267,6 +262,7 @@ func newInheritTestEnv(t *testing.T) *inheritTestEnv {
 	app.Post("/api/inherit/jobs/:job_id/cancel", svc.handleCancel)
 	app.Post("/api/inherit/jobs/:job_id/ws-ticket", svc.handleWSTicket)
 	app.Get("/api/inherit/jobs/:job_id/ws", svc.handleWS)
+	app.Get("/api/inherit/captcha/ws", svc.handleCaptchaWS)
 	app.Get("/api/inherit/vault/key", svc.handleVaultKey)
 	app.Post("/api/inherit/vault/key/reset", svc.handleVaultReset)
 	app.Get("/api/inherit/vault/entries", svc.handleVaultList)
@@ -326,29 +322,6 @@ func validJobRequest() map[string]any {
 	return map[string]any{
 		"server": "en", "upload_type": "suite", "inherit_id": testEnteredID,
 		"inherit_password": testEnteredPW, "new_password_mode": "reuse",
-	}
-}
-
-func TestJPInheritIsPaused(t *testing.T) {
-	env := newInheritTestEnv(t)
-	for _, uploadType := range []string{"suite", "mysekai"} {
-		res := env.call(testOwner, "POST", "/api/inherit/jobs", map[string]string{
-			"server": "jp", "upload_type": uploadType,
-		})
-		if res.Status != http.StatusServiceUnavailable || res.code() != "jp_inherit_paused" {
-			t.Fatalf("create JP %s = %d %s", uploadType, res.Status, res.Raw)
-		}
-	}
-	if env.games != 0 || env.redis.Exists(inheritActiveKeyPrefix+testOwner) {
-		t.Fatal("pausing JP inherit must not start a game session or take a job lease")
-	}
-
-	old := newInheritJob(testOwner, "jp", "suite", "random", time.Now().UTC())
-	old.Status = jobStatusAwaitingConfirm
-	env.svc.registry.add(&jobRuntime{job: old})
-	res := env.call(testOwner, "POST", "/api/inherit/jobs/"+old.ID+"/confirm", map[string]string{})
-	if res.Status != http.StatusServiceUnavailable || res.code() != "jp_inherit_paused" {
-		t.Fatalf("confirm JP = %d %s", res.Status, res.Raw)
 	}
 }
 

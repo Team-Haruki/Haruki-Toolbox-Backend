@@ -1,17 +1,23 @@
 # syntax=docker/dockerfile:1
-FROM golang:1.27 AS build
+# Build context: this directory (cmd/inherit-captcha).
+FROM golang:1.25 AS build
+ARG GOPROXY=https://proxy.golang.org,direct
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY main.go ./
-RUN CGO_ENABLED=0 GOFLAGS=-buildvcs=false go build -trimpath -o /inherit-captcha .
+RUN CGO_ENABLED=0 GOFLAGS=-buildvcs=false go build -trimpath -ldflags="-s -w" -o /inherit-captcha .
 
-FROM chromedp/headless-shell:latest
+# Chromium 159. The pinned chromedp/cdproto pair in go.mod is what was
+# validated against this build; move the two together.
+FROM chromedp/headless-shell@sha256:5bb2432d550896f4cb4266c367c48d82e6e2ed61f71ced68687bb175d62ce312
 RUN apt-get update \
  && apt-get install -y --no-install-recommends fonts-noto-cjk fontconfig ca-certificates wget \
  && fc-cache -f && rm -rf /var/lib/apt/lists/*
 COPY --from=build /inherit-captcha /usr/local/bin/inherit-captcha
 COPY entrypoint.sh /entrypoint.sh
-ENV LISTEN=:8900 REDIS_ADDR=127.0.0.1:6379 SERVER=jp SHOTS_DIR=/shots TOKEN_TTL=45s
+ENV LISTEN=:8900 SERVER=jp SHOTS_DIR=/shots
 EXPOSE 8900
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:8900/health >/dev/null || exit 1
 ENTRYPOINT ["/entrypoint.sh"]

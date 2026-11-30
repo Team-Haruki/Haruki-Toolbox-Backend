@@ -93,50 +93,6 @@ func TestWAFActionVerifyIsNotCaptcha(t *testing.T) {
 	}
 }
 
-func TestCaptchaPageFetchedThroughSessionEgress(t *testing.T) {
-	g, srv := newFakeGame(t)
-	s := newTestSession(t, ServerJP, srv.URL, nil)
-	s.headers["Cookie"] = "CloudFront-Policy=p; CloudFront-Signature=sig"
-
-	const html = "<!doctype html><div id=\"captcha\"></div>"
-	var gotCookie, gotLang string
-	g.override["/5976531ca8df6f0921400589abb9abce"] = func(w http.ResponseWriter, r *http.Request) {
-		gotCookie = r.Header.Get("Cookie")
-		gotLang = r.URL.Query().Get("lang")
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(html))
-	}
-
-	body, ct, err := s.CaptchaPage(context.Background())
-	if err != nil {
-		t.Fatalf("CaptchaPage: %v", err)
-	}
-	if string(body) != html {
-		t.Fatalf("body = %q, want %q", string(body), html)
-	}
-	if ct != "text/html; charset=utf-8" {
-		t.Fatalf("content type = %q", ct)
-	}
-	if gotCookie != "CloudFront-Policy=p; CloudFront-Signature=sig" {
-		t.Fatalf("signed cookies were not forwarded: %q", gotCookie)
-	}
-	if gotLang != "ja-JP" {
-		t.Fatalf("JP captcha page lang = %q, want ja-JP", gotLang)
-	}
-}
-
-func TestCaptchaPageNon200IsError(t *testing.T) {
-	g, srv := newFakeGame(t)
-	s := newTestSession(t, ServerJP, srv.URL, nil)
-	g.override["/5976531ca8df6f0921400589abb9abce"] = func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-	}
-
-	if _, _, err := s.CaptchaPage(context.Background()); err == nil || APIStatus(err) != http.StatusForbidden {
-		t.Fatalf("CaptchaPage on 403 = %v (status %d), want a 403 APIError", err, APIStatus(err))
-	}
-}
-
 func TestWAFTokenHeaderValue(t *testing.T) {
 	s := &InheritSession{}
 	if got := s.wafTokenHeader(); got != wafTokenNone {
@@ -145,5 +101,14 @@ func TestWAFTokenHeaderValue(t *testing.T) {
 	s.SetWAFToken("abc")
 	if got := s.wafTokenHeader(); got != "abc" {
 		t.Fatalf("token header = %q, want abc", got)
+	}
+}
+
+func TestOnlyJPInheritIsCaptchaGated(t *testing.T) {
+	if !InheritCaptchaGated(ServerJP) {
+		t.Fatal("JP inherit calls are gated by the WAF CAPTCHA")
+	}
+	if InheritCaptchaGated(ServerEN) || InheritCaptchaGated("kr") {
+		t.Fatal("only JP is gated")
 	}
 }

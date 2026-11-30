@@ -82,26 +82,10 @@ func (s *inheritService) runPhases(rt *jobRuntime, server harukiUtils.SupportedI
 	return s.runTransferPhase(rt, server, game, preview.UserID, conf)
 }
 
-func (s *inheritService) runPreviewPhase(rt *jobRuntime, server harukiUtils.SupportedInheritUploadServer, breakerToken uint64, shutdown <-chan struct{}) (inheritGame, *harukiSekai.InheritPreview, jobOutcome, bool) {
-	var gameErr error
-	defer func() {
-		s.limiter.release(server)
-		s.breaker.RecordResult(server, breakerToken, inheritFailureIsUpstreamDegradation(gameErr))
-	}()
-
-	game, err := s.newGame(server, s.progressFor(rt))
-	if err != nil {
-		return nil, nil, s.failStep(rt, stepBootstrap, codeInternal), true
-	}
-	// A usable WAF token before the gated preview call (may pause the job in
-	// awaiting_captcha until the owner solves it); done before the phase ctx
-	// so a long solve does not expire it.
-	if out, done := s.ensureCaptchaOrFail(rt, server, game, shutdown, stepPreview); done {
-		return nil, nil, out, true
-	}
-
+// phaseContext is the deadline of one run of game calls. Cancelling the job
+// or stopping the process ends it early.
+func (s *inheritService) phaseContext(rt *jobRuntime, shutdown <-chan struct{}) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithTimeout(context.Background(), s.phaseTimeout)
-	defer cancel()
 	if shutdown != nil {
 		go func() {
 			select {
@@ -113,6 +97,31 @@ func (s *inheritService) runPreviewPhase(rt *jobRuntime, server harukiUtils.Supp
 	}
 	rt.mu.Lock()
 	rt.stopPhase = cancel
+	rt.mu.Unlock()
+	return ctx, cancel
+}
+
+func (s *inheritService) runPreviewPhase(rt *jobRuntime, server harukiUtils.SupportedInheritUploadServer, breakerToken uint64, shutdown <-chan struct{}) (inheritGame, *harukiSekai.InheritPreview, jobOutcome, bool) {
+	var gameErr error
+	// The create handler admitted the job: it holds a concurrency slot and a
+	// breaker admission until this phase ends, except while it waits for a
+	// captcha solve.
+	admitted := true
+	defer func() {
+		if admitted {
+			s.limiter.release(server)
+			s.breaker.RecordResult(server, breakerToken, inheritFailureIsUpstreamDegradation(gameErr))
+		}
+	}()
+
+	game, err := s.newGame(server, s.progressFor(rt))
+	if err != nil {
+		return nil, nil, s.failStep(rt, stepBootstrap, codeInternal), true
+	}
+
+	ctx, cancel := s.phaseContext(rt, shutdown)
+	defer func() { cancel() }()
+	rt.mu.Lock()
 	code := rt.code
 	rt.mu.Unlock()
 
@@ -134,13 +143,33 @@ func (s *inheritService) runPreviewPhase(rt *jobRuntime, server harukiUtils.Supp
 	}
 	s.setStep(rt, stepBootstrap, stepOK, "")
 
+	// The checking call is gated by the WAF CAPTCHA: it needs a fresh token.
+	// When none is cached the job waits for the owner to solve the challenge,
+	// and gives its slot and admission back meanwhile; the bootstrap that
+	// just succeeded is what the breaker hears about.
 	s.setStep(rt, stepPreview, stepRunning, "")
+	if s.captchaWaitNeeded(server) && !s.injectFreshToken(rt, server, game) {
+		cancel()
+		s.limiter.release(server)
+		s.breaker.RecordResult(server, breakerToken, false)
+		admitted = false
+		token, out, done := s.admitGated(rt, server, game, shutdown, stepPreview)
+		if done {
+			return nil, nil, out, true
+		}
+		breakerToken, admitted = token, true
+		ctx, cancel = s.phaseContext(rt, shutdown)
+	}
+
 	preview, err := game.Preview(ctx, code)
 	if err != nil {
 		if s.isCancelled(rt) || shutdownRequested(shutdown) {
 			return cancelledOutcome(stepPreview)
 		}
 		gameErr = err
+		if harukiSekai.IsCaptchaRequired(err) {
+			s.captchaRefused(rt, server)
+		}
 		return nil, nil, s.failStep(rt, stepPreview, gameFailureCode(err)), true
 	}
 	view := &jobPreview{Nickname: preview.Name, Rank: preview.Rank, GameUserIDMasked: inheritvault.MaskGameUserID(preview.UserID)}
@@ -237,18 +266,13 @@ func (s *inheritService) acquireSlot(server harukiUtils.SupportedInheritUploadSe
 }
 
 func (s *inheritService) runTransferPhase(rt *jobRuntime, server harukiUtils.SupportedInheritUploadServer, game inheritGame, gameUserID int64, conf confirmation) jobOutcome {
-	// Refresh the WAF token right before the executing call; the token a
-	// preview solve produced has usually expired across the confirm wait.
-	if out, done := s.ensureCaptchaOrFail(rt, server, game, harukiBackground.ShutdownSignal(s.runner), stepExecute); done {
+	// The executing call is gated like the checking one, and the token a
+	// preview solve produced has usually expired across the confirm wait: a
+	// fresh token first (the job may wait for the owner again), then the
+	// admission and the slot.
+	breakerToken, out, done := s.admitGated(rt, server, game, harukiBackground.ShutdownSignal(s.runner), stepExecute)
+	if done {
 		return out
-	}
-	allowed, _, breakerToken := s.breaker.Allow(server)
-	if !allowed {
-		return s.failStep(rt, stepExecute, codeGameDegraded)
-	}
-	if !s.acquireSlot(server) {
-		s.breaker.ReleaseProbe(server, breakerToken)
-		return s.failStep(rt, stepExecute, codeServerBusy)
 	}
 	slotHeld := true
 	var gameErr error
@@ -296,6 +320,9 @@ func (s *inheritService) runTransferPhase(rt *jobRuntime, server harukiUtils.Sup
 	rt.mu.Unlock()
 	if err != nil {
 		gameErr = err
+		if harukiSekai.IsCaptchaRequired(err) {
+			s.captchaRefused(rt, server)
+		}
 		failure := gameFailureCode(err)
 		if failure == codeGameUnavailable {
 			// The request may have reached the game: the code is possibly used.

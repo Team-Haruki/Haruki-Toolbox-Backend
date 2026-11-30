@@ -53,7 +53,8 @@ var (
 	errNewPwModeInvalid     = problem(http.StatusBadRequest, "new_password_mode_invalid", "新引继码密码方式只能是 reuse 或 random")
 	errReusePasswordInvalid = problem(http.StatusBadRequest, "reuse_password_invalid", "沿用的引继密码需为 8–16 个字符，请改用随机密码")
 	errMysekaiRequiresQQ    = problem(http.StatusForbidden, "mysekai_requires_qq", "上传 MySekai 数据需要先绑定并验证 QQ")
-	errJPInheritPaused      = problem(http.StatusServiceUnavailable, "jp_inherit_paused", "由于日服引入图形验证码，引继功能暂时无法使用")
+	errCaptchaNotNeeded     = problem(http.StatusConflict, "captcha_not_needed", "当前没有等待人机验证的引继任务")
+	errCaptchaUnavailable   = problem(http.StatusServiceUnavailable, "captcha_unavailable", "人机验证服务暂不可用")
 	errVaultUnavailable     = problem(http.StatusServiceUnavailable, "vault_unavailable", "引继功能暂不可用")
 	errJobAlreadyRunning    = problem(http.StatusConflict, "job_already_running", "你已有一个进行中的引继任务")
 	errJobRateLimited       = problem(http.StatusTooManyRequests, "rate_limited", "提交过于频繁，请稍后再试")
@@ -147,7 +148,7 @@ var jobMessages = map[string]string{
 	codeJobInterrupted:      "服务重启，任务已中断",
 	codeServerBusy:          "当前引继请求过多，未执行引继，请稍后再试",
 	codeGameDegraded:        "游戏服务器暂时不稳定，未执行引继，请稍后再试",
-	codeCaptchaRequired:     "日服开启了人机验证，请完成验证码后重试",
+	codeCaptchaRequired:     "未完成游戏的人机验证，未执行引继，请重试并完成验证码",
 	codeInternal:            "服务器内部错误",
 }
 

@@ -67,7 +67,7 @@ Step status: `pending`, `running`, `done`, `failed`, `skipped`. A step may list 
 
 `version_refresh` can appear under `preview`, `login`, `issue_new_code`, `fetch_suite` or `fetch_mysekai` when the game answered `426` (the data or asset version Toolbox sent is behind the game's). The backend then looks for newer versions (the version file, then a fresh login once logged in, then the 426 answer) and retries that one call. The note names the source and the versions (`login data=… asset=…`), or `unchanged` / `error` when nothing newer was found. The executing call (`inherit_execute`) is never retried.
 
-Job status: `running`, `awaiting_confirm`, `succeeded`, `failed`, `cancelled`.
+Job status: `running`, `awaiting_confirm`, `awaiting_captcha`, `succeeded`, `failed`, `cancelled`. `awaiting_captcha` is not a step: a job enters it from `running` right before the `preview` or the `execute` call, while it waits for the owner to pass the game's CAPTCHA (§10), and returns to `running` once that is done.
 
 ## 4. Job endpoints
 
@@ -173,7 +173,7 @@ Errors: `job_not_found` (404); `job_not_awaiting_confirm` (409); `job_hosted_by_
 
 ### 4.4 Cancel
 
-`POST /api/inherit/jobs/{job_id}/cancel`, allowed until the owner confirms. Nothing has been executed, so the code stays valid. `200` with the snapshot; the job ends as `cancelled` / `cancelled`. After confirmation: `409 cannot_cancel`.
+`POST /api/inherit/jobs/{job_id}/cancel`, allowed until the owner confirms, and after that only while the job waits in `awaiting_captcha` (the executing call has not been sent yet). Nothing has been executed, so the code stays valid. `200` with the snapshot; the job ends as `cancelled` / `cancelled`. After confirmation otherwise: `409 cannot_cancel`.
 
 ### 4.5 WebSocket
 
@@ -318,7 +318,7 @@ Unlock errors: `password_required`, `vault_pin_required`, `vault_pin_invalid_for
 | `confirm_timeout` | Not confirmed within 5 minutes | yes |
 | `cancelled` | Cancelled by the owner | yes |
 | `game_degraded`, `server_busy` | Refused before executing | yes |
-| `captcha_required` | 日服开启了人机验证 (405 with `x-amzn-waf-action: captcha`); the code was not used. Serve the captcha page (§10), have the owner complete it, then retry | yes |
+| `captcha_required` | The game's WAF asked for a CAPTCHA (405 with `x-amzn-waf-action: captcha`) and none was solved: the owner did not pass it within 5 minutes, the token ran out before the call, or no captcha service is configured. The code was not used; start again and complete the CAPTCHA (§10) | yes |
 | `game_maintenance`, `game_unavailable`, `game_error` | Before `execute`: nothing used. During fetch: see below | |
 | `game_version_outdated` | The game answered `426`: it has newer data than Toolbox knows, and a refresh found nothing newer yet (Toolbox has not caught up with a game update). Not a problem with the code. Ask the owner to try again later | before `execute` (including a `426` on the executing call itself): yes; after: no. The new code, if one was issued, is in the snapshot, and in the vault unless a `vault_store_failed` warning says otherwise |
 | `execute_uncertain` | The executing call failed in transit: the code may have been used. Tell the owner not to retry it elsewhere and to check the vault | unknown |
@@ -351,10 +351,46 @@ Unlock errors: `password_required`, `vault_pin_required`, `vault_pin_invalid_for
 
 ## 10. The AWS WAF CAPTCHA
 
-The game gates the inherit endpoints behind an AWS WAF CAPTCHA. It must be solved by a human **on the game's own domain** (AWS WAF rejects a solve served from any other origin) and the issued token is bound to the **solving IP**, so the toolbox cannot relay the challenge from its own origin.
+Project SEKAI JP gates the two inherit calls (`POST /api/inherit/user/{id}`, the checking and the executing one) behind an AWS WAF CAPTCHA; the login, new-code and data calls that follow are not gated. The CAPTCHA must be solved by a human **on the game's own domain** (AWS WAF rejects a solve served from any other origin) and the issued token is bound to the **address that solved it**, so the toolbox cannot relay the challenge from its own origin. EN has no CAPTCHA and never waits for one.
 
-Instead the challenge is solved through the **`inherit-captcha` service** (`cmd/inherit-captcha`, its own nested module, deployed on the inherit egress node): a headless browser there loads the real challenge on the game domain, streams it to the owner over a WebSocket (CDP screencast), replays the owner's clicks, and on success caches the `aws-waf-token` in Redis (`inherit:waf-token:<server>`). Every inherit call from that egress sends the cached token (`x-aws-waf-token`); it is reused until it expires (tens of seconds), so one solve covers a whole tight inherit run.
+### 10.1 How a job gets its token
 
-Because the token is short-lived, the solve happens **right before the gated calls**. The session sends the cached token on every game call; when none is valid, a gated call answers `405` and the job surfaces `captcha_required`. The job then pauses in `awaiting_captcha` and the frontend opens the captcha service's WebSocket for the owner to solve; once the service caches a fresh token, the job resumes and retries. The captcha service holds no game secrets — it only drives the human solve and the token.
+The challenge is solved through the **`inherit-captcha` service** (`cmd/inherit-captcha`, a nested module, deployed on the inherit egress node): a headless browser there loads the real challenge, streams it over a WebSocket and replays clicks. The backend proxies that socket to the owner (§10.2), keeps the solved token in Redis (`inherit:waf-token:<server>`, for the TTL the service names, 45 seconds by default) and sends it as `x-aws-waf-token` on the gated calls. The token is shared: one solve serves every job of that server until it expires.
 
-The captcha service's WebSocket (`GET /ws` on the service) speaks: server→client `{"type":"frame","data":<base64 jpeg>}` (screencast), `{"type":"solved"}`, `{"type":"already_valid"}` or `{"type":"busy"}`; client→server `{"type":"click","x":N,"y":N}`. It serializes to one solve at a time and returns `already_valid` when a fresh token is already cached. See `cmd/inherit-captcha/README.md`.
+Because the token is short-lived, a job asks for it **right before each gated call**, after the bootstrap and again after the confirmation:
+
+- a cached token with at least 8 seconds left is used at once;
+- otherwise the job switches to `awaiting_captcha` and waits up to 5 minutes for a token to appear. It holds no concurrency slot and no breaker admission while it waits, and takes them again before the call. A cancellation ends the wait, also after the confirmation (§4.4);
+- when the wait runs out the job fails with `captcha_required`; nothing was sent, the code is unused.
+
+A gated call that the WAF refuses anyway fails the job with `captcha_required` and drops the refused token from the cache, so the next job asks for a fresh solve.
+
+When `inherit_captcha_service_url` is empty nothing can solve the challenge: a JP job does not wait and its gated call fails with `captcha_required` at once.
+
+### 10.2 The captcha socket
+
+`GET /api/inherit/captcha/ws` (session cookie, WebSocket upgrade). It opens only for a user who owns a job in `awaiting_captcha`, one socket per user:
+
+| Refusal | |
+|---|---|
+| `401 unauthenticated` | no session |
+| `409 captcha_not_needed` | the user has no job waiting for a CAPTCHA (it may just have gone on) |
+| `503 captcha_unavailable` | no captcha service is configured for the job's server |
+| `429 websocket_limit` | the user already has a captcha socket |
+| `426 websocket_required` | not an upgrade request |
+
+Server to client, JSON text messages:
+
+| `type` | fields | meaning |
+|---|---|---|
+| `frame` | `data` (base64 JPEG), `width`, `height` | the challenge as it looks now; draw it and map clicks to its pixels |
+| `solved` | | solved; the token is cached and the job goes on within a second |
+| `already_valid` | | a token is cached already (someone else solved it); the job goes on |
+| `busy` | | another user is solving; connect again in a few seconds |
+| `error` | `status` | the session ended: `idle_timeout` / `timeout` (nobody acted), or it could not run (`captcha_service_unreachable`, `challenge_load_failed`, `signature_failed`, `screencast_failed`, `probe_failed`, `token_store_failed`) |
+
+Client to server: `{"type":"click","x":N,"y":N}`, in frame pixels. The socket closes after `solved`, `already_valid`, `busy` and `error`.
+
+The frontend opens the socket whenever its job is in `awaiting_captcha` and closes its dialog when the job leaves that status. The solved token is never sent to the browser: the service reports it to the backend in a `token` message that the proxy keeps.
+
+See `cmd/inherit-captcha/README.md` for the service itself.

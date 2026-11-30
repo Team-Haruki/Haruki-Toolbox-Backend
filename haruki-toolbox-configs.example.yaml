@@ -243,8 +243,9 @@ crypto:
   tw: {key: "", iv: ""}
   kr: {key: "", iv: ""}
 
-# WS base of the inherit-captcha service (on the inherit egress). Empty
-# disables the /api/inherit/captcha/ws proxy.
+# WebSocket base of the inherit-captcha service for JP (cmd/inherit-captcha,
+# on the inherit egress node), e.g. "ws://10.0.0.5:8900". Empty: JP inherit
+# jobs do not wait for a CAPTCHA solve and fail with captcha_required.
 inherit_captcha_service_url: ""
 
 sekai_client:

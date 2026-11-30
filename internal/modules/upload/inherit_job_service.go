@@ -61,6 +61,10 @@ type inheritService struct {
 	userEmail       func(ctx context.Context, userID string) (email, identityID string, err error)
 	sendMail        func(to string, msg harukiSMTP.Message)
 	wsSessionActive func(ctx context.Context, userID, identityID, sessionID string) bool
+	// captchaGated reports whether a server's inherit calls need a WAF token.
+	captchaGated func(server harukiUtils.SupportedInheritUploadServer) bool
+	// captchaSockets holds the users with an open captcha WebSocket.
+	captchaSockets captchaSocketSet
 }
 
 func newInheritService(api *harukiAPIHelper.HarukiToolboxRouterHelpers, deps Dependencies) *inheritService {
@@ -106,6 +110,7 @@ func newInheritService(api *harukiAPIHelper.HarukiToolboxRouterHelpers, deps Dep
 	s.userEmail = s.queryUserEmail
 	s.sendMail = s.sendSMTP
 	s.wsSessionActive = s.checkWSBrowserSession
+	s.captchaGated = harukiSekai.InheritCaptchaGated
 	return s
 }
 

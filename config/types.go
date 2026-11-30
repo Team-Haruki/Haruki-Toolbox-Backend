@@ -412,8 +412,8 @@ type Config struct {
 	Crypto         map[string]utils.CryptoMaterial `yaml:"crypto"`
 	MysekaiRestore RestoreMysekaiConfig            `yaml:"restore_mysekai"`
 	Proxy          string                          `yaml:"proxy"`
-	// InheritCaptchaServiceURL is the WS base of the inherit-captcha service
-	// (on the inherit egress) the backend proxies the captcha screencast to.
+	// InheritCaptchaServiceURL is the WebSocket base of the JP inherit-captcha
+	// service (on the inherit egress) that the captcha socket is proxied to.
 	InheritCaptchaServiceURL string                       `yaml:"inherit_captcha_service_url"`
 	MongoDB                  MongoDBConfig                `yaml:"mongodb"`
 	GameData                 GameDataConfig               `yaml:"game_data"`
