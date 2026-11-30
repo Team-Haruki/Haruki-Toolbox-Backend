@@ -51,6 +51,10 @@ type InheritSession struct {
 	versionRead bool
 	previewedAt time.Time
 	executedAt  time.Time
+	// wafToken is the AWS WAF CAPTCHA token sent in x-aws-waf-token on every
+	// game API call ("none" when empty), set by the job layer from the shared
+	// per-server token; see inherit_captcha.go.
+	wafToken string
 	// secrets are scrubbed verbatim from every error; maskedIDs are replaced
 	// with a per-process fingerprint.
 	secrets []string
@@ -111,10 +115,12 @@ type inheritRegion struct {
 	inheritQuery string
 	// suiteQuery is appended to the first suite request.
 	suiteQuery string
+	// captchaQuery is appended to the WAF CAPTCHA challenge page URL.
+	captchaQuery string
 }
 
 var inheritRegions = map[harukiUtils.SupportedInheritUploadServer]inheritRegion{
-	ServerJP: {server: ServerJP, cookieURL: "https://issue.sekai.colorfulpalette.org/api/signature", suiteQuery: "?isLogin=true"},
+	ServerJP: {server: ServerJP, cookieURL: "https://issue.sekai.colorfulpalette.org/api/signature", suiteQuery: "?isLogin=true", captchaQuery: "?lang=ja-JP"},
 	ServerEN: {server: ServerEN, inheritQuery: "&isAdult=True&tAge=16"},
 }
 
@@ -196,16 +202,20 @@ func (s *InheritSession) AddSecrets(values ...string) {
 // StatusCode 0. The path and any transport error are redacted here, where the
 // exact secret values are known.
 func (s *InheritSession) call(ctx context.Context, method, path string, body []byte, extra map[string]string) ([]byte, int, error) {
-	headers := make(map[string]string, len(s.headers)+len(extra)+1)
+	headers := make(map[string]string, len(s.headers)+len(extra)+2)
 	maps.Copy(headers, s.headers)
 	maps.Copy(headers, extra)
 	headers[headerRequestID] = newRequestID()
+	headers[headerWAFToken] = s.wafTokenHeader()
 
 	status, respHeaders, respBody, err := s.http.Request(ctx, method, s.api+path, headers, body)
 	if err != nil {
 		return nil, 0, NewAPIError(s.redactText(path), method, 0, "request failed", s.redactError(err))
 	}
 	if status != 200 {
+		if isCaptchaChallenge(status, respHeaders) {
+			return respBody, status, fmt.Errorf("%w: %w", ErrCaptchaRequired, NewAPIError(s.redactText(path), method, status, "captcha required", nil))
+		}
 		return respBody, status, NewAPIError(s.redactText(path), method, status, "non-200 response", nil)
 	}
 	if st := respHeaders[headerSessionToken]; st != "" {
