@@ -29,10 +29,10 @@ func TestAllowFrom(t *testing.T) {
 	for addr, want := range map[string]bool{
 		"192.0.2.10:51234":          true,
 		"[::ffff:192.0.2.10]:51234": true,
-		"10.1.2.3:9":                   true,
+		"10.1.2.3:9":                true,
 		"192.0.2.11:51234":          false,
-		"10.2.0.1:9":                   false,
-		"not-an-address":               false,
+		"10.2.0.1:9":                false,
+		"not-an-address":            false,
 	} {
 		if got := cfg.allowed(addr); got != want {
 			t.Errorf("allowed(%s) = %v, want %v", addr, got, want)

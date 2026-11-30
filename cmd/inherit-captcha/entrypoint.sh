@@ -12,7 +12,6 @@ until wget -qO- http://127.0.0.1:9222/json/version >/dev/null 2>&1; do
   if [ "$i" -gt 60 ]; then echo "chromium did not come up" >&2; exit 1; fi
   sleep 0.5
 done
-# The service cannot work without the browser: when Chromium dies, end the
-# container so the restart policy brings both back.
-( while kill -0 "$CHROME_PID" 2>/dev/null; do sleep 2; done; echo "chromium exited" >&2; kill 1 ) &
+# The service watches the browser and exits when it stops answering; the
+# restart policy then brings both back.
 exec /usr/local/bin/inherit-captcha

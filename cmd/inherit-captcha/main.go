@@ -644,6 +644,26 @@ func debuggerURL(versionURL string) (string, error) {
 	return version.URL, nil
 }
 
+// watchBrowser ends the process when the local Chromium stops answering, so
+// the container's restart policy brings the browser and the service back
+// together. (A dead Chromium stays behind as a zombie of this process, so
+// nothing outside can tell by its pid.)
+func watchBrowser(versionURL string) {
+	client := &http.Client{Timeout: 5 * time.Second}
+	misses := 0
+	for range time.Tick(10 * time.Second) {
+		resp, err := client.Get(versionURL)
+		if err == nil {
+			_ = resp.Body.Close()
+			misses = 0
+			continue
+		}
+		if misses++; misses >= 3 {
+			log.Fatalf("chromium stopped answering: %v", err)
+		}
+	}
+}
+
 func main() {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -667,6 +687,8 @@ func main() {
 	); err != nil {
 		log.Fatalf("chromium: %v", err)
 	}
+
+	go watchBrowser(cfg.cdpURL)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", svc.handleWS)
