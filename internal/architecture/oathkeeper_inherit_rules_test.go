@@ -33,15 +33,10 @@ func TestOathkeeperInheritRules(t *testing.T) {
 		{"POST", "vault/entries/e1/reveal", "haruki-protected-inherit-vault"},
 		{"POST", "vault/entries/e1/reissue", "haruki-protected-inherit-vault"},
 		{"DELETE", "vault/entries/e1", "haruki-protected-inherit-vault"},
-		{"GET", "captcha/jp", "haruki-protected-inherit-captcha"},
-		{"POST", "captcha/jp/token", "haruki-protected-inherit-captcha"},
-		{"GET", "captcha/jp/awswaf/010c.edge.captcha-sdk.awswaf.com/010c/jsapi.js", "haruki-protected-inherit-captcha"},
-		{"POST", "captcha/en/awswaf/x.token.awswaf.com/verify", "haruki-protected-inherit-captcha"},
 		{"POST", "tw/suite/submit", ""},
 		{"POST", "jobs/x/submit", ""},
 		{"GET", "jobs/x/ws/extra", ""},
 		{"POST", "vault/entries/e1/export", ""},
-		{"GET", "captcha/tw", ""},
 	}
 	for _, tc := range cases {
 		var got []oathkeeperRule
@@ -63,7 +58,7 @@ func TestOathkeeperInheritRules(t *testing.T) {
 	}
 	for _, rule := range rules {
 		switch rule.ID {
-		case "haruki-protected-inherit-jobs", "haruki-protected-inherit-job-ws", "haruki-protected-inherit-vault", "haruki-protected-inherit-captcha":
+		case "haruki-protected-inherit-jobs", "haruki-protected-inherit-job-ws", "haruki-protected-inherit-vault":
 			if len(rule.Authenticators) != 1 || rule.Authenticators[0].Handler != "cookie_session" {
 				t.Errorf("%s must use cookie_session, got %+v", rule.ID, rule.Authenticators)
 			}

@@ -90,8 +90,4 @@ func registerInheritRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 	route(fiber.MethodPost, "/api/inherit/vault/entries/:entry_id/reveal", s.handleVaultReveal)
 	route(fiber.MethodPost, "/api/inherit/vault/entries/:entry_id/reissue", s.handleVaultReissue)
 	route(fiber.MethodDelete, "/api/inherit/vault/entries/:entry_id", s.handleVaultDestroy)
-	route(fiber.MethodGet, "/api/inherit/captcha/:server", s.handleCaptchaPage)
-	route(fiber.MethodPost, "/api/inherit/captcha/:server/token", s.handleCaptchaToken)
-	route(fiber.MethodGet, "/api/inherit/captcha/:server/"+captchaRelaySegment+"/*", s.handleCaptchaRelay)
-	route(fiber.MethodPost, "/api/inherit/captcha/:server/"+captchaRelaySegment+"/*", s.handleCaptchaRelay)
 }
