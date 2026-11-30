@@ -26,7 +26,6 @@ Service to caller:
 | `frame` | `data` (base64 JPEG), `width`, `height` | the challenge as it looks now |
 | `token` | `data`, `ttl_seconds` | the solved token, for the backend only |
 | `solved` | | the challenge is solved (follows `token`) |
-| `already_valid` | | a token solved moments ago is still good (follows `token`) |
 | `busy` | | another solve is in progress; try again shortly |
 | `error` | `status` | `signature_failed`, `challenge_load_failed`, `screencast_failed`, `idle_timeout`, `timeout`, `probe_failed` |
 
@@ -48,7 +47,6 @@ transfer code through.
 | `ALLOW_FROM` | empty (anyone) | addresses and CIDR prefixes that may open `/ws` |
 | `SERVER` | `jp` | names the saved frames and `/status` |
 | `TOKEN_TTL` | `45s` | how long the backend may reuse a solved token |
-| `REUSE_MIN` | `15s` | a cached token with at least this much left is handed out again |
 | `IDLE_TIMEOUT` / `SOLVE_TIMEOUT` | `90s` / `4m` | |
 | `SOLVE_LOCALE` | `zh-CN` | language the challenge is rendered in |
 | `SHOTS_DIR` / `SHOTS_KEEP` | empty / `168h` | keep about one frame a second of each session, for this long |
