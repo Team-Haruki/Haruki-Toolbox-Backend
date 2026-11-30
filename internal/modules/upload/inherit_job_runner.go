@@ -83,6 +83,23 @@ func (s *inheritService) runPhases(rt *jobRuntime, server harukiUtils.SupportedI
 }
 
 func (s *inheritService) runPreviewPhase(rt *jobRuntime, server harukiUtils.SupportedInheritUploadServer, breakerToken uint64, shutdown <-chan struct{}) (inheritGame, *harukiSekai.InheritPreview, jobOutcome, bool) {
+	var gameErr error
+	defer func() {
+		s.limiter.release(server)
+		s.breaker.RecordResult(server, breakerToken, inheritFailureIsUpstreamDegradation(gameErr))
+	}()
+
+	game, err := s.newGame(server, s.progressFor(rt))
+	if err != nil {
+		return nil, nil, s.failStep(rt, stepBootstrap, codeInternal), true
+	}
+	// A usable WAF token before the gated preview call (may pause the job in
+	// awaiting_captcha until the owner solves it); done before the phase ctx
+	// so a long solve does not expire it.
+	if out, done := s.ensureCaptchaOrFail(rt, server, game, shutdown, stepPreview); done {
+		return nil, nil, out, true
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), s.phaseTimeout)
 	defer cancel()
 	if shutdown != nil {
@@ -99,16 +116,6 @@ func (s *inheritService) runPreviewPhase(rt *jobRuntime, server harukiUtils.Supp
 	code := rt.code
 	rt.mu.Unlock()
 
-	var gameErr error
-	defer func() {
-		s.limiter.release(server)
-		s.breaker.RecordResult(server, breakerToken, inheritFailureIsUpstreamDegradation(gameErr))
-	}()
-
-	game, err := s.newGame(server, s.progressFor(rt))
-	if err != nil {
-		return nil, nil, s.failStep(rt, stepBootstrap, codeInternal), true
-	}
 	cancelledOutcome := func(step string) (inheritGame, *harukiSekai.InheritPreview, jobOutcome, bool) {
 		s.setStep(rt, step, stepSkipped, codeCancelled)
 		if shutdownRequested(shutdown) {
@@ -230,6 +237,11 @@ func (s *inheritService) acquireSlot(server harukiUtils.SupportedInheritUploadSe
 }
 
 func (s *inheritService) runTransferPhase(rt *jobRuntime, server harukiUtils.SupportedInheritUploadServer, game inheritGame, gameUserID int64, conf confirmation) jobOutcome {
+	// Refresh the WAF token right before the executing call; the token a
+	// preview solve produced has usually expired across the confirm wait.
+	if out, done := s.ensureCaptchaOrFail(rt, server, game, harukiBackground.ShutdownSignal(s.runner), stepExecute); done {
+		return out
+	}
 	allowed, _, breakerToken := s.breaker.Allow(server)
 	if !allowed {
 		return s.failStep(rt, stepExecute, codeGameDegraded)

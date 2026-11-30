@@ -33,6 +33,9 @@ func TestGameFailureCodeCaptchaMessageExists(t *testing.T) {
 func TestWAFTokenStoreRoundTrip(t *testing.T) {
 	env := newInheritTestEnv(t)
 	ctx := context.Background()
+	// The env seeds tokens so job tests skip the captcha pause; clear them here.
+	env.redis.Del(inheritWAFTokenKey("jp"))
+	env.redis.Del(inheritWAFTokenKey("en"))
 	if got := env.svc.wafToken(ctx, "jp"); got != "" {
 		t.Fatalf("empty store = %q, want empty", got)
 	}
@@ -45,5 +48,21 @@ func TestWAFTokenStoreRoundTrip(t *testing.T) {
 	// Per-server isolation.
 	if got := env.svc.wafToken(ctx, "en"); got != "" {
 		t.Fatalf("en token leaked = %q, want empty", got)
+	}
+}
+
+func TestJobWaitsForCaptchaThenResumes(t *testing.T) {
+	env := newInheritTestEnv(t)
+	// No cached WAF token: the job must pause before the gated preview call.
+	env.redis.Del(inheritWAFTokenKey("en"))
+	id := env.createJob(validJobRequest())
+	env.waitStatus(id, "awaiting_captcha")
+	// The captcha service caches a freshly solved token; the job resumes.
+	if err := env.svc.storeWAFToken(context.Background(), "en", "solved-token"); err != nil {
+		t.Fatal(err)
+	}
+	env.waitStatus(id, "awaiting_confirm")
+	if tok := env.game.waf(); tok != "solved-token" {
+		t.Fatalf("game WAF token = %q, want solved-token", tok)
 	}
 }

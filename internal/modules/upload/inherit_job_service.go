@@ -30,6 +30,7 @@ type inheritGame interface {
 	FetchSuite(ctx context.Context) ([]byte, error)
 	FetchMysekai(ctx context.Context) ([]byte, error)
 	RedactError(err error) error
+	SetWAFToken(token string)
 }
 
 // inheritService runs inherit jobs and serves the vault.

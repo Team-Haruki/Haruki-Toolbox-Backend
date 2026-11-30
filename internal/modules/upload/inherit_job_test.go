@@ -63,6 +63,19 @@ type fakeInheritGame struct {
 	gotCode    harukiSekai.InheritCode
 	loginCred  string
 	issuedPW   string
+	wafToken   string
+}
+
+func (g *fakeInheritGame) SetWAFToken(tok string) {
+	g.mu.Lock()
+	g.wafToken = tok
+	g.mu.Unlock()
+}
+
+func (g *fakeInheritGame) waf() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.wafToken
 }
 
 func (g *fakeInheritGame) record(call string) {
@@ -199,6 +212,11 @@ func newInheritTestEnv(t *testing.T) *inheritTestEnv {
 	svc.wsSessionActive = func(context.Context, string, string, string) bool { return true }
 	svc.limiter = newInheritConcurrencyLimiter(4)
 	svc.breaker = newInheritCircuitBreaker(5, time.Minute, time.Second)
+	// A fresh WAF token so ensureFreshToken passes without a captcha pause;
+	// captcha-pause tests clear it.
+	for _, srv := range []harukiUtils.SupportedInheritUploadServer{"jp", "en"} {
+		_ = rdb.Redis.Set(context.Background(), inheritWAFTokenKey(srv), "test-waf-token", time.Hour).Err()
+	}
 	svc.confirmTimeout = 2 * time.Second
 	svc.slotWait = 100 * time.Millisecond
 	svc.issueBackoff = func(int) time.Duration { return time.Millisecond }

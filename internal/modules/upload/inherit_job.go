@@ -40,6 +40,7 @@ type inheritJobStatus string
 const (
 	jobStatusRunning         inheritJobStatus = "running"
 	jobStatusAwaitingConfirm inheritJobStatus = "awaiting_confirm"
+	jobStatusAwaitingCaptcha inheritJobStatus = "awaiting_captcha"
 	jobStatusSucceeded       inheritJobStatus = "succeeded"
 	jobStatusFailed          inheritJobStatus = "failed"
 	jobStatusCancelled       inheritJobStatus = "cancelled"

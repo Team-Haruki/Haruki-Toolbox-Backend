@@ -40,6 +40,24 @@ func (s *inheritService) wafToken(ctx context.Context, server harukiUtils.Suppor
 	return token
 }
 
+// wafTokenTTL returns the cached token for server and its remaining TTL; the
+// TTL lets the job tell a token that is still worth using from one about to
+// expire before the gated call completes.
+func (s *inheritService) wafTokenTTL(ctx context.Context, server harukiUtils.SupportedInheritUploadServer) (string, time.Duration) {
+	if s.redis == nil {
+		return "", 0
+	}
+	tok, err := s.redis.Get(ctx, inheritWAFTokenKey(server)).Result()
+	if err != nil {
+		return "", 0
+	}
+	ttl, err := s.redis.TTL(ctx, inheritWAFTokenKey(server)).Result()
+	if err != nil {
+		ttl = 0
+	}
+	return tok, ttl
+}
+
 // storeWAFToken caches a freshly solved AWS WAF token for server, shared by
 // every inherit session until it expires.
 func (s *inheritService) storeWAFToken(ctx context.Context, server harukiUtils.SupportedInheritUploadServer, token string) error {
