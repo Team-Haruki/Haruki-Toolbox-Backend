@@ -63,6 +63,7 @@ check them against the client after a game update.
 Build the image from this directory and run it on the inherit egress node;
 `docker-compose.example.yml` is a starting point. The image is headless
 Chromium, CJK fonts and the service; the service exits when Chromium stops
-answering, so run it with a restart policy. Publish the port on a private address,
+answering, so run it with a restart policy. It runs as uid 10001: a host
+directory mounted over `/shots` must be writable by that uid. Publish the port on a private address,
 set `ALLOW_FROM` to the backend's address, and point the backend's
 `inherit_captcha_service_url` at it (`ws://<address>:<port>`).

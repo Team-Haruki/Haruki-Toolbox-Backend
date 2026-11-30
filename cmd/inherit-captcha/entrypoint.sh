@@ -4,6 +4,7 @@ set -e
 # this container drives it.
 /headless-shell/headless-shell \
   --no-sandbox --use-gl=angle --use-angle=swiftshader --disable-dev-shm-usage \
+  --user-data-dir=/tmp/chromium \
   --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 --remote-allow-origins='*' &
 CHROME_PID=$!
 i=0

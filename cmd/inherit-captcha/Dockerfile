@@ -16,7 +16,12 @@ RUN apt-get update \
  && fc-cache -f && rm -rf /var/lib/apt/lists/*
 COPY --from=build /inherit-captcha /usr/local/bin/inherit-captcha
 COPY entrypoint.sh /entrypoint.sh
-ENV LISTEN=:8900 SERVER=jp SHOTS_DIR=/shots
+# Chromium runs without its sandbox here (--no-sandbox), so not as root. A
+# directory mounted over /shots must be writable by this user.
+RUN useradd --system --uid 10001 --user-group --no-create-home --home-dir /tmp --shell /usr/sbin/nologin captcha \
+ && mkdir -p /shots && chown 10001:10001 /shots
+ENV HOME=/tmp LISTEN=:8900 SERVER=jp SHOTS_DIR=/shots
+USER 10001:10001
 EXPOSE 8900
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD wget -qO- http://127.0.0.1:8900/health >/dev/null || exit 1

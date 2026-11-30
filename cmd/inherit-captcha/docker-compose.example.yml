@@ -20,6 +20,7 @@ services:
       ALLOW_FROM: "192.0.2.10"
       SHOTS_DIR: /shots
     volumes:
+      # Owned by uid 10001, the user the image runs as.
       - ./shots:/shots
     ports:
       - "192.0.2.20:8900:8900/tcp"
