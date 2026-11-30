@@ -30,6 +30,7 @@ import (
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/storage"
 	"github.com/chromedp/chromedp"
 	"github.com/gorilla/websocket"
 )
@@ -294,7 +295,17 @@ func (s *service) setViewport(ctx context.Context, height int) error {
 func (s *service) loadChallenge(cookies map[string]string) (int, error) {
 	ctx, cancel := context.WithTimeout(s.browser, 40*time.Second)
 	defer cancel()
-	actions := []chromedp.Action{network.Enable(), page.Enable()}
+	actions := []chromedp.Action{
+		network.Enable(), page.Enable(),
+		// Every session starts like a new browser. A token left over from the
+		// last solve keeps that solve's time when the page refreshes it: it
+		// would pass for a new solve while it has only seconds to live.
+		network.ClearBrowserCookies(),
+		chromedp.ActionFunc(func(c context.Context) error {
+			_ = storage.ClearDataForOrigin("https://"+s.cfg.gameHost, "all").Do(c)
+			return nil
+		}),
+	}
 	for name, value := range cookies {
 		actions = append(actions, chromedp.ActionFunc(func(c context.Context) error {
 			return network.SetCookie(name, value).WithDomain(s.cfg.gameHost).WithPath("/").WithSecure(true).Do(c)
@@ -440,6 +451,46 @@ func (s *service) pruneShots() {
 	}
 }
 
+// solveTracker decides which of the tokens the page holds is worth asking the
+// WAF about. A solve is something a human did: a token seen before the first
+// click is never one (the page obtains and refreshes a token by itself), and
+// after it only a token that changed since is a candidate.
+type solveTracker struct {
+	// seen is the last token that was ruled out: held before any click, or
+	// already answered for by the WAF.
+	seen    string
+	clicked bool
+	// waited counts the polls a candidate was held back for the widget to
+	// report success, which it does a moment after it stores the token.
+	waited int
+}
+
+// solveGrace is how many polls a changed token waits for the widget's success
+// signal before the WAF is asked anyway.
+const solveGrace = 3
+
+// candidate reports whether token should be probed now.
+func (t *solveTracker) candidate(token string, widgetSolved bool) bool {
+	if token == "" || token == t.seen {
+		return false
+	}
+	if !t.clicked {
+		t.seen = token
+		return false
+	}
+	if !widgetSolved {
+		if t.waited++; t.waited < solveGrace {
+			return false
+		}
+	}
+	return true
+}
+
+// answered records that the WAF gave its verdict on token.
+func (t *solveTracker) answered(token string) {
+	t.seen, t.waited = token, 0
+}
+
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 64 << 10,
@@ -506,8 +557,8 @@ func (s *service) solve(conn *websocket.Conn) {
 		return
 	}
 	cookie := cookieHeader(cookies)
-	// What the page holds before anyone solved anything is not worth a probe.
-	tried, _ := s.wafToken()
+	tracker := solveTracker{}
+	tracker.seen, _ = s.wafToken()
 	transient := 0
 
 	ctx, cancel := context.WithCancel(s.browser)
@@ -589,6 +640,7 @@ func (s *service) solve(conn *websocket.Conn) {
 			}
 			s.saveFrame(data)
 		case <-clicked:
+			tracker.clicked = true
 			idle.Reset(s.cfg.idleTimeout)
 		case <-idle.C:
 			fail("idle_timeout", errors.New("no click for "+s.cfg.idleTimeout.String()))
@@ -597,8 +649,8 @@ func (s *service) solve(conn *websocket.Conn) {
 			fail("timeout", errors.New("not solved in "+s.cfg.solveTimeout.String()))
 			return
 		case <-poll.C:
-			token, _ := s.wafToken()
-			if token == "" || token == tried {
+			token, widgetSolved := s.wafToken()
+			if !tracker.candidate(token, widgetSolved) {
 				continue
 			}
 			accepted, decided := s.tokenAccepted(token, cookie)
@@ -610,9 +662,13 @@ func (s *service) solve(conn *websocket.Conn) {
 				}
 				continue
 			}
-			tried, transient = token, 0
+			tracker.answered(token)
+			transient = 0
 			if !accepted {
 				continue
+			}
+			if !widgetSolved {
+				log.Printf("token accepted without the widget's success signal")
 			}
 			s.token.set(token, s.cfg.tokenTTL)
 			log.Printf("solved in %s: token valid for %s", time.Since(started).Round(time.Second), s.cfg.tokenTTL)
