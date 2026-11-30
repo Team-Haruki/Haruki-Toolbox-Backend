@@ -243,6 +243,10 @@ crypto:
   tw: {key: "", iv: ""}
   kr: {key: "", iv: ""}
 
+# WS base of the inherit-captcha service (on the inherit egress). Empty
+# disables the /api/inherit/captcha/ws proxy.
+inherit_captcha_service_url: ""
+
 sekai_client:
   en_server_api_host: ""
   jp_server_api_host: ""

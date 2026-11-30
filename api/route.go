@@ -78,19 +78,20 @@ type Dependencies struct {
 	// BotSecurityIngest gates POST /internal/bot-security/alerts.
 	BotSecurityIngest botSecurityModule.IngestConfig
 	// InternalUpload gates the internal upload endpoint.
-	InternalUpload       uploadModule.InternalUploadConfig
-	IOSEndpoints         iosModule.EndpointConfig
-	OAuth2AvatarBaseURL  string
-	UserProfileConfig    userProfileModule.Config
-	SocialBotVerify      userSocialModule.BotVerifyConfig
-	UploadHTTPClient     *harukiHttp.Client
-	UploadLogger         *harukiLogger.Logger
-	BirthdaySubscription harukiHandler.BirthdaySubscriptionConfig
-	SuiteRestoreService  *harukiHandler.SuiteRestoreService
-	ServerCryptor        harukiSekai.ServerCryptor
-	UploadProxy          string
-	InheritPacing        harukiSekai.InheritPacing
-	SekaiClient          harukiConfig.SekaiClientConfig
+	InternalUpload           uploadModule.InternalUploadConfig
+	IOSEndpoints             iosModule.EndpointConfig
+	OAuth2AvatarBaseURL      string
+	UserProfileConfig        userProfileModule.Config
+	SocialBotVerify          userSocialModule.BotVerifyConfig
+	UploadHTTPClient         *harukiHttp.Client
+	UploadLogger             *harukiLogger.Logger
+	BirthdaySubscription     harukiHandler.BirthdaySubscriptionConfig
+	SuiteRestoreService      *harukiHandler.SuiteRestoreService
+	ServerCryptor            harukiSekai.ServerCryptor
+	UploadProxy              string
+	InheritPacing            harukiSekai.InheritPacing
+	SekaiClient              harukiConfig.SekaiClientConfig
+	InheritCaptchaServiceURL string
 	// Story is nil when story.enabled is false.
 	Story *storyModule.Service
 	// InheritVault is unavailable (not nil) when no master key is loaded.
@@ -123,6 +124,7 @@ func RegisterRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, depen
 		InheritPacing:             dependencies.InheritPacing,
 		InheritVault:              dependencies.InheritVault,
 		SekaiClient:               dependencies.SekaiClient,
+		InheritCaptchaServiceURL:  dependencies.InheritCaptchaServiceURL,
 		// Registered only when internal_upload.token_sha256_file is loaded.
 		InternalUpload: dependencies.InternalUpload,
 	})

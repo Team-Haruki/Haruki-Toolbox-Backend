@@ -693,6 +693,7 @@ func TestInheritServiceDefaults(t *testing.T) {
 func TestRegisterInheritRoutes(t *testing.T) {
 	want := []string{
 		"DELETE /api/inherit/vault/entries/:entry_id",
+		"GET /api/inherit/captcha/ws",
 		"GET /api/inherit/jobs/:job_id",
 		"GET /api/inherit/jobs/:job_id/ws",
 		"GET /api/inherit/vault/entries",

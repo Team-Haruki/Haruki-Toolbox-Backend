@@ -214,10 +214,11 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		ServerCryptor: harukiSekai.NewServerCryptor(harukiSekai.ServerCryptorConfig{
 			Regions: cfg.CryptoRegions(),
 		}),
-		UploadProxy:       cfg.Proxy,
-		InheritPacing:     harukiSekai.InheritPacingFromConfig(cfg.SekaiClient.InheritPacing),
-		SekaiClient:       cfg.SekaiClient,
-		UserProfileConfig: userProfileConfig,
+		UploadProxy:              cfg.Proxy,
+		InheritPacing:            harukiSekai.InheritPacingFromConfig(cfg.SekaiClient.InheritPacing),
+		SekaiClient:              cfg.SekaiClient,
+		InheritCaptchaServiceURL: cfg.InheritCaptchaServiceURL,
+		UserProfileConfig:        userProfileConfig,
 		SocialBotVerify: userSocialModule.NewBotVerifyConfig(userSocialModule.BotVerifyConfigOptions{
 			Token: cfg.UserSystem.SocialPlatformVerifyToken,
 		}),

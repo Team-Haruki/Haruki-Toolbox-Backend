@@ -35,6 +35,9 @@ type Dependencies struct {
 	// InheritPacing sets the pauses between game API calls of an inherit;
 	// unset fields keep the defaults.
 	InheritPacing harukiSekai.InheritPacing
+	// InheritCaptchaServiceURL is the WS base of the inherit-captcha service
+	// the backend proxies the captcha screencast to; empty disables the route.
+	InheritCaptchaServiceURL string
 	// HydraConfig gates the delegated OAuth2 upload route. When nil that route
 	// is not registered at all, so a deployment without Hydra simply does not
 	// expose it.
