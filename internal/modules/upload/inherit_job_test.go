@@ -306,8 +306,31 @@ func (env *inheritTestEnv) call(user, method, path string, body any) apiResult {
 
 func validJobRequest() map[string]any {
 	return map[string]any{
-		"server": "jp", "upload_type": "suite", "inherit_id": testEnteredID,
+		"server": "en", "upload_type": "suite", "inherit_id": testEnteredID,
 		"inherit_password": testEnteredPW, "new_password_mode": "reuse",
+	}
+}
+
+func TestJPInheritIsPaused(t *testing.T) {
+	env := newInheritTestEnv(t)
+	for _, uploadType := range []string{"suite", "mysekai"} {
+		res := env.call(testOwner, "POST", "/api/inherit/jobs", map[string]string{
+			"server": "jp", "upload_type": uploadType,
+		})
+		if res.Status != http.StatusServiceUnavailable || res.code() != "jp_inherit_paused" {
+			t.Fatalf("create JP %s = %d %s", uploadType, res.Status, res.Raw)
+		}
+	}
+	if env.games != 0 || env.redis.Exists(inheritActiveKeyPrefix+testOwner) {
+		t.Fatal("pausing JP inherit must not start a game session or take a job lease")
+	}
+
+	old := newInheritJob(testOwner, "jp", "suite", "random", time.Now().UTC())
+	old.Status = jobStatusAwaitingConfirm
+	env.svc.registry.add(&jobRuntime{job: old})
+	res := env.call(testOwner, "POST", "/api/inherit/jobs/"+old.ID+"/confirm", map[string]string{})
+	if res.Status != http.StatusServiceUnavailable || res.code() != "jp_inherit_paused" {
+		t.Fatalf("confirm JP = %d %s", res.Status, res.Raw)
 	}
 }
 
@@ -1153,7 +1176,7 @@ func TestOwnedJobIDHidesOtherOwners(t *testing.T) {
 
 func TestRemoteInheritJobRemainsLiveUntilLeaseExpires(t *testing.T) {
 	env := newInheritTestEnv(t)
-	job := newInheritJob(testOwner, "jp", "suite", "random", time.Now().UTC())
+	job := newInheritJob(testOwner, "en", "suite", "random", time.Now().UTC())
 	job.Instance = "another-process"
 	job.Status = jobStatusAwaitingConfirm
 	if err := env.svc.jobs.save(t.Context(), job); err != nil {

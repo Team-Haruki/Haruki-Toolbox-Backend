@@ -513,8 +513,8 @@ func TestVaultReissueGates(t *testing.T) {
 
 	// An open breaker refuses before any game call, with Retry-After.
 	env.svc.breaker = newInheritCircuitBreaker(1, time.Minute, time.Minute)
-	_, _, token := env.svc.breaker.Allow("jp")
-	env.svc.breaker.RecordResult("jp", token, true)
+	_, _, token := env.svc.breaker.Allow("en")
+	env.svc.breaker.RecordResult("en", token, true)
 	res, header := reissue()
 	if res.Status != http.StatusServiceUnavailable || res.code() != "game_degraded" || header.Get("Retry-After") == "" {
 		t.Fatalf("reissue with the breaker open = %d %s (Retry-After %q)", res.Status, res.Raw, header.Get("Retry-After"))
@@ -523,13 +523,13 @@ func TestVaultReissueGates(t *testing.T) {
 
 	// No free slot on the server.
 	env.svc.limiter = newInheritConcurrencyLimiter(1)
-	if !env.svc.limiter.acquire("jp") {
+	if !env.svc.limiter.acquire("en") {
 		t.Fatal("acquire")
 	}
 	if res, _ := reissue(); res.Status != http.StatusTooManyRequests || res.code() != "server_busy" {
 		t.Fatalf("reissue with no slot = %d %s", res.Status, res.Raw)
 	}
-	env.svc.limiter.release("jp")
+	env.svc.limiter.release("en")
 
 	env.mu.Lock()
 	games := env.games
