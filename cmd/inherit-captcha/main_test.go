@@ -81,3 +81,45 @@ func TestTokenCache(t *testing.T) {
 		t.Fatal("an expired token is still handed out")
 	}
 }
+
+func TestSolveTrackerIgnoresWhatThePageHoldsBeforeAClick(t *testing.T) {
+	// The page refreshes a leftover token by itself right after it loads; that
+	// token still passes the WAF for a few seconds but nobody solved anything.
+	tracker := solveTracker{seen: "leftover"}
+	for _, token := range []string{"", "leftover", "refreshed", "refreshed-again"} {
+		if tracker.candidate(token, false) || tracker.candidate(token, true) {
+			t.Fatalf("%q is a candidate before any click", token)
+		}
+	}
+
+	tracker.clicked = true
+	if tracker.candidate("refreshed-again", true) {
+		t.Fatal("the token held at the first click is not a solve")
+	}
+	// A token that changed after a click, with the widget's success: ask at once.
+	if !tracker.candidate("solved", true) {
+		t.Fatal("a solved token is not probed")
+	}
+	tracker.answered("solved")
+	if tracker.candidate("solved", true) {
+		t.Fatal("an answered token is probed again")
+	}
+}
+
+func TestSolveTrackerWaitsForTheWidgetSignal(t *testing.T) {
+	tracker := solveTracker{seen: "before", clicked: true}
+	// Changed, but the widget has not said "solved" yet: held back, then asked anyway.
+	for poll := 1; poll < solveGrace; poll++ {
+		if tracker.candidate("changed", false) {
+			t.Fatalf("probed on poll %d without the success signal", poll)
+		}
+	}
+	if !tracker.candidate("changed", false) {
+		t.Fatal("never probed without the success signal")
+	}
+	tracker.answered("changed")
+	// The signal arriving within the grace is taken at once.
+	if tracker.candidate("next", false) || !tracker.candidate("next", true) {
+		t.Fatal("the success signal within the grace must start the probe")
+	}
+}
