@@ -87,7 +87,16 @@ func newInheritService(api *harukiAPIHelper.HarukiToolboxRouterHelpers, deps Dep
 		if err != nil {
 			return nil, err
 		}
-		return harukiSekai.NewInheritSession(cfg)
+		sess, err := harukiSekai.NewInheritSession(cfg)
+		if err != nil {
+			return nil, err
+		}
+		tokenCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if token := s.wafToken(tokenCtx, server); token != "" {
+			sess.SetWAFToken(token)
+		}
+		cancel()
+		return sess, nil
 	}
 	s.upload = s.uploadData
 	s.verifyPassword = s.verifyKratosPassword

@@ -118,7 +118,11 @@ const (
 	codeJobInterrupted      = "job_interrupted"
 	codeServerBusy          = "server_busy"
 	codeGameDegraded        = "game_degraded"
-	codeInternal            = "internal_error"
+	// codeCaptchaRequired: the game answered 405 with x-amzn-waf-action:
+	// captcha. A human must complete the AWS WAF CAPTCHA (from this backend's
+	// inherit egress) so a fresh token can be cached; the code was not used.
+	codeCaptchaRequired = "captcha_required"
+	codeInternal        = "internal_error"
 )
 
 var jobMessages = map[string]string{
@@ -143,6 +147,7 @@ var jobMessages = map[string]string{
 	codeJobInterrupted:      "服务重启，任务已中断",
 	codeServerBusy:          "当前引继请求过多，未执行引继，请稍后再试",
 	codeGameDegraded:        "游戏服务器暂时不稳定，未执行引继，请稍后再试",
+	codeCaptchaRequired:     "日服开启了人机验证，请完成验证码后重试",
 	codeInternal:            "服务器内部错误",
 }
 
@@ -162,6 +167,11 @@ func gameFailureCode(err error) string {
 		// A 426 is the game's definite answer: on the executing call it
 		// means the code was not used, so it is never execute_uncertain.
 		return codeGameVersionOutdated
+	case harukiSekai.IsCaptchaRequired(err):
+		// A WAF 405 captcha challenge is refused before the game logic runs,
+		// so the code was not used. Distinct from a real inherit 405
+		// restriction, which carries no x-amzn-waf-action header.
+		return codeCaptchaRequired
 	}
 	switch status := harukiSekai.APIStatus(err); {
 	case status == http.StatusForbidden:
