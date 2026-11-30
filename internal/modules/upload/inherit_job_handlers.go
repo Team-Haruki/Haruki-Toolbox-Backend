@@ -124,9 +124,6 @@ func (s *inheritService) handleCreateJob(c fiber.Ctx) error {
 	if err := c.Bind().Body(&req); err != nil {
 		return respondProblem(c, errInvalidRequest)
 	}
-	if req.Server == string(harukiUtils.SupportedInheritUploadServerJP) {
-		return respondProblem(c, errJPInheritPaused)
-	}
 	if p := validateCreateJob(&req); p != nil {
 		return respondProblem(c, p)
 	}
@@ -368,9 +365,6 @@ func (s *inheritService) confirm(ctx context.Context, meta requestMeta, jobID st
 	if p != nil {
 		return nil, p
 	}
-	if job.Server == string(harukiUtils.SupportedInheritUploadServerJP) {
-		return nil, errJPInheritPaused
-	}
 	if rt == nil && job.Status == jobStatusAwaitingConfirm {
 		return nil, errJobOtherReplica
 	}
@@ -417,7 +411,10 @@ func (s *inheritService) cancel(ctx context.Context, meta requestMeta, jobID str
 		return nil, errCannotCancel
 	}
 	rt.mu.Lock()
-	if rt.confirmed {
+	// After the confirmation the job can only be stopped while it waits for
+	// a captcha solve: the executing call has not been sent yet, and the
+	// wait checks the cancellation under this lock before it goes on.
+	if rt.confirmed && rt.job.Status != jobStatusAwaitingCaptcha {
 		rt.mu.Unlock()
 		return nil, errCannotCancel
 	}

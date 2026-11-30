@@ -1,0 +1,31 @@
+# Runs on the inherit egress node, so the WAF sees the address the backend's
+# inherit calls come from. Publish the port on a private address only and
+# name the backend's address in ALLOW_FROM.
+name: haruki-toolbox-captcha
+services:
+  inherit-captcha:
+    image: haruki-toolbox-inherit-captcha:local
+    build: .
+    container_name: haruki-toolbox-inherit-captcha
+    restart: unless-stopped
+    init: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 512
+    environment:
+      SERVER: jp
+      ALLOW_FROM: "192.0.2.10"
+      SHOTS_DIR: /shots
+    volumes:
+      # Owned by uid 10001, the user the image runs as.
+      - ./shots:/shots
+    ports:
+      - "192.0.2.20:8900:8900/tcp"
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"

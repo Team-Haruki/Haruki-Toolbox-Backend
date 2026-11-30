@@ -30,6 +30,7 @@ type inheritGame interface {
 	FetchSuite(ctx context.Context) ([]byte, error)
 	FetchMysekai(ctx context.Context) ([]byte, error)
 	RedactError(err error) error
+	SetWAFToken(token string)
 }
 
 // inheritService runs inherit jobs and serves the vault.
@@ -60,6 +61,10 @@ type inheritService struct {
 	userEmail       func(ctx context.Context, userID string) (email, identityID string, err error)
 	sendMail        func(to string, msg harukiSMTP.Message)
 	wsSessionActive func(ctx context.Context, userID, identityID, sessionID string) bool
+	// captchaGated reports whether a server's inherit calls need a WAF token.
+	captchaGated func(server harukiUtils.SupportedInheritUploadServer) bool
+	// captchaSockets holds the users with an open captcha WebSocket.
+	captchaSockets captchaSocketSet
 }
 
 func newInheritService(api *harukiAPIHelper.HarukiToolboxRouterHelpers, deps Dependencies) *inheritService {
@@ -87,7 +92,16 @@ func newInheritService(api *harukiAPIHelper.HarukiToolboxRouterHelpers, deps Dep
 		if err != nil {
 			return nil, err
 		}
-		return harukiSekai.NewInheritSession(cfg)
+		sess, err := harukiSekai.NewInheritSession(cfg)
+		if err != nil {
+			return nil, err
+		}
+		tokenCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if token := s.wafToken(tokenCtx, server); token != "" {
+			sess.SetWAFToken(token)
+		}
+		cancel()
+		return sess, nil
 	}
 	s.upload = s.uploadData
 	s.verifyPassword = s.verifyKratosPassword
@@ -96,6 +110,7 @@ func newInheritService(api *harukiAPIHelper.HarukiToolboxRouterHelpers, deps Dep
 	s.userEmail = s.queryUserEmail
 	s.sendMail = s.sendSMTP
 	s.wsSessionActive = s.checkWSBrowserSession
+	s.captchaGated = harukiSekai.InheritCaptchaGated
 	return s
 }
 

@@ -252,6 +252,19 @@
   mutators:
     - handler: header
 
+- id: haruki-protected-inherit-captcha-ws
+  match:
+    url: <http|https>://<[^/]+>/api/inherit/captcha/ws
+    methods: [GET]
+  upstream:
+    url: http://backend:16666
+  authenticators:
+    - handler: cookie_session
+  authorizer:
+    handler: allow
+  mutators:
+    - handler: header
+
 - id: haruki-protected-inherit-vault
   match:
     url: <http|https>://<[^/]+>/api/inherit/vault/<key|key/reset|entries|entries/[^/]+|entries/[^/]+/(reveal|reissue)>

@@ -84,6 +84,7 @@ func registerInheritRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 	route(fiber.MethodPost, "/api/inherit/jobs/:job_id/cancel", s.handleCancel)
 	route(fiber.MethodPost, "/api/inherit/jobs/:job_id/ws-ticket", s.handleWSTicket)
 	route(fiber.MethodGet, "/api/inherit/jobs/:job_id/ws", s.handleWS)
+	route(fiber.MethodGet, "/api/inherit/captcha/ws", s.handleCaptchaWS)
 	route(fiber.MethodGet, "/api/inherit/vault/key", s.handleVaultKey)
 	route(fiber.MethodPost, "/api/inherit/vault/key/reset", s.handleVaultReset)
 	route(fiber.MethodGet, "/api/inherit/vault/entries", s.handleVaultList)

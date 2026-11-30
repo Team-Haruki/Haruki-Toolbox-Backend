@@ -40,6 +40,7 @@ type inheritJobStatus string
 const (
 	jobStatusRunning         inheritJobStatus = "running"
 	jobStatusAwaitingConfirm inheritJobStatus = "awaiting_confirm"
+	jobStatusAwaitingCaptcha inheritJobStatus = "awaiting_captcha"
 	jobStatusSucceeded       inheritJobStatus = "succeeded"
 	jobStatusFailed          inheritJobStatus = "failed"
 	jobStatusCancelled       inheritJobStatus = "cancelled"
@@ -251,6 +252,8 @@ type jobRuntime struct {
 	nextSub            int
 	recoveryReserved   bool
 	terminalSaveFailed bool
+	// wafToken is the shared WAF token last injected into the game session.
+	wafToken string
 }
 
 // jobRegistry holds the jobs running in this process.
@@ -274,6 +277,25 @@ func (r *jobRegistry) get(id string) *jobRuntime {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.jobs[id]
+}
+
+// awaitingCaptcha returns owner's job that waits for a captcha solve, if any.
+func (r *jobRegistry) awaitingCaptcha(owner string) *jobRuntime {
+	r.mu.Lock()
+	candidates := make([]*jobRuntime, 0, len(r.jobs))
+	for _, rt := range r.jobs {
+		candidates = append(candidates, rt)
+	}
+	r.mu.Unlock()
+	for _, rt := range candidates {
+		rt.mu.Lock()
+		match := rt.job.OwnerUserID == owner && rt.job.Status == jobStatusAwaitingCaptcha && !rt.cancelled
+		rt.mu.Unlock()
+		if match {
+			return rt
+		}
+	}
+	return nil
 }
 
 func (r *jobRegistry) remove(id string) {

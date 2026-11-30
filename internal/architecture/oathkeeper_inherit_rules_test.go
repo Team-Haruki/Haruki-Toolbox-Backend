@@ -27,6 +27,7 @@ func TestOathkeeperInheritRules(t *testing.T) {
 		{"POST", "jobs/0b6c1f5e-0000-4000-8000-000000000000/cancel", "haruki-protected-inherit-jobs"},
 		{"POST", "jobs/0b6c1f5e-0000-4000-8000-000000000000/ws-ticket", "haruki-protected-inherit-jobs"},
 		{"GET", "jobs/0b6c1f5e-0000-4000-8000-000000000000/ws", "haruki-protected-inherit-job-ws"},
+		{"GET", "captcha/ws", "haruki-protected-inherit-captcha-ws"},
 		{"GET", "vault/key", "haruki-protected-inherit-vault"},
 		{"POST", "vault/key/reset", "haruki-protected-inherit-vault"},
 		{"GET", "vault/entries", "haruki-protected-inherit-vault"},
@@ -58,7 +59,7 @@ func TestOathkeeperInheritRules(t *testing.T) {
 	}
 	for _, rule := range rules {
 		switch rule.ID {
-		case "haruki-protected-inherit-jobs", "haruki-protected-inherit-job-ws", "haruki-protected-inherit-vault":
+		case "haruki-protected-inherit-jobs", "haruki-protected-inherit-job-ws", "haruki-protected-inherit-vault", "haruki-protected-inherit-captcha-ws":
 			if len(rule.Authenticators) != 1 || rule.Authenticators[0].Handler != "cookie_session" {
 				t.Errorf("%s must use cookie_session, got %+v", rule.ID, rule.Authenticators)
 			}

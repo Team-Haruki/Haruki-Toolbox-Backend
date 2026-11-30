@@ -68,6 +68,30 @@ jobs:
         haruki-toolbox-configs.example.yaml
         .github/workflows/**
 
+  inherit-captcha:
+    name: Inherit captcha service
+    # cmd/inherit-captcha is a module of its own, which the Go job's `go test ./...` at the
+    # root does not enter.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: cmd/inherit-captcha
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: cmd/inherit-captcha/go.mod
+          cache-dependency-path: cmd/inherit-captcha/go.sum
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test -race -count=1 ./...
+
   workflows:
     name: Workflow lint
     uses: seiunx-dev/ci-templates/.github/workflows/actionlint.yml@v1
@@ -75,7 +99,7 @@ jobs:
   ci-ok:
     name: CI OK # aggregate status for branch protection; not currently enforced
     if: always()
-    needs: [go, sonar, docker, workflows]
+    needs: [go, sonar, docker, inherit-captcha, workflows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

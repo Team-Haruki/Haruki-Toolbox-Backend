@@ -66,6 +66,7 @@ GET /api/admin/webhooks/:webhook_id/subscribers
 GET /api/admin/webhooks/settings
 GET /api/haruki-bot-neo/status
 GET /api/health
+GET /api/inherit/captcha/ws
 GET /api/inherit/jobs/:job_id
 GET /api/inherit/jobs/:job_id/ws
 GET /api/inherit/vault/entries
