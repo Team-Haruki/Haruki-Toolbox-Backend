@@ -67,18 +67,18 @@ func TestWAFVerdict(t *testing.T) {
 	}
 }
 
-func TestTokenCache(t *testing.T) {
-	var cache tokenCache
-	if tok, left := cache.get(); tok != "" || left != 0 {
-		t.Fatalf("empty cache = %q, %s", tok, left)
+func TestLastSolve(t *testing.T) {
+	var solved lastSolve
+	if left := solved.left(); left != 0 {
+		t.Fatalf("nothing solved yet, left = %s", left)
 	}
-	cache.set("tok", time.Minute)
-	if tok, left := cache.get(); tok != "tok" || left <= 50*time.Second {
-		t.Fatalf("cache = %q, %s", tok, left)
+	solved.set(time.Minute)
+	if left := solved.left(); left <= 50*time.Second {
+		t.Fatalf("left = %s", left)
 	}
-	cache.set("tok", -time.Second)
-	if tok, _ := cache.get(); tok != "" {
-		t.Fatal("an expired token is still handed out")
+	solved.set(-time.Second)
+	if left := solved.left(); left != 0 {
+		t.Fatalf("an expired solve still counts, left = %s", left)
 	}
 }
 

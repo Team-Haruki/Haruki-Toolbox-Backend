@@ -48,7 +48,6 @@ type config struct {
 	listen        string
 	allowFrom     []netip.Prefix
 	tokenTTL      time.Duration
-	reuseMin      time.Duration
 	idleTimeout   time.Duration
 	solveTimeout  time.Duration
 	shotsDir      string
@@ -121,7 +120,6 @@ func loadConfig() (config, error) {
 		listen:        env("LISTEN", ":8900"),
 		allowFrom:     allow,
 		tokenTTL:      envDuration("TOKEN_TTL", 45*time.Second),
-		reuseMin:      envDuration("REUSE_MIN", 15*time.Second),
 		idleTimeout:   envDuration("IDLE_TIMEOUT", 90*time.Second),
 		solveTimeout:  envDuration("SOLVE_TIMEOUT", 4*time.Minute),
 		shotsDir:      os.Getenv("SHOTS_DIR"),
@@ -158,7 +156,7 @@ func (c config) allowed(remoteAddr string) bool {
 //
 // Service to caller: "frame" (data = base64 JPEG, width/height its size),
 // "token" (data = the solved token, ttl_seconds; for the backend only),
-// "solved", "already_valid", "busy", "error" (status = reason).
+// "solved", "busy", "error" (status = reason).
 // Caller to service: "click" (x, y in frame pixels).
 type message struct {
 	Type       string  `json:"type"`
@@ -171,34 +169,36 @@ type message struct {
 	TTLSeconds int     `json:"ttl_seconds,omitempty"`
 }
 
-// tokenCache remembers the last solved token for as long as it is reused.
-type tokenCache struct {
+// lastSolve remembers until when the last solved token is good. It is only
+// what /status reports: the token itself is the backend's to keep, and the
+// service never hands one out a second time (the backend may have dropped it
+// because the WAF refused it, which the service cannot know).
+type lastSolve struct {
 	mu      sync.Mutex
-	value   string
 	expires time.Time
 }
 
-func (t *tokenCache) set(value string, ttl time.Duration) {
-	t.mu.Lock()
-	t.value, t.expires = value, time.Now().Add(ttl)
-	t.mu.Unlock()
+func (l *lastSolve) set(ttl time.Duration) {
+	l.mu.Lock()
+	l.expires = time.Now().Add(ttl)
+	l.mu.Unlock()
 }
 
-func (t *tokenCache) get() (string, time.Duration) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	left := time.Until(t.expires)
-	if t.value == "" || left <= 0 {
-		return "", 0
+// left is how long the last solved token is still good for, 0 when it is not.
+func (l *lastSolve) left() time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if left := time.Until(l.expires); left > 0 {
+		return left
 	}
-	return t.value, left
+	return 0
 }
 
 type service struct {
 	cfg     config
 	browser context.Context
 	http    *http.Client
-	token   tokenCache
+	solved  lastSolve
 	// solving serialises the one headless page: one solve at a time.
 	solving  sync.Mutex
 	busy     atomic.Bool
@@ -515,12 +515,8 @@ func (s *service) handleWS(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 	conn.SetReadLimit(1024)
 
-	// A token solved moments ago still has life in it: hand it over again.
-	if token, left := s.token.get(); left >= s.cfg.reuseMin {
-		_ = send(conn, message{Type: "token", Data: token, TTLSeconds: int(left.Seconds())})
-		_ = send(conn, message{Type: "already_valid", Status: "ok"})
-		return
-	}
+	// Every session is a new solve. The backend keeps the solved token and
+	// only comes here when it has none it can use.
 	if !s.solving.TryLock() {
 		_ = send(conn, message{Type: "busy", Status: "another solve is in progress"})
 		return
@@ -670,7 +666,7 @@ func (s *service) solve(conn *websocket.Conn) {
 			if !widgetSolved {
 				log.Printf("token accepted without the widget's success signal")
 			}
-			s.token.set(token, s.cfg.tokenTTL)
+			s.solved.set(s.cfg.tokenTTL)
 			log.Printf("solved in %s: token valid for %s", time.Since(started).Round(time.Second), s.cfg.tokenTTL)
 			if send(conn, message{Type: "token", Data: token, TTLSeconds: int(s.cfg.tokenTTL.Seconds())}) != nil {
 				return
@@ -749,7 +745,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", svc.handleWS)
 	mux.HandleFunc("/status", func(w http.ResponseWriter, _ *http.Request) {
-		_, left := svc.token.get()
+		left := svc.solved.left()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"server": cfg.server, "has_token": left > 0, "ttl_seconds": int(left.Seconds()), "solving": svc.busy.Load(),
