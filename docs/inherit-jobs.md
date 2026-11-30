@@ -318,6 +318,7 @@ Unlock errors: `password_required`, `vault_pin_required`, `vault_pin_invalid_for
 | `confirm_timeout` | Not confirmed within 5 minutes | yes |
 | `cancelled` | Cancelled by the owner | yes |
 | `game_degraded`, `server_busy` | Refused before executing | yes |
+| `captcha_required` | 日服开启了人机验证 (405 with `x-amzn-waf-action: captcha`); the code was not used. Serve the captcha page (§10), have the owner complete it, then retry | yes |
 | `game_maintenance`, `game_unavailable`, `game_error` | Before `execute`: nothing used. During fetch: see below | |
 | `game_version_outdated` | The game answered `426`: it has newer data than Toolbox knows, and a refresh found nothing newer yet (Toolbox has not caught up with a game update). Not a problem with the code. Ask the owner to try again later | before `execute` (including a `426` on the executing call itself): yes; after: no. The new code, if one was issued, is in the snapshot, and in the vault unless a `vault_store_failed` warning says otherwise |
 | `execute_uncertain` | The executing call failed in transit: the code may have been used. Tell the owner not to retry it elsewhere and to check the vault | unknown |
@@ -347,3 +348,33 @@ Unlock errors: `password_required`, `vault_pin_required`, `vault_pin_invalid_for
 ## 9. The old endpoint
 
 `POST /api/inherit/{server}/{upload_type}/submit` answers `410` for every server and type, with `updatedData.code: "client_update_required"` and a message telling the user to reload the page or update the client.
+
+## 10. The AWS WAF CAPTCHA
+
+The game puts its API behind an AWS WAF CAPTCHA. The token the game reads from `x-aws-waf-token` is a shared, per-server resource, and AWS WAF binds it to the IP that solved the challenge. The inherit's game calls go out from the backend's inherit egress, so the challenge must be solved from that same egress: the backend serves the official challenge and relays the AWS WAF SDK's own requests through the egress, and the owner only does the human step.
+
+A valid token is cached briefly and reused for every inherit call, so a job usually never meets the challenge. When no valid token is cached the game answers 405 and the job fails with `captcha_required`; the code was not used and the job held no slot. The owner completes the captcha once, the refreshed token is shared, and the next try - theirs and everyone else's - succeeds. A vault re-issue that answers `captcha_required` works the same way.
+
+All three endpoints need the Kratos session (401 without one). `{server}` is `jp` or `en` (400 `invalid_server` otherwise).
+
+### 10.1 The captcha page
+
+`GET /api/inherit/captcha/{server}` returns an HTML page (`text/html`). Open it in an iframe or a popup; it renders the official AWS WAF CAPTCHA and, when the owner completes it, submits the token to the backend itself and tells the parent window with `postMessage`:
+
+```json
+{"source": "haruki-captcha", "status": "success"}
+```
+
+`status` is `success`, `store_failed` (solved but the token could not be cached; ask the owner to try again) or `error` (with an `error` string: the challenge could not load or was abandoned). Listen on `window` for `message` events and check `event.data.source === "haruki-captcha"`. The message carries no secret - the token goes to the backend from the page, never through the message.
+
+503 `vault_unavailable` or `game_degraded` is returned when the challenge page cannot be fetched.
+
+### 10.2 Endpoints the page uses
+
+The page drives two endpoints the frontend does not call itself: `GET|POST /api/inherit/captcha/{server}/awswaf/*` relays the AWS WAF SDK's requests through the egress (its upstream host is locked to AWS WAF domains), and `POST /api/inherit/captcha/{server}/token` caches the solved token. The served page handles both.
+
+### 10.3 Frontend flow
+
+1. On a `captcha_required` error from a job or a vault re-issue, show a short notice and open `GET /api/inherit/captcha/{server}`.
+2. Wait for the `haruki-captcha` `success` message, then close the frame.
+3. Let the owner retry: create the job again (or re-issue again). A fresh token is now cached, so it should no longer meet the challenge.
