@@ -124,6 +124,9 @@ func (s *inheritService) handleCreateJob(c fiber.Ctx) error {
 	if err := c.Bind().Body(&req); err != nil {
 		return respondProblem(c, errInvalidRequest)
 	}
+	if req.Server == string(harukiUtils.SupportedInheritUploadServerJP) {
+		return respondProblem(c, errJPInheritPaused)
+	}
 	if p := validateCreateJob(&req); p != nil {
 		return respondProblem(c, p)
 	}
@@ -364,6 +367,9 @@ func (s *inheritService) confirm(ctx context.Context, meta requestMeta, jobID st
 	job, rt, p := s.loadJob(ctx, meta.UserID, jobID)
 	if p != nil {
 		return nil, p
+	}
+	if job.Server == string(harukiUtils.SupportedInheritUploadServerJP) {
+		return nil, errJPInheritPaused
 	}
 	if rt == nil && job.Status == jobStatusAwaitingConfirm {
 		return nil, errJobOtherReplica

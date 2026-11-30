@@ -86,19 +86,19 @@ func TestCreateJobRefusals(t *testing.T) {
 
 	// An open breaker and a full server both refuse with Retry-After.
 	for range 5 {
-		_, _, token := env.svc.breaker.Allow("jp")
-		env.svc.breaker.RecordResult("jp", token, true)
+		_, _, token := env.svc.breaker.Allow("en")
+		env.svc.breaker.RecordResult("en", token, true)
 	}
 	if res, h := create(testOwner, validJobRequest()); res.Status != http.StatusServiceUnavailable || res.code() != "game_degraded" || h.Get("Retry-After") == "" {
 		t.Fatalf("breaker open = %d %s (Retry-After %q)", res.Status, res.Raw, h.Get("Retry-After"))
 	}
 	env.svc.breaker = newInheritCircuitBreaker(5, time.Minute, time.Second)
 	env.svc.limiter = newInheritConcurrencyLimiter(1)
-	env.svc.limiter.acquire("jp")
+	env.svc.limiter.acquire("en")
 	if res, h := create(testOwner, validJobRequest()); res.Status != http.StatusTooManyRequests || res.code() != "server_busy" || h.Get("Retry-After") != "1" {
 		t.Fatalf("server full = %d %s (Retry-After %q)", res.Status, res.Raw, h.Get("Retry-After"))
 	}
-	env.svc.limiter.release("jp")
+	env.svc.limiter.release("en")
 
 	// A draining process takes no job, and the refused job leaves no lock.
 	runner.refuse.Store(true)
@@ -317,8 +317,8 @@ func TestJobTransferPhaseGates(t *testing.T) {
 		id := env.createJob(validJobRequest())
 		env.waitStatus(id, "awaiting_confirm")
 		for range 5 {
-			_, _, token := env.svc.breaker.Allow("jp")
-			env.svc.breaker.RecordResult("jp", token, true)
+			_, _, token := env.svc.breaker.Allow("en")
+			env.svc.breaker.RecordResult("en", token, true)
 		}
 		env.call(testOwner, "POST", "/api/inherit/jobs/"+id+"/confirm", ownerPW())
 		job := env.waitStatus(id, "failed")
@@ -331,7 +331,7 @@ func TestJobTransferPhaseGates(t *testing.T) {
 		id := env.createJob(validJobRequest())
 		env.waitStatus(id, "awaiting_confirm")
 		for range 4 {
-			if !env.svc.limiter.acquire("jp") {
+			if !env.svc.limiter.acquire("en") {
 				t.Fatal("acquire")
 			}
 		}
@@ -341,7 +341,7 @@ func TestJobTransferPhaseGates(t *testing.T) {
 			t.Fatalf("job = %v", job)
 		}
 		for range 4 {
-			env.svc.limiter.release("jp")
+			env.svc.limiter.release("en")
 		}
 	})
 }
