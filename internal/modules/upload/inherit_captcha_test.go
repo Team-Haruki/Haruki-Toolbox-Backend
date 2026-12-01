@@ -210,18 +210,7 @@ type fakeCaptchaService struct {
 }
 
 func (f *fakeCaptchaService) start(t *testing.T) string {
-	t.Helper()
-	upgrader := websocket.Upgrader{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/ws" {
-			http.NotFound(w, r)
-			return
-		}
-		conn, err := upgrader.Upgrade(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer conn.Close()
+	return startCaptchaSocket(t, nil, func(conn *websocket.Conn) {
 		f.mu.Lock()
 		f.dials++
 		f.mu.Unlock()
@@ -236,9 +225,162 @@ func (f *fakeCaptchaService) start(t *testing.T) string {
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"token","data":"service-token","ttl_seconds":40}`))
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"solved","status":"ok"}`))
 		_, _, _ = conn.ReadMessage()
+	})
+}
+
+func startCaptchaSocket(t *testing.T, subprotocols []string, handle func(*websocket.Conn)) string {
+	t.Helper()
+	upgrader := websocket.Upgrader{Subprotocols: subprotocols}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/ws" {
+			http.NotFound(w, r)
+			return
+		}
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		handle(conn)
 	}))
 	t.Cleanup(srv.Close)
 	return "ws" + strings.TrimPrefix(srv.URL, "http")
+}
+
+func TestCaptchaWebSocketAcknowledgesRetriesWithoutExtendingExpiry(t *testing.T) {
+	env := newInheritTestEnv(t)
+	env.withCaptchaService(startCaptchaSocket(t, []string{captchaAckProtocol}, func(conn *websocket.Conn) {
+		if conn.Subprotocol() != captchaAckProtocol {
+			t.Error("did not negotiate captcha acknowledgements")
+			return
+		}
+		_, click, err := conn.ReadMessage()
+		if err != nil || string(click) != `{"type":"click","x":120,"y":340}` {
+			t.Errorf("expected only the click to be forwarded, got %s (%v)", click, err)
+			return
+		}
+		for _, remaining := range []time.Duration{40 * time.Second, 35 * time.Second} {
+			if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"token","data":"service-token","ttl_seconds":40}`)); err != nil {
+				t.Error(err)
+				return
+			}
+			_, ack, err := conn.ReadMessage()
+			if err != nil || string(ack) != `{"type":"token_ack"}` {
+				t.Errorf("acknowledgement = %s (%v)", ack, err)
+				return
+			}
+			if tok, ttl := env.svc.wafTokenTTL(context.Background(), "jp"); tok != "service-token" || ttl != remaining {
+				t.Errorf("result was not stored before the acknowledgement, or its TTL changed: remaining %s, want %s", ttl, remaining)
+			}
+			env.redis.FastForward(5 * time.Second)
+		}
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"solved","status":"ok"}`))
+	}))
+	base := wsTestServer(t, env)
+	id := env.createJob(jpJobRequest())
+	env.waitStatus(id, "awaiting_captcha")
+	conn, _, err := dialCaptchaWS(t, base, testOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, msg := range []string{`{"type":"token_ack"}`, `{"type":"click","x":120,"y":340}`} {
+		if err := conn.WriteMessage(websocket.TextMessage, []byte(msg)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := readCaptchaWS(t, conn); got != `{"type":"solved","status":"ok"}` {
+		t.Fatalf("browser received %s", got)
+	}
+	env.waitStatus(id, "awaiting_confirm")
+}
+
+func TestCaptchaWebSocketReportsMissingResultAndKeepsJob(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		msg  string
+		want string
+	}{
+		{name: "connection closed"},
+		{name: "solved without token", msg: `{"type":"solved","status":"ok"}`},
+		{name: "oversized result", msg: `{"type":"token","data":"` + strings.Repeat("x", captchaControlMaxLen) + `"}`},
+		{name: "malformed message", msg: `{"type":`},
+		{name: "another user is verifying", msg: `{"type":"busy","status":"another solve is in progress"}`, want: `{"type":"busy","status":"another solve is in progress"}`},
+		{name: "challenge could not load", msg: `{"type":"error","status":"challenge_load_failed"}`, want: `{"type":"error","status":"challenge_load_failed"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newInheritTestEnv(t)
+			env.withCaptchaService(startCaptchaSocket(t, nil, func(conn *websocket.Conn) {
+				if tc.msg != "" {
+					_ = conn.WriteMessage(websocket.TextMessage, []byte(tc.msg))
+				}
+			}))
+			base := wsTestServer(t, env)
+			id := env.createJob(jpJobRequest())
+			env.waitStatus(id, "awaiting_captcha")
+			conn, _, err := dialCaptchaWS(t, base, testOwner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := tc.want
+			if want == "" {
+				want = `{"type":"error","status":"verification_lost"}`
+			}
+			if got := readCaptchaWS(t, conn); got != want {
+				t.Fatalf("did not present the expected outcome to the browser, got %d bytes", len(got))
+			}
+			if env.svc.wafToken(context.Background(), "jp") != "" {
+				t.Fatal("stored a result from a failed verification")
+			}
+			env.waitStatus(id, "awaiting_captcha")
+		})
+	}
+}
+
+func TestCaptchaWebSocketDoesNotAcknowledgeAnUnstoredResult(t *testing.T) {
+	env := newInheritTestEnv(t)
+	serviceDone := make(chan struct{})
+	env.withCaptchaService(startCaptchaSocket(t, []string{captchaAckProtocol}, func(conn *websocket.Conn) {
+		defer close(serviceDone)
+		env.redis.SetError("ERR test result store unavailable")
+		defer env.redis.SetError("")
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"token","data":"service-token","ttl_seconds":40}`))
+		if _, _, err := conn.ReadMessage(); err == nil {
+			t.Error("received an acknowledgement after a cache failure")
+		}
+	}))
+	base := wsTestServer(t, env)
+	id := env.createJob(jpJobRequest())
+	env.waitStatus(id, "awaiting_captcha")
+	conn, _, err := dialCaptchaWS(t, base, testOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readCaptchaWS(t, conn); got != `{"type":"error","status":"verification_lost"}` {
+		t.Fatalf("store failure message = %s", got)
+	}
+	<-serviceDone
+	env.waitStatus(id, "awaiting_captcha")
+}
+
+func TestCaptchaWebSocketKeepsAStoredResultWhenTheServiceCannotConfirm(t *testing.T) {
+	env := newInheritTestEnv(t)
+	env.withCaptchaService(startCaptchaSocket(t, nil, func(conn *websocket.Conn) {
+		_ = conn.WriteMessage(websocket.BinaryMessage, []byte("ignored non-JSON frame"))
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"token","data":"service-token","ttl_seconds":40}`))
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"error","status":"verification_lost"}`))
+	}))
+	base := wsTestServer(t, env)
+	id := env.createJob(jpJobRequest())
+	env.waitStatus(id, "awaiting_captcha")
+	conn, _, err := dialCaptchaWS(t, base, testOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readCaptchaWS(t, conn); got != `{"type":"solved","status":"ok"}` {
+		t.Fatalf("stored result message = %s", got)
+	}
+	env.waitStatus(id, "awaiting_confirm")
 }
 
 func dialCaptchaWS(t *testing.T, base, user string) (*websocket.Conn, *http.Response, error) {

@@ -387,10 +387,12 @@ Server to client, JSON text messages:
 | `solved` | | solved; the token is cached and the job goes on within a second |
 | `already_valid` | | a token is cached already (someone else solved it); the job goes on |
 | `busy` | | another user is solving; connect again in a few seconds |
-| `error` | `status` | the session ended: `idle_timeout` / `timeout` (nobody acted), or it could not run (`captcha_service_unreachable`, `challenge_load_failed`, `signature_failed`, `screencast_failed`, `probe_failed`, `token_store_failed`) |
+| `error` | `status` | the session ended due to inactivity (`idle_timeout`, `timeout`), a lost result (`verification_lost`), or a service error (`captcha_service_unreachable`, `challenge_load_failed`, `signature_failed`, `screencast_failed`, `probe_failed`) |
 
 Client to server: `{"type":"click","x":N,"y":N}`, in frame pixels. The socket closes after `solved`, `already_valid`, `busy` and `error`.
 
 The frontend opens the socket whenever its job is in `awaiting_captcha` and closes its dialog when the job leaves that status. The solved token is never sent to the browser: the service reports it to the backend in a `token` message that the proxy keeps.
+
+The browser shows a passed verification after the backend confirms it cached the result. If delivery fails while the job is still waiting, the user can reopen the CAPTCHA on the same job.
 
 See `cmd/inherit-captcha/README.md` for the service itself.

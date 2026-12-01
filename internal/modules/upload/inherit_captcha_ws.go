@@ -2,6 +2,8 @@ package upload
 
 import (
 	"context"
+	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,11 +23,11 @@ const (
 	captchaClientReadLimit = 512
 	// captchaUpstreamReadLimit bounds a service message (a JPEG frame).
 	captchaUpstreamReadLimit = 1 << 20
-	// captchaControlMaxLen is the longest service message looked into for a
-	// token; screencast frames are relayed without being parsed.
+	// captchaControlMaxLen bounds token decoding separately from screencast frames.
 	captchaControlMaxLen = 8192
 	// captchaClickInterval is the least time between two relayed clicks.
 	captchaClickInterval = 50 * time.Millisecond
+	captchaAckProtocol   = "captcha-ack-v1"
 )
 
 // captchaDialer reaches the captcha service directly (never through a proxy
@@ -34,6 +36,7 @@ var captchaDialer = websocket.Dialer{
 	HandshakeTimeout: 10 * time.Second,
 	ReadBufferSize:   64 << 10,
 	WriteBufferSize:  1024,
+	Subprotocols:     []string{captchaAckProtocol},
 }
 
 // captchaSocketSet allows one captcha socket per user.
@@ -68,6 +71,11 @@ type captchaServiceMessage struct {
 	Type       string `json:"type"`
 	Data       string `json:"data"`
 	TTLSeconds int    `json:"ttl_seconds"`
+}
+
+type captchaStatusMessage struct {
+	Type   string `json:"type"`
+	Status string `json:"status,omitempty"`
 }
 
 // captchaTokenFrom reads a solved token out of a service message. The service
@@ -142,7 +150,8 @@ func (s *inheritService) handleCaptchaWS(c fiber.Ctx) error {
 }
 
 func captchaStatus(kind, status string) []byte {
-	return []byte(`{"type":"` + kind + `","status":"` + status + `"}`)
+	body, _ := json.Marshal(captchaStatusMessage{Type: kind, Status: status})
+	return body
 }
 
 func (s *inheritService) serveCaptchaWS(conn *websocket.Conn, server harukiUtils.SupportedInheritUploadServer, upstream string) {
@@ -160,45 +169,28 @@ func (s *inheritService) serveCaptchaWS(conn *websocket.Conn, server harukiUtils
 		_ = client.writeRaw(captchaStatus("error", "captcha_service_unreachable"))
 		return
 	}
-	defer up.Close()
 	up.SetReadLimit(captchaUpstreamReadLimit)
 	service := &wsConn{conn: up}
 
-	done := make(chan struct{}, 2)
-	// Service to browser: frames and status; the token stays here.
-	go func() {
-		defer func() { done <- struct{}{} }()
-		for {
-			kind, msg, err := up.ReadMessage()
-			if err != nil {
-				return
-			}
-			if kind != websocket.TextMessage {
-				continue
-			}
-			if token, ttl, ok := captchaTokenFrom(msg); ok {
-				if token == "" || len(token) > inheritWAFTokenMaxLen {
-					continue
-				}
-				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-				err := s.storeWAFToken(ctx, server, token, ttl)
-				cancel()
-				if err != nil {
-					s.logger.Warnf("inherit captcha token not cached server=%s", server)
-					_ = client.writeRaw(captchaStatus("error", "token_store_failed"))
-					return
-				}
-				s.logger.Infof("inherit captcha solved server=%s", server)
-				continue
-			}
-			if client.writeRaw(msg) != nil {
-				return
-			}
-		}
+	ctx, cancel := context.WithCancel(context.Background())
+	resultDone := make(chan struct{})
+	browserDone := make(chan struct{})
+	defer func() {
+		cancel()
+		_ = up.Close()
+		// The hijacked connection may ignore Close. End its reader before
+		// fasthttp returns the connection buffers to the pool.
+		_ = conn.SetReadDeadline(time.Now())
+		_ = conn.Close()
+		<-browserDone
+		<-resultDone
 	}()
-	// Browser to service: clicks.
 	go func() {
-		defer func() { done <- struct{}{} }()
+		defer close(resultDone)
+		s.relayCaptchaResult(ctx, client, service, server)
+	}()
+	go func() {
+		defer close(browserDone)
 		var last time.Time
 		for {
 			kind, msg, err := conn.ReadMessage()
@@ -206,6 +198,12 @@ func (s *inheritService) serveCaptchaWS(conn *websocket.Conn, server harukiUtils
 				return
 			}
 			if kind != websocket.TextMessage || time.Since(last) < captchaClickInterval {
+				continue
+			}
+			// The browser may send clicks. Token acknowledgements are sent
+			// only by the backend after storing a result.
+			var message captchaStatusMessage
+			if err := json.Unmarshal(msg, &message); err != nil || message.Type != "click" {
 				continue
 			}
 			last = time.Now()
@@ -221,7 +219,9 @@ func (s *inheritService) serveCaptchaWS(conn *websocket.Conn, server harukiUtils
 	defer limit.Stop()
 	for {
 		select {
-		case <-done:
+		case <-resultDone:
+			return
+		case <-browserDone:
 			return
 		case <-limit.C:
 			_ = client.writeRaw(captchaStatus("error", "timeout"))
@@ -230,6 +230,88 @@ func (s *inheritService) serveCaptchaWS(conn *websocket.Conn, server harukiUtils
 			if client.control(websocket.PingMessage, nil) != nil {
 				return
 			}
+		}
+	}
+}
+
+// relayCaptchaResult forwards challenge frames and decides the outcome shown
+// to the browser from the result the backend actually stored.
+func (s *inheritService) relayCaptchaResult(ctx context.Context, client, service *wsConn, server harukiUtils.SupportedInheritUploadServer) {
+	stored := false
+	finish := func(reason string) {
+		if ctx.Err() != nil {
+			return
+		}
+		if stored {
+			_ = client.writeRaw(captchaStatus("solved", "ok"))
+			return
+		}
+		s.logger.Warnf("inherit captcha result lost server=%s reason=%s", server, reason)
+		_ = client.writeRaw(captchaStatus("error", "verification_lost"))
+	}
+	for {
+		kind, msg, err := service.conn.ReadMessage()
+		if err != nil {
+			reason := "service_read_failed"
+			var closed *websocket.CloseError
+			if errors.As(err, &closed) {
+				reason = "service_close_" + strconv.Itoa(closed.Code)
+			}
+			finish(reason)
+			return
+		}
+		if kind != websocket.TextMessage {
+			continue
+		}
+		var header captchaStatusMessage
+		if err := json.Unmarshal(msg, &header); err != nil {
+			finish("invalid_message")
+			return
+		}
+		switch header.Type {
+		case "frame":
+			if client.writeRaw(msg) != nil {
+				return
+			}
+		case "token":
+			if !stored {
+				token, ttl, ok := captchaTokenFrom(msg)
+				if !ok || token == "" || len(token) > inheritWAFTokenMaxLen {
+					finish("invalid_result")
+					return
+				}
+				// A verified result that arrived just before the browser
+				// disconnected can still resume the waiting job.
+				storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+				err := s.storeWAFToken(storeCtx, server, token, ttl)
+				cancel()
+				if err != nil {
+					s.logger.Warnf("inherit captcha token not cached server=%s", server)
+					_ = client.writeRaw(captchaStatus("error", "verification_lost"))
+					return
+				}
+				stored = true
+				s.logger.Infof("inherit captcha solved server=%s", server)
+			}
+			// There is one result per socket. Confirm repeated deliveries
+			// without writing the token again or extending its expiry.
+			if service.conn.Subprotocol() == captchaAckProtocol {
+				if err := service.writeRaw(captchaStatus("token_ack", "")); err != nil {
+					s.logger.Warnf("inherit captcha acknowledgement write failed server=%s", server)
+					finish("acknowledgement_write_failed")
+					return
+				}
+			}
+		case "solved":
+			finish("missing_result")
+			return
+		case "busy", "error":
+			if stored {
+				finish("service_ended_after_result")
+			} else {
+				_ = client.writeRaw(captchaStatus(header.Type, header.Status))
+			}
+			return
 		}
 	}
 }
