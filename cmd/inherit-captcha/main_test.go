@@ -1,10 +1,51 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 	"testing"
 	"time"
 )
+
+func TestDeliverCaptchaResultRetriesUntilAcknowledged(t *testing.T) {
+	ack := make(chan struct{}, 1)
+	var sent []message
+	err := deliverCaptchaResult(func(m message) error {
+		sent = append(sent, m)
+		if len(sent) == 2 {
+			ack <- struct{}{}
+		}
+		return nil
+	}, "test-result", time.Now().Add(45*time.Second), ack, make(chan struct{}), time.Millisecond)
+	if err != nil || len(sent) != 2 {
+		t.Fatalf("delivery returned %v after %d sends", err, len(sent))
+	}
+	if sent[1].Type != "token" || sent[1].Data != sent[0].Data || sent[1].TTLSeconds > sent[0].TTLSeconds {
+		t.Fatal("retry sent a different result or extended its expiry")
+	}
+}
+
+func TestDeliverCaptchaResultStopsOnTimeoutAndWriteFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		err   error
+		sends int
+	}{
+		{name: "no acknowledgement", sends: captchaResultSendLimit},
+		{name: "connection unusable", err: errors.New("write failed"), sends: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sends := 0
+			err := deliverCaptchaResult(func(message) error {
+				sends++
+				return tc.err
+			}, "test-result", time.Now().Add(45*time.Second), make(chan struct{}), make(chan struct{}), time.Millisecond)
+			if err == nil || sends != tc.sends {
+				t.Fatalf("delivery returned %v after %d sends, wanted %d sends", err, sends, tc.sends)
+			}
+		})
+	}
+}
 
 func TestCookiePairs(t *testing.T) {
 	// The signature endpoint packs the three cookies into one header line.

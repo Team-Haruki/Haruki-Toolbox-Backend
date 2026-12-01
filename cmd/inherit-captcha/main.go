@@ -157,7 +157,8 @@ func (c config) allowed(remoteAddr string) bool {
 // Service to caller: "frame" (data = base64 JPEG, width/height its size),
 // "token" (data = the solved token, ttl_seconds; for the backend only),
 // "solved", "busy", "error" (status = reason).
-// Caller to service: "click" (x, y in frame pixels).
+// Caller to service: "click" (x, y in frame pixels), and "token_ack" after
+// caching the result when the captcha acknowledgement subprotocol is in use.
 type message struct {
 	Type       string  `json:"type"`
 	Data       string  `json:"data,omitempty"`
@@ -491,9 +492,16 @@ func (t *solveTracker) answered(token string) {
 	t.seen, t.waited = token, 0
 }
 
+const (
+	captchaAckProtocol     = "captcha-ack-v1"
+	captchaResultAckWait   = 2 * time.Second
+	captchaResultSendLimit = 3
+)
+
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 64 << 10,
+	Subprotocols:    []string{captchaAckProtocol},
 	// Callers are other services, not browsers; ALLOW_FROM is the gate.
 	CheckOrigin: func(*http.Request) bool { return true },
 }
@@ -501,6 +509,44 @@ var upgrader = websocket.Upgrader{
 func send(conn *websocket.Conn, m message) error {
 	_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	return conn.WriteJSON(m)
+}
+
+// A connection carries one result. Retries use its original expiry and stop
+// when this connection closes, so a failed handoff cannot replay across solves.
+func deliverCaptchaResult(write func(message) error, token string, expires time.Time, ack, gone <-chan struct{}, wait time.Duration) error {
+	for attempt := 0; attempt < captchaResultSendLimit; attempt++ {
+		select {
+		case <-gone:
+			return errors.New("connection closed before verification result was confirmed")
+		default:
+		}
+		seconds := int(time.Until(expires) / time.Second)
+		if seconds <= 0 {
+			return errors.New("verification result expired before delivery")
+		}
+		if err := write(message{Type: "token", Data: token, TTLSeconds: seconds}); err != nil {
+			return errors.New("verification result write failed")
+		}
+		if ack == nil {
+			return nil
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ack:
+			timer.Stop()
+			return nil
+		case <-gone:
+			timer.Stop()
+			select {
+			case <-ack:
+				return nil
+			default:
+				return errors.New("connection closed before verification result was confirmed")
+			}
+		case <-timer.C:
+		}
+	}
+	return errors.New("verification result acknowledgement timed out")
 }
 
 func (s *service) handleWS(w http.ResponseWriter, r *http.Request) {
@@ -591,9 +637,13 @@ func (s *service) solve(conn *websocket.Conn) {
 		_ = chromedp.Run(stopCtx, page.StopScreencast())
 	}()
 
-	// Clicks in. The reader never writes.
+	// Clicks and delivery acknowledgements in. The reader never writes.
 	clicked := make(chan struct{}, 1)
 	gone := make(chan struct{})
+	var resultAck chan struct{}
+	if conn.Subprotocol() == captchaAckProtocol {
+		resultAck = make(chan struct{}, 1)
+	}
 	go func() {
 		defer close(gone)
 		var last time.Time
@@ -601,6 +651,13 @@ func (s *service) solve(conn *websocket.Conn) {
 			var m message
 			if err := conn.ReadJSON(&m); err != nil {
 				return
+			}
+			if m.Type == "token_ack" && resultAck != nil {
+				select {
+				case resultAck <- struct{}{}:
+				default:
+				}
+				continue
 			}
 			if m.Type != "click" || time.Since(last) < 50*time.Millisecond {
 				continue
@@ -666,12 +723,19 @@ func (s *service) solve(conn *websocket.Conn) {
 			if !widgetSolved {
 				log.Printf("token accepted without the widget's success signal")
 			}
-			s.solved.set(s.cfg.tokenTTL)
+			expires := time.Now().Add(s.cfg.tokenTTL)
 			log.Printf("solved in %s: token valid for %s", time.Since(started).Round(time.Second), s.cfg.tokenTTL)
-			if send(conn, message{Type: "token", Data: token, TTLSeconds: int(s.cfg.tokenTTL.Seconds())}) != nil {
+			if err := deliverCaptchaResult(func(m message) error { return send(conn, m) }, token, expires, resultAck, gone, captchaResultAckWait); err != nil {
+				fail("verification_lost", err)
 				return
 			}
-			_ = send(conn, message{Type: "solved", Status: "ok"})
+			s.solved.set(time.Until(expires))
+			if resultAck != nil {
+				log.Print("captcha result acknowledged by toolbox")
+			}
+			if err := send(conn, message{Type: "solved", Status: "ok"}); err != nil {
+				log.Print("captcha completion status write failed")
+			}
 			return
 		}
 	}

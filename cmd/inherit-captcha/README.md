@@ -27,9 +27,18 @@ Service to caller:
 | `token` | `data`, `ttl_seconds` | the solved token, for the backend only |
 | `solved` | | the challenge is solved (follows `token`) |
 | `busy` | | another solve is in progress; try again shortly |
-| `error` | `status` | `signature_failed`, `challenge_load_failed`, `screencast_failed`, `idle_timeout`, `timeout`, `probe_failed` |
+| `error` | `status` | `signature_failed`, `challenge_load_failed`, `screencast_failed`, `idle_timeout`, `timeout`, `probe_failed`, `verification_lost` |
 
 Caller to service: `{"type":"click","x":N,"y":N}`, in frame pixels.
+
+With the `captcha-ack-v1` subprotocol, the backend sends
+`{"type":"token_ack"}` after caching the result. The service waits two
+seconds for an acknowledgement after each of at most three sends on the
+same socket. It sends the remaining TTL on each attempt. The backend
+acknowledges duplicates without refreshing the cache entry. The service
+sends `solved` after the acknowledgement or reports `verification_lost`
+if it cannot finish delivery. Connections without the subprotocol use a
+single send.
 
 One solve runs at a time. A session ends when the challenge is solved, the
 caller leaves, nobody clicked for `IDLE_TIMEOUT`, or `SOLVE_TIMEOUT` passed.
