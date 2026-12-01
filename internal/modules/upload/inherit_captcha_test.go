@@ -299,10 +299,14 @@ func TestCaptchaWebSocketReportsMissingResultAndKeepsJob(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		msg  string
+		want string
 	}{
 		{name: "connection closed"},
 		{name: "solved without token", msg: `{"type":"solved","status":"ok"}`},
 		{name: "oversized result", msg: `{"type":"token","data":"` + strings.Repeat("x", captchaControlMaxLen) + `"}`},
+		{name: "malformed message", msg: `{"type":`},
+		{name: "another user is verifying", msg: `{"type":"busy","status":"another solve is in progress"}`, want: `{"type":"busy","status":"another solve is in progress"}`},
+		{name: "challenge could not load", msg: `{"type":"error","status":"challenge_load_failed"}`, want: `{"type":"error","status":"challenge_load_failed"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := newInheritTestEnv(t)
@@ -318,8 +322,12 @@ func TestCaptchaWebSocketReportsMissingResultAndKeepsJob(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := readCaptchaWS(t, conn); got != `{"type":"error","status":"verification_lost"}` {
-				t.Fatalf("did not present the missing result to the browser, got %d bytes", len(got))
+			want := tc.want
+			if want == "" {
+				want = `{"type":"error","status":"verification_lost"}`
+			}
+			if got := readCaptchaWS(t, conn); got != want {
+				t.Fatalf("did not present the expected outcome to the browser, got %d bytes", len(got))
 			}
 			if env.svc.wafToken(context.Background(), "jp") != "" {
 				t.Fatal("stored a result from a failed verification")
@@ -327,6 +335,52 @@ func TestCaptchaWebSocketReportsMissingResultAndKeepsJob(t *testing.T) {
 			env.waitStatus(id, "awaiting_captcha")
 		})
 	}
+}
+
+func TestCaptchaWebSocketDoesNotAcknowledgeAnUnstoredResult(t *testing.T) {
+	env := newInheritTestEnv(t)
+	serviceDone := make(chan struct{})
+	env.withCaptchaService(startCaptchaSocket(t, []string{captchaAckProtocol}, func(conn *websocket.Conn) {
+		defer close(serviceDone)
+		env.redis.SetError("ERR test result store unavailable")
+		defer env.redis.SetError("")
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"token","data":"service-token","ttl_seconds":40}`))
+		if _, _, err := conn.ReadMessage(); err == nil {
+			t.Error("received an acknowledgement after a cache failure")
+		}
+	}))
+	base := wsTestServer(t, env)
+	id := env.createJob(jpJobRequest())
+	env.waitStatus(id, "awaiting_captcha")
+	conn, _, err := dialCaptchaWS(t, base, testOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readCaptchaWS(t, conn); got != `{"type":"error","status":"verification_lost"}` {
+		t.Fatalf("store failure message = %s", got)
+	}
+	<-serviceDone
+	env.waitStatus(id, "awaiting_captcha")
+}
+
+func TestCaptchaWebSocketKeepsAStoredResultWhenTheServiceCannotConfirm(t *testing.T) {
+	env := newInheritTestEnv(t)
+	env.withCaptchaService(startCaptchaSocket(t, nil, func(conn *websocket.Conn) {
+		_ = conn.WriteMessage(websocket.BinaryMessage, []byte("ignored non-JSON frame"))
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"token","data":"service-token","ttl_seconds":40}`))
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"error","status":"verification_lost"}`))
+	}))
+	base := wsTestServer(t, env)
+	id := env.createJob(jpJobRequest())
+	env.waitStatus(id, "awaiting_captcha")
+	conn, _, err := dialCaptchaWS(t, base, testOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readCaptchaWS(t, conn); got != `{"type":"solved","status":"ok"}` {
+		t.Fatalf("stored result message = %s", got)
+	}
+	env.waitStatus(id, "awaiting_confirm")
 }
 
 func dialCaptchaWS(t *testing.T, base, user string) (*websocket.Conn, *http.Response, error) {
