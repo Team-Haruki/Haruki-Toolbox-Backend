@@ -10,8 +10,8 @@ import (
 )
 
 // The game put its inherit endpoints behind an AWS WAF CAPTCHA. A valid token
-// is a shared, per-server resource: once a human has solved the challenge
-// through the inherit-captcha service on this backend's inherit egress, the
+// is a shared, per-server resource: once the automatic solver or a human using
+// the inherit-captcha service has solved on this backend's inherit egress, the
 // issued x-aws-waf-token is reused for every inherit call to that server until
 // it expires. It is kept in Redis so all replicas share it, and injected into
 // a session right before each gated call.

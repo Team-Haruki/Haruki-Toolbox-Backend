@@ -144,10 +144,9 @@ func (s *inheritService) runPreviewPhase(rt *jobRuntime, server harukiUtils.Supp
 	s.setStep(rt, stepBootstrap, stepOK, "")
 
 	// The checking call is gated by the WAF CAPTCHA: it needs a fresh token.
-	// When none is cached the job waits for the owner to solve the challenge,
-	// and gives its slot and admission back meanwhile; the bootstrap that
-	// just succeeded is what the breaker hears about.
-	s.setStep(rt, stepPreview, stepRunning, "")
+	// When none is cached the job obtains a token automatically or through
+	// the owner, and gives its slot and admission back meanwhile; the
+	// bootstrap that just succeeded is what the breaker hears about.
 	if s.captchaWaitNeeded(server) && !s.injectFreshToken(rt, server, game) {
 		cancel()
 		s.limiter.release(server)
@@ -161,6 +160,8 @@ func (s *inheritService) runPreviewPhase(rt *jobRuntime, server harukiUtils.Supp
 		ctx, cancel = s.phaseContext(rt, shutdown)
 	}
 
+	s.skipCaptchaStepIfPending(rt, stepPreview)
+	s.setStep(rt, stepPreview, stepRunning, "")
 	preview, err := game.Preview(ctx, code)
 	if err != nil {
 		if s.isCancelled(rt) || shutdownRequested(shutdown) {

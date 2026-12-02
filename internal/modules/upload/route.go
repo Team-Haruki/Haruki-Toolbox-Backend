@@ -39,6 +39,8 @@ type Dependencies struct {
 	// service the captcha socket is proxied to; empty leaves JP jobs without
 	// a way to solve the CAPTCHA.
 	InheritCaptchaServiceURL string
+	InheritWAFSolverURL      string
+	InheritWAFSolverKey      string
 	// HydraConfig gates the delegated OAuth2 upload route. When nil that route
 	// is not registered at all, so a deployment without Hydra simply does not
 	// expose it.

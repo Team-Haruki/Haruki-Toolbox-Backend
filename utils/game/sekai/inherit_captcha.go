@@ -1,6 +1,7 @@
 package sekai
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -15,14 +16,14 @@ import (
 // AWS WAF issues the token to the client that solved the challenge and the
 // client reuses it on later calls until it expires.
 //
-// A headless inherit cannot solve the challenge itself, so the session only:
+// An inherit session cannot solve the challenge itself, so it only:
 //   - sends the token it was given (SetWAFToken) on every game API call, as
 //     "none" when it has none, exactly as the client does;
 //   - recognises the 405 captcha answer (ErrCaptchaRequired), so the job layer
 //     can tell it from the game's own 405.
 //
-// The challenge is solved by a human through the inherit-captcha service
-// (cmd/inherit-captcha); the job layer hands the resulting token to the session.
+// The job layer gets a token from the automatic solver or the human
+// inherit-captcha service and hands it to the session.
 const (
 	// headerWAFToken is the request header the game reads the CAPTCHA token
 	// from. The client sends it on every call to the API base, "none" when it
@@ -60,6 +61,23 @@ func InheritCaptchaGated(server harukiUtils.SupportedInheritUploadServer) bool {
 // SetWAFToken sets the AWS WAF token the session sends in x-aws-waf-token on
 // every game API call. An empty token is sent as "none", like the client.
 func (s *InheritSession) SetWAFToken(token string) { s.wafToken = token }
+
+// ProbeWAFToken checks a freshly solved token against the same game egress
+// used by the inherit call. The made-up code and opaque body cannot transfer
+// an account. The WAF's 405 means the token was rejected; a game-side 4xx
+// (other than 403) means it reached the game and is usable.
+func (s *InheritSession) ProbeWAFToken(ctx context.Context) (bool, error) {
+	const path = "/inherit/user/PROBEONLY00000001?isExecuteInherit=False"
+	probeBody := []byte{255, 163, 189, 98, 20, 243, 63, 231, 60, 183, 47, 238, 34, 98, 190, 219}
+	_, status, err := s.call(ctx, http.MethodPost, path, probeBody, nil)
+	if IsCaptchaRequired(err) {
+		return false, nil
+	}
+	if status == 0 || status == http.StatusForbidden || status == http.StatusTooManyRequests || status >= 500 {
+		return false, errors.New("WAF token probe was inconclusive")
+	}
+	return true, nil
+}
 
 // wafTokenHeader is the x-aws-waf-token value to send: the set token, or
 // "none" when none is set.

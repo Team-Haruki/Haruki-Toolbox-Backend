@@ -21,6 +21,7 @@ const (
 	// inheritCaptchaAdmitAttempts bounds how often a job goes back to waiting
 	// because its token went stale while it queued for a concurrency slot.
 	inheritCaptchaAdmitAttempts = 3
+	inheritCaptchaLeaseRenew    = 30 * time.Second
 )
 
 // captchaServiceURL is the WebSocket URL of the inherit-captcha service that
@@ -35,13 +36,10 @@ func (s *inheritService) captchaServiceURL(server harukiUtils.SupportedInheritUp
 	return base + "/ws"
 }
 
-// captchaWaitNeeded reports whether a job for server has to hold a solved WAF
-// token before its gated calls: the server is gated and a captcha service is
-// there to solve the challenge. Without a service nobody can produce a token,
-// so the job goes on and the gated call answers captcha_required at once
-// instead of after a pointless wait.
+// captchaWaitNeeded reports whether a job can obtain a WAF token before its
+// gated calls, automatically or through the human captcha service.
 func (s *inheritService) captchaWaitNeeded(server harukiUtils.SupportedInheritUploadServer) bool {
-	return s.captchaGated(server) && s.captchaServiceURL(server) != ""
+	return s.captchaGated(server) && (s.captchaServiceURL(server) != "" || s.wafSolverConfigured(server))
 }
 
 // freshWAFToken returns the cached token for server when it has enough life
@@ -66,45 +64,95 @@ func (s *inheritService) injectFreshToken(rt *jobRuntime, server harukiUtils.Sup
 	return true
 }
 
-// ensureFreshToken makes sure a usable WAF token is cached for server and
-// injects it into game, right before a gated inherit call. When none is fresh
-// it pauses the job in awaiting_captcha and waits for the owner to solve the
-// challenge in the frontend (the captcha WebSocket caches the token). The
-// caller holds no concurrency slot and no phase deadline while this waits, so
-// a slow human blocks nobody. It returns false when the job is cancelled, the
-// process shuts down, or the wait runs out.
+// ensureFreshToken injects a fresh WAF token before a gated inherit call.
+// When none is cached, it tries the automatic solver and then waits for the
+// owner through the captcha WebSocket. The caller holds no concurrency slot
+// or phase deadline during either wait.
 //
 // The switch back to running and a cancellation exclude each other under the
 // job lock: a job cancelled while it waited never goes on to the gated call.
-func (s *inheritService) ensureFreshToken(rt *jobRuntime, server harukiUtils.SupportedInheritUploadServer, game inheritGame, shutdown <-chan struct{}) bool {
+func captchaStepFor(step string) string {
+	if step == stepExecute {
+		return stepExecuteCaptcha
+	}
+	return stepPreviewCaptcha
+}
+
+func (s *inheritService) skipCaptchaStepIfPending(rt *jobRuntime, step string) {
+	rt.mu.Lock()
+	st := rt.job.step(captchaStepFor(step))
+	pending := st != nil && st.Status == stepPending
+	rt.mu.Unlock()
+	if pending {
+		s.setStep(rt, captchaStepFor(step), stepSkipped, "")
+	}
+}
+
+func (s *inheritService) ensureFreshToken(rt *jobRuntime, server harukiUtils.SupportedInheritUploadServer, game inheritGame, shutdown <-chan struct{}, step string) (bool, error) {
 	if !s.captchaWaitNeeded(server) || s.injectFreshToken(rt, server, game) {
-		return true
+		s.skipCaptchaStepIfPending(rt, step)
+		return true, nil
+	}
+	renewLease := func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		return s.requireActiveLease(ctx, rt.job)
+	}
+	if err := renewLease(); err != nil {
+		return false, err
+	}
+	captchaStep := captchaStepFor(step)
+	s.setStep(rt, captchaStep, stepRunning, "")
+	resume := func() bool {
+		resumed := false
+		s.update(rt, nil, func(j *inheritJob) {
+			if rt.cancelled {
+				return
+			}
+			j.Status = jobStatusRunning
+			resumed = true
+		})
+		if resumed {
+			s.setStep(rt, captchaStep, stepOK, "")
+		}
+		return resumed
+	}
+	if s.wafSolverConfigured(server) {
+		s.update(rt, nil, func(j *inheritJob) { j.Status = jobStatusSolvingCaptcha })
+		if s.autoSolveWAF(rt, server, game, shutdown, captchaStep) {
+			return resume(), nil
+		}
+		if s.isCancelled(rt) || shutdownRequested(shutdown) {
+			return false, nil
+		}
+		if err := renewLease(); err != nil {
+			return false, err
+		}
 	}
 	s.update(rt, nil, func(j *inheritJob) { j.Status = jobStatusAwaitingCaptcha })
 	deadline := s.now().Add(inheritCaptchaWait)
 	ticker := time.NewTicker(inheritCaptchaPoll)
 	defer ticker.Stop()
+	lastRenew := s.now()
 	for {
 		if s.injectFreshToken(rt, server, game) {
-			resumed := false
-			s.update(rt, nil, func(j *inheritJob) {
-				if rt.cancelled {
-					return
-				}
-				j.Status = jobStatusRunning
-				resumed = true
-			})
-			return resumed
+			return resume(), nil
 		}
 		if s.isCancelled(rt) || shutdownRequested(shutdown) || s.now().After(deadline) {
-			return false
+			return false, nil
+		}
+		if s.now().Sub(lastRenew) >= inheritCaptchaLeaseRenew {
+			if err := renewLease(); err != nil {
+				return false, err
+			}
+			lastRenew = s.now()
 		}
 		select {
 		case <-ticker.C:
 		case <-rt.cancelCh:
 			// cancel() set rt.cancelled before signalling; the next pass ends the wait.
 		case <-shutdown:
-			return false
+			return false, nil
 		}
 	}
 }
@@ -112,17 +160,26 @@ func (s *inheritService) ensureFreshToken(rt *jobRuntime, server harukiUtils.Sup
 // ensureCaptchaOrFail runs ensureFreshToken and, when it could not get a token,
 // maps the reason to a terminal outcome for step.
 func (s *inheritService) ensureCaptchaOrFail(rt *jobRuntime, server harukiUtils.SupportedInheritUploadServer, game inheritGame, shutdown <-chan struct{}, step string) (jobOutcome, bool) {
-	if s.ensureFreshToken(rt, server, game, shutdown) {
+	ok, err := s.ensureFreshToken(rt, server, game, shutdown, step)
+	if err != nil {
+		s.setStep(rt, captchaStepFor(step), stepFailed, codeJobInterrupted)
+		s.setStep(rt, step, stepSkipped, codeJobInterrupted)
+		return s.end(rt, step, jobStatusFailed, codeJobInterrupted), true
+	}
+	if ok {
 		return jobOutcome{}, false
 	}
 	switch {
 	case shutdownRequested(shutdown):
+		s.setStep(rt, captchaStepFor(step), stepFailed, codeJobInterrupted)
 		s.setStep(rt, step, stepSkipped, codeJobInterrupted)
 		return s.end(rt, step, jobStatusFailed, codeJobInterrupted), true
 	case s.isCancelled(rt):
+		s.setStep(rt, captchaStepFor(step), stepFailed, codeCancelled)
 		s.setStep(rt, step, stepSkipped, codeCancelled)
 		return s.end(rt, step, jobStatusCancelled, codeCancelled), true
 	default:
+		s.setStep(rt, captchaStepFor(step), stepFailed, codeCaptchaRequired)
 		return s.failStep(rt, step, codeCaptchaRequired), true
 	}
 }

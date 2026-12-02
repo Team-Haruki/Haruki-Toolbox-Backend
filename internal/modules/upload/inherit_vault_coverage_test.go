@@ -43,7 +43,8 @@ type scriptedInheritGame struct {
 	mysekai   func(context.Context) ([]byte, error)
 }
 
-func (g *scriptedInheritGame) SetWAFToken(string) {}
+func (g *scriptedInheritGame) SetWAFToken(string)                          {}
+func (g *scriptedInheritGame) ProbeWAFToken(context.Context) (bool, error) { return true, nil }
 
 func (g *scriptedInheritGame) record(call string) {
 	g.mu.Lock()

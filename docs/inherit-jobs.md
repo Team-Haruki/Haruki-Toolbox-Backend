@@ -41,8 +41,10 @@ A job goes through these steps in order. Every step is listed in every snapshot 
 | Step | What happens | Can it consume the code? |
 | --- | --- | --- |
 | `bootstrap` | Signed cookies (JP) and current app version | no |
+| `preview_captcha` | Obtain a JP WAF token before the checking call; `skipped` when a fresh token is cached or the server is not gated | no |
 | `preview` | Non-executing inherit call (`isExecuteInherit=False`): nickname, rank, masked game user ID, transfer restriction | no |
 | `awaiting_confirm` | The job pauses until the owner confirms (5 minutes at most) | no |
+| `execute_captcha` | Obtain a fresh JP WAF token before the executing call; `skipped` when one is already cached or the server is not gated | no |
 | `execute` | Executing inherit call; the game hands back the account credential | **yes**, from here on |
 | `vault_store_credential` | The credential is sealed and committed to the vault before any further network call | |
 | `login` | Login with the credential | |
@@ -58,6 +60,7 @@ Step status: `pending`, `running`, `done`, `failed`, `skipped`. A step may list 
 | Step | Sub-steps |
 | --- | --- |
 | `bootstrap` | `cookies` (JP only), `version` |
+| `preview_captcha`, `execute_captcha` | `auto_1`, `auto_2`, `auto_3` for attempted automatic solves (only those actually attempted) |
 | `preview` | `inherit_check` |
 | `execute` | `inherit_execute` |
 | `login` | `auth` |
@@ -67,7 +70,7 @@ Step status: `pending`, `running`, `done`, `failed`, `skipped`. A step may list 
 
 `version_refresh` can appear under `preview`, `login`, `issue_new_code`, `fetch_suite` or `fetch_mysekai` when the game answered `426` (the data or asset version Toolbox sent is behind the game's). The backend then looks for newer versions (the version file, then a fresh login once logged in, then the 426 answer) and retries that one call. The note names the source and the versions (`login data=… asset=…`), or `unchanged` / `error` when nothing newer was found. The executing call (`inherit_execute`) is never retried.
 
-Job status: `running`, `awaiting_confirm`, `awaiting_captcha`, `succeeded`, `failed`, `cancelled`. `awaiting_captcha` is not a step: a job enters it from `running` right before the `preview` or the `execute` call, while it waits for the owner to pass the game's CAPTCHA (§10), and returns to `running` once that is done.
+Job status: `running`, `awaiting_confirm`, `solving_captcha`, `awaiting_captcha`, `succeeded`, `failed`, `cancelled`. `solving_captcha` means the automatic solver is trying; `awaiting_captcha` means the owner must complete the manual fallback (§10). The `preview_captcha` or `execute_captcha` step and its `auto_N` sub-steps are included in job WebSocket `event` messages and snapshots. For example, an attempt starts with `event: {"step":"preview_captcha","substep":"auto_1","status":"running"}` and ends with `done` or `failed`.
 
 ## 4. Job endpoints
 
@@ -173,7 +176,7 @@ Errors: `job_not_found` (404); `job_not_awaiting_confirm` (409); `job_hosted_by_
 
 ### 4.4 Cancel
 
-`POST /api/inherit/jobs/{job_id}/cancel`, allowed until the owner confirms, and after that only while the job waits in `awaiting_captcha` (the executing call has not been sent yet). Nothing has been executed, so the code stays valid. `200` with the snapshot; the job ends as `cancelled` / `cancelled`. After confirmation otherwise: `409 cannot_cancel`.
+`POST /api/inherit/jobs/{job_id}/cancel`, allowed until the owner confirms, and after that only while the job is in `solving_captcha` or `awaiting_captcha` (the executing call has not been sent yet). Nothing has been executed, so the code stays valid. `200` with the snapshot; the job ends as `cancelled` / `cancelled`. After confirmation otherwise: `409 cannot_cancel`.
 
 ### 4.5 WebSocket
 
@@ -351,21 +354,21 @@ Unlock errors: `password_required`, `vault_pin_required`, `vault_pin_invalid_for
 
 ## 10. The AWS WAF CAPTCHA
 
-Project SEKAI JP gates the two inherit calls (`POST /api/inherit/user/{id}`, the checking and the executing one) behind an AWS WAF CAPTCHA; the login, new-code and data calls that follow are not gated. The CAPTCHA must be solved by a human **on the game's own domain** (AWS WAF rejects a solve served from any other origin) and the issued token is bound to the **address that solved it**, so the toolbox cannot relay the challenge from its own origin. EN has no CAPTCHA and never waits for one.
+Project SEKAI JP gates the two inherit calls (`POST /api/inherit/user/{id}`, the checking and the executing one) behind an AWS WAF CAPTCHA; the login, new-code and data calls that follow are not gated. The challenge must be solved **on the game's own domain** and its token is bound to the **address that solved it**. Both the automatic solver and the manual fallback run on the game's egress. EN has no CAPTCHA and never waits for one.
 
 ### 10.1 How a job gets its token
 
-The challenge is solved through the **`inherit-captcha` service** (`cmd/inherit-captcha`, a nested module, deployed on the inherit egress node): a headless browser there loads the real challenge, streams it over a WebSocket and replays clicks. The backend proxies that socket to the owner (§10.2), keeps the solved token in Redis (`inherit:waf-token:<server>`, for the TTL the service names, 45 seconds by default) and sends it as `x-aws-waf-token` on the gated calls. The token is shared: one solve serves every job of that server until it expires.
+When an automatic solver is configured, the backend first asks it to solve the challenge. Each returned token is checked through the actual game egress with a made-up transfer code before it is cached. A solver error or a token rejected by the game WAF counts as one failed attempt; after three consecutive failures (or the automatic wait budget expires) the job switches to the manual **`inherit-captcha` service** (`cmd/inherit-captcha`, a nested module). That service streams the real challenge over a WebSocket and replays the owner's clicks (§10.2). The backend keeps the solved token in Redis (`inherit:waf-token:<server>`, 45 seconds by default) and sends it as `x-aws-waf-token` on the gated calls. A short Redis lock prevents replicas from asking the automatic solver for the same shared token at once.
 
 Because the token is short-lived, a job asks for it **right before each gated call**, after the bootstrap and again after the confirmation:
 
 - a cached token with at least 8 seconds left is used at once;
-- otherwise the job switches to `awaiting_captcha` and waits up to 5 minutes for a token to appear. It holds no concurrency slot and no breaker admission while it waits, and takes them again before the call. A cancellation ends the wait, also after the confirmation (§4.4);
+- otherwise the job enters `solving_captcha` while automatic attempts run. After three failures, or when no automatic solver is configured, it enters `awaiting_captcha` and waits up to 5 minutes for the owner's manual solve. It holds no concurrency slot or breaker admission while obtaining a token, and takes them again before the call. The owner can cancel during either wait, including after confirmation (§4.4);
 - when the wait runs out the job fails with `captcha_required`; nothing was sent, the code is unused.
 
 A gated call that the WAF refuses anyway fails the job with `captcha_required` and drops the refused token from the cache, so the next job asks for a fresh solve.
 
-When `inherit_captcha_service_url` is empty nothing can solve the challenge: a JP job does not wait and its gated call fails with `captcha_required` at once.
+When `inherit_captcha_service_url` is empty nothing can solve the challenge: a JP job does not wait and its gated call fails with `captcha_required` at once. Startup validation requires the manual service when the automatic solver is configured.
 
 ### 10.2 The captcha socket
 
