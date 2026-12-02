@@ -50,26 +50,37 @@ const (
 var errFakeForbidden = harukiSekai.NewAPIError("/inherit/user/<redacted>", "POST", 403, "non-200 response", nil)
 
 type fakeInheritGame struct {
-	mu         sync.Mutex
-	progress   harukiSekai.Progress
-	calls      []string
-	previewErr error
-	executeErr error
-	loginErr   error
-	suiteErr   error
-	issueFails int
-	restrict   *harukiSekai.TransferRestriction
-	onExecute  func()
-	gotCode    harukiSekai.InheritCode
-	loginCred  string
-	issuedPW   string
-	wafToken   string
+	mu           sync.Mutex
+	progress     harukiSekai.Progress
+	calls        []string
+	previewErr   error
+	executeErr   error
+	loginErr     error
+	suiteErr     error
+	issueFails   int
+	restrict     *harukiSekai.TransferRestriction
+	onExecute    func()
+	gotCode      harukiSekai.InheritCode
+	loginCred    string
+	issuedPW     string
+	wafToken     string
+	probeRejects int
 }
 
 func (g *fakeInheritGame) SetWAFToken(tok string) {
 	g.mu.Lock()
 	g.wafToken = tok
 	g.mu.Unlock()
+}
+
+func (g *fakeInheritGame) ProbeWAFToken(context.Context) (bool, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.probeRejects > 0 {
+		g.probeRejects--
+		return false, nil
+	}
+	return true, nil
 }
 
 func (g *fakeInheritGame) waf() string {
@@ -504,7 +515,7 @@ func TestJobRunsToSuccessAndHandsBackTheAccount(t *testing.T) {
 	}
 	for _, step := range inheritJobSteps {
 		want := "done"
-		if step == stepFetchMysekai {
+		if step == stepFetchMysekai || step == stepPreviewCaptcha || step == stepExecuteCaptcha {
 			want = "skipped"
 		}
 		if got := jobStepStatus(done, step); got != want {

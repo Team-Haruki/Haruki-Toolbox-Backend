@@ -2,6 +2,7 @@ package sekai
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"testing"
 )
@@ -110,5 +111,39 @@ func TestOnlyJPInheritIsCaptchaGated(t *testing.T) {
 	}
 	if InheritCaptchaGated(ServerEN) || InheritCaptchaGated("kr") {
 		t.Fatal("only JP is gated")
+	}
+}
+
+func TestProbeWAFToken(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   int
+		action   string
+		accepted bool
+		wantErr  bool
+	}{
+		{"waf rejected", http.StatusMethodNotAllowed, "captcha", false, false},
+		{"game reached", http.StatusNotFound, "", true, false},
+		{"inconclusive", http.StatusForbidden, "", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, srv := newFakeGame(t)
+			s := newTestSession(t, ServerJP, srv.URL, nil)
+			s.SetWAFToken("probe-token")
+			g.override["/api/inherit/user/PROBEONLY00000001"] = func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				if r.Header.Get(headerWAFToken) != "probe-token" || len(body) != 16 || r.URL.Query().Get("isExecuteInherit") != "False" {
+					t.Errorf("invalid probe request")
+				}
+				if tc.action != "" {
+					w.Header().Set(headerWAFAction, tc.action)
+				}
+				w.WriteHeader(tc.status)
+			}
+			accepted, err := s.ProbeWAFToken(context.Background())
+			if accepted != tc.accepted || (err != nil) != tc.wantErr {
+				t.Fatalf("ProbeWAFToken = %t, %v", accepted, err)
+			}
+		})
 	}
 }

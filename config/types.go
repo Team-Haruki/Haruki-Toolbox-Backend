@@ -414,28 +414,33 @@ type Config struct {
 	Proxy          string                          `yaml:"proxy"`
 	// InheritCaptchaServiceURL is the WebSocket base of the JP inherit-captcha
 	// service (on the inherit egress) that the captcha socket is proxied to.
-	InheritCaptchaServiceURL string                       `yaml:"inherit_captcha_service_url"`
-	MongoDB                  MongoDBConfig                `yaml:"mongodb"`
-	GameData                 GameDataConfig               `yaml:"game_data"`
-	Redis                    RedisConfig                  `yaml:"redis"`
-	Webhook                  WebhookConfig                `yaml:"webhook"`
-	SponsorFrames            SponsorFramesConfig          `yaml:"sponsor_frames"`
-	Afdian                   AfdianConfig                 `yaml:"afdian"`
-	Backend                  BackendConfig                `yaml:"backend"`
-	UserSystem               UserSystemConfig             `yaml:"user_system"`
-	OAuth2                   OAuth2Config                 `yaml:"oauth2"`
-	Others                   OthersConfig                 `yaml:"others"`
-	SekaiClient              SekaiClientConfig            `yaml:"sekai_client"`
-	SekaiAPI                 SekaiAPIConfig               `yaml:"sekai_api"`
-	HarukiProxy              HarukiProxyConfig            `yaml:"haruki_proxy"`
-	ThirdPartyDataProvider   ThirdPartyDataProviderConfig `yaml:"third_party_data_provider"`
-	RestoreSuite             RestoreSuiteConfig           `yaml:"restore_suite"`
-	HarukiBot                HarukiBotConfig              `yaml:"haruki_bot"`
-	Subscription             SubscriptionConfig           `yaml:"subscription"`
-	BotSecurity              BotSecurityConfig            `yaml:"bot_security"`
-	Story                    StoryConfig                  `yaml:"story"`
-	InheritVault             InheritVaultConfig           `yaml:"inherit_vault"`
-	InternalUpload           InternalUploadConfig         `yaml:"internal_upload"`
+	InheritCaptchaServiceURL string `yaml:"inherit_captcha_service_url"`
+	// InheritWAFSolverURL is the private HTTP base of the automatic JP WAF
+	// solver. Its browser must leave through the same address as JP game calls.
+	InheritWAFSolverURL string `yaml:"inherit_waf_solver_url"`
+	InheritWAFSolverKey string `yaml:"inherit_waf_solver_key"`
+
+	MongoDB                MongoDBConfig                `yaml:"mongodb"`
+	GameData               GameDataConfig               `yaml:"game_data"`
+	Redis                  RedisConfig                  `yaml:"redis"`
+	Webhook                WebhookConfig                `yaml:"webhook"`
+	SponsorFrames          SponsorFramesConfig          `yaml:"sponsor_frames"`
+	Afdian                 AfdianConfig                 `yaml:"afdian"`
+	Backend                BackendConfig                `yaml:"backend"`
+	UserSystem             UserSystemConfig             `yaml:"user_system"`
+	OAuth2                 OAuth2Config                 `yaml:"oauth2"`
+	Others                 OthersConfig                 `yaml:"others"`
+	SekaiClient            SekaiClientConfig            `yaml:"sekai_client"`
+	SekaiAPI               SekaiAPIConfig               `yaml:"sekai_api"`
+	HarukiProxy            HarukiProxyConfig            `yaml:"haruki_proxy"`
+	ThirdPartyDataProvider ThirdPartyDataProviderConfig `yaml:"third_party_data_provider"`
+	RestoreSuite           RestoreSuiteConfig           `yaml:"restore_suite"`
+	HarukiBot              HarukiBotConfig              `yaml:"haruki_bot"`
+	Subscription           SubscriptionConfig           `yaml:"subscription"`
+	BotSecurity            BotSecurityConfig            `yaml:"bot_security"`
+	Story                  StoryConfig                  `yaml:"story"`
+	InheritVault           InheritVaultConfig           `yaml:"inherit_vault"`
+	InternalUpload         InternalUploadConfig         `yaml:"internal_upload"`
 }
 
 // InheritVaultConfig points at the inherit vault master key. The key is read

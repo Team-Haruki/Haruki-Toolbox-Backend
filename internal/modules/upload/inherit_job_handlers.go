@@ -414,7 +414,7 @@ func (s *inheritService) cancel(ctx context.Context, meta requestMeta, jobID str
 	// After the confirmation the job can only be stopped while it waits for
 	// a captcha solve: the executing call has not been sent yet, and the
 	// wait checks the cancellation under this lock before it goes on.
-	if rt.confirmed && rt.job.Status != jobStatusAwaitingCaptcha {
+	if rt.confirmed && rt.job.Status != jobStatusAwaitingCaptcha && rt.job.Status != jobStatusSolvingCaptcha {
 		rt.mu.Unlock()
 		return nil, errCannotCancel
 	}

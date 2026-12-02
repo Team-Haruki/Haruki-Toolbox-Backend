@@ -40,6 +40,7 @@ type inheritJobStatus string
 const (
 	jobStatusRunning         inheritJobStatus = "running"
 	jobStatusAwaitingConfirm inheritJobStatus = "awaiting_confirm"
+	jobStatusSolvingCaptcha  inheritJobStatus = "solving_captcha"
 	jobStatusAwaitingCaptcha inheritJobStatus = "awaiting_captcha"
 	jobStatusSucceeded       inheritJobStatus = "succeeded"
 	jobStatusFailed          inheritJobStatus = "failed"
@@ -53,8 +54,10 @@ func (s inheritJobStatus) terminal() bool {
 // Job steps, in order.
 const (
 	stepBootstrap            = "bootstrap"
+	stepPreviewCaptcha       = "preview_captcha"
 	stepPreview              = "preview"
 	stepAwaitingConfirm      = "awaiting_confirm"
+	stepExecuteCaptcha       = "execute_captcha"
 	stepExecute              = "execute"
 	stepVaultStoreCredential = "vault_store_credential"
 	stepLogin                = "login"
@@ -67,7 +70,7 @@ const (
 )
 
 var inheritJobSteps = []string{
-	stepBootstrap, stepPreview, stepAwaitingConfirm, stepExecute, stepVaultStoreCredential,
+	stepBootstrap, stepPreviewCaptcha, stepPreview, stepAwaitingConfirm, stepExecuteCaptcha, stepExecute, stepVaultStoreCredential,
 	stepLogin, stepIssueNewCode, stepVaultStoreCode, stepFetchSuite, stepFetchMysekai, stepUpload, stepDone,
 }
 

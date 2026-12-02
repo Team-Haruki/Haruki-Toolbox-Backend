@@ -100,6 +100,29 @@ func validateBackendConfig(cfg harukiConfig.Config) error {
 	return nil
 }
 
+func validateInheritWAFSolverConfig(cfg harukiConfig.Config) error {
+	raw := strings.TrimSpace(cfg.InheritWAFSolverURL)
+	key := strings.TrimSpace(cfg.InheritWAFSolverKey)
+	if raw == "" {
+		if key != "" {
+			return fmt.Errorf("inherit_waf_solver_url is required when inherit_waf_solver_key is set")
+		}
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil ||
+		u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return fmt.Errorf("inherit_waf_solver_url must be an HTTP(S) origin")
+	}
+	if len(key) < 16 || harukiConfig.IsExampleCredential(key) {
+		return fmt.Errorf("inherit_waf_solver_key must be a non-placeholder value of at least 16 characters")
+	}
+	if strings.TrimSpace(cfg.InheritCaptchaServiceURL) == "" {
+		return fmt.Errorf("inherit_captcha_service_url is required as the manual fallback when inherit_waf_solver_url is set")
+	}
+	return nil
+}
+
 func validateBotRegistrationConfig(cfg harukiConfig.Config) error {
 	if cfg.HarukiBot.EnableRegistration && strings.TrimSpace(cfg.HarukiBot.CredentialSignToken) == "" {
 		return fmt.Errorf("haruki_bot.credential_sign_token is required when haruki_bot.enable_registration=true")

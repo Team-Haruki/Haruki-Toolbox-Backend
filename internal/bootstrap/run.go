@@ -61,6 +61,9 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	if err := validateBotSecurityConfig(cfg); err != nil {
 		return nil, err
 	}
+	if err := validateInheritWAFSolverConfig(cfg); err != nil {
+		return nil, err
+	}
 
 	if strings.TrimSpace(cfg.Backend.BackendURL) == "" {
 		return nil, fmt.Errorf("backend.backend_url is required as the OAuth2 resource audience")
@@ -218,6 +221,8 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		InheritPacing:            harukiSekai.InheritPacingFromConfig(cfg.SekaiClient.InheritPacing),
 		SekaiClient:              cfg.SekaiClient,
 		InheritCaptchaServiceURL: cfg.InheritCaptchaServiceURL,
+		InheritWAFSolverURL:      cfg.InheritWAFSolverURL,
+		InheritWAFSolverKey:      cfg.InheritWAFSolverKey,
 		UserProfileConfig:        userProfileConfig,
 		SocialBotVerify: userSocialModule.NewBotVerifyConfig(userSocialModule.BotVerifyConfigOptions{
 			Token: cfg.UserSystem.SocialPlatformVerifyToken,

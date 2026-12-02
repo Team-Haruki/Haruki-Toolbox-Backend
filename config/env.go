@@ -24,6 +24,8 @@ func expandEnvPreservingUnknown(content string) string {
 
 func applyEnvOverrides(cfg *Config) error {
 	overrideString(&cfg.Proxy, "PROXY_URL", "PROXY")
+	overrideString(&cfg.InheritWAFSolverURL, "INHERIT_WAF_SOLVER_URL")
+	overrideString(&cfg.InheritWAFSolverKey, "INHERIT_WAF_SOLVER_KEY")
 
 	overrideString(&cfg.MongoDB.PrivateApiSecret, "PRIVATE_API_SECRET")
 	overrideString(&cfg.MongoDB.PrivateApiUserAgent, "PRIVATE_API_USER_AGENT")

@@ -120,8 +120,8 @@ const (
 	codeServerBusy          = "server_busy"
 	codeGameDegraded        = "game_degraded"
 	// codeCaptchaRequired: the game answered 405 with x-amzn-waf-action:
-	// captcha. A human must complete the AWS WAF CAPTCHA (from this backend's
-	// inherit egress) so a fresh token can be cached; the code was not used.
+	// captcha. No accepted token was available after automatic and/or manual
+	// solving on this backend's inherit egress; the code was not used.
 	codeCaptchaRequired = "captcha_required"
 	codeInternal        = "internal_error"
 )

@@ -92,6 +92,8 @@ type Dependencies struct {
 	InheritPacing            harukiSekai.InheritPacing
 	SekaiClient              harukiConfig.SekaiClientConfig
 	InheritCaptchaServiceURL string
+	InheritWAFSolverURL      string
+	InheritWAFSolverKey      string
 	// Story is nil when story.enabled is false.
 	Story *storyModule.Service
 	// InheritVault is unavailable (not nil) when no master key is loaded.
@@ -125,6 +127,8 @@ func RegisterRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, depen
 		InheritVault:              dependencies.InheritVault,
 		SekaiClient:               dependencies.SekaiClient,
 		InheritCaptchaServiceURL:  dependencies.InheritCaptchaServiceURL,
+		InheritWAFSolverURL:       dependencies.InheritWAFSolverURL,
+		InheritWAFSolverKey:       dependencies.InheritWAFSolverKey,
 		// Registered only when internal_upload.token_sha256_file is loaded.
 		InternalUpload: dependencies.InternalUpload,
 	})
