@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine AS builder
 WORKDIR /app
 # Modules in their own layer: it only changes with go.mod/go.sum, and CI keeps it in the
 # registry build cache.
@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       -X 'github.com/Team-Haruki/Haruki-Toolbox-Backend/version.BuildDate=${BUILD_DATE}'" \
     -o haruki-toolbox-backend ./main.go
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 ENV TZ=Asia/Shanghai
 
