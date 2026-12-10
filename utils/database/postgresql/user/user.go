@@ -64,6 +64,8 @@ const (
 	EdgeInheritVaultKey = "inherit_vault_key"
 	// EdgeInheritVaultEntries holds the string denoting the inherit_vault_entries edge name in mutations.
 	EdgeInheritVaultEntries = "inherit_vault_entries"
+	// EdgePlaylists holds the string denoting the playlists edge name in mutations.
+	EdgePlaylists = "playlists"
 	// Table holds the table name of the user in the database.
 	Table = "users"
 	// SocialPlatformInfoTable is the table that holds the social_platform_info relation/edge.
@@ -122,6 +124,13 @@ const (
 	InheritVaultEntriesInverseTable = "inherit_vault_entries"
 	// InheritVaultEntriesColumn is the table column denoting the inherit_vault_entries relation/edge.
 	InheritVaultEntriesColumn = "user_id"
+	// PlaylistsTable is the table that holds the playlists relation/edge.
+	PlaylistsTable = "playlists"
+	// PlaylistsInverseTable is the table name for the Playlist entity.
+	// It exists in this package in order to avoid circular dependency with the "playlist" package.
+	PlaylistsInverseTable = "playlists"
+	// PlaylistsColumn is the table column denoting the playlists relation/edge.
+	PlaylistsColumn = "user_id"
 )
 
 // Columns holds all SQL columns for user fields.
@@ -427,6 +436,20 @@ func ByInheritVaultEntries(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOpti
 		sqlgraph.OrderByNeighborTerms(s, newInheritVaultEntriesStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
 }
+
+// ByPlaylistsCount orders the results by playlists count.
+func ByPlaylistsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newPlaylistsStep(), opts...)
+	}
+}
+
+// ByPlaylists orders the results by playlists terms.
+func ByPlaylists(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newPlaylistsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
 func newSocialPlatformInfoStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
@@ -481,5 +504,12 @@ func newInheritVaultEntriesStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(InheritVaultEntriesInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, InheritVaultEntriesTable, InheritVaultEntriesColumn),
+	)
+}
+func newPlaylistsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(PlaylistsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, PlaylistsTable, PlaylistsColumn),
 	)
 }

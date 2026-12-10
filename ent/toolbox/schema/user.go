@@ -59,6 +59,8 @@ func (User) Edges() []ent.Edge {
 			Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("inherit_vault_entries", InheritVaultEntry.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("playlists", Playlist.Type).
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

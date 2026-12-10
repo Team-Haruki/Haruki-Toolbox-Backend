@@ -18,6 +18,8 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/inheritvaulttombstone"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/iosscriptcode"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/oauth2clientwebhookendpoint"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/playlist"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/playlistitem"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/riskevent"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/riskrule"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
@@ -342,6 +344,104 @@ func init() {
 	oauth2clientwebhookendpointDescID := oauth2clientwebhookendpointFields[0].Descriptor()
 	// oauth2clientwebhookendpoint.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	oauth2clientwebhookendpoint.IDValidator = oauth2clientwebhookendpointDescID.Validators[0].(func(string) error)
+	playlistFields := schema.Playlist{}.Fields()
+	_ = playlistFields
+	// playlistDescUserID is the schema descriptor for user_id field.
+	playlistDescUserID := playlistFields[1].Descriptor()
+	// playlist.UserIDValidator is a validator for the "user_id" field. It is called by the builders before save.
+	playlist.UserIDValidator = playlistDescUserID.Validators[0].(func(string) error)
+	// playlistDescName is the schema descriptor for name field.
+	playlistDescName := playlistFields[2].Descriptor()
+	// playlist.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	playlist.NameValidator = func() func(string) error {
+		validators := playlistDescName.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(name string) error {
+			for _, fn := range fns {
+				if err := fn(name); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// playlistDescRevision is the schema descriptor for revision field.
+	playlistDescRevision := playlistFields[4].Descriptor()
+	// playlist.DefaultRevision holds the default value on creation for the revision field.
+	playlist.DefaultRevision = playlistDescRevision.Default.(int)
+	// playlist.RevisionValidator is a validator for the "revision" field. It is called by the builders before save.
+	playlist.RevisionValidator = playlistDescRevision.Validators[0].(func(int) error)
+	// playlistDescCreatedAt is the schema descriptor for created_at field.
+	playlistDescCreatedAt := playlistFields[5].Descriptor()
+	// playlist.DefaultCreatedAt holds the default value on creation for the created_at field.
+	playlist.DefaultCreatedAt = playlistDescCreatedAt.Default.(func() time.Time)
+	// playlistDescUpdatedAt is the schema descriptor for updated_at field.
+	playlistDescUpdatedAt := playlistFields[6].Descriptor()
+	// playlist.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	playlist.DefaultUpdatedAt = playlistDescUpdatedAt.Default.(func() time.Time)
+	// playlist.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	playlist.UpdateDefaultUpdatedAt = playlistDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// playlistDescID is the schema descriptor for id field.
+	playlistDescID := playlistFields[0].Descriptor()
+	// playlist.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	playlist.IDValidator = func() func(string) error {
+		validators := playlistDescID.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(id string) error {
+			for _, fn := range fns {
+				if err := fn(id); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	playlistitemFields := schema.PlaylistItem{}.Fields()
+	_ = playlistitemFields
+	// playlistitemDescPlaylistID is the schema descriptor for playlist_id field.
+	playlistitemDescPlaylistID := playlistitemFields[0].Descriptor()
+	// playlistitem.PlaylistIDValidator is a validator for the "playlist_id" field. It is called by the builders before save.
+	playlistitem.PlaylistIDValidator = playlistitemDescPlaylistID.Validators[0].(func(string) error)
+	// playlistitemDescMusicID is the schema descriptor for music_id field.
+	playlistitemDescMusicID := playlistitemFields[1].Descriptor()
+	// playlistitem.MusicIDValidator is a validator for the "music_id" field. It is called by the builders before save.
+	playlistitem.MusicIDValidator = playlistitemDescMusicID.Validators[0].(func(int) error)
+	// playlistitemDescVocalID is the schema descriptor for vocal_id field.
+	playlistitemDescVocalID := playlistitemFields[2].Descriptor()
+	// playlistitem.VocalIDValidator is a validator for the "vocal_id" field. It is called by the builders before save.
+	playlistitem.VocalIDValidator = playlistitemDescVocalID.Validators[0].(func(int) error)
+	// playlistitemDescRegion is the schema descriptor for region field.
+	playlistitemDescRegion := playlistitemFields[3].Descriptor()
+	// playlistitem.RegionValidator is a validator for the "region" field. It is called by the builders before save.
+	playlistitem.RegionValidator = func() func(string) error {
+		validators := playlistitemDescRegion.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(region string) error {
+			for _, fn := range fns {
+				if err := fn(region); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// playlistitemDescPosition is the schema descriptor for position field.
+	playlistitemDescPosition := playlistitemFields[4].Descriptor()
+	// playlistitem.PositionValidator is a validator for the "position" field. It is called by the builders before save.
+	playlistitem.PositionValidator = playlistitemDescPosition.Validators[0].(func(int) error)
+	// playlistitemDescAddedAt is the schema descriptor for added_at field.
+	playlistitemDescAddedAt := playlistitemFields[5].Descriptor()
+	// playlistitem.DefaultAddedAt holds the default value on creation for the added_at field.
+	playlistitem.DefaultAddedAt = playlistitemDescAddedAt.Default.(func() time.Time)
 	riskeventFields := schema.RiskEvent{}.Fields()
 	_ = riskeventFields
 	// riskeventDescEventTime is the schema descriptor for event_time field.

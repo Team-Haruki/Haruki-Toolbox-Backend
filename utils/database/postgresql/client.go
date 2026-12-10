@@ -27,6 +27,8 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/inheritvaulttombstone"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/iosscriptcode"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/oauth2clientwebhookendpoint"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/playlist"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/playlistitem"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/riskevent"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/riskrule"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/runtimeconfiguration"
@@ -73,6 +75,10 @@ type Client struct {
 	InheritVaultTombstone *InheritVaultTombstoneClient
 	// OAuth2ClientWebhookEndpoint is the client for interacting with the OAuth2ClientWebhookEndpoint builders.
 	OAuth2ClientWebhookEndpoint *OAuth2ClientWebhookEndpointClient
+	// Playlist is the client for interacting with the Playlist builders.
+	Playlist *PlaylistClient
+	// PlaylistItem is the client for interacting with the PlaylistItem builders.
+	PlaylistItem *PlaylistItemClient
 	// RiskEvent is the client for interacting with the RiskEvent builders.
 	RiskEvent *RiskEventClient
 	// RiskRule is the client for interacting with the RiskRule builders.
@@ -126,6 +132,8 @@ func (c *Client) init() {
 	c.InheritVaultKey = NewInheritVaultKeyClient(c.config)
 	c.InheritVaultTombstone = NewInheritVaultTombstoneClient(c.config)
 	c.OAuth2ClientWebhookEndpoint = NewOAuth2ClientWebhookEndpointClient(c.config)
+	c.Playlist = NewPlaylistClient(c.config)
+	c.PlaylistItem = NewPlaylistItemClient(c.config)
 	c.RiskEvent = NewRiskEventClient(c.config)
 	c.RiskRule = NewRiskRuleClient(c.config)
 	c.RuntimeConfiguration = NewRuntimeConfigurationClient(c.config)
@@ -245,6 +253,8 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		InheritVaultKey:             NewInheritVaultKeyClient(cfg),
 		InheritVaultTombstone:       NewInheritVaultTombstoneClient(cfg),
 		OAuth2ClientWebhookEndpoint: NewOAuth2ClientWebhookEndpointClient(cfg),
+		Playlist:                    NewPlaylistClient(cfg),
+		PlaylistItem:                NewPlaylistItemClient(cfg),
 		RiskEvent:                   NewRiskEventClient(cfg),
 		RiskRule:                    NewRiskRuleClient(cfg),
 		RuntimeConfiguration:        NewRuntimeConfigurationClient(cfg),
@@ -291,6 +301,8 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		InheritVaultKey:             NewInheritVaultKeyClient(cfg),
 		InheritVaultTombstone:       NewInheritVaultTombstoneClient(cfg),
 		OAuth2ClientWebhookEndpoint: NewOAuth2ClientWebhookEndpointClient(cfg),
+		Playlist:                    NewPlaylistClient(cfg),
+		PlaylistItem:                NewPlaylistItemClient(cfg),
 		RiskEvent:                   NewRiskEventClient(cfg),
 		RiskRule:                    NewRiskRuleClient(cfg),
 		RuntimeConfiguration:        NewRuntimeConfigurationClient(cfg),
@@ -338,11 +350,11 @@ func (c *Client) Use(hooks ...Hook) {
 		c.AuthorizeSocialPlatformInfo, c.BotSecurityAlert, c.FriendLink,
 		c.GameAccountBinding, c.GameAccountDataGrant, c.Group, c.GroupList,
 		c.IOSScriptCode, c.InheritVaultEntry, c.InheritVaultKey,
-		c.InheritVaultTombstone, c.OAuth2ClientWebhookEndpoint, c.RiskEvent,
-		c.RiskRule, c.RuntimeConfiguration, c.SocialPlatformInfo, c.Sponsor,
-		c.SponsorAfdianOrder, c.SponsorManualDuration, c.StoryTranslation, c.SystemLog,
-		c.Ticket, c.TicketMessage, c.UploadLog, c.User, c.WebhookEndpoint,
-		c.WebhookSubscription,
+		c.InheritVaultTombstone, c.OAuth2ClientWebhookEndpoint, c.Playlist,
+		c.PlaylistItem, c.RiskEvent, c.RiskRule, c.RuntimeConfiguration,
+		c.SocialPlatformInfo, c.Sponsor, c.SponsorAfdianOrder, c.SponsorManualDuration,
+		c.StoryTranslation, c.SystemLog, c.Ticket, c.TicketMessage, c.UploadLog,
+		c.User, c.WebhookEndpoint, c.WebhookSubscription,
 	} {
 		n.Use(hooks...)
 	}
@@ -355,11 +367,11 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.AuthorizeSocialPlatformInfo, c.BotSecurityAlert, c.FriendLink,
 		c.GameAccountBinding, c.GameAccountDataGrant, c.Group, c.GroupList,
 		c.IOSScriptCode, c.InheritVaultEntry, c.InheritVaultKey,
-		c.InheritVaultTombstone, c.OAuth2ClientWebhookEndpoint, c.RiskEvent,
-		c.RiskRule, c.RuntimeConfiguration, c.SocialPlatformInfo, c.Sponsor,
-		c.SponsorAfdianOrder, c.SponsorManualDuration, c.StoryTranslation, c.SystemLog,
-		c.Ticket, c.TicketMessage, c.UploadLog, c.User, c.WebhookEndpoint,
-		c.WebhookSubscription,
+		c.InheritVaultTombstone, c.OAuth2ClientWebhookEndpoint, c.Playlist,
+		c.PlaylistItem, c.RiskEvent, c.RiskRule, c.RuntimeConfiguration,
+		c.SocialPlatformInfo, c.Sponsor, c.SponsorAfdianOrder, c.SponsorManualDuration,
+		c.StoryTranslation, c.SystemLog, c.Ticket, c.TicketMessage, c.UploadLog,
+		c.User, c.WebhookEndpoint, c.WebhookSubscription,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -392,6 +404,10 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.InheritVaultTombstone.mutate(ctx, m)
 	case *OAuth2ClientWebhookEndpointMutation:
 		return c.OAuth2ClientWebhookEndpoint.mutate(ctx, m)
+	case *PlaylistMutation:
+		return c.Playlist.mutate(ctx, m)
+	case *PlaylistItemMutation:
+		return c.PlaylistItem.mutate(ctx, m)
 	case *RiskEventMutation:
 		return c.RiskEvent.mutate(ctx, m)
 	case *RiskRuleMutation:
@@ -2164,6 +2180,320 @@ func (c *OAuth2ClientWebhookEndpointClient) mutate(ctx context.Context, m *OAuth
 		return (&OAuth2ClientWebhookEndpointDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("postgresql: unknown OAuth2ClientWebhookEndpoint mutation op: %q", m.Op())
+	}
+}
+
+// PlaylistClient is a client for the Playlist schema.
+type PlaylistClient struct {
+	config
+}
+
+// NewPlaylistClient returns a client for the Playlist from the given config.
+func NewPlaylistClient(c config) *PlaylistClient {
+	return &PlaylistClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `playlist.Hooks(f(g(h())))`.
+func (c *PlaylistClient) Use(hooks ...Hook) {
+	c.hooks.Playlist = append(c.hooks.Playlist, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `playlist.Intercept(f(g(h())))`.
+func (c *PlaylistClient) Intercept(interceptors ...Interceptor) {
+	c.inters.Playlist = append(c.inters.Playlist, interceptors...)
+}
+
+// Create returns a builder for creating a Playlist entity.
+func (c *PlaylistClient) Create() *PlaylistCreate {
+	mutation := newPlaylistMutation(c.config, OpCreate)
+	return &PlaylistCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of Playlist entities.
+func (c *PlaylistClient) CreateBulk(builders ...*PlaylistCreate) *PlaylistCreateBulk {
+	return &PlaylistCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *PlaylistClient) MapCreateBulk(slice any, setFunc func(*PlaylistCreate, int)) *PlaylistCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &PlaylistCreateBulk{err: fmt.Errorf("calling to PlaylistClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*PlaylistCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &PlaylistCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for Playlist.
+func (c *PlaylistClient) Update() *PlaylistUpdate {
+	mutation := newPlaylistMutation(c.config, OpUpdate)
+	return &PlaylistUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *PlaylistClient) UpdateOne(_m *Playlist) *PlaylistUpdateOne {
+	mutation := newPlaylistMutation(c.config, OpUpdateOne, withPlaylist(_m))
+	return &PlaylistUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *PlaylistClient) UpdateOneID(id string) *PlaylistUpdateOne {
+	mutation := newPlaylistMutation(c.config, OpUpdateOne, withPlaylistID(id))
+	return &PlaylistUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for Playlist.
+func (c *PlaylistClient) Delete() *PlaylistDelete {
+	mutation := newPlaylistMutation(c.config, OpDelete)
+	return &PlaylistDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *PlaylistClient) DeleteOne(_m *Playlist) *PlaylistDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *PlaylistClient) DeleteOneID(id string) *PlaylistDeleteOne {
+	builder := c.Delete().Where(playlist.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &PlaylistDeleteOne{builder}
+}
+
+// Query returns a query builder for Playlist.
+func (c *PlaylistClient) Query() *PlaylistQuery {
+	return &PlaylistQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypePlaylist},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a Playlist entity by its id.
+func (c *PlaylistClient) Get(ctx context.Context, id string) (*Playlist, error) {
+	return c.Query().Where(playlist.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *PlaylistClient) GetX(ctx context.Context, id string) *Playlist {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryUser queries the user edge of a Playlist.
+func (c *PlaylistClient) QueryUser(_m *Playlist) *UserQuery {
+	query := (&UserClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(playlist.Table, playlist.FieldID, id),
+			sqlgraph.To(user.Table, user.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, playlist.UserTable, playlist.UserColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryItems queries the items edge of a Playlist.
+func (c *PlaylistClient) QueryItems(_m *Playlist) *PlaylistItemQuery {
+	query := (&PlaylistItemClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(playlist.Table, playlist.FieldID, id),
+			sqlgraph.To(playlistitem.Table, playlistitem.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, playlist.ItemsTable, playlist.ItemsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *PlaylistClient) Hooks() []Hook {
+	return c.hooks.Playlist
+}
+
+// Interceptors returns the client interceptors.
+func (c *PlaylistClient) Interceptors() []Interceptor {
+	return c.inters.Playlist
+}
+
+func (c *PlaylistClient) mutate(ctx context.Context, m *PlaylistMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&PlaylistCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&PlaylistUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&PlaylistUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&PlaylistDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("postgresql: unknown Playlist mutation op: %q", m.Op())
+	}
+}
+
+// PlaylistItemClient is a client for the PlaylistItem schema.
+type PlaylistItemClient struct {
+	config
+}
+
+// NewPlaylistItemClient returns a client for the PlaylistItem from the given config.
+func NewPlaylistItemClient(c config) *PlaylistItemClient {
+	return &PlaylistItemClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `playlistitem.Hooks(f(g(h())))`.
+func (c *PlaylistItemClient) Use(hooks ...Hook) {
+	c.hooks.PlaylistItem = append(c.hooks.PlaylistItem, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `playlistitem.Intercept(f(g(h())))`.
+func (c *PlaylistItemClient) Intercept(interceptors ...Interceptor) {
+	c.inters.PlaylistItem = append(c.inters.PlaylistItem, interceptors...)
+}
+
+// Create returns a builder for creating a PlaylistItem entity.
+func (c *PlaylistItemClient) Create() *PlaylistItemCreate {
+	mutation := newPlaylistItemMutation(c.config, OpCreate)
+	return &PlaylistItemCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of PlaylistItem entities.
+func (c *PlaylistItemClient) CreateBulk(builders ...*PlaylistItemCreate) *PlaylistItemCreateBulk {
+	return &PlaylistItemCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *PlaylistItemClient) MapCreateBulk(slice any, setFunc func(*PlaylistItemCreate, int)) *PlaylistItemCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &PlaylistItemCreateBulk{err: fmt.Errorf("calling to PlaylistItemClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*PlaylistItemCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &PlaylistItemCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for PlaylistItem.
+func (c *PlaylistItemClient) Update() *PlaylistItemUpdate {
+	mutation := newPlaylistItemMutation(c.config, OpUpdate)
+	return &PlaylistItemUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *PlaylistItemClient) UpdateOne(_m *PlaylistItem) *PlaylistItemUpdateOne {
+	mutation := newPlaylistItemMutation(c.config, OpUpdateOne, withPlaylistItem(_m))
+	return &PlaylistItemUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *PlaylistItemClient) UpdateOneID(id int) *PlaylistItemUpdateOne {
+	mutation := newPlaylistItemMutation(c.config, OpUpdateOne, withPlaylistItemID(id))
+	return &PlaylistItemUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for PlaylistItem.
+func (c *PlaylistItemClient) Delete() *PlaylistItemDelete {
+	mutation := newPlaylistItemMutation(c.config, OpDelete)
+	return &PlaylistItemDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *PlaylistItemClient) DeleteOne(_m *PlaylistItem) *PlaylistItemDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *PlaylistItemClient) DeleteOneID(id int) *PlaylistItemDeleteOne {
+	builder := c.Delete().Where(playlistitem.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &PlaylistItemDeleteOne{builder}
+}
+
+// Query returns a query builder for PlaylistItem.
+func (c *PlaylistItemClient) Query() *PlaylistItemQuery {
+	return &PlaylistItemQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypePlaylistItem},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a PlaylistItem entity by its id.
+func (c *PlaylistItemClient) Get(ctx context.Context, id int) (*PlaylistItem, error) {
+	return c.Query().Where(playlistitem.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *PlaylistItemClient) GetX(ctx context.Context, id int) *PlaylistItem {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryPlaylist queries the playlist edge of a PlaylistItem.
+func (c *PlaylistItemClient) QueryPlaylist(_m *PlaylistItem) *PlaylistQuery {
+	query := (&PlaylistClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(playlistitem.Table, playlistitem.FieldID, id),
+			sqlgraph.To(playlist.Table, playlist.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, playlistitem.PlaylistTable, playlistitem.PlaylistColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *PlaylistItemClient) Hooks() []Hook {
+	return c.hooks.PlaylistItem
+}
+
+// Interceptors returns the client interceptors.
+func (c *PlaylistItemClient) Interceptors() []Interceptor {
+	return c.inters.PlaylistItem
+}
+
+func (c *PlaylistItemClient) mutate(ctx context.Context, m *PlaylistItemMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&PlaylistItemCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&PlaylistItemUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&PlaylistItemUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&PlaylistItemDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("postgresql: unknown PlaylistItem mutation op: %q", m.Op())
 	}
 }
 
@@ -4047,6 +4377,22 @@ func (c *UserClient) QueryInheritVaultEntries(_m *User) *InheritVaultEntryQuery 
 	return query
 }
 
+// QueryPlaylists queries the playlists edge of a User.
+func (c *UserClient) QueryPlaylists(_m *User) *PlaylistQuery {
+	query := (&PlaylistClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, id),
+			sqlgraph.To(playlist.Table, playlist.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.PlaylistsTable, user.PlaylistsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // Hooks returns the client hooks.
 func (c *UserClient) Hooks() []Hook {
 	return c.hooks.User
@@ -4375,18 +4721,19 @@ type (
 	hooks struct {
 		AuthorizeSocialPlatformInfo, BotSecurityAlert, FriendLink, GameAccountBinding,
 		GameAccountDataGrant, Group, GroupList, IOSScriptCode, InheritVaultEntry,
-		InheritVaultKey, InheritVaultTombstone, OAuth2ClientWebhookEndpoint, RiskEvent,
-		RiskRule, RuntimeConfiguration, SocialPlatformInfo, Sponsor,
-		SponsorAfdianOrder, SponsorManualDuration, StoryTranslation, SystemLog, Ticket,
-		TicketMessage, UploadLog, User, WebhookEndpoint, WebhookSubscription []ent.Hook
+		InheritVaultKey, InheritVaultTombstone, OAuth2ClientWebhookEndpoint, Playlist,
+		PlaylistItem, RiskEvent, RiskRule, RuntimeConfiguration, SocialPlatformInfo,
+		Sponsor, SponsorAfdianOrder, SponsorManualDuration, StoryTranslation,
+		SystemLog, Ticket, TicketMessage, UploadLog, User, WebhookEndpoint,
+		WebhookSubscription []ent.Hook
 	}
 	inters struct {
 		AuthorizeSocialPlatformInfo, BotSecurityAlert, FriendLink, GameAccountBinding,
 		GameAccountDataGrant, Group, GroupList, IOSScriptCode, InheritVaultEntry,
-		InheritVaultKey, InheritVaultTombstone, OAuth2ClientWebhookEndpoint, RiskEvent,
-		RiskRule, RuntimeConfiguration, SocialPlatformInfo, Sponsor,
-		SponsorAfdianOrder, SponsorManualDuration, StoryTranslation, SystemLog, Ticket,
-		TicketMessage, UploadLog, User, WebhookEndpoint,
+		InheritVaultKey, InheritVaultTombstone, OAuth2ClientWebhookEndpoint, Playlist,
+		PlaylistItem, RiskEvent, RiskRule, RuntimeConfiguration, SocialPlatformInfo,
+		Sponsor, SponsorAfdianOrder, SponsorManualDuration, StoryTranslation,
+		SystemLog, Ticket, TicketMessage, UploadLog, User, WebhookEndpoint,
 		WebhookSubscription []ent.Interceptor
 	}
 )

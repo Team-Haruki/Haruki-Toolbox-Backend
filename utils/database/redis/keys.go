@@ -154,6 +154,10 @@ func (b KeyBuilder) BuildTicketNotificationRateKey(userID string) string {
 	return buildKey(KeyPrefixHaruki, "rate-limit", "ticket-notifications", b.hashExactIdentifier("ticket-notification-user", userID))
 }
 
+func (b KeyBuilder) BuildPlaylistWriteRateKey(userID string) string {
+	return buildKey(KeyPrefixHaruki, "rate-limit", "playlist-write", b.hashExactIdentifier("playlist-write-user", userID))
+}
+
 func BuildIOSUploadChunkBudgetKey() string {
 	return buildKey(KeyPrefixHaruki, "ios", "chunk-budget")
 }

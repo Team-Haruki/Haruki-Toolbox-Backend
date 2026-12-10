@@ -37,6 +37,7 @@ func TestResourceBudgetKeysScopeActorsTargetsAndEndpoints(t *testing.T) {
 		BuildGameAccountProfileCheckTargetKey("en", "42"),
 		keys.BuildTicketNotificationRateKey(subject),
 		keys.BuildWebhookSubscriptionWriteKey(subject),
+		keys.BuildPlaylistWriteRateKey(subject),
 	} {
 		if unique[key] || strings.Contains(key, subject) {
 			t.Fatal("request budgets collided or exposed the opaque actor")

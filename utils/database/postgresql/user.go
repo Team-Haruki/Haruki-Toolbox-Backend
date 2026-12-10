@@ -78,9 +78,11 @@ type UserEdges struct {
 	InheritVaultKey *InheritVaultKey `json:"inherit_vault_key,omitzero"`
 	// InheritVaultEntries holds the value of the inherit_vault_entries edge.
 	InheritVaultEntries []*InheritVaultEntry `json:"inherit_vault_entries,omitempty"`
+	// Playlists holds the value of the playlists edge.
+	Playlists []*Playlist `json:"playlists,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [8]bool
+	loadedTypes [9]bool
 }
 
 // SocialPlatformInfoOrErr returns the SocialPlatformInfo value or an error if the edge
@@ -159,6 +161,15 @@ func (e UserEdges) InheritVaultEntriesOrErr() ([]*InheritVaultEntry, error) {
 		return e.InheritVaultEntries, nil
 	}
 	return nil, &NotLoadedError{edge: "inherit_vault_entries"}
+}
+
+// PlaylistsOrErr returns the Playlists value or an error if the edge
+// was not loaded in eager-loading.
+func (e UserEdges) PlaylistsOrErr() ([]*Playlist, error) {
+	if e.loadedTypes[8] {
+		return e.Playlists, nil
+	}
+	return nil, &NotLoadedError{edge: "playlists"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -357,6 +368,11 @@ func (_m *User) QueryInheritVaultKey() *InheritVaultKeyQuery {
 // QueryInheritVaultEntries queries the "inherit_vault_entries" edge of the User entity.
 func (_m *User) QueryInheritVaultEntries() *InheritVaultEntryQuery {
 	return NewUserClient(_m.config).QueryInheritVaultEntries(_m)
+}
+
+// QueryPlaylists queries the "playlists" edge of the User entity.
+func (_m *User) QueryPlaylists() *PlaylistQuery {
+	return NewUserClient(_m.config).QueryPlaylists(_m)
 }
 
 // Update returns a builder for updating this User.

@@ -24,6 +24,8 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/inheritvaulttombstone"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/iosscriptcode"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/oauth2clientwebhookendpoint"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/playlist"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/playlistitem"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/riskevent"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/riskrule"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/runtimeconfiguration"
@@ -111,6 +113,8 @@ func checkColumn(t, c string) error {
 			inheritvaultkey.Table:             inheritvaultkey.ValidColumn,
 			inheritvaulttombstone.Table:       inheritvaulttombstone.ValidColumn,
 			oauth2clientwebhookendpoint.Table: oauth2clientwebhookendpoint.ValidColumn,
+			playlist.Table:                    playlist.ValidColumn,
+			playlistitem.Table:                playlistitem.ValidColumn,
 			riskevent.Table:                   riskevent.ValidColumn,
 			riskrule.Table:                    riskrule.ValidColumn,
 			runtimeconfiguration.Table:        runtimeconfiguration.ValidColumn,
