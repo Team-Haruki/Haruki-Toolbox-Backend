@@ -76,6 +76,27 @@ func (s *store) inTx(ctx context.Context, fn func(tx *postgresql.Tx) error) erro
 	return tx.Commit()
 }
 
+// inSnapshot runs reads that have to describe one committed state. Under read
+// committed every statement sees the latest commit, so an answer built from
+// several statements could pair one write's items with the revision, count or
+// covers from before it.
+func (s *store) inSnapshot(ctx context.Context, fn func(tx *postgresql.Tx) error) error {
+	opts := &stdsql.TxOptions{}
+	if s.db.PostgresSQLDB() != nil {
+		opts.Isolation = stdsql.LevelRepeatableRead
+		opts.ReadOnly = true
+	}
+	tx, err := s.db.BeginTx(ctx, opts)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // lockUser reserves playlist creation for one user. NO KEY UPDATE conflicts
 // with itself but not with the key-share lock foreign-key checks take, so
 // unrelated inserts that reference the user are not held up.
@@ -148,19 +169,6 @@ func (s *store) ensureFavorites(ctx context.Context, userID string) (*postgresql
 		row, err = lockFavorites(ctx, tx, userID)
 		return err
 	})
-	return row, err
-}
-
-func (s *store) find(ctx context.Context, userID string, ref playlistRef) (*postgresql.Playlist, error) {
-	if ref.favorites {
-		return s.ensureFavorites(ctx, userID)
-	}
-	row, err := s.db.Playlist.Query().
-		Where(playlist.IDEQ(ref.id), playlist.UserIDEQ(userID)).
-		Only(ctx)
-	if postgresql.IsNotFound(err) {
-		return nil, errPlaylistNotFound
-	}
 	return row, err
 }
 
@@ -246,24 +254,28 @@ func coverRows(playlistIDs []string) func(*sql.Selector) {
 // list returns the user's playlists, favorites first and then oldest first.
 // It costs a fixed number of statements whatever the number of playlists.
 func (s *store) list(ctx context.Context, userID string, musicID *int) ([]playlistSummary, error) {
-	owned := func() ([]*postgresql.Playlist, error) {
-		return s.db.Playlist.Query().
-			Where(playlist.UserIDEQ(userID)).
-			Order(playlist.ByCreatedAt(), playlist.ByID()).
-			All(ctx)
-	}
-	isFavorites := func(row *postgresql.Playlist) bool { return row.Kind == playlist.KindFavorites }
-	rows, err := owned()
-	if err != nil {
+	// The favorites playlist is created before the snapshot is taken, so the
+	// snapshot holds it.
+	if _, err := s.ensureFavorites(ctx, userID); err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(rows, isFavorites) {
-		if _, err := s.ensureFavorites(ctx, userID); err != nil {
-			return nil, err
-		}
-		if rows, err = owned(); err != nil {
-			return nil, err
-		}
+	var summaries []playlistSummary
+	err := s.inSnapshot(ctx, func(tx *postgresql.Tx) error {
+		var err error
+		summaries, err = listIn(ctx, tx, userID, musicID)
+		return err
+	})
+	return summaries, err
+}
+
+func listIn(ctx context.Context, tx *postgresql.Tx, userID string, musicID *int) ([]playlistSummary, error) {
+	isFavorites := func(row *postgresql.Playlist) bool { return row.Kind == playlist.KindFavorites }
+	rows, err := tx.Playlist.Query().
+		Where(playlist.UserIDEQ(userID)).
+		Order(playlist.ByCreatedAt(), playlist.ByID()).
+		All(ctx)
+	if err != nil {
+		return nil, err
 	}
 	slices.SortStableFunc(rows, func(a, b *postgresql.Playlist) int {
 		switch {
@@ -284,7 +296,7 @@ func (s *store) list(ctx context.Context, userID string, musicID *int) ([]playli
 		PlaylistID string `sql:"playlist_id"`
 		Count      int    `sql:"count"`
 	}
-	if err := s.db.PlaylistItem.Query().
+	if err := tx.PlaylistItem.Query().
 		Where(playlistitem.PlaylistIDIn(ids...)).
 		GroupBy(playlistitem.FieldPlaylistID).
 		Aggregate(postgresql.Count()).
@@ -295,7 +307,7 @@ func (s *store) list(ctx context.Context, userID string, musicID *int) ([]playli
 	for _, entry := range counted {
 		counts[entry.PlaylistID] = entry.Count
 	}
-	first, err := s.db.PlaylistItem.Query().
+	first, err := tx.PlaylistItem.Query().
 		Where(coverRows(ids)).
 		Order(playlistitem.ByPlaylistID(), playlistitem.ByPosition(), playlistitem.ByID()).
 		Select(playlistitem.FieldPlaylistID, playlistitem.FieldMusicID, playlistitem.FieldRegion).
@@ -309,7 +321,7 @@ func (s *store) list(ctx context.Context, userID string, musicID *int) ([]playli
 	}
 	var containing map[string]bool
 	if musicID != nil {
-		holders, err := s.db.PlaylistItem.Query().
+		holders, err := tx.PlaylistItem.Query().
 			Where(playlistitem.PlaylistIDIn(ids...), playlistitem.MusicIDEQ(*musicID)).
 			Select(playlistitem.FieldPlaylistID).
 			Strings(ctx)
@@ -334,18 +346,37 @@ func (s *store) list(ctx context.Context, userID string, musicID *int) ([]playli
 }
 
 func (s *store) detail(ctx context.Context, userID string, ref playlistRef) (playlistDetail, error) {
-	// The playlist row is read first: if a write lands between the two
-	// statements the revision is the older one, and a reorder based on this
-	// answer is refused instead of overwriting that write.
-	row, err := s.find(ctx, userID, ref)
-	if err != nil {
-		return playlistDetail{}, err
+	id := ref.id
+	if ref.favorites {
+		// Created before the snapshot is taken, so the snapshot holds it.
+		favorites, err := s.ensureFavorites(ctx, userID)
+		if err != nil {
+			return playlistDetail{}, err
+		}
+		id = favorites.ID
 	}
-	items, err := orderedItems(s.db.PlaylistItem, row.ID).All(ctx)
-	if err != nil {
-		return playlistDetail{}, err
-	}
-	return buildDetail(row, items), nil
+	// One snapshot for the row and its items: the revision in the answer is
+	// the revision of the order in the answer, so a reorder based on it is not
+	// refused for a write that the answer already shows.
+	var detail playlistDetail
+	err := s.inSnapshot(ctx, func(tx *postgresql.Tx) error {
+		row, err := tx.Playlist.Query().
+			Where(playlist.IDEQ(id), playlist.UserIDEQ(userID)).
+			Only(ctx)
+		if postgresql.IsNotFound(err) {
+			return errPlaylistNotFound
+		}
+		if err != nil {
+			return err
+		}
+		items, err := orderedItems(tx.PlaylistItem, row.ID).All(ctx)
+		if err != nil {
+			return err
+		}
+		detail = buildDetail(row, items)
+		return nil
+	})
+	return detail, err
 }
 
 func (s *store) create(ctx context.Context, userID, name string, items []itemInput) (playlistDetail, error) {

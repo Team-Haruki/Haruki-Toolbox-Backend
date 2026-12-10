@@ -46,7 +46,11 @@ func (Playlist) Edges() []ent.Edge {
 			Required().
 			Unique().
 			Immutable(),
+		// Items are created and deleted as rows of their own. playlist_id is
+		// required, so an update could neither detach an item nor attach an
+		// existing one: the update builders do not offer it.
 		edge.To("items", PlaylistItem.Type).
+			Immutable().
 			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
