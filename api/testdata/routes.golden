@@ -19,6 +19,8 @@ DELETE /api/user/:toolbox_user_id/game-account-grants/:server/:game_user_id/:dat
 DELETE /api/user/:toolbox_user_id/game-account/:server/:game_user_id
 DELETE /api/user/:toolbox_user_id/oauth2/authorizations/:client_id
 DELETE /api/user/:toolbox_user_id/oauth2/authorizations/:client_id/consents/:consent_request_id
+DELETE /api/user/:toolbox_user_id/playlists/:pid
+DELETE /api/user/:toolbox_user_id/playlists/:pid/items/:music_id
 DELETE /api/user/:toolbox_user_id/social-platform/clear
 DELETE /api/webhook/:server/:data_type/:user_id
 DELETE /internal/mysekai-birthday-monitors/:subscription_id
@@ -100,6 +102,8 @@ GET /api/user/:toolbox_user_id/game-account/:server/:game_user_id/:data_type
 GET /api/user/:toolbox_user_id/game-account/:server/:game_user_id/recommend-data
 GET /api/user/:toolbox_user_id/get-settings
 GET /api/user/:toolbox_user_id/oauth2/authorizations/
+GET /api/user/:toolbox_user_id/playlists
+GET /api/user/:toolbox_user_id/playlists/:pid
 GET /api/user/:toolbox_user_id/social-platform/verification-status/:status_token
 GET /api/user/:toolbox_user_id/sponsor-frames
 GET /api/user/:toolbox_user_id/tickets/
@@ -115,6 +119,8 @@ GET /public/:server/:data_type/:user_id
 GET /webhook/subscribers
 PATCH /api/admin/bot-security/alerts/:alert_id
 PATCH /api/user/:toolbox_user_id/game-account/:server/:game_user_id
+PATCH /api/user/:toolbox_user_id/playlists/:pid
+PATCH /api/user/:toolbox_user_id/playlists/:pid/items/:music_id
 POST /api/admin/config/game-data-cache/purge
 POST /api/admin/content/friend-groups
 POST /api/admin/content/friend-groups/:group_id/items
@@ -182,6 +188,8 @@ POST /api/user/:toolbox_user_id/authorize-social-platform/
 POST /api/user/:toolbox_user_id/authorize-social-platform/:id/
 POST /api/user/:toolbox_user_id/game-account/:server/:game_user_id
 POST /api/user/:toolbox_user_id/ios/generate-upload-code
+POST /api/user/:toolbox_user_id/playlists
+POST /api/user/:toolbox_user_id/playlists/:pid/items
 POST /api/user/:toolbox_user_id/social-platform/generate-verification-code
 POST /api/user/:toolbox_user_id/social-platform/send-qq-mail
 POST /api/user/:toolbox_user_id/social-platform/verify-qq-mail
@@ -234,6 +242,7 @@ PUT /api/user/:toolbox_user_id/authorize-social-platform/:id/
 PUT /api/user/:toolbox_user_id/change-password
 PUT /api/user/:toolbox_user_id/game-account-grants/:server/:game_user_id/:data_type/:grantee_user_id
 PUT /api/user/:toolbox_user_id/game-account/:server/:game_user_id
+PUT /api/user/:toolbox_user_id/playlists/:pid/items/order
 PUT /api/user/:toolbox_user_id/profile
 PUT /api/user/:toolbox_user_id/sponsor-frames/:server/:game_user_id
 PUT /api/webhook/:server/:data_type/:user_id

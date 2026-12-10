@@ -42,6 +42,12 @@ type InheritVaultTombstone func(*sql.Selector)
 // OAuth2ClientWebhookEndpoint is the predicate function for oauth2clientwebhookendpoint builders.
 type OAuth2ClientWebhookEndpoint func(*sql.Selector)
 
+// Playlist is the predicate function for playlist builders.
+type Playlist func(*sql.Selector)
+
+// PlaylistItem is the predicate function for playlistitem builders.
+type PlaylistItem func(*sql.Selector)
+
 // RiskEvent is the predicate function for riskevent builders.
 type RiskEvent func(*sql.Selector)
 

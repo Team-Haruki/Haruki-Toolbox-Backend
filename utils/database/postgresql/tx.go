@@ -36,6 +36,10 @@ type Tx struct {
 	InheritVaultTombstone *InheritVaultTombstoneClient
 	// OAuth2ClientWebhookEndpoint is the client for interacting with the OAuth2ClientWebhookEndpoint builders.
 	OAuth2ClientWebhookEndpoint *OAuth2ClientWebhookEndpointClient
+	// Playlist is the client for interacting with the Playlist builders.
+	Playlist *PlaylistClient
+	// PlaylistItem is the client for interacting with the PlaylistItem builders.
+	PlaylistItem *PlaylistItemClient
 	// RiskEvent is the client for interacting with the RiskEvent builders.
 	RiskEvent *RiskEventClient
 	// RiskRule is the client for interacting with the RiskRule builders.
@@ -209,6 +213,8 @@ func (tx *Tx) init() {
 	tx.InheritVaultKey = NewInheritVaultKeyClient(tx.config)
 	tx.InheritVaultTombstone = NewInheritVaultTombstoneClient(tx.config)
 	tx.OAuth2ClientWebhookEndpoint = NewOAuth2ClientWebhookEndpointClient(tx.config)
+	tx.Playlist = NewPlaylistClient(tx.config)
+	tx.PlaylistItem = NewPlaylistItemClient(tx.config)
 	tx.RiskEvent = NewRiskEventClient(tx.config)
 	tx.RiskRule = NewRiskRuleClient(tx.config)
 	tx.RuntimeConfiguration = NewRuntimeConfigurationClient(tx.config)

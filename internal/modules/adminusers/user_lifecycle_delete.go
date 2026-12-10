@@ -119,7 +119,8 @@ func permanentlyDeleteUser(ctx context.Context, apiHelper *harukiAPIHelper.Haruk
 		return nil, err
 	}
 	// Foreign keys remove owned/authorized social accounts, game bindings,
-	// incoming/outgoing data grants, upload codes and encrypted vault records.
+	// incoming/outgoing data grants, upload codes, encrypted vault records
+	// and playlists.
 	// Audit and upload history remain available to administrators.
 	if err := tx.User.DeleteOneID(targetID).Exec(ctx); err != nil {
 		return nil, err

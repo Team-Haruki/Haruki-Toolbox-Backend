@@ -34,6 +34,7 @@ import (
 	userInfoModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userinfo"
 	userOAuthModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/useroauth"
 	userPasswordResetModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userpasswordreset"
+	userPlaylistsModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userplaylists"
 	userPrivateAPIModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userprivateapi"
 	userProfileModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userprofile"
 	userSocialModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usersocial"
@@ -195,4 +196,5 @@ func registerUserRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, d
 	userGameBindingsModule.RegisterUserGameAccountBindingRoutes(apiHelper)
 	userActivityModule.RegisterUserActivityLogRoutes(apiHelper)
 	userTicketsModule.RegisterUserTicketRoutes(apiHelper, dependencies.TicketNotifications)
+	userPlaylistsModule.RegisterUserPlaylistRoutes(apiHelper)
 }

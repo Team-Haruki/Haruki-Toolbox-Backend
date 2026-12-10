@@ -153,6 +153,30 @@ func (f OAuth2ClientWebhookEndpointFunc) Mutate(ctx context.Context, m postgresq
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *postgresql.OAuth2ClientWebhookEndpointMutation", m)
 }
 
+// The PlaylistFunc type is an adapter to allow the use of ordinary
+// function as Playlist mutator.
+type PlaylistFunc func(context.Context, *postgresql.PlaylistMutation) (postgresql.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f PlaylistFunc) Mutate(ctx context.Context, m postgresql.Mutation) (postgresql.Value, error) {
+	if mv, ok := m.(*postgresql.PlaylistMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *postgresql.PlaylistMutation", m)
+}
+
+// The PlaylistItemFunc type is an adapter to allow the use of ordinary
+// function as PlaylistItem mutator.
+type PlaylistItemFunc func(context.Context, *postgresql.PlaylistItemMutation) (postgresql.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f PlaylistItemFunc) Mutate(ctx context.Context, m postgresql.Mutation) (postgresql.Value, error) {
+	if mv, ok := m.(*postgresql.PlaylistItemMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *postgresql.PlaylistItemMutation", m)
+}
+
 // The RiskEventFunc type is an adapter to allow the use of ordinary
 // function as RiskEvent mutator.
 type RiskEventFunc func(context.Context, *postgresql.RiskEventMutation) (postgresql.Value, error)

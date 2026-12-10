@@ -182,6 +182,8 @@ func TestPermanentlyDeleteUserCleansBindingsAndIdentity(t *testing.T) {
 			}
 			db.InheritVaultKey.Create().SetUserID("target").SetKeyVersion(1).SetPublicKey([]byte("public")).SetWrappedPrivateKey([]byte("sealed")).SetWrapScheme("test").SetSecretKind("pin").SetKdfParams("{}").SetMasterKeyVersion(1).SetCreatedAt(time.Now()).SetUpdatedAt(time.Now()).SaveX(ctx)
 			db.InheritVaultEntry.Create().SetID("entry").SetUserID("target").SetServer("jp").SetGameUserID(123).SetKeyVersion(1).SetWrapScheme("test").SetCredentialSealed([]byte("sealed")).SetCredentialExpiresAt(time.Now().Add(time.Hour)).SetCreatedAt(time.Now()).SetUpdatedAt(time.Now()).SaveX(ctx)
+			db.Playlist.Create().SetID("playlist").SetUserID("target").SetName("fixture").SaveX(ctx)
+			db.PlaylistItem.Create().SetPlaylistID("playlist").SetMusicID(1).SetRegion("jp").SetPosition(0).SaveX(ctx)
 			if err := manager.Redis.Set(ctx, "target:session", "session", time.Hour).Err(); err != nil {
 				t.Fatal(err)
 			}
@@ -221,7 +223,7 @@ func TestPermanentlyDeleteUserCleansBindingsAndIdentity(t *testing.T) {
 			if db.User.Query().CountX(ctx) != 1 || db.User.GetX(ctx, "other").Banned {
 				t.Fatal("wrong user deleted or changed")
 			}
-			counts := []int{db.SocialPlatformInfo.Query().CountX(ctx), db.AuthorizeSocialPlatformInfo.Query().CountX(ctx), db.GameAccountBinding.Query().CountX(ctx), db.GameAccountDataGrant.Query().CountX(ctx), db.IOSScriptCode.Query().CountX(ctx), db.InheritVaultEntry.Query().CountX(ctx), db.InheritVaultKey.Query().CountX(ctx)}
+			counts := []int{db.SocialPlatformInfo.Query().CountX(ctx), db.AuthorizeSocialPlatformInfo.Query().CountX(ctx), db.GameAccountBinding.Query().CountX(ctx), db.GameAccountDataGrant.Query().CountX(ctx), db.IOSScriptCode.Query().CountX(ctx), db.InheritVaultEntry.Query().CountX(ctx), db.InheritVaultKey.Query().CountX(ctx), db.Playlist.Query().CountX(ctx), db.PlaylistItem.Query().CountX(ctx)}
 			for _, count := range counts {
 				if count != 0 {
 					t.Fatalf("account dependencies retained: %v", counts)

@@ -397,6 +397,73 @@ var (
 			},
 		},
 	}
+	// PlaylistsColumns holds the columns for the "playlists" table.
+	PlaylistsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, Size: 36},
+		{Name: "name", Type: field.TypeString, Size: 40},
+		{Name: "kind", Type: field.TypeEnum, Enums: []string{"normal", "favorites"}, Default: "normal"},
+		{Name: "revision", Type: field.TypeInt, Default: 1},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "user_id", Type: field.TypeString},
+	}
+	// PlaylistsTable holds the schema information for the "playlists" table.
+	PlaylistsTable = &schema.Table{
+		Name:       "playlists",
+		Columns:    PlaylistsColumns,
+		PrimaryKey: []*schema.Column{PlaylistsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "playlists_users_playlists",
+				Columns:    []*schema.Column{PlaylistsColumns[6]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "playlist_user_id_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{PlaylistsColumns[6], PlaylistsColumns[4]},
+			},
+		},
+	}
+	// PlaylistItemsColumns holds the columns for the "playlist_items" table.
+	PlaylistItemsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "music_id", Type: field.TypeInt},
+		{Name: "vocal_id", Type: field.TypeInt, Nullable: true},
+		{Name: "region", Type: field.TypeString, Size: 8},
+		{Name: "position", Type: field.TypeInt},
+		{Name: "added_at", Type: field.TypeTime},
+		{Name: "playlist_id", Type: field.TypeString, Size: 36},
+	}
+	// PlaylistItemsTable holds the schema information for the "playlist_items" table.
+	PlaylistItemsTable = &schema.Table{
+		Name:       "playlist_items",
+		Columns:    PlaylistItemsColumns,
+		PrimaryKey: []*schema.Column{PlaylistItemsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "playlist_items_playlists_items",
+				Columns:    []*schema.Column{PlaylistItemsColumns[6]},
+				RefColumns: []*schema.Column{PlaylistsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "playlistitem_playlist_id_music_id",
+				Unique:  true,
+				Columns: []*schema.Column{PlaylistItemsColumns[6], PlaylistItemsColumns[1]},
+			},
+			{
+				Name:    "playlistitem_playlist_id_position",
+				Unique:  false,
+				Columns: []*schema.Column{PlaylistItemsColumns[6], PlaylistItemsColumns[4]},
+			},
+		},
+	}
 	// RiskEventsColumns holds the columns for the "risk_events" table.
 	RiskEventsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -1004,6 +1071,8 @@ var (
 		InheritVaultKeysTable,
 		InheritVaultTombstonesTable,
 		Oauth2ClientWebhookEndpointsTable,
+		PlaylistsTable,
+		PlaylistItemsTable,
 		RiskEventsTable,
 		RiskRulesTable,
 		RuntimeConfigurationsTable,
@@ -1045,6 +1114,14 @@ func init() {
 	}
 	Oauth2ClientWebhookEndpointsTable.Annotation = &entsql.Annotation{
 		Table: "oauth2_client_webhook_endpoints",
+	}
+	PlaylistsTable.ForeignKeys[0].RefTable = UsersTable
+	PlaylistsTable.Annotation = &entsql.Annotation{
+		Table: "playlists",
+	}
+	PlaylistItemsTable.ForeignKeys[0].RefTable = PlaylistsTable
+	PlaylistItemsTable.Annotation = &entsql.Annotation{
+		Table: "playlist_items",
 	}
 	RiskEventsTable.Annotation = &entsql.Annotation{
 		Table: "risk_events",
