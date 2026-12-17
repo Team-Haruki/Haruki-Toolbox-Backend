@@ -26,11 +26,6 @@ var (
 		PrimaryKey: []*schema.Column{CommandLogsColumns[0]},
 		Indexes: []*schema.Index{
 			{
-				Name:    "commandlog_platform",
-				Unique:  false,
-				Columns: []*schema.Column{CommandLogsColumns[1]},
-			},
-			{
 				Name:    "commandlog_pid",
 				Unique:  false,
 				Columns: []*schema.Column{CommandLogsColumns[2]},
@@ -44,11 +39,6 @@ var (
 				Name:    "commandlog_uid",
 				Unique:  false,
 				Columns: []*schema.Column{CommandLogsColumns[4]},
-			},
-			{
-				Name:    "commandlog_command",
-				Unique:  false,
-				Columns: []*schema.Column{CommandLogsColumns[5]},
 			},
 			{
 				Name:    "commandlog_created_at",
