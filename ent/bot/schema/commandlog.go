@@ -50,13 +50,16 @@ func (CommandLog) Fields() []ent.Field {
 	}
 }
 
+// Indexes keeps the columns operators filter on (pid: a bot's recent users;
+// uid / gid: cross-bot forensics) and created_at (time windows and the
+// retention job). platform and command had no reader and were dropped; an
+// existing database keeps them until they are dropped by hand, because ent's
+// auto-migration never drops indexes.
 func (CommandLog) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("platform"),
 		index.Fields("pid"),
 		index.Fields("gid"),
 		index.Fields("uid"),
-		index.Fields("command"),
 		index.Fields("created_at"),
 	}
 }
