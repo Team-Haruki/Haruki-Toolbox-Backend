@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -381,5 +382,47 @@ func TestInternalUploadIsAnAnonymousTrustedMethod(t *testing.T) {
 	a := newAttempt(utils.UploadMethodInternal, 1)
 	if a.AuthMethod != internalUploadAuthMethod || a.Client.Platform != "not_applicable" {
 		t.Fatalf("attempt = %+v", a)
+	}
+}
+
+// Fiber hands out path parameters that point into the request buffer. What the
+// upload keeps for its audit entry and pushes must not change when the buffer
+// serves the next request.
+func TestUploadPathValuesDoNotPointIntoTheRequest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		param string
+		parse func(string) (string, error)
+	}{
+		"internal data type": {"mysekai", func(s string) (string, error) {
+			value, ok := parseInternalUploadDataType(s)
+			if !ok {
+				return "", errors.New("refused")
+			}
+			return string(value), nil
+		}},
+		"data type": {"suite", func(s string) (string, error) {
+			value, err := utils.ParseUploadDataType(s)
+			return string(value), err
+		}},
+		"server": {"jp", func(s string) (string, error) {
+			value, err := utils.ParseSupportedDataUploadServer(s)
+			return string(value), err
+		}},
+		"original URL": {"https://game.example.test/api/suite/user/123", func(s string) (string, error) {
+			value, _ := ExtractUploadTypeAndUserID(s)
+			return "https://game.example.test/api/" + string(value) + "/user/123", nil
+		}},
+	} {
+		buffer := []byte(tc.param)
+		got, err := tc.parse(unsafe.String(&buffer[0], len(buffer)))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for i := range buffer {
+			buffer[i] = 'x'
+		}
+		if got != tc.param {
+			t.Errorf("%s became %q when the buffer was reused", name, got)
+		}
 	}
 }
