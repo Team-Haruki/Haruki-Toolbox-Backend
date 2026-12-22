@@ -60,7 +60,8 @@ type loginDemand struct {
 
 // parseLoginDemand reads prompt and max_age from the request_url Hydra
 // recorded, as Hydra itself reads them: the first value of each, and a max_age
-// that is no number or negative asks for nothing.
+// that is no number or negative asks for nothing. Hydra also obeys both in the
+// form of a POST but does not record them, so the docs ask for a GET.
 func parseLoginDemand(requestURL string) loginDemand {
 	parsed, err := url.Parse(requestURL)
 	if err != nil {

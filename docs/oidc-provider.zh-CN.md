@@ -101,6 +101,8 @@ scope=openid profile email
 | `max_age=<秒>` | 用户上次登录距今不超过这个秒数，否则要求重新登录；`0` 等同于 `prompt=login` |
 | `prompt=none` | 不要依赖它做静默登录：用户没有可用的登录态，或没有记住过授权时，返回 `login_required` 或 `consent_required` |
 
+授权请求用 `GET`，参数全部放在 URL 的查询串里。`prompt` 或 `max_age` 放在 `POST` 表单里不会触发上面的检查：已登录的用户照样通过，`auth_time` 却是刚才；参数全部放在表单里的请求，用户登录后会以 `invalid_client` 失败。
+
 ID Token 里的 `auth_time` 是 Haruki 确认这次登录的时间，**不是**用户上次输入凭据的时间。没有带上面两个参数时，用户可能早就登录过，`auth_time` 仍然是刚才；带 `max_age` 时，两者最多相差 `max_age`。需要确认用户刚刚登录过，就带 `prompt=login`，不要只看 `auth_time`。
 
 ### 用 `sub` 做主键

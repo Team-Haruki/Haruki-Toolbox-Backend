@@ -234,4 +234,29 @@ func TestHydraLoginLive(t *testing.T) {
 			t.Errorf("max_age: %+v", request)
 		}
 	})
+	// The documented limit of the freshness check: Hydra obeys a prompt in the
+	// form of a POST but records the query only, so nothing here can tell.
+	t.Run("PromptInAPostedFormIsNotRecorded", func(t *testing.T) {
+		live := newHydraLoginLive(t, true)
+		live.signIn()
+		resp, err := live.browser.PostForm(live.authorizeURL(""), url.Values{"prompt": {"login"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		location, err := resp.Location()
+		if err != nil {
+			t.Fatal(err)
+		}
+		request, err := getHydraLoginRequest(t.Context(), live.config, location.Query().Get("login_challenge"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if request.Skip {
+			t.Fatalf("Hydra ignored the posted prompt: %+v", request)
+		}
+		if parseLoginDemand(request.RequestURL).fresh() {
+			t.Error("Hydra records a posted prompt now; the limit in docs/oidc-provider.zh-CN.md can go")
+		}
+	})
 }

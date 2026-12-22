@@ -471,6 +471,7 @@ Hydra 需要 subject。项目里的策略是：
 - **不转发浏览器提交的 `acr`**：login accept 只发送 `subject`、`remember`、`remember_for`，用户不能自报 id_token 里的认证强度。
 - **登录时间检查**（`oauth2.enforce_fresh_login`，默认关闭，`hydra_login_freshness.go`）：Hydra 收到 `prompt=login` 或过期的 `max_age` 时只会重新要一次 login accept，并把 accept 的时刻记为 `auth_time`；用户是否真的重新登录过，只有 Kratos 知道。开启后，accept 从 `request_url` 读取这两个参数，再用 Oathkeeper 注入的会话 ID 向 Kratos admin API 查该会话的 `authenticated_at`：早于授权请求的时间（`max_age` 则为早于 `现在 - max_age` 且早于授权请求）就返回 403 `fresh_login_required`，不发出 accept。查不到时返回 503，不放行。浏览器提交的时间一律不看。
   - Hydra 的 login request 不包含 `requested_at`（v26.2.0 实测），所以用后端第一次看到该 challenge 的时间代替，存于 Redis `haruki:oauth2-login:seen:{hash}`，2 小时过期。登录页在用户登录之前就会查询 login request，因此未登录的用户只登录一次。记录丢失的后果是多登录一次，不会放过旧会话
+  - 只认查询串里的参数。Hydra 对 `POST` 表单里的 `prompt`、`max_age` 同样照办，但 `request_url` 只记录查询串，后端看不到（v26.2.0 实测，`TestHydraLoginLive`），重走授权请求时也会丢失。这一限制写在给接入方的 [`oidc-provider.zh-CN.md`](oidc-provider.zh-CN.md) 里；没有把 `/oauth2/auth` 限制为 `GET`，因为 OIDC 要求授权端点支持 `POST`
   - `prompt=none` 且会话过旧时不能展示页面，后端直接 reject 为 `login_required`，返回的 `redirect_to` 照常跳转
   - 前端契约见 [`oauth2-integration.zh-CN.md`](oauth2-integration.zh-CN.md) 第 5、7 步。不认识 `fresh_login_required` 的前端会让已登录的用户停在错误提示上，只能自行退出后重试，所以要先上线前端再开启
 - **停用的 client 不能完成 consent**：Hydra 不认识 `metadata.haruki.active`。consent accept 在主体校验之后、发出 accept 之前查 client，已停用或已删除都返回 403（`updatedData.code` 为 `client_disabled`，不区分两者），查询失败返回 503（措辞与 bearer 中间件相同）；OAuth2 webhook 扇出（`WebhookAuthorizer`）同样剔除停用的 client。已签发的 token 仍由 bearer 中间件按 client 状态拦截。
