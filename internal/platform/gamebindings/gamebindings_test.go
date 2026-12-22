@@ -125,6 +125,25 @@ func TestUserHasAtMostOneDefaultAccount(t *testing.T) {
 	f.wantDefaults("a")
 }
 
+// A user cannot choose an unverified account as the default, so an
+// administrator who moves an old claim must not make it one either.
+func TestMovedClaimBecomesTheDefaultOnlyOnceVerified(t *testing.T) {
+	f := newFixture(t)
+	for _, id := range []string{"1", "2"} {
+		f.db.GameAccountBinding.Create().SetServer("jp").SetGameUserID(id).SetUserID("a").ExecX(t.Context())
+		f.transfer(id, "b")
+	}
+	f.wantDefaults("b")
+	if !f.bind("3", "b") {
+		t.Fatal("the first verified account becomes the default")
+	}
+	f.unbind("3")
+	if !f.bind("1", "b") || f.bind("2", "b") {
+		t.Fatal("a verified claim follows the rule for new accounts")
+	}
+	f.wantDefaults("b", "1")
+}
+
 // Older versions could leave a user with several defaults.
 func TestChoosingTheDefaultRepairsDuplicates(t *testing.T) {
 	f := newFixture(t)

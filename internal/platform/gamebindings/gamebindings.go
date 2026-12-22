@@ -4,7 +4,8 @@
 // a Reservation, so the rules cannot differ between them.
 //
 //   - A user has at most one default account. An account bound or moved to a
-//     user becomes their default only when they have none.
+//     user becomes their default only when they have none. An unverified claim
+//     does not become one before it is verified.
 //   - A user who loses their default account has none until they choose another
 //     or bind one more. No other account of theirs is promoted.
 //   - A change of owner drops the previous owner's data grants, sponsor frame
@@ -115,11 +116,12 @@ func (r *Reservation) Bind(ctx context.Context, binding *postgresql.GameAccountB
 // follow the account: the new owner starts with everything off.
 func (r *Reservation) Transfer(ctx context.Context, binding *postgresql.GameAccountBinding, userID string) error {
 	return r.change(ctx, false, []string{ownerID(binding), userID}, func(db *postgresql.Client) error {
-		update, _, err := assign(ctx, db, binding, userID)
+		update, isDefault, err := assign(ctx, db, binding, userID)
 		if err != nil {
 			return err
 		}
 		return update.
+			SetIsDefault(isDefault && binding.Verified).
 			SetSuite(&schema.SuiteDataPrivacySettings{}).
 			SetMysekai(&schema.MysekaiDataPrivacySettings{}).
 			Exec(ctx)
