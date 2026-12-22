@@ -123,6 +123,7 @@ func storyRows(t *testing.T, db *postgresql.Client) string {
 
 // passTime lets the time d pass for the episodes at which a run ended.
 func passTime(s *Service, d time.Duration) {
+	s.tr.llm.worked = s.tr.llm.worked.Add(-d)
 	for id, stop := range s.stops {
 		stop.at = stop.at.Add(-d)
 		s.stops[id] = stop
@@ -192,6 +193,41 @@ func TestOutageMetByParallelSeriesIsLoggedOnce(t *testing.T) {
 	s.translateRun(t.Context())
 	if n := strings.Count(log.String(), "[ERROR]"); n != 1 || llm.calls.Load() != 2 || storyRows(t, db) != "" {
 		t.Fatalf("%d errors, %d requests, rows %q:\n%s", n, llm.calls.Load(), storyRows(t, db), log)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+type writer func([]byte) (int, error)
+
+func (f writer) Write(p []byte) (int, error) { return f(p) }
+
+func TestOutageStopsAWorkerThatIsStillLoadingItsScenario(t *testing.T) {
+	llm := newFlakyLLM(t)
+	s, db, _ := newRetryService(t, llm, 2)
+	llm.answer(http.StatusServiceUnavailable, "")
+	ended := make(chan struct{})
+	s.logger = harukiLogger.NewLogger("StoryTest", "DEBUG", writer(func(p []byte) (int, error) {
+		if bytes.Contains(p, []byte("[ERROR]")) {
+			close(ended)
+		}
+		return len(p), nil
+	}))
+	s.fetch.client = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/sp_05_01.json") {
+			select {
+			case <-ended:
+			case <-time.After(5 * time.Second):
+				t.Error("the run was not ended by the other worker")
+			}
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	s.translateRun(t.Context())
+	if n := llm.calls.Load(); n != 1 || storyRows(t, db) != "" {
+		t.Fatalf("%d requests, rows %q", n, storyRows(t, db))
 	}
 }
 
@@ -272,38 +308,82 @@ func TestEpisodeThatLooksLikeAnOutageDoesNotBlockTheOthers(t *testing.T) {
 	}
 }
 
-// A suspect must not come to the front with the rest of its series.
-func TestSuspectIsTriedAfterItsSeriesAndAllOthers(t *testing.T) {
+// A suspect starts when everything else is done, also with idle workers.
+func TestSuspectDoesNotCutTheOthersShort(t *testing.T) {
 	llm := newFlakyLLM(t)
-	s, db, _ := newRetryService(t, llm, 1)
-	s.stops["event_02_01"] = runStop{count: 2, at: time.Now().Add(-failedRetryAfter)}
+	s, db, _ := newRetryService(t, llm, 3)
+	s.stops["sp_05_01"] = runStop{count: 2, at: time.Now().Add(-failedRetryAfter)}
+	refuse := func(w http.ResponseWriter, body string) bool {
+		if strings.Contains(body, "スペシャル") {
+			http.Error(w, "refused", http.StatusForbidden)
+			return true
+		}
+		time.Sleep(30 * time.Millisecond)
+		return false
+	}
+	llm.refuse.Store(&refuse)
+	s.translateRun(t.Context())
+	if rows := storyRows(t, db); rows != "event_02_01:done:1 event_02_02:done:1" || s.stops["sp_05_01"].count != 3 {
+		t.Fatalf("rows = %s, stops = %v", rows, s.stops)
+	}
+}
+
+// The run in which the suspect gets its turn shows that the service works.
+func TestSuspectThatEndsAWorkingRunIsNotExcusedAgain(t *testing.T) {
+	llm := newFlakyLLM(t)
+	s, _, _ := newRetryService(t, llm, 1)
+	s.stops["event_02_01"] = runStop{count: 1, at: time.Now().Add(-failedRetryAfter)}
 	llm.answer(http.StatusForbidden, "ようこそ")
 	s.translateRun(t.Context())
-	if rows := storyRows(t, db); rows != "event_02_02:done:1 sp_05_01:done:1" || s.stops["event_02_01"].count != 3 {
-		t.Fatalf("rows = %s, stops = %v", rows, s.stops)
+	llm.calls.Store(0)
+	s.translateRun(t.Context())
+	if stop := s.stops["event_02_01"]; stop.count != 2 || llm.calls.Load() != 0 {
+		t.Fatalf("stop = %+v, %d requests", stop, llm.calls.Load())
+	}
+}
+
+func TestSuspectsTakeTurns(t *testing.T) {
+	now := time.Now()
+	stops := runStops{"a": {count: 2, at: now}, "b": {count: 1, at: now.Add(-time.Hour)}, "c": {count: 1, at: now, worked: true}}
+	others, suspects := stops.split([]*Episode{{ScenarioID: "a"}, {ScenarioID: "b"}, {ScenarioID: "c"}, {ScenarioID: "d"}})
+	var got []string
+	for _, ep := range append(others, suspects...) {
+		got = append(got, ep.ScenarioID)
+	}
+	if len(suspects) != 2 || strings.Join(got, " ") != "c d b a" {
+		t.Fatalf("order = %v with %d suspects", got, len(suspects))
 	}
 }
 
 func TestRunStopsTellAnOutageFromARefusedText(t *testing.T) {
 	stops := runStops{}
+	now := time.Now().Add(-time.Hour)
+	later := func() time.Time { now = now.Add(time.Second); return now }
+	stops.serviceWorked(later())
 	for range 10 { // a long outage with a single episode left
-		stops.add("a")
+		stops.add("a", later())
 	}
 	if stops["a"].count != 1 || !stops.waiting("a") || stops.waiting("b") {
 		t.Fatalf("one outage counted more than once: %v", stops)
 	}
-	stops.serviceWorked()
+	stops.serviceWorked(now.Add(-time.Millisecond)) // sent before the failure
+	if !stops.waiting("a") {
+		t.Fatal("a reply from before the outage ended the wait")
+	}
+	stops.serviceWorked(later())
 	if stops.suspect("a") || stops.waiting("a") {
 		t.Fatal("the episode still waits although the outage is over")
 	}
 	for range maxFailedAttempts - 1 {
-		stops.add("a")
-		stops.serviceWorked()
+		stops.add("a", later())
+		stops.serviceWorked(later())
 		if !stops.suspect("a") || !stops.waiting("a") {
 			t.Fatalf("a refused text is sent again at once: %v", stops)
 		}
 	}
-	passTime(&Service{stops: stops}, exhaustedRetryAfter-time.Hour)
+	stop := stops["a"]
+	stop.at = time.Now().Add(-exhaustedRetryAfter + time.Hour)
+	stops["a"] = stop
 	if !stops.waiting("a") {
 		t.Fatal("the wait does not grow like that of a failed episode")
 	}
@@ -320,6 +400,53 @@ func TestEpisodesWithoutAFileTakeNoPlaceInARun(t *testing.T) {
 	s.translateRun(t.Context())
 	if rows := storyRows(t, db); rows != "event_02_01:done:1 event_02_02:done:1 old_00:done:1 sp_05_01:done:1" {
 		t.Fatalf("rows after the second run = %s", rows)
+	}
+}
+
+func TestManualTranslationEndsTheWaitAfterAnOutage(t *testing.T) {
+	llm := newFlakyLLM(t)
+	s, db, _ := newRetryService(t, llm, 1)
+	llm.answer(http.StatusServiceUnavailable, "")
+	for range 3 {
+		s.translateRun(t.Context()) // each episode ends one run
+	}
+	llm.recover()
+	s.translateRun(t.Context())
+	if rows := storyRows(t, db); rows != "" {
+		t.Fatalf("the episodes did not wait: %s", rows)
+	}
+	s.translateQueuedEpisode(t.Context(), "event_02_01")
+	s.translateRun(t.Context())
+	if rows := storyRows(t, db); rows != "event_02_01:done:1 event_02_02:done:1 sp_05_01:done:1" {
+		t.Fatalf("rows after a manual translation = %s", rows)
+	}
+}
+
+// A reply that was under way when an outage began does not prove its end.
+func TestServiceWorkedWhenTheRequestWasSent(t *testing.T) {
+	llm := newFlakyLLM(t)
+	s, _, _ := newRetryService(t, llm, 1)
+	arrived := make(chan time.Time, 1)
+	pass := func(http.ResponseWriter, string) bool {
+		arrived <- time.Now()
+		return false
+	}
+	llm.refuse.Store(&pass)
+	if _, err := s.refreshCatalog(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.translateQueuedEpisode(t.Context(), "sp_05_01")
+	if worked := s.tr.llm.workedAt(); worked.IsZero() || !worked.Before(<-arrived) {
+		t.Fatalf("worked at %v", worked)
+	}
+}
+
+func TestEpisodeWithoutWordsIsNoProofThatTheServiceWorks(t *testing.T) {
+	llm := newFlakyLLM(t)
+	s, _, _ := newRetryService(t, llm, 1)
+	res, err := s.tr.translate(t.Context(), &Scenario{}, promptContext{Episode: &Episode{}})
+	if err != nil || res == nil || !s.tr.llm.workedAt().IsZero() {
+		t.Fatalf("translation = %v, %v, worked at %v", res, err, s.tr.llm.workedAt())
 	}
 }
 

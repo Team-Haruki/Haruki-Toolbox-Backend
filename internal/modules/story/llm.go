@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -24,6 +25,25 @@ type llmClient struct {
 	// retries and backoff are fields so tests can shorten them.
 	retries int
 	backoff time.Duration
+
+	mu     sync.Mutex
+	worked time.Time // when the latest request that got a reply was sent
+}
+
+// workedAt is a time at which the service was working. It is the start of a
+// request: a reply that was under way when an outage began proves nothing.
+func (l *llmClient) workedAt() time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.worked
+}
+
+func (l *llmClient) noteReply(sent time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if sent.After(l.worked) {
+		l.worked = sent
+	}
 }
 
 type llmUsage struct {
@@ -70,8 +90,10 @@ func (l *llmClient) complete(ctx context.Context, system, user string) (string, 
 			case <-time.After(wait):
 			}
 		}
+		sent := time.Now()
 		text, usage, err := l.once(ctx, system, user)
 		if err == nil {
+			l.noteReply(sent)
 			return text, usage, nil
 		}
 		if ctx.Err() != nil {

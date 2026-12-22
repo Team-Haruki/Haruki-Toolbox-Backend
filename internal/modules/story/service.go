@@ -204,8 +204,8 @@ func (s *Service) translateRun(ctx context.Context) {
 			skip[r.ScenarioID] = true
 		}
 	}
+	s.stops.serviceWorked(s.tr.llm.workedAt())
 	pending := c.pendingOrder(func(id string) bool { return skip[id] || s.stops.waiting(id) })
-	s.stops.putLast(pending)
 	if len(pending) == 0 {
 		return
 	}
@@ -217,28 +217,51 @@ func (s *Service) translateRun(ctx context.Context) {
 	workers := max(1, s.cfg.Translation.Concurrency)
 	s.logger.Infof("story translation: %d JP-only episodes pending (this run: %d, %d at a time)", len(pending), thisRun, workers)
 
-	// Series run in parallel; a series stays on one worker, in episode order,
-	// so each episode sees the summaries of the ones before it. A suspect goes
-	// on its own, or its series would take it along to the front.
+	// Suspects start when the others are done, so they cannot cut them short.
+	run := &runState{limit: int64(limit)}
+	others, suspects := s.stops.split(pending)
+	s.translateSeries(ctx, c, others, workers, run)
+	s.translateSeries(ctx, c, suspects, workers, run)
+	s.stops.serviceWorked(s.tr.llm.workedAt())
+	if end := run.end.Load(); end != nil {
+		s.stops.add(end.ep.ScenarioID, end.at)
+	}
+}
+
+// runState is what the workers of one run share.
+type runState struct {
+	limit   int64                  // episodes the run may start; 0 = no limit
+	started atomic.Int64           // episodes that took one of these places
+	end     atomic.Pointer[runEnd] // set once the service failed
+}
+
+// runEnd is the episode that met a failure of the service, and when.
+type runEnd struct {
+	ep *Episode
+	at time.Time
+}
+
+func (r *runState) full(started int64) bool { return r.limit > 0 && started > r.limit }
+
+func (r *runState) over() bool { return r.end.Load() != nil || r.full(r.started.Load()+1) }
+
+// translateSeries runs series in parallel; a series stays on one worker, in
+// the given order, so each episode sees the summaries of the ones before it.
+func (s *Service) translateSeries(ctx context.Context, c *Catalog, episodes []*Episode, workers int, run *runState) {
 	var series [][]*Episode
 	at := map[string]int{}
-	for _, ep := range pending {
-		key := ep.SeriesKey
-		if s.stops.suspect(ep.ScenarioID) {
-			key = "suspect:" + ep.ScenarioID
-		}
-		i, ok := at[key]
+	for _, ep := range episodes {
+		i, ok := at[ep.SeriesKey]
 		if !ok {
 			i = len(series)
-			at[key] = i
+			at[ep.SeriesKey] = i
 			series = append(series, nil)
 		}
 		series[i] = append(series[i], ep)
 	}
 	queue := make(chan []*Episode)
-	run := &runState{limit: int64(limit)}
 	var wg sync.WaitGroup
-	for range workers {
+	for range min(workers, len(series)) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -251,7 +274,7 @@ func (s *Service) translateRun(ctx context.Context) {
 					var down errServiceDown
 					switch {
 					case errors.As(err, &down):
-						if run.stoppedAt.CompareAndSwap(nil, ep) {
+						if run.end.CompareAndSwap(nil, &runEnd{ep: ep, at: time.Now()}) {
 							s.logger.Errorf("story translation run stopped at %s, the translation service failed: %v", ep.ScenarioID, err)
 						}
 					case err != nil:
@@ -269,26 +292,6 @@ func (s *Service) translateRun(ctx context.Context) {
 	}
 	close(queue)
 	wg.Wait()
-	if run.worked.Load() {
-		s.stops.serviceWorked()
-	}
-	if ep := run.stoppedAt.Load(); ep != nil {
-		s.stops.add(ep.ScenarioID)
-	}
-}
-
-// runState is what the workers of one run share.
-type runState struct {
-	limit     int64                   // episodes the run may start; 0 = no limit
-	started   atomic.Int64            // episodes that took one of these places
-	worked    atomic.Bool             // the service translated an episode
-	stoppedAt atomic.Pointer[Episode] // set once the service failed
-}
-
-func (r *runState) full(started int64) bool { return r.limit > 0 && started > r.limit }
-
-func (r *runState) over() bool {
-	return r.stoppedAt.Load() != nil || r.full(r.started.Load()+1)
 }
 
 // runEpisode translates one episode of a run if a place is left.
@@ -297,17 +300,13 @@ func (s *Service) runEpisode(ctx context.Context, c *Catalog, ep *Episode, run *
 	if err == nil && scn == nil {
 		return nil // not exported yet: it takes no place, a later run looks again
 	}
-	if run.full(run.started.Add(1)) {
-		return nil
+	if run.end.Load() != nil || run.full(run.started.Add(1)) {
+		return nil // another worker was faster
 	}
 	if err != nil {
 		return err
 	}
-	if err := s.translateEpisode(ctx, c, ep, scn); err != nil {
-		return err
-	}
-	run.worked.Store(true)
-	return nil
+	return s.translateEpisode(ctx, c, ep, scn)
 }
 
 // retryAfter is how long an episode waits after its latest failure.

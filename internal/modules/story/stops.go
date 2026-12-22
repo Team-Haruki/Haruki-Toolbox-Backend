@@ -10,7 +10,7 @@ import (
 type runStop struct {
 	count  int       // how often that happened; one outage counts once
 	at     time.Time // the latest time
-	worked bool      // the service has translated something since
+	worked bool      // the service has answered a later request
 }
 
 // runStops keeps them by scenario ID, in memory only. Nearly all of these
@@ -21,20 +21,22 @@ type runStop struct {
 type runStops map[string]runStop
 
 // add notes that a run ended at the episode.
-func (r runStops) add(id string) {
+func (r runStops) add(id string, at time.Time) {
 	stop := r[id]
 	if stop.count != 1 || stop.worked {
 		stop.count++
 	}
-	stop.at, stop.worked = time.Now(), false
+	stop.at, stop.worked = at, false
 	r[id] = stop
 }
 
-// serviceWorked notes that a run translated something.
-func (r runStops) serviceWorked() {
+// serviceWorked notes that the service answered a request sent at that time.
+func (r runStops) serviceWorked(sent time.Time) {
 	for id, stop := range r {
-		stop.worked = true
-		r[id] = stop
+		if sent.After(stop.at) {
+			stop.worked = true
+			r[id] = stop
+		}
 	}
 }
 
@@ -51,14 +53,16 @@ func (r runStops) waiting(id string) bool {
 	return r.suspect(id) && time.Since(r[id].at) < retryAfter(r[id].count)
 }
 
-// putLast moves the suspects behind all others, the one that ended a run
-// longest ago first.
-func (r runStops) putLast(pending []*Episode) {
-	since := func(ep *Episode) time.Time {
+// split takes the suspects out of the pending episodes. They come in the order
+// in which they ended a run, so that each one gets its turn.
+func (r runStops) split(pending []*Episode) (others, suspects []*Episode) {
+	for _, ep := range pending {
 		if r.suspect(ep.ScenarioID) {
-			return r[ep.ScenarioID].at
+			suspects = append(suspects, ep)
+		} else {
+			others = append(others, ep)
 		}
-		return time.Time{}
 	}
-	slices.SortStableFunc(pending, func(a, b *Episode) int { return since(a).Compare(since(b)) })
+	slices.SortStableFunc(suspects, func(a, b *Episode) int { return r[a.ScenarioID].at.Compare(r[b.ScenarioID].at) })
+	return others, suspects
 }
