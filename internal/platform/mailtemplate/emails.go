@@ -65,6 +65,39 @@ func GameAccountTransferred(server, gameUserID string, at time.Time) Email {
 	}
 }
 
+// GameAccountMovedByAdmin tells the previous owner that an administrator moved
+// a game account binding to another Toolbox account.
+func GameAccountMovedByAdmin(server, gameUserID string, at time.Time) Email {
+	return Email{
+		Subject: subject("游戏账号绑定已由管理员转移"),
+		Title:   "游戏账号绑定已由管理员转移",
+		Intro: []string{
+			"管理员已将您在 Haruki 工具箱绑定的一个游戏账号转移到另一个工具箱账号。您的工具箱账号不再绑定该游戏账号，您为它设置的数据公开与分享也已关闭。",
+		},
+		Details: []Detail{
+			{Label: "服务器", Value: strings.ToUpper(strings.TrimSpace(server))},
+			{Label: "游戏账号 ID", Value: strings.TrimSpace(gameUserID)},
+			{Label: "时间", Value: FormatTime(at)},
+		},
+		Notice: "如果您没有提出过这项申请，或认为转移有误，请通过工单联系管理员。",
+	}
+}
+
+// AccountEmailChangedByAdmin goes to the address an account used before an
+// administrator changed it. It does not name the new address: whoever reads
+// this mailbox may no longer be the account's owner.
+func AccountEmailChangedByAdmin(at time.Time) Email {
+	return Email{
+		Subject: subject("账号邮箱已由管理员更改"),
+		Title:   "账号邮箱已由管理员更改",
+		Intro: []string{
+			"管理员已更改您的 Haruki 工具箱账号邮箱。此邮箱不再用于登录或找回该账号。",
+		},
+		Details: []Detail{{Label: "时间", Value: FormatTime(at)}},
+		Notice:  "如果您没有提出过这项申请，请尽快联系管理员。",
+	}
+}
+
 // InheritVaultActivity describes one access to a stored transfer code. It
 // never carries the code, its password or any credential.
 type InheritVaultActivity struct {

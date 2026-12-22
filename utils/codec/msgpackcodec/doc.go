@@ -9,7 +9,7 @@
 //
 // Unmarshal into other Go types delegates to the existing MessagePack library.
 // ValidateMaxDepth checks structure for typed destinations. ValidateGenericDecode
-// also checks map keys before decoding uploads into generic values. Both checks
-// run before the decoder; neither transfers input ownership. Reader compatibility
+// also checks map keys and the decoded size (Limits) before decoding uploads into
+// generic values. Both checks run before the decoder; neither transfers input ownership. Reader compatibility
 // APIs require a caller-bounded reader. MarshalWrite buffers before writing.
 package msgpackcodec

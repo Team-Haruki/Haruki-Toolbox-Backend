@@ -15,30 +15,40 @@ func buildAdminWebhookSettingsResponse(apiHelper *harukiAPIHelper.HarukiToolboxR
 	}
 }
 
+const maskedCredentialSuffix = "••••••••"
+
+// maskWebhookCredential keeps enough of a generated credential to tell two
+// endpoints apart. A short one, typed by hand, is hidden completely.
+func maskWebhookCredential(credential string) string {
+	if runes := []rune(credential); len(runes) >= 16 {
+		return string(runes[:4]) + maskedCredentialSuffix
+	}
+	return maskedCredentialSuffix
+}
+
 func buildAdminWebhookItem(row *postgresql.WebhookEndpoint) adminWebhookItem {
 	item := adminWebhookItem{
 		ID:                row.ID,
-		Credential:        row.Credential,
+		Credential:        maskWebhookCredential(row.Credential),
 		CallbackURL:       row.CallbackURL,
 		Enabled:           row.Enabled,
+		BearerSet:         row.Bearer != nil && strings.TrimSpace(*row.Bearer) != "",
 		SubscriptionCount: len(row.Edges.Subscriptions),
-	}
-	if row.Bearer != nil && strings.TrimSpace(*row.Bearer) != "" {
-		bearer := strings.TrimSpace(*row.Bearer)
-		item.Bearer = &bearer
 	}
 	createdAt := row.CreatedAt.UTC()
 	item.CreatedAt = &createdAt
 	return item
 }
 
-func buildAdminWebhookMutationResponse(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, row *postgresql.WebhookEndpoint) adminWebhookMutationResponse {
+// buildAdminWebhookMutationResponse signs a token only for a new credential.
+// The token does not expire, so it is not handed out again on every save.
+func buildAdminWebhookMutationResponse(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, row *postgresql.WebhookEndpoint, newCredential bool) adminWebhookMutationResponse {
 	resp := adminWebhookMutationResponse{
 		Webhook:         buildAdminWebhookItem(row),
 		TokenHeaderName: webhookModule.TokenHeaderName,
 	}
 	secret := strings.TrimSpace(apiHelper.GetWebhookJWTSecret())
-	if secret == "" {
+	if secret == "" || !newCredential {
 		return resp
 	}
 	token, err := webhookModule.SignWebhookToken(secret, row.ID, row.Credential)

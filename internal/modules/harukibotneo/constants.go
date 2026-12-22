@@ -13,6 +13,7 @@ const (
 	sendMailRateLimitWindow = 60 * time.Minute
 	sendMailIPLimit         = 20
 	sendMailTargetLimit     = 5
+	sendMailActorLimit      = 10
 
 	registerRateLimitWindow = 10 * time.Minute
 	registerActorLimit      = 5
@@ -26,22 +27,18 @@ const (
 	rateLimitLimitedByNone   = int64(0)
 	rateLimitLimitedByIP     = int64(1)
 	rateLimitLimitedByTarget = int64(2)
+	rateLimitLimitedByActor  = int64(3)
 
+	// KEYS are the counters, ARGV their limits followed by the window. It
+	// answers which counter is full, or 0 after counting on all of them.
 	sendMailRateLimitScript = `
-local ipCount = tonumber(redis.call('GET', KEYS[1]) or '0')
-local targetCount = tonumber(redis.call('GET', KEYS[2]) or '0')
-if ipCount >= tonumber(ARGV[1]) then
-  return {1, ipCount, targetCount}
+for i = 1, #KEYS do
+  if tonumber(redis.call('GET', KEYS[i]) or '0') >= tonumber(ARGV[i]) then return i end
 end
-if targetCount >= tonumber(ARGV[2]) then
-  return {2, ipCount, targetCount}
+for i = 1, #KEYS do
+  if redis.call('INCR', KEYS[i]) == 1 then redis.call('PEXPIRE', KEYS[i], ARGV[#KEYS + 1]) end
 end
-local function reserve(key)
-  local count = redis.call('INCR', key)
-  if count == 1 then redis.call('PEXPIRE', key, ARGV[3]) end
-  return count
-end
-return {0, reserve(KEYS[1]), reserve(KEYS[2])}
+return 0
 `
 
 	sendMailRateLimitReleaseScript = `

@@ -56,7 +56,7 @@ jobs:
       - name: Start Hydra
         run: docker compose up -d --wait
       - name: Live device-flow test
-        run: go test -mod=readonly -race -tags hydra_live -count=1 -run TestHydraDeviceFlowLive -v ./internal/modules/oauth2
+        run: go test -mod=readonly -race -tags hydra_live -count=1 -run 'TestHydra(DeviceFlow|Login)Live' -v ./internal/modules/oauth2
       - name: Hydra logs
         if: failure()
         run: docker compose logs --no-color hydra-migrate hydra

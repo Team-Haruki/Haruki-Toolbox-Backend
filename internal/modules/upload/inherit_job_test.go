@@ -1543,3 +1543,35 @@ func TestSuccessfulVaultUnlocksRespectIndependentQuota(t *testing.T) {
 		t.Fatal("the refused request removed the other replica's reservation")
 	}
 }
+
+// With another master key no password can open the vault. Saying that the
+// password is wrong or was changed would lead owners to reset the vault and
+// lose what is in it.
+func TestAnotherMasterKeyIsNotBlamedOnThePassword(t *testing.T) {
+	env := newInheritTestEnv(t)
+	_, job := env.runToSuccess()
+	reveal := "/api/inherit/vault/entries/" + job["vault_entry_id"].(string) + "/reveal"
+	right := env.svc.vault
+	other, err := inheritvault.NewMasterKey(bytes.Repeat([]byte{77}, 32), right.Master().Version())
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.svc.vault = inheritvault.NewStore(env.vaultClient, env.svc.redis, other)
+	for range unlockAttemptLimit + 1 {
+		for _, body := range []map[string]any{
+			{"password": testOwnerPassword},
+			{"password": testOwnerPassword, "previous_password": "not-it"},
+		} {
+			env.redis.Del(unlockWorkPrefix + testOwner)
+			if res := env.call(testOwner, "POST", reveal, body); res.Status != http.StatusServiceUnavailable || res.code() != "vault_unavailable" {
+				t.Fatalf("reveal = %d %s", res.Status, res.Raw)
+			}
+		}
+	}
+	// The refusals did not use up the owner's attempts.
+	env.svc.vault = right
+	env.redis.Del(unlockWorkPrefix + testOwner)
+	if res := env.call(testOwner, "POST", reveal, map[string]any{"password": testOwnerPassword}); res.Status != http.StatusOK {
+		t.Fatalf("with the right key = %d %s", res.Status, res.Raw)
+	}
+}

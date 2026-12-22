@@ -110,6 +110,26 @@ func (_u *GroupListUpdate) SetNillableDetail(v *string) *GroupListUpdate {
 	return _u
 }
 
+// SetURL sets the "url" field.
+func (_u *GroupListUpdate) SetURL(v string) *GroupListUpdate {
+	_u.mutation.SetURL(v)
+	return _u
+}
+
+// SetNillableURL sets the "url" field if the given value is not nil.
+func (_u *GroupListUpdate) SetNillableURL(v *string) *GroupListUpdate {
+	if v != nil {
+		_u.SetURL(*v)
+	}
+	return _u
+}
+
+// ClearURL clears the value of the "url" field.
+func (_u *GroupListUpdate) ClearURL() *GroupListUpdate {
+	_u.mutation.ClearURL()
+	return _u
+}
+
 // SetSortOrder sets the "sort_order" field.
 func (_u *GroupListUpdate) SetSortOrder(v int) *GroupListUpdate {
 	_u.mutation.ResetSortOrder()
@@ -207,6 +227,11 @@ func (_u *GroupListUpdate) check() error {
 			return &ValidationError{Name: "detail", err: fmt.Errorf(`postgresql: validator failed for field "GroupList.detail": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.URL(); ok {
+		if err := grouplist.URLValidator(v); err != nil {
+			return &ValidationError{Name: "url", err: fmt.Errorf(`postgresql: validator failed for field "GroupList.url": %w`, err)}
+		}
+	}
 	if _u.mutation.GroupCleared() && len(_u.mutation.GroupIDs()) > 0 {
 		return errors.New(`postgresql: clearing a required unique edge "GroupList.group"`)
 	}
@@ -245,6 +270,12 @@ func (_u *GroupListUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.Detail(); ok {
 		_spec.SetField(grouplist.FieldDetail, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.URL(); ok {
+		_spec.SetField(grouplist.FieldURL, field.TypeString, value)
+	}
+	if _u.mutation.URLCleared() {
+		_spec.ClearField(grouplist.FieldURL, field.TypeString)
 	}
 	if value, ok := _u.mutation.SortOrder(); ok {
 		_spec.SetField(grouplist.FieldSortOrder, field.TypeInt, value)
@@ -383,6 +414,26 @@ func (_u *GroupListUpdateOne) SetNillableDetail(v *string) *GroupListUpdateOne {
 	return _u
 }
 
+// SetURL sets the "url" field.
+func (_u *GroupListUpdateOne) SetURL(v string) *GroupListUpdateOne {
+	_u.mutation.SetURL(v)
+	return _u
+}
+
+// SetNillableURL sets the "url" field if the given value is not nil.
+func (_u *GroupListUpdateOne) SetNillableURL(v *string) *GroupListUpdateOne {
+	if v != nil {
+		_u.SetURL(*v)
+	}
+	return _u
+}
+
+// ClearURL clears the value of the "url" field.
+func (_u *GroupListUpdateOne) ClearURL() *GroupListUpdateOne {
+	_u.mutation.ClearURL()
+	return _u
+}
+
 // SetSortOrder sets the "sort_order" field.
 func (_u *GroupListUpdateOne) SetSortOrder(v int) *GroupListUpdateOne {
 	_u.mutation.ResetSortOrder()
@@ -493,6 +544,11 @@ func (_u *GroupListUpdateOne) check() error {
 			return &ValidationError{Name: "detail", err: fmt.Errorf(`postgresql: validator failed for field "GroupList.detail": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.URL(); ok {
+		if err := grouplist.URLValidator(v); err != nil {
+			return &ValidationError{Name: "url", err: fmt.Errorf(`postgresql: validator failed for field "GroupList.url": %w`, err)}
+		}
+	}
 	if _u.mutation.GroupCleared() && len(_u.mutation.GroupIDs()) > 0 {
 		return errors.New(`postgresql: clearing a required unique edge "GroupList.group"`)
 	}
@@ -548,6 +604,12 @@ func (_u *GroupListUpdateOne) sqlSave(ctx context.Context) (_node *GroupList, er
 	}
 	if value, ok := _u.mutation.Detail(); ok {
 		_spec.SetField(grouplist.FieldDetail, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.URL(); ok {
+		_spec.SetField(grouplist.FieldURL, field.TypeString, value)
+	}
+	if _u.mutation.URLCleared() {
+		_spec.ClearField(grouplist.FieldURL, field.TypeString)
 	}
 	if value, ok := _u.mutation.SortOrder(); ok {
 		_spec.SetField(grouplist.FieldSortOrder, field.TypeInt, value)

@@ -2,8 +2,11 @@ package harukibotneo
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -142,9 +145,9 @@ func TestBotVerificationUsesIndependentActorAndRecipientBudgets(t *testing.T) {
 	if err := client.Set(t.Context(), redisKeys[0], sendMailIPLimit, time.Minute).Err(); err != nil {
 		t.Fatal(err)
 	}
-	limits, err := client.Eval(t.Context(), sendMailRateLimitScript, redisKeys, sendMailIPLimit, sendMailTargetLimit, 60000).Int64Slice()
-	if err != nil || limits[0] != rateLimitLimitedByIP || server.Exists(redisKeys[1]) {
-		t.Fatalf("rejected sender spent recipient budget: %v, %v", limits, err)
+	limitedBy, err := client.Eval(t.Context(), sendMailRateLimitScript, redisKeys, sendMailIPLimit, sendMailTargetLimit, 60000).Int64()
+	if err != nil || limitedBy != rateLimitLimitedByIP || server.Exists(redisKeys[1]) {
+		t.Fatalf("rejected sender spent recipient budget: %v, %v", limitedBy, err)
 	}
 }
 
@@ -207,4 +210,72 @@ func TestBotRegistrationUsesActorScopedVerification(t *testing.T) {
 	if server.Exists(key) || botDB.User.Query().CountX(t.Context()) != 1 {
 		t.Fatal("successful registration did not consume the user's verification challenge")
 	}
+}
+
+func TestBotMailLimitsTheUserAndRefundsOnlyUnsentMail(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := goredis.NewClient(&goredis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	botDB := enttest.Open(t, "sqlite3", "file:"+t.Name()+"?mode=memory&cache=shared&_fk=1")
+	t.Cleanup(func() { _ = botDB.Close() })
+	manager := &harukiRedis.HarukiRedisManager{Redis: client}
+	helper := &api.HarukiToolboxRouterHelpers{
+		DBManager:              &database.HarukiToolboxDBManager{BotDB: botDB, Redis: manager},
+		BotRegistrationEnabled: true,
+	}
+	var outcome error
+	app := fiber.New()
+	app.Post("/mail", func(c fiber.Ctx) error {
+		c.Locals("userID", "owner")
+		return c.Next()
+	}, sendMailHandler(helper, func([]string, harukiSMTP.Message, string) error { return outcome }))
+	qq := 1000
+	send := func(want int) (string, http.Header) {
+		t.Helper()
+		qq++
+		req := httptest.NewRequest(http.MethodPost, "/mail", strings.NewReader(`{"qq_number":`+strconv.Itoa(qq)+`}`))
+		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != want {
+			t.Fatalf("mail to %d: %d %s, want %d", qq, resp.StatusCode, body, want)
+		}
+		return string(body), resp.Header
+	}
+	spent := func() string {
+		value, err := client.Get(t.Context(), manager.KeyBuilder().BuildBotSendMailRateLimitActorKey("owner")).Result()
+		if err != nil {
+			return "none"
+		}
+		return value
+	}
+	hasCode := func() bool {
+		return server.Exists(manager.KeyBuilder().BuildBotVerifyCodeKey("owner", strconv.Itoa(qq)))
+	}
+
+	outcome = fmt.Errorf("%w: refused", harukiSMTP.ErrMessageNotAccepted)
+	send(http.StatusInternalServerError)
+	if spent() != "none" || hasCode() {
+		t.Fatalf("a mail that was not sent counted %s, code kept: %v", spent(), hasCode())
+	}
+	// The connection broke after the message: it may well arrive.
+	outcome = io.ErrUnexpectedEOF
+	send(http.StatusInternalServerError)
+	if spent() != "1" || !hasCode() {
+		t.Fatalf("a mail that may have been sent counted %s, code kept: %v", spent(), hasCode())
+	}
+	outcome = nil
+	for range sendMailActorLimit - 1 {
+		send(http.StatusOK)
+	}
+	body, header := send(http.StatusTooManyRequests)
+	if !strings.Contains(body, "too many verification emails sent by this user") || header.Get("Retry-After") == "" || hasCode() {
+		t.Fatalf("over the limit of a user: %s, %v", body, header)
+	}
+	server.FastForward(sendMailRateLimitWindow)
+	send(http.StatusOK)
 }

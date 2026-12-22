@@ -34,6 +34,7 @@ const (
 const (
 	adminWebhookFailureReasonInvalidRequestPayload      = "invalid_request_payload"
 	adminWebhookFailureReasonInvalidWebhookID           = "invalid_webhook_id"
+	adminWebhookFailureReasonBearerNeeded               = "bearer_needed_for_new_origin"
 	adminWebhookFailureReasonInvalidCallbackURL         = "invalid_callback_url"
 	adminWebhookFailureReasonInvalidCredential          = "invalid_credential"
 	adminWebhookFailureReasonWebhookConflict            = "webhook_conflict"
@@ -70,6 +71,9 @@ func sanitizeWebhookCredential(raw string) (string, error) {
 	credential := strings.TrimSpace(raw)
 	if credential == "" {
 		return "", fiber.NewError(fiber.StatusBadRequest, "credential is required")
+	}
+	if strings.Contains(credential, maskedCredentialSuffix) {
+		return "", fiber.NewError(fiber.StatusBadRequest, "credential must not be the masked value")
 	}
 	return credential, nil
 }

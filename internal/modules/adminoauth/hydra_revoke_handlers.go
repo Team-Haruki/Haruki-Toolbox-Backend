@@ -1,6 +1,7 @@
 package adminoauth
 
 import (
+	"errors"
 	"strings"
 
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
@@ -12,6 +13,12 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 )
+
+// respondGrantStoreNotConfigured refuses an action that has to delete refresh
+// grants first. Trying again does not help, only the operator's setting does.
+func respondGrantStoreNotConfigured(c fiber.Ctx) error {
+	return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusServiceUnavailable, "oauth grant store is not configured", nil)
+}
 
 func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig) fiber.Handler {
 	return func(c fiber.Ctx) error {
@@ -75,6 +82,9 @@ func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 		if targetUser == nil {
 			if err := hydraConfig.PurgeRefreshGrants(c.Context(), clientID); err != nil {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRevoke, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonRevokeTokensFailed, map[string]any{"hydraMode": true}))
+				if errors.Is(err, harukiOAuth2.ErrGrantStoreNotConfigured) {
+					return respondGrantStoreNotConfigured(c)
+				}
 				return harukiAPIHelper.ErrorInternal(c, "failed to revoke refresh grants")
 			}
 		}
@@ -188,6 +198,9 @@ func handleRestoreHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRoute
 				return harukiAPIHelper.ErrorNotFound(c, "client not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRestore, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonRestoreClientFailed, map[string]any{"hydraMode": true}))
+			if errors.Is(err, harukiOAuth2.ErrGrantStoreNotConfigured) {
+				return respondGrantStoreNotConfigured(c)
+			}
 			return harukiAPIHelper.ErrorInternal(c, "failed to restore oauth client")
 		}
 		resp := adminOAuthClientRestoreResponse{ClientID: updatedClient.ClientID, Active: oauth2Module.HydraOAuthClientActive(updatedClient)}

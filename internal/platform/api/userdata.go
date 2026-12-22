@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	platformIdentity "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/identity"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 )
@@ -57,7 +58,7 @@ func buildIOSUploadCodeFromUser(user *postgresql.User) *string {
 
 func buildEmailInfoFromUser(user *postgresql.User, emailVerifiedOverride *bool) EmailInfo {
 	return EmailInfo{
-		Email:    user.Email,
+		Email:    platformIdentity.ConfirmedEmail(user.Email),
 		Verified: resolveUserEmailVerified(user, emailVerifiedOverride),
 	}
 }
@@ -66,7 +67,7 @@ func resolveUserEmailVerified(user *postgresql.User, emailVerifiedOverride *bool
 	if emailVerifiedOverride != nil {
 		return *emailVerifiedOverride
 	}
-	if user == nil || strings.TrimSpace(user.Email) == "" {
+	if user == nil || strings.TrimSpace(platformIdentity.ConfirmedEmail(user.Email)) == "" {
 		return false
 	}
 	return true

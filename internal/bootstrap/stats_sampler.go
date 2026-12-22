@@ -29,7 +29,7 @@ type sqlPoolSource struct {
 // mirrors the afdian scheduler's lifecycle: cancel ctx then call the returned wait
 // before closing the DB handles it samples, so it never touches a closed pool.
 // It is only started when profiling is enabled.
-func startStatsSampler(ctx context.Context, interval time.Duration, sqlPools []sqlPoolSource, gameDataPool *gamedata.Pool, logger *harukiLogger.Logger) func() {
+func startStatsSampler(ctx context.Context, interval time.Duration, sqlPools []sqlPoolSource, gameDataPool *gamedata.Pool, uploadFanout *handler.Fanout, logger *harukiLogger.Logger) func() {
 	if interval <= 0 {
 		interval = defaultProfilingInterval
 	}
@@ -52,7 +52,7 @@ func startStatsSampler(ctx context.Context, interval time.Duration, sqlPools []s
 				return
 			case <-ticker.C:
 				harukiBackground.Guard("stats sampler", func() {
-					sampleStats(sqlPools, gameDataPool, logger, &mem, &lastNumGC, &lastPauseTotal)
+					sampleStats(sqlPools, gameDataPool, uploadFanout, logger, &mem, &lastNumGC, &lastPauseTotal)
 				})
 			}
 		}
@@ -60,7 +60,7 @@ func startStatsSampler(ctx context.Context, interval time.Duration, sqlPools []s
 	return wg.Wait
 }
 
-func sampleStats(sqlPools []sqlPoolSource, gameDataPool *gamedata.Pool, logger *harukiLogger.Logger, mem *runtime.MemStats, lastNumGC *uint32, lastPauseTotal *uint64) {
+func sampleStats(sqlPools []sqlPoolSource, gameDataPool *gamedata.Pool, uploadFanout *handler.Fanout, logger *harukiLogger.Logger, mem *runtime.MemStats, lastNumGC *uint32, lastPauseTotal *uint64) {
 	for _, p := range sqlPools {
 		if p.db == nil {
 			continue
@@ -76,7 +76,7 @@ func sampleStats(sqlPools []sqlPoolSource, gameDataPool *gamedata.Pool, logger *
 		logger.Infof("pgx pool[gamedata]: total=%d/%d acquired=%d idle=%d acquireCount=%d acquireDuration=%s emptyAcquireCount=%d canceledAcquireCount=%d", st.TotalConns(), st.MaxConns(), st.AcquiredConns(), st.IdleConns(), st.AcquireCount(), st.AcquireDuration(), st.EmptyAcquireCount(), st.CanceledAcquireCount())
 	}
 	stages, _ := json.Marshal(perfstats.Snapshot())
-	fanout, _ := json.Marshal(handler.UploadFanoutStats())
+	fanout, _ := json.Marshal(uploadFanout.Stats())
 	logger.Infof("performance stages_cumulative=%s fanout=%s", stages, fanout)
 
 	runtime.ReadMemStats(mem)

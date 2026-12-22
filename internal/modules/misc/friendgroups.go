@@ -46,6 +46,7 @@ func handleGetFriendGroups(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 					Bg:        &bgPath,
 					GroupInfo: item.GroupInfo,
 					Detail:    item.Detail,
+					Url:       item.URL,
 				})
 			}
 			result = append(result, FriendGroupData{

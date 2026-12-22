@@ -8,6 +8,7 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/textproto"
+	"slices"
 	"strings"
 	"time"
 
@@ -173,7 +174,8 @@ func NewSMTPClient(cfg config.SMTPConfig) *HarukiSMTPClient {
 // SendMessage sends msg as a multipart/alternative email. An empty
 // displayName falls back to the configured sender name.
 // The same validated recipient list is used for the envelope and the To
-// header.
+// header. Addresses under .invalid are left out, and a message for nobody else
+// is not sent.
 func (c *HarukiSMTPClient) SendMessage(to []string, msg Message, displayName string) error {
 	recipients, err := validRecipients(to)
 	if err != nil {
@@ -182,11 +184,21 @@ func (c *HarukiSMTPClient) SendMessage(to []string, msg Message, displayName str
 	if err := msg.validate(); err != nil {
 		return messageNotAccepted(err)
 	}
+	recipients = slices.DeleteFunc(recipients, isReservedInvalid)
+	if len(recipients) == 0 {
+		return nil
+	}
 	body, err := buildMIME(mail.Address{Name: c.senderName(displayName), Address: c.From}, recipients, msg, time.Now())
 	if err != nil {
 		return messageNotAccepted(err)
 	}
 	return SendMailTLS(c.Addr, c.Auth, c.From, recipients, body, c.Timeout)
+}
+
+// isReservedInvalid reports whether address is under the top-level domain that
+// never exists (RFC 2606). Accounts without a confirmed address have such one.
+func isReservedInvalid(address string) bool {
+	return strings.HasSuffix(strings.ToLower(address), ".invalid")
 }
 
 func (c *HarukiSMTPClient) senderName(displayName string) string {

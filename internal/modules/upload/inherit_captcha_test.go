@@ -2,11 +2,14 @@ package upload
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -472,4 +475,40 @@ func TestCaptchaWebSocketWhenTheServiceIsDown(t *testing.T) {
 	if got := readCaptchaWS(t, conn); got != `{"type":"error","status":"captcha_service_unreachable"}` {
 		t.Fatalf("message = %s", got)
 	}
+}
+
+func TestCaptchaWebSocketEndsWithTheSession(t *testing.T) {
+	env := newInheritTestEnv(t)
+	var revoked atomic.Bool
+	env.svc.wsSessionActive = func(_ context.Context, userID, _, _ string) bool {
+		return userID == testOwner && !revoked.Load()
+	}
+	env.svc.captchaPingEvery = 10 * time.Millisecond
+	serviceDone := make(chan struct{})
+	env.withCaptchaService(startCaptchaSocket(t, nil, func(conn *websocket.Conn) {
+		defer close(serviceDone)
+		_ = conn.SetReadDeadline(time.Now().Add(time.Minute))
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"frame","data":"anBlZw=="}`))
+		_, _, _ = conn.ReadMessage()
+	}))
+	base := wsTestServer(t, env)
+	id := env.createJob(jpJobRequest())
+	env.waitStatus(id, "awaiting_captcha")
+	conn, _, err := dialCaptchaWS(t, base, testOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(time.Minute))
+	if got := readCaptchaWS(t, conn); got != `{"type":"frame","data":"anBlZw=="}` {
+		t.Fatalf("first message = %s", got)
+	}
+	revoked.Store(true)
+	_, body, err := conn.ReadMessage()
+	var timeout net.Error
+	if err == nil || errors.As(err, &timeout) && timeout.Timeout() {
+		t.Fatalf("the socket outlived its session: %s, %v", body, err)
+	}
+	// The solve ends too, and the user can open the next one.
+	<-serviceDone
+	env.waitStatus(id, "awaiting_captcha")
 }

@@ -3,6 +3,7 @@ package oauth2
 import (
 	"testing"
 
+	platformIdentity "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/identity"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 )
 
@@ -47,15 +48,17 @@ func TestBuildHydraOIDCIDTokenClaimsHonorsGrantedScopes(t *testing.T) {
 }
 
 func TestBuildHydraOIDCIDTokenClaimsOmitsBlankEmail(t *testing.T) {
-	claims := buildHydraOIDCIDTokenClaims("user-1", "Haruki", " ", true, []string{
-		harukiOAuth2.ScopeOpenID,
-		harukiOAuth2.ScopeEmail,
-	})
-	if _, exists := claims["email"]; exists {
-		t.Fatalf("blank email must not be exposed")
-	}
-	if _, exists := claims["email_verified"]; exists {
-		t.Fatalf("email_verified must not be exposed without email")
+	for _, email := range []string{" ", platformIdentity.UnconfirmedEmail("user-1")} {
+		claims := buildHydraOIDCIDTokenClaims("user-1", "Haruki", email, true, []string{
+			harukiOAuth2.ScopeOpenID,
+			harukiOAuth2.ScopeEmail,
+		})
+		if _, exists := claims["email"]; exists {
+			t.Fatalf("email %q must not be exposed", email)
+		}
+		if _, exists := claims["email_verified"]; exists {
+			t.Fatalf("email_verified must not be exposed without email")
+		}
 	}
 }
 

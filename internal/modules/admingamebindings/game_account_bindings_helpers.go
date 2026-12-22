@@ -3,9 +3,12 @@ package admingamebindings
 import (
 	"strconv"
 	"strings"
+	"time"
 
+	harukiSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
 	platformPagination "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/pagination"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
@@ -325,7 +328,7 @@ func queryGameBindingWithOwner(ctx fiber.Ctx, apiHelper *harukiAPIHelper.HarukiT
 			gameaccountbinding.GameUserIDEQ(gameUserID),
 		).
 		WithUser(func(query *postgresql.UserQuery) {
-			query.Select(userSchema.FieldID, userSchema.FieldRole)
+			query.Select(userSchema.FieldID, userSchema.FieldRole, userSchema.FieldEmail)
 		}).
 		Only(ctx.Context())
 	if err != nil {
@@ -341,6 +344,9 @@ func ensureAdminCanManageBindingOwner(actorUserID, actorRole string, row *postgr
 	return adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, row.Edges.User.ID, string(row.Edges.User.Role))
 }
 
+// mutateManagedGameBinding deletes the binding, or moves it to targetID. The
+// data sharing switches record the previous owner's choices, so they do not
+// follow the account: the new owner starts with everything off.
 func mutateManagedGameBinding(c fiber.Ctx, helper *harukiAPIHelper.HarukiToolboxRouterHelpers, row *postgresql.GameAccountBinding, actorID, actorRole, targetID string) error {
 	if row.Edges.User == nil {
 		return fiber.NewError(fiber.StatusConflict, "binding owner changed")
@@ -375,10 +381,31 @@ func mutateManagedGameBinding(c fiber.Ctx, helper *harukiAPIHelper.HarukiToolbox
 		if targetID == "" {
 			return db.GameAccountBinding.DeleteOneID(current.ID).Where(owner).Exec(c.Context())
 		}
-		return db.GameAccountBinding.UpdateOneID(current.ID).Where(owner).SetUserID(targetID).ClearSponsorFrameID().Exec(c.Context())
+		// As with a self-service transfer, the account becomes the new
+		// owner's default only when they have none.
+		hasDefault, err := db.GameAccountBinding.Query().
+			Where(gameaccountbinding.HasUserWith(userSchema.IDEQ(targetID)), gameaccountbinding.IsDefaultEQ(true)).
+			Exist(c.Context())
+		if err != nil {
+			return err
+		}
+		return db.GameAccountBinding.UpdateOneID(current.ID).Where(owner).
+			SetUserID(targetID).
+			ClearSponsorFrameID().
+			SetSuite(&harukiSchema.SuiteDataPrivacySettings{}).
+			SetMysekai(&harukiSchema.MysekaiDataPrivacySettings{}).
+			SetIsDefault(!hasDefault).
+			Exec(c.Context())
 	})
 	if postgresql.IsNotFound(err) {
 		return fiber.NewError(fiber.StatusConflict, "binding owner changed")
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	clearGlobalBindingPublicCaches(c.Context(), helper, current.Server, current.GameUserID)
+	if targetID != "" {
+		mailAffectedUser(helper, ownerID, current.Edges.User.Email, mailtemplate.GameAccountMovedByAdmin(current.Server, current.GameUserID, time.Now()))
+	}
+	return nil
 }

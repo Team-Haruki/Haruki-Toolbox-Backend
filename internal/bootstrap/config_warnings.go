@@ -1,0 +1,20 @@
+package bootstrap
+
+import (
+	"strings"
+
+	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
+)
+
+// configurationWarnings lists settings that are valid but take away something
+// an operator would otherwise notice only later.
+func configurationWarnings(cfg harukiConfig.Config) []string {
+	var warnings []string
+	if !cfg.Backend.EnableTrustProxy {
+		warnings = append(warnings, "backend.enable_trust_proxy is off: behind a reverse proxy all clients appear under its address and share every limit that counts by address. Turn it on and put the exact address of the edge proxy into backend.trusted_proxies; leave it off only when clients connect directly")
+	}
+	if strings.TrimSpace(cfg.OAuth2.HydraGrantStoreURL) == "" {
+		warnings = append(warnings, "oauth2.hydra_grant_store_url (HYDRA_GRANT_STORE_URL) is not set: revoking all grants of an OAuth2 client and enabling a disabled client will be refused, and disabling one stays incomplete")
+	}
+	return warnings
+}

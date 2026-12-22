@@ -131,7 +131,7 @@ func TestScriptVersionsChangeWithTheScripts(t *testing.T) {
 	for _, tc := range []struct {
 		name, version, pinnedVersion, pinnedSHA256, template string
 	}{
-		{"uploader", ScriptVersion, "1.1.2", "cb0e780f4e95d7411e36fa96eed361c1044e68b9ff9d04e1b74f21d5184b55ed", HarukiIOSJavaScriptTemplate},
+		{"uploader", ScriptVersion, "1.1.3", "cb0e780f4e95d7411e36fa96eed361c1044e68b9ff9d04e1b74f21d5184b55ed", HarukiIOSJavaScriptTemplate},
 		{"proxy notify", ProxyNotifyScriptVersion, "1.1.0", "debfb2d67b6c2778008614d81a3627babf61a60f45795fbe5f740ed500f91e25", proxyNotifyScriptTemplate},
 	} {
 		sum := sha256.Sum256([]byte(tc.template + notifyArgumentJS + uploadErrorTextJS))
@@ -152,7 +152,14 @@ func TestScriptRulesLoadTheScriptByItsVersion(t *testing.T) {
 			t.Errorf("%s: script URL %q does not name version %s", dt, target, ScriptVersion)
 		}
 	}
-	script := GenerateScript("code", 1, "https://toolbox.example", true)
+	script := GenerateScript("secret-code", 1, "https://toolbox.example", true)
+	// The code travels in a header only: a URL ends up in CDN logs.
+	if !strings.Contains(script, `const upload_url = "https://toolbox.example/ios/script/upload";`) || !strings.Contains(script, `"X-Upload-Code": "secret-code"`) {
+		t.Error("the script does not send its upload code in the X-Upload-Code header")
+	}
+	if got := strings.Count(script, "secret-code"); got != 1 {
+		t.Errorf("the script names the upload code %d times, want only in the header", got)
+	}
 	if m := regexp.MustCompile(`\{\{[A-Z_]+\}\}`).FindString(script); m != "" {
 		t.Fatalf("the script keeps the placeholder %s", m)
 	}

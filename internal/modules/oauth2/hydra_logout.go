@@ -1,12 +1,17 @@
 package oauth2
 
 import (
+	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
+	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -18,6 +23,43 @@ import (
 // already be gone, and requiring one would make logout fail exactly when it is
 // most needed. The challenge itself is the credential — Hydra minted it, it is
 // single-use, and it names the session being ended.
+//
+// Each request costs one on the Hydra admin API, so an address gets a number of
+// them per minute that no person reaches, also with many people behind it.
+const (
+	LogoutPath = "/api/oauth2/logout"
+	// LogoutRequestBodyLimit is for a body that holds a challenge and nothing
+	// else. Hydra's logout challenge is a UUID.
+	LogoutRequestBodyLimit = 8 << 10
+
+	logoutRateLimitPerMinute = 60
+	logoutRateLimitWindow    = time.Minute
+)
+
+// limitLogoutRequests lets requests through while Redis is not available:
+// nobody should be kept from signing out by that.
+func limitLogoutRequests(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		if apiHelper == nil || apiHelper.DBManager == nil || apiHelper.DBManager.Redis == nil || apiHelper.DBManager.Redis.Redis == nil {
+			return c.Next()
+		}
+		ctx, cancel := context.WithTimeout(c.Context(), 2*time.Second)
+		defer cancel()
+		now := time.Now()
+		slot := now.UnixNano() / int64(logoutRateLimitWindow)
+		count, err := apiHelper.DBManager.Redis.IncrementWithTTL(ctx, harukiRedis.BuildOAuth2LogoutRateLimitKey(slot, c.IP()), 2*logoutRateLimitWindow)
+		if err != nil {
+			harukiLogger.Warnf("Failed to count OAuth2 logout requests: %v", err)
+			return c.Next()
+		}
+		if count > logoutRateLimitPerMinute {
+			c.Set(fiber.HeaderRetryAfter, strconv.Itoa(60-now.Second()))
+			return harukiAPIHelper.Responses.UpdatedDataResponse(c, fiber.StatusTooManyRequests, "too many requests", &oauth2ErrorCodeData{Code: deviceCodeRateLimited})
+		}
+		return c.Next()
+	}
+}
+
 func handleHydraGetLogoutRequest(hydraConfig *harukiOAuth2.HydraConfig) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		challenge := strings.TrimSpace(c.Query("logout_challenge"))

@@ -94,6 +94,23 @@ func TestWriteGrantSchemaRequiresBothPermissions(t *testing.T) {
 	}
 }
 
+func TestFriendGroupLinkSchemaValidation(t *testing.T) {
+	for _, present := range []bool{true, false} {
+		client, mock := newBootstrapSQLMockClient(t)
+		mock.ExpectQuery(regexp.QuoteMeta(checkFriendGroupLinkColumnSQL)).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(present))
+		err := validateFriendGroupLinkSchema(context.Background(), client)
+		if (err == nil) != present {
+			t.Fatalf("present=%v: %v", present, err)
+		}
+		if err != nil {
+			assertSchemaHint(t, err, "group_lists.url")
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestSponsorDurationSchemaValidation(t *testing.T) {
 	for _, present := range []bool{true, false} {
 		client, mock := newBootstrapSQLMockClient(t)

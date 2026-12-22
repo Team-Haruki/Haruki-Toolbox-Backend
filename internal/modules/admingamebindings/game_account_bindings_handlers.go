@@ -14,6 +14,9 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
+// Seam for tests.
+var mailAffectedUser = adminCoreModule.MailAffectedUser
+
 func clearGlobalBindingPublicCaches(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, server, gameUserID string) {
 	if apiHelper == nil || apiHelper.DBManager == nil || apiHelper.DBManager.Redis == nil {
 		return
@@ -117,7 +120,6 @@ func handleAdminDeleteGlobalGameAccountBinding(apiHelper *harukiAPIHelper.Haruki
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionGameAccountGlobalDelete, adminAuditTargetTypeGameAccount, server+":"+gameUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDeleteBindingFailed, nil))
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to delete binding")
 		}
-		clearGlobalBindingPublicCaches(c.Context(), apiHelper, server, gameUserID)
 
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionGameAccountGlobalDelete, adminAuditTargetTypeGameAccount, server+":"+gameUserID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
 			"sourceUserID": row.Edges.User.ID,
@@ -207,6 +209,7 @@ func handleAdminBatchDeleteGlobalGameAccountBindings(apiHelper *harukiAPIHelper.
 		}
 
 		results := make([]adminGlobalGameBindingBatchDeleteItemResult, 0, len(items))
+		changed := make([]map[string]any, 0, len(items))
 		successCount := 0
 		for _, item := range items {
 			result := adminGlobalGameBindingBatchDeleteItemResult{
@@ -245,8 +248,8 @@ func handleAdminBatchDeleteGlobalGameAccountBindings(apiHelper *harukiAPIHelper.
 				results = append(results, result)
 				continue
 			}
-			clearGlobalBindingPublicCaches(c.Context(), apiHelper, item.Server, item.GameUserID)
 
+			changed = append(changed, map[string]any{"server": item.Server, "gameUserID": item.GameUserID, "sourceUserID": row.Edges.User.ID})
 			result.Success = true
 			successCount++
 			results = append(results, result)
@@ -263,9 +266,10 @@ func handleAdminBatchDeleteGlobalGameAccountBindings(apiHelper *harukiAPIHelper.
 			resultState = harukiAPIHelper.SystemLogResultFailure
 		}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionGameAccountGlobalBatchDelete, adminAuditTargetTypeGameAccount, adminAuditTargetIDBatch, resultState, map[string]any{
-			"total":   resp.Total,
-			"success": resp.Success,
-			"failed":  resp.Failed,
+			"total":    resp.Total,
+			"success":  resp.Success,
+			"failed":   resp.Failed,
+			"bindings": changed,
 		})
 		return harukiAPIHelper.Responses.SuccessResponse(c, "success", &resp)
 	}
@@ -291,6 +295,7 @@ func handleAdminBatchReassignGlobalGameAccountBindings(apiHelper *harukiAPIHelpe
 
 		targetUserCache := make(map[string]*postgresql.User, len(items))
 		results := make([]adminGlobalGameBindingBatchReassignItemResult, 0, len(items))
+		changed := make([]map[string]any, 0, len(items))
 		successCount := 0
 		for _, item := range items {
 			result := adminGlobalGameBindingBatchReassignItemResult{
@@ -349,7 +354,7 @@ func handleAdminBatchReassignGlobalGameAccountBindings(apiHelper *harukiAPIHelpe
 					results = append(results, result)
 					continue
 				}
-				clearGlobalBindingPublicCaches(c.Context(), apiHelper, item.Server, item.GameUserID)
+				changed = append(changed, map[string]any{"server": item.Server, "gameUserID": item.GameUserID, "sourceUserID": result.FromUserID, "targetUserID": targetUser.ID})
 			}
 
 			result.Success = true
@@ -368,9 +373,10 @@ func handleAdminBatchReassignGlobalGameAccountBindings(apiHelper *harukiAPIHelpe
 			resultState = harukiAPIHelper.SystemLogResultFailure
 		}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionGameAccountGlobalBatchReassign, adminAuditTargetTypeGameAccount, adminAuditTargetIDBatch, resultState, map[string]any{
-			"total":   resp.Total,
-			"success": resp.Success,
-			"failed":  resp.Failed,
+			"total":    resp.Total,
+			"success":  resp.Success,
+			"failed":   resp.Failed,
+			"bindings": changed,
 		})
 		return harukiAPIHelper.Responses.SuccessResponse(c, "success", &resp)
 	}
