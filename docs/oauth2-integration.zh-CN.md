@@ -246,10 +246,13 @@ POST https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/login/accept
 | --- | --- | --- |
 | 200 | 无 | `redirect_to` 是下一步的地址。同一个 challenge 已经用过时，它是原授权请求的地址，流程从头开始 |
 | 403 | `second_factor_setup_required` | 应用要求第二因素而用户没有设置。请用户先去设置，再从应用重新发起 |
-| 403 | `login_other_browser` | 登录页是在另一个浏览器打开的，请用户从应用重新发起。第 5 步的查询也可能返回它 |
+| 400 | 无 | `login_challenge` 与 Hydra 发出的不完全相同，例如中间多了换行。第 5 步的查询和拒绝也一样 |
+| 403 | `login_other_browser` | 登录页是在另一个浏览器打开的，请用户从应用重新发起。第 5 步的查询和拒绝也可能返回它 |
 | 503 | `login_state_unavailable` | 暂时无法核对登录状态，可以重试。第 5 步的查询也可能返回它 |
 
-这些部署用 cookie `__Host-idp_txn` 识别浏览器，由第 5 步的响应设置，所以两个请求都要带凭据（`credentials: "include"`），并且发往同一个 API 主机。
+这些部署用 cookie `__Host-idp_txn`（2 小时，每次请求续期）识别浏览器，由第 5 步的响应设置，所以两个请求都要带凭据（`credentials: "include"`），并且发往同一个 API 主机。
+
+拒绝（`POST /api/oauth2/login/reject`）遵守同样的规则：同一个 challenge 已经用过时返回 200，`redirect_to` 是原授权请求的地址，不会再向应用报告一次失败。
 
 「切换账号」把原授权请求加上 `prompt=login` 重新发起，并先结束当前会话，因此登录一定发生在新的授权请求之后，不会被要求登录两次。
 

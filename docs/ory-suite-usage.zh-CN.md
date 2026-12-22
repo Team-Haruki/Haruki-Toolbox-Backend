@@ -533,7 +533,7 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 
 **身份状态库。** 上述记录放在独立的 PostgreSQL 数据库（`idp.db_url`，schema 在 `ent/idp/`，读写在 `internal/platform/idp`），有自己的角色，不含任何工具箱概念，以后可以整体移交给别的服务。内容只有三张表：登录事务（2 小时）、登录记录与 Hydra 会话对应关系（30 天），每小时清理一次。challenge 与浏览器标识只存 SHA-256。
 
-第一次查询某个 `login_challenge` 时建立登录事务，记下时间和当时已登录的账号，并用 cookie `__Host-idp_txn` 绑定浏览器。接受时按下表判断：
+第一次查询某个 `login_challenge` 时建立登录事务，记下时间和当时已登录的账号，并用 cookie `__Host-idp_txn`（2 小时，每次请求续期）绑定浏览器。接受时按下表判断：
 
 | 请求 | 处理 |
 | --- | --- |
@@ -544,23 +544,29 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 | 要求 `aal2` 但用户没有第二因素 | 403 `second_factor_setup_required`，本次请求作废，设置后重新发起 |
 | `prompt=none` 且不满足 | 向 Hydra 拒绝为 `login_required`，不显示页面 |
 | 登录的账号与事务开始时、或 Hydra 记住的账号不同 | 新账号满足要求后，先结束原账号由该会话产生的全部 Hydra 会话，再撤销它在本浏览器的 Kratos 会话，然后继续；其他设备不受影响 |
-| 同一个 challenge 已经回答过 | 返回原授权请求的地址，从头开始 |
-| 从另一个浏览器打开 | 403 `login_other_browser` |
+| 登录的账号相同，但会话换了 | 用社交账号重新登录时 Kratos 会新建会话并留下旧的：原会话的 Hydra 会话改记到新会话名下，再撤销原会话 |
+| 同一个 challenge 已经回答过 | 返回原授权请求的地址，从头开始。拒绝请求也一样，不会再向 Hydra 回答一次 |
+| 从另一个浏览器打开 | 403 `login_other_browser`，拒绝请求也一样 |
 
+- challenge 只接受 Hydra 发出的那一种写法，否则返回 400：Hydra 解码时忽略换行和多余的位，同一个请求有多种写法，不能各算一个事务（`TestHydraLoginLive` 用真实 Hydra 复核）
+- 设置 cookie 的响应可能丢失，或被同时打开的另一个登录页的 cookie 覆盖。这时仍持有事务开始时那个 Kratos 会话的请求算作同一个浏览器；开始时没有人登录的，只在 2 分钟内、仍未登录时可以重新绑定。其余情况请用户从应用重新发起
 - 需要重新登录或补第二步时返回 200，`updatedData` 为 `redirect_to`、`code: "login_step_required"` 与 `step`。`redirect_to` 指向 Kratos，完成后回到登录页，因此只会跳转的前端也能走完
 - 接受时 `remember_for` 不超过 Kratos 会话的剩余时间；`remember` 仍由 `oauth2.remember_login_session` 或浏览器决定。`acr` 为 `aal2`（12 小时内用过第二因素）或 `aal1`
 - 用户在 `prompt=login` 途中改为注册或找回账号时，之后还要再登录一次
 - 设备授权链（§10.5）不经过这些端点，不受影响
 
-**故障时的行为。** 身份状态库查不到时登录端点返回 503 `login_state_unavailable`，不放行；**钩子报告失败时 Kratos 会重试，随后拒绝这次登录**。也就是说，设置了 `idp.login_hook_token` 之后，backend 或身份状态库停止服务期间无法新登录，已登录的用户不受影响。数据库在 backend 启动时不可用不会阻止启动，表会在恢复后自动建立。
+**故障时的行为。** 身份状态库查不到时，查询与接受返回 503 `login_state_unavailable`，不放行；拒绝不依赖它，照常发给 Hydra。**钩子报告失败时 Kratos 会重试，随后拒绝这次登录**。也就是说，设置了 `idp.login_hook_token` 之后，backend 或身份状态库停止服务期间无法新登录，已登录的用户不受影响。数据库在 backend 启动时没有响应不会阻止启动，恢复后自动继续。数据库有响应但表无法使用、又设置了钩子令牌时，backend 拒绝启动并说明原因，否则所有新登录都会失败。
 
 **启用顺序**（每一步都可以单独停留或回退）：
 
-1. 建立数据库和角色，设置 `IDP_DB_URL`
-2. 设置 `IDP_LOGIN_HOOK_TOKEN`（同一个值同时交给 Kratos 与 backend，只能含字母、数字、`-`、`_`，至少 16 个字符）并开启身份入口与 `BACKEND_INTERNAL_PORT`（§11.4）。先重建 backend，再重建 Kratos。此后只记录登录，不影响判断
-3. 设置 `OAUTH2_LOGIN_TRANSACTIONS=true`。第 2 步之前登录的会话没有第二因素记录，`acr_values=aal2` 会让这些用户再验证一次
+1. 建立数据库和角色，设置 `IDP_DB_URL`，重建 backend。三张表由 backend 建立，需要 `BACKEND_AUTO_MIGRATE=true`（compose 的默认值；配置文件的默认值是 `false`）。关闭自动迁移的部署要先按 `ent/idp/schema/` 手工建表，日志里没有 `Sign-ins will not be recorded` 才能继续
+2. 把整个 `external/kratos/hooks/` 目录复制到 `${STACK_HOST_ROOT}/kratos/hooks`。必须先于重建 Kratos，否则 Docker 会在那里建一个空目录，Kratos 找不到请求体模板而拒绝所有登录
+3. 设置 `IDP_LOGIN_HOOK_TOKEN`（同一个值同时交给 Kratos 与 backend，只能含字母、数字、`-`、`_`，至少 16 个字符）并开启身份入口与 `BACKEND_INTERNAL_PORT`（§11.4）。先重建 backend，再重建 Kratos，然后立即登录一次：`login_records` 应该多一行。登录失败时看 Kratos 日志里的 web hook 错误。此后只记录登录，不影响判断
+4. 设置 `OAUTH2_LOGIN_TRANSACTIONS=true`，重建 backend。第 3 步之前登录的会话没有第二因素记录，`acr_values=aal2` 会让这些用户再验证一次
 
-回退按相反的顺序。`docker-compose.yml` 为 Kratos 的每一种登录方式各配置一份钩子，因为设置了单独钩子的方式不再执行全局钩子；增加登录方式时必须同时增加（`TestKratosReportsEverySignInMethod`）。需要 Docker Compose 2.24 以上，更旧的版本会把这个值展开成无效的 JSON。
+回退按相反的顺序。清除钩子令牌时先重建 Kratos，再重建 backend：没有令牌的 backend 不提供接收登录报告的路由，仍带钩子的 Kratos 会因此拒绝所有登录。把 backend 换回没有登录钩子的旧版本之前也必须先这样做。
+
+`docker-compose.yml` 为 Kratos 的每一种登录方式各配置一份钩子，因为设置了单独钩子的方式不再执行全局钩子；增加登录方式时必须同时增加（`TestKratosReportsEverySignInMethod`）。需要 Docker Compose 2.24 以上，更旧的版本会把这个值展开成无效的 JSON。
 
 ### 10.3 Token Introspection
 
