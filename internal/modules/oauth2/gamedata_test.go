@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/runtimeconfig"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata/catalog"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgtest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/gofiber/fiber/v3"
 
@@ -46,10 +46,7 @@ func TestOAuth2GameDataGrantableTypes(t *testing.T) {
 }
 
 func TestOAuth2MysekaiFieldSelectionFromPostgres(t *testing.T) {
-	dsn := os.Getenv("GAMEDATA_OAUTH_TEST_PG")
-	if dsn == "" {
-		t.Skip("set GAMEDATA_OAUTH_TEST_PG to a disposable database")
-	}
+	dsn := pgtest.Schema(t, "GAMEDATA_OAUTH_TEST_PG")
 	ctx := t.Context()
 	pool, err := gamedata.NewPool(ctx, gamedata.PoolConfig{URL: dsn, MaxConns: 2})
 	if err != nil {

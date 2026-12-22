@@ -1,7 +1,6 @@
 package data
 
 import (
-	"os"
 	"testing"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsonvalue"
@@ -10,13 +9,11 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata/catalog"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgtest"
 )
 
 func TestDeckRecommendationUsesPostgresAndPreservesNumericIDs(t *testing.T) {
-	dsn := os.Getenv("GAMEDATA_RECOMMEND_TEST_PG")
-	if dsn == "" {
-		t.Skip("set GAMEDATA_RECOMMEND_TEST_PG to a disposable database")
-	}
+	dsn := pgtest.Schema(t, "GAMEDATA_RECOMMEND_TEST_PG")
 	ctx := t.Context()
 	p, err := gamedata.NewPool(ctx, gamedata.PoolConfig{URL: dsn, MaxConns: 2})
 	if err != nil {
