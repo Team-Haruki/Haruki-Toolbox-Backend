@@ -730,6 +730,53 @@ func TestUserScanRevokesKnownHoldersFirst(t *testing.T) {
 	}
 }
 
+// Every subject the grant store names held a grant, so revoking some of them is a
+// partial success, also when none of them is in Hydra's list of a local user.
+func TestRevokeAllReportsAPartOfTheHolders(t *testing.T) {
+	hydra := newFakeHydraClients(t, confidentialBotClient)
+	helper := newAdminOAuthTestHelper(t)
+	seedAdminOAuthTestUser(t, helper, "u-1", "", userSchema.RoleUser)
+	for _, subject := range []string{"u-1", "deleted-1", "deleted-2"} {
+		hydra.addConsent(subject, "bot-1", "consent-"+subject)
+	}
+	hydra.serveGrantSubjects()
+	hydra.failRevoke("u-1")
+	app := newHydraClientHandlerTestAppAs(helper, hydra.config, "super-admin-1", adminCoreModule.RoleSuperAdmin)
+
+	status, envelope := doAdminOAuthClientRequest(t, app, http.MethodPost, "/oauth-clients/bot-1/revoke", "")
+	if status != http.StatusOK || envelope.Message != "oauth client authorizations revoked partially" {
+		t.Fatalf("status = %d, body = %#v", status, envelope)
+	}
+	var resp adminOAuthClientRevokeResponse
+	decodeUpdatedData(t, envelope, &resp)
+	if resp.RevokedSubjects != 2 || !slices.Equal(resp.FailedSubjects, []string{"u-1"}) || resp.RevocationComplete || resp.RevokedAuthorizations != 0 {
+		t.Fatalf("response = %#v", resp)
+	}
+}
+
+// The answer names the sweep, so the audit row has to say that the access tokens of a
+// client that may still be active are left as well.
+func TestRevokeAllAuditsTokensLeftWhenTheSweepFailsToo(t *testing.T) {
+	hydra := newFakeHydraClients(t, confidentialBotClient)
+	helper := newAdminOAuthTestHelper(t)
+	seedAdminOAuthTestUser(t, helper, "u-1", "", userSchema.RoleUser)
+	hydra.addConsent("u-1", "bot-1", "consent-1")
+	hydra.serveGrantSubjects()
+	hydra.failRevoke("u-1")
+	hydra.mu.Lock()
+	hydra.failTokenDelete = true
+	hydra.mu.Unlock()
+	app := newHydraClientHandlerTestAppAs(helper, hydra.config, "super-admin-1", adminCoreModule.RoleSuperAdmin)
+
+	status, envelope := doAdminOAuthClientRequest(t, app, http.MethodPost, "/oauth-clients/bot-1/revoke", "")
+	if status != http.StatusInternalServerError || envelope.Message != "failed to revoke oauth authorizations" {
+		t.Fatalf("status = %d, body = %#v", status, envelope)
+	}
+	assertLatestAuditRow(t, helper, adminAuditActionOAuthClientRevoke, systemlog.ResultFailure, map[string]any{
+		"reason": adminFailureReasonRevokeAuthorizationsFailed, "revokeTokensFailed": true, "failedSubjects": float64(1),
+	})
+}
+
 func TestFailedSubjectsWithoutLocalUserAreForSuperAdmins(t *testing.T) {
 	revocation := hydraClientGrantRevocation{
 		failed: []string{"u-1", "deleted-user"},

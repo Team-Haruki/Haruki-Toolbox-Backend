@@ -97,7 +97,8 @@ func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 		if targetUser == nil && options.RevokeTokens {
 			// Access tokens only: the refresh tokens were deleted above. One call covers
 			// them all, so it comes before the sweep, which can take long or run out of
-			// time. A failure is answered after the sweep, which it must not prevent.
+			// time. A failure is answered after the sweep, which it must not prevent, and
+			// is on the audit row even when the answer is about the sweep.
 			revokeTokensErr = oauth2Module.DeleteHydraOAuthTokensByClientID(ctx, hydraConfig, clientID)
 			if revokeTokensErr != nil {
 				harukiLogger.Warnf("Failed to delete access tokens of oauth client %s: %v", clientID, revokeTokensErr)
@@ -125,22 +126,24 @@ func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 				}
 				revokedSubjects = revoked
 			} else {
+				failure := map[string]any{"hydraMode": true}
+				if revokeTokensErr != nil {
+					failure["revokeTokensFailed"] = true
+				}
 				revocation, err := revokeHydraClientGrantsPerSubject(ctx, apiHelper, hydraConfig, clientID, true)
 				if err != nil {
-					adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRevoke, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryAuthorizationsFailed, map[string]any{"hydraMode": true}))
+					adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRevoke, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryAuthorizationsFailed, failure))
 					return harukiAPIHelper.ErrorInternal(c, "failed to revoke oauth authorizations")
 				}
 				if revocation.recordsErr != nil {
 					harukiLogger.Warnf("Failed to count grants of oauth client %s: %v", clientID, revocation.recordsErr)
 					queryAuthorizationsFailed = true
 				}
-				// Grants were found but not one is confirmed revoked: every holder has a
-				// failed subject. That is a failure, not a partial success. revocation.revoked
-				// cannot decide this: the scan of all local users also counts a holder's
-				// empty second subject.
 				// Revoking is idempotent, so the admin can simply retry.
-				if !revocation.complete() && (revocation.revoked == 0 || len(revocation.records) > 0 && revocation.revokedAuthorizations() == 0) {
-					adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRevoke, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonRevokeAuthorizationsFailed, map[string]any{"hydraMode": true, "revokedSubjects": revocation.revoked, "failedSubjects": len(revocation.failed)}))
+				if revocation.nothingRevoked() {
+					failure["revokedSubjects"] = revocation.revoked
+					failure["failedSubjects"] = len(revocation.failed)
+					adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRevoke, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonRevokeAuthorizationsFailed, failure))
 					return harukiAPIHelper.ErrorInternal(c, "failed to revoke oauth authorizations")
 				}
 				revokedAuthorizations = revocation.revokedAuthorizations()

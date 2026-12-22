@@ -37,8 +37,10 @@ type hydraClientGrantRevocation struct {
 	// records are the client's consent sessions held by local users, when asked for.
 	records    []hydraClientAuthorizationRecord
 	recordsErr error
-	// revoked counts the subjects whose revocation Hydra accepted. Only the scan of
-	// all local users includes subjects that held nothing.
+	// holdersOnly is set when the grant store named the subjects, so that each of them
+	// held a grant. The scan of all local users includes subjects that held nothing.
+	holdersOnly bool
+	// revoked counts the subjects whose revocation Hydra accepted.
 	revoked int
 	// failed lists the subjects without a confirmed revocation: Hydra refused, did
 	// not answer, or time ran out before their turn.
@@ -84,7 +86,7 @@ func revokeHydraClientGrantsPerSubject(ctx context.Context, apiHelper *harukiAPI
 			users = slices.Concat(users[start:], users[:start])
 		}
 	}
-	result := hydraClientGrantRevocation{users: users}
+	result := hydraClientGrantRevocation{users: users, holdersOnly: holdersOnly}
 	if withRecords {
 		countCtx, cancelCount := withHydraRevocationStep(ctx)
 		result.records, result.recordsErr = collectHydraClientAuthorizationRecordsForUsers(countCtx, hydraConfig, clientID, users, 0)
@@ -136,6 +138,17 @@ func hydraClientAuthorizationSubjects(users []*postgresql.User) []string {
 
 func (r hydraClientGrantRevocation) complete() bool {
 	return len(r.failed) == 0
+}
+
+// nothingRevoked tells a failure from a partial success: some subjects failed and no
+// grant is confirmed revoked. The scan of all local users also counts subjects that
+// held nothing, such as a holder's empty second subject, so there the listed grants
+// decide as well. Subjects from the grant store all held one, listed or not.
+func (r hydraClientGrantRevocation) nothingRevoked() bool {
+	if r.complete() {
+		return false
+	}
+	return r.revoked == 0 || !r.holdersOnly && len(r.records) > 0 && r.revokedAuthorizations() == 0
 }
 
 // revokedAuthorizations counts the grants confirmed revoked: the records whose user
