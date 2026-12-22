@@ -117,6 +117,44 @@ func TestUserDetailReadIsAudited(t *testing.T) {
 	}
 }
 
+// Every visit to the detail page is logged with the viewed user as its target.
+// The page must not show those visits as activity of the user.
+func TestUserDetailDoesNotCountItsOwnReads(t *testing.T) {
+	helper := newAdminUserTicketNotificationTestHelper(t)
+	app := newAdminUserRoutesTestApp(t, helper, func(c fiber.Ctx) error { return c.Next() })
+	summary := func() adminUserDetailActivitySummary {
+		t.Helper()
+		resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/users-test/users/target/detail", nil), fiber.TestConfig{Timeout: time.Minute})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var body struct {
+			UpdatedData adminUserDetailResponse `json:"updatedData"`
+		}
+		if err := json.UnmarshalRead(resp.Body, &body); err != nil || body.UpdatedData.ActivitySummary == nil {
+			t.Fatalf("status %d, %v", resp.StatusCode, err)
+		}
+		return *body.UpdatedData.ActivitySummary
+	}
+	log := func(actor, target, action string) {
+		helper.DBManager.DB.SystemLog.Create().SetEventTime(time.Now().UTC().Add(-time.Minute)).SetActorUserID(actor).SetActorType("user").
+			SetAction(action).SetTargetType(adminAuditTargetTypeUser).SetTargetID(target).SetResult("success").ExecX(t.Context())
+	}
+	log("someone", "target", adminAuditActionUserActivityQuery)
+	for visit := range 3 {
+		if got := summary(); got.SystemLogTotal != 0 || got.LastSystemLog != nil {
+			t.Fatalf("visit %d: %+v", visit, got)
+		}
+	}
+	// What was done to the user counts, and so does what the user reads.
+	log("someone", "target", adminAuditActionUserForceLogout)
+	log("target", "someone", adminAuditActionUserDetailQuery)
+	if got := summary(); got.SystemLogTotal != 2 || got.LastSystemLog == nil {
+		t.Fatalf("activity = %+v", got)
+	}
+}
+
 func TestBatchAuditNamesTheAffectedUsers(t *testing.T) {
 	helper := newAdminUserTicketNotificationTestHelper(t)
 	app := newAdminUserRoutesTestApp(t, helper, func(c fiber.Ctx) error { return c.Next() })
