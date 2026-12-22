@@ -185,6 +185,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - 全局 logger 应遵循当前启动时设置的 log level 和 writer
 - 避免在包级提前固化旧日志配置
 - 请求 ID 只由后端生成（`api.RequestID`，`newFiberApp` 的第一批中间件），写入响应头 `X-Request-ID`、access log 的 `${requestID}`、system log 的 `request_id` 与上传日志；客户端自带的 `X-Request-ID` 只经 `api.ClientRequestID` 清理截断后记在单独的字段里，不得当作本请求的 ID
+- 耗时 500 毫秒以上的数据库语句由 `utils/database/slowlog` 记一行：动词、表名、耗时与是否失败，不含参数、语句文本和错误内容。新的 PostgreSQL 连接池也要接上它（database/sql 用 `Connector`，pgx 用 `Tracer`）
 - 凭据不进日志：项目 logger、access log（`redact.Writer`）、system log 的 path 与上传审计的错误信息都经 `utils/redact` 脱敏。引继 ID、引继密码、游戏登录凭据与新引继码一律替换为 `<redacted>`；知道确切值的调用方（`InheritSession`）把它们传给 `redact.Text` / `redact.Error`
 - 游戏用户 ID 一般可以出现在日志里（公开数据 URL 本身就带它，上传失败日志把它作为结构化字段）。例外是引继流程：引继解析出的 ID 在 `InheritSession` 返回的错误与 `APIError` 里经 `redact.MaskIDs` / `redact.IDsInError` 换成 `redact.Fingerprint`（进程内随机密钥的 HMAC，只能在同一进程内关联，不可逆），上传审计行另行记录原值
 - 引继任务不逐请求写日志：步骤进度只走任务的 WebSocket 事件，每个任务结束时只写一行结构化日志（任务 ID、服务器、上传类型、最后一步、结果与错误码、耗时），不含用户 ID、游戏用户 ID 或任何凭据

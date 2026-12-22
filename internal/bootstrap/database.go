@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/slowlog"
+
 	"github.com/lib/pq"
 )
 
@@ -15,16 +17,20 @@ import (
 // site. ConnMaxLifetime recycles connections so a PG restart or a proxy in front of
 // PG does not leave stale connections in the pool.
 func openTunedSQLDB(driverName, dataSourceName string, maxOpen, maxIdle int) (*sql.DB, error) {
+	var db *sql.DB
 	if driverName == "postgres" {
-		// Checked here because the driver's own error, on the first query, quotes
-		// the URL with its password.
-		if _, err := pq.NewConnector(dataSourceName); err != nil {
+		cfg, err := pq.NewConfig(dataSourceName)
+		connector, connectorErr := pq.NewConnectorConfig(cfg)
+		if errors.Join(err, connectorErr) != nil {
+			// The driver's own error quotes the URL with its password.
 			return nil, errors.New("the PostgreSQL URL cannot be parsed; percent-encode special characters in the user name and password")
 		}
-	}
-	db, err := sql.Open(driverName, dataSourceName)
-	if err != nil {
-		return nil, err
+		db = sql.OpenDB(slowlog.Connector(cfg.Database, connector))
+	} else {
+		var err error
+		if db, err = sql.Open(driverName, dataSourceName); err != nil {
+			return nil, err
+		}
 	}
 	db.SetMaxOpenConns(maxOpen)
 	db.SetMaxIdleConns(maxIdle)
