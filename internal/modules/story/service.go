@@ -2,8 +2,10 @@ package story
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -41,6 +43,11 @@ type Service struct {
 	retranslate   chan string
 	retranslateMu sync.Mutex
 
+	// heldBack maps the scenario ID of an episode that met a failure of the
+	// translation service, and so ended a run, to the time of the latest one.
+	// Only translateRun uses it.
+	heldBack map[string]time.Time
+
 	mu      sync.RWMutex
 	catalog *Catalog
 }
@@ -64,6 +71,7 @@ func New(cfg config.StoryConfig, db *postgresql.Client, logger *harukiLogger.Log
 		logger:      logger,
 		fetch:       newFetcher(cfg.RegistryBaseURL, cfg.AssetBaseURL, ua, httpClient),
 		retranslate: make(chan string, maxPendingRetranslations),
+		heldBack:    map[string]time.Time{},
 	}
 	if tc := cfg.Translation; tc.Enabled {
 		if tc.LLMBaseURL == "" || tc.LLMAPIKey == "" || tc.LLMModel == "" {
@@ -177,7 +185,15 @@ func (s *Service) translateRun(ctx context.Context) {
 			skip[r.ScenarioID] = true
 		}
 	}
-	pending := c.pendingOrder(func(id string) bool { return skip[id] })
+	// A gateway can also answer one unwanted text with a 403 or a 5xx. Such an
+	// episode must not end every run at the same place, so the one that ended a
+	// run waits like a failed one and then goes behind those that never did.
+	pending := c.pendingOrder(func(id string) bool {
+		return skip[id] || time.Since(s.heldBack[id]) < failedRetryAfter
+	})
+	slices.SortStableFunc(pending, func(a, b *Episode) int {
+		return s.heldBack[a.ScenarioID].Compare(s.heldBack[b.ScenarioID])
+	})
 	if len(pending) == 0 {
 		return
 	}
@@ -204,6 +220,7 @@ func (s *Service) translateRun(ctx context.Context) {
 	}
 	queue := make(chan []*Episode)
 	var started atomic.Int64
+	var stoppedAt atomic.Pointer[Episode] // set once the translation service failed
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Add(1)
@@ -211,11 +228,17 @@ func (s *Service) translateRun(ctx context.Context) {
 			defer wg.Done()
 			for eps := range queue {
 				for _, ep := range eps {
-					if ctx.Err() != nil || (limit > 0 && started.Add(1) > int64(limit)) {
+					if ctx.Err() != nil || stoppedAt.Load() != nil || (limit > 0 && started.Add(1) > int64(limit)) {
 						break
 					}
 					err := harukiBackground.GuardErr("story translation", func() error { return s.translateEpisode(ctx, c, ep) })
-					if err != nil {
+					var down errServiceDown
+					switch {
+					case errors.As(err, &down):
+						if stoppedAt.CompareAndSwap(nil, ep) {
+							s.logger.Errorf("story translation run stopped at %s, the translation service failed: %v", ep.ScenarioID, err)
+						}
+					case err != nil:
 						s.logger.Warnf("story translation %s failed: %v", ep.ScenarioID, err)
 					}
 				}
@@ -223,13 +246,16 @@ func (s *Service) translateRun(ctx context.Context) {
 		}()
 	}
 	for _, eps := range series {
-		if ctx.Err() != nil || (limit > 0 && started.Load() >= int64(limit)) {
+		if ctx.Err() != nil || stoppedAt.Load() != nil || (limit > 0 && started.Load() >= int64(limit)) {
 			break
 		}
 		queue <- eps
 	}
 	close(queue)
 	wg.Wait()
+	if ep := stoppedAt.Load(); ep != nil {
+		s.heldBack[ep.ScenarioID] = time.Now()
+	}
 }
 
 func (s *Service) translateEpisode(ctx context.Context, c *Catalog, ep *Episode) error {
@@ -266,6 +292,9 @@ func (s *Service) translateEpisode(ctx context.Context, c *Catalog, ep *Episode)
 	}
 	started := time.Now()
 	res, terr := s.tr.translate(ctx, scn, promptContext{Episode: ep, Siblings: siblings, Summaries: summaries, Glossary: gloss})
+	if down := (errServiceDown{}); errors.As(terr, &down) {
+		return terr // not the episode's fault, so nothing is counted against it
+	}
 	if terr != nil {
 		return s.saveFailure(ctx, ep.ScenarioID, terr)
 	}
