@@ -38,7 +38,7 @@ https://toolbox-api-direct.haruki.seiunx.com/.well-known/openid-configuration
 | End Session | `/oauth2/sessions/logout` | ✅ 见 §5 |
 | Device Authorization | `/api/oauth2/device/auth`（Discovery 公布的 `device_authorization_endpoint`） | 无浏览器设备用，登录场景用不到 |
 
-支持 `authorization_code` + PKCE（`S256` 与 `plain`），签名算法 RS256。
+支持 `authorization_code` + PKCE（只支持 `S256`，不支持 `plain`），签名算法 RS256。公开客户端必须使用 PKCE。
 
 **Token 端点的两个地址都能用。** Discovery 的 `token_endpoint` 是 `https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/token`：
 它是 Haruki 后端的令牌端点兼容层。已启用的客户端可提交未压缩且不超过 64 KiB 的授权码与刷新令牌请求，后端原样转发给 Hydra。旧 `/oauth2/token` 使用同样的校验。兼容层也处理设备授权许可。
@@ -211,7 +211,8 @@ OIDCScope "openid profile email"
 | Discovery 的 `token_endpoint` 与以前不同 | 正常：现在是 `…/api/oauth2/token`，旧的 `/oauth2/token` 也照常可用，见 §1 |
 | 把 `device_code` 发到 `/oauth2/token` 得到 `invalid_grant` | 设备授权只能经 `/api/oauth2/device/auth` 发起、经 `/api/oauth2/token` 轮询；Hydra 直连地址不认识 Haruki 签发的设备码。设备授权接入见 [`oauth2-integration.zh-CN.md`](oauth2-integration.zh-CN.md) §4A |
 | 请求 `/oauth2/device/auth` 或 `/oauth2/device/verify` 得到 404 | 这两个 Hydra 地址不对外开放；用 Discovery 公布的 `device_authorization_endpoint`，用户在 `https://haruki.seiunx.com/device` 输入代码 |
-| 公开客户端换 token 失败 | 没做 PKCE —— 公开客户端必须带 `code_verifier` |
+| 公开客户端授权时报 `invalid_request` | 没做 PKCE，或 `code_challenge_method` 不是 `S256` |
+| 公开客户端换 token 失败 | `code_verifier` 缺失或与 `code_challenge` 不对应 |
 | 拿不到 `refresh_token` | scope 里没有 `offline_access` |
 | 拿不到 `name` / `email` | 授权请求没带 `profile` / `email`（或未为 client 登记），或账号本身没有邮箱 |
 | 登出报 `invalid_request` | 没带 `id_token_hint`,见 §5 |

@@ -1144,7 +1144,8 @@ Hydra 跳过去后 404，流程无法继续。
 
 ### 12.4 公开客户端没做 PKCE
 
-token 交换会失败。
+授权请求不带 `code_challenge` 时不会签发 `code`，回调地址收到 `error=invalid_request`。`code_challenge_method`
+只能是 `S256`。
 
 ### 12.5 `redirect_uri` 不是完全匹配
 

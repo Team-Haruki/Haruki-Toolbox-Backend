@@ -1060,6 +1060,14 @@ backend 位于 Oathkeeper 之后，`c.IP()` 取到的是 Oathkeeper 的地址而
 - `HYDRA_CLIENT_SECRET`
 - `HYDRA_REQUEST_TIMEOUT_SECONDS`
 
+#### 公开客户端强制 PKCE
+
+`external/hydra/hydra.yml` 设置了 `oauth2.pkce.enforced_for_public_clients: true`。Hydra 默认不强制，公开客户端不带
+`code_challenge` 也能换到令牌，与接入文档不符。机密客户端、刷新令牌与设备授权不受影响。
+
+把这项同步到实际部署前，先确认每个 `token_endpoint_auth_method` 为 `none` 的 client 都在授权请求里发送
+`code_challenge` 与 `code_challenge_method=S256`；没有发送的 client 在 Hydra 重启后会立刻无法登录。
+
 #### 设备授权（RFC 8628）的部署配置
 
 设备授权只通过 compose 环境变量配置，`external/hydra/hydra.yml` 不写任何设备相关的键（只有一段说明注释）。`.env.example` 在 `HYDRA_PUBLIC_BASE_URL` 之后有 10 个键：
