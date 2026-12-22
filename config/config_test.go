@@ -467,3 +467,22 @@ func TestOAuth2DeviceFlowDefaultsAndEnv(t *testing.T) {
 		t.Fatal("a non-integer OAUTH2_DEVICE_FLOW_USER_CODE_LENGTH must fail")
 	}
 }
+
+func TestTrustedBrowserOriginsFromEnvironment(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "cfg.yaml")
+	if err := os.WriteFile(cfgPath, []byte("user_system:\n  trusted_browser_origins: [\"https://yaml.example.com\"]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(cfgPath)
+	if err != nil || len(cfg.UserSystem.TrustedBrowserOrigins) != 1 {
+		t.Fatalf("yaml origins = %v, %v", cfg.UserSystem.TrustedBrowserOrigins, err)
+	}
+	t.Setenv("TRUSTED_BROWSER_ORIGINS", "https://a.example.com, https://b.example.com,")
+	cfg, err = Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.UserSystem.TrustedBrowserOrigins; len(got) != 2 || got[1] != "https://b.example.com" {
+		t.Fatalf("environment origins = %v", got)
+	}
+}

@@ -121,6 +121,7 @@ type UserSystemConfig struct {
 	AvatarSaveDir                string     `yaml:"avatar_save_dir"`
 	AvatarURL                    string     `yaml:"avatar_url"`
 	FrontendURL                  string     `yaml:"frontend_url"`
+	TrustedBrowserOrigins        []string   `yaml:"trusted_browser_origins"`
 	SocialPlatformVerifyToken    string     `yaml:"social_platform_verify_token"`
 }
 

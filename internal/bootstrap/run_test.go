@@ -453,6 +453,17 @@ func TestValidateUserSystemRequiresTrustedAdminFrontendOrigin(t *testing.T) {
 	if err := validateUserSystemConfig(cfg); err != nil {
 		t.Fatalf("frontend URL with path returned %v", err)
 	}
+
+	cfg.UserSystem.TrustedBrowserOrigins = []string{"https://dev.example.test", "http://localhost:5173"}
+	if err := validateUserSystemConfig(cfg); err != nil {
+		t.Fatalf("extra browser origins returned %v", err)
+	}
+	for _, origin := range []string{"dev.example.test", "https://dev.example.test/app", "https://*.example.test?x=1", "null"} {
+		cfg.UserSystem.TrustedBrowserOrigins = []string{origin}
+		if err := validateUserSystemConfig(cfg); err == nil || !strings.Contains(err.Error(), "trusted_browser_origins") {
+			t.Fatalf("browser origin %q returned %v", origin, err)
+		}
+	}
 }
 
 func TestValidateBackendConfigRequiresExactTrustedProxyAddresses(t *testing.T) {

@@ -30,6 +30,10 @@ user_system:
   kratos_auto_provision_user: true
   avatar_save_dir: "avatars"
   frontend_url: ""
+  # Origins besides frontend_url whose pages may send state-changing requests
+  # with the browser session (scheme://host[:port], no path). A request from
+  # any other page answers 403; admin routes accept frontend_url only.
+  trusted_browser_origins: [] # env TRUSTED_BROWSER_ORIGINS (CSV)
   social_platform_verify_token: ""
 
 mongodb: # Legacy namespace for private API credentials; no MongoDB connection

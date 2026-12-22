@@ -116,6 +116,7 @@ Hydra 在当前项目里负责：
 4. 调用 `ConfigureIdentityProvider(...)` 注入 Kratos 配置
 5. 调用 `ConfigureAuthProxy(...)` 注入 Oathkeeper/Auth Proxy 配置
 6. 调用 `ConfigureAuthProxySessionHeader(...)` 设置代理会话头
+7. 调用 `ConfigureTrustedBrowserOrigins(...)` 设置可以用浏览器会话改状态的页面来源（见 §6.3）
 
 这意味着：
 
@@ -210,6 +211,25 @@ Kratos 的会话校验要求达到身份已配置的最高认证等级。已启�
 
 - 启动时会强校验 `user_system.auth_proxy_session_header`
 - Oathkeeper 需要把会话 `id` 注入 header
+
+### 6.3 改状态的请求须来自受信任页面
+
+Kratos 会话 cookie 是 `SameSite=Lax`，挡不住同一注册域名下的其他子域。`VerifySessionToken` 因此在
+`GET`、`HEAD`、`OPTIONS` 之外的请求上先检查来源，再解析会话：
+
+- 带 `Origin` 时必须恰好一个，且属于 `user_system.frontend_url` 或 `user_system.trusted_browser_origins`，
+  否则 403 `untrusted request origin`；列表为空时只认前端自己
+- 没有 `Origin` 时放行：浏览器发这类请求必带 `Origin`，缺少它的是其他客户端
+- 请求体为 `application/x-www-form-urlencoded`、`multipart/form-data` 或 `text/plain` 时 415：
+  这三种是跨站页面不经预检就能发出的类型，浏览器会话接口都不读取它们
+
+Auth Proxy 模式下所有请求都检查；直接 Kratos 模式下只检查由 cookie 携带会话的请求，
+`Authorization: Bearer` 与 `X-Session-Token` 客户端不受影响。OAuth2、公开 API、iOS、webhook 与
+内部接口不经过 `VerifySessionToken`，也不受影响。
+
+`trusted_browser_origins`（环境变量 `TRUSTED_BROWSER_ORIGINS`，CSV）写成 `scheme://host[:port]`，
+不带路径，格式不对时 backend 拒绝启动。Oathkeeper 的 CORS 列表里如有需要用浏览器会话写数据的来源，
+须同时列在这里；管理端写请求仍只接受 `frontend_url`。
 
 ## 7. 浏览器登录、注册、找回密码、改密为什么大量返回 410
 
@@ -998,6 +1018,7 @@ Kratos 通过 `courier.template_override_path`（compose 中为 `COURIER_TEMPLAT
 - `user_system.auth_proxy_email_verified_header`
 - `user_system.auth_proxy_user_id_header`
 - `user_system.auth_proxy_session_header`
+- `user_system.trusted_browser_origins`（见 §6.3）
 
 其中 `auth_proxy_session_header` 现在是运行必需项，不再是可选项。
 

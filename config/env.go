@@ -118,6 +118,9 @@ func applyEnvOverrides(cfg *Config) error {
 	overrideString(&cfg.UserSystem.AvatarSaveDir, "AVATAR_SAVE_DIR", "AVATAR_STORAGE_PATH")
 	overrideString(&cfg.UserSystem.AvatarURL, "AVATAR_URL", "ASSET_PUBLIC_BASE_URL")
 	overrideString(&cfg.UserSystem.FrontendURL, "FRONTEND_URL", "FRONTEND_PUBLIC_URL")
+	if err := overrideCSV(&cfg.UserSystem.TrustedBrowserOrigins, "TRUSTED_BROWSER_ORIGINS"); err != nil {
+		return err
+	}
 	overrideString(&cfg.UserSystem.SocialPlatformVerifyToken, "SOCIAL_PLATFORM_VERIFY_TOKEN")
 
 	overrideString(&cfg.Backend.Host, "BACKEND_HOST")

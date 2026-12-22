@@ -115,6 +115,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		cfg.UserSystem.AuthProxyUserIDHeader,
 	)
 	sessionHandler.ConfigureAuthProxySessionHeader(cfg.UserSystem.AuthProxySessionHeader)
+	sessionHandler.ConfigureTrustedBrowserOrigins(append([]string{cfg.UserSystem.FrontendURL}, cfg.UserSystem.TrustedBrowserOrigins...)...)
 
 	if err := resources.acquireHTTPResources(cfg, application); err != nil {
 		return nil, err
