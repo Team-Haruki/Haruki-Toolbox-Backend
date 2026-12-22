@@ -490,6 +490,10 @@ POST /api/oauth2/logout/reject   拒绝，Hydra 返回 204 无 body
 在最需要的时刻失败。challenge 本身就是凭证：Hydra 签发、一次性、指名要结束的会话。这与
 consent 端点要求登录的取舍不同，因为 consent 是在授予权限，登出是在收回。
 
+匿名意味着要限量：每个客户端地址对这三个端点合计每分钟 60 次，超出返回 429（`updatedData.code` 为 `rate_limited`，附 `Retry-After`）；Redis 不可用时放行，不妨碍退出。accept / reject 的请求体上限为 8 KiB，超出返回 413。
+
+登录、授权、登出的 challenge 超过 8 KiB 时后端直接返回 400（`challenge is too long`），不询问 Hydra。登出 challenge 是一个 UUID；登录和授权的 challenge 是加密后的整个流程，约 2.5 KiB，客户端授权 URL 里的内容（如很长的 `state`）另按约 4/3 倍计入。
+
 完整链条：
 
 ```text

@@ -42,9 +42,10 @@ func registerHydraOAuth2Routes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 
 	// Anonymous, unlike consent: see the comment on handleHydraGetLogoutRequest.
 	// A user arriving here is on their way out and may no longer have a session.
-	apiHelper.Router.Get("/api/oauth2/logout", handleHydraGetLogoutRequest(hydraConfig))
-	apiHelper.Router.Post("/api/oauth2/logout/accept", handleHydraAcceptLogout(hydraConfig))
-	apiHelper.Router.Post("/api/oauth2/logout/reject", handleHydraRejectLogout(hydraConfig))
+	logoutLimit := limitLogoutRequests(apiHelper)
+	apiHelper.Router.Get(LogoutPath, logoutLimit, handleHydraGetLogoutRequest(hydraConfig))
+	apiHelper.Router.Post(LogoutPath+"/accept", logoutLimit, handleHydraAcceptLogout(hydraConfig))
+	apiHelper.Router.Post(LogoutPath+"/reject", logoutLimit, handleHydraRejectLogout(hydraConfig))
 
 	consentHandler, consentRest := authenticatedUser(handleHydraGetConsentRequest(hydraConfig))
 	apiHelper.Router.Get("/api/oauth2/consent", consentHandler, consentRest...)

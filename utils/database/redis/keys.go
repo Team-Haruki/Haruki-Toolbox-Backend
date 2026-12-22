@@ -41,6 +41,7 @@ const (
 	KeyActionUploadIngress     = "upload-ingress"
 	KeyActionBotSecurityIngest = "bot-security-ingest"
 	KeyActionInternalUpload    = "internal-upload"
+	KeyActionOAuth2Logout      = "oauth2-logout"
 
 	KeyModulePublicAPI = "public-api"
 	KeyActionCache     = "cache"
@@ -309,6 +310,19 @@ func BuildBotSecurityIngestRateLimitKey(windowUnix int64, clientIP string) strin
 		KeyPrefixHaruki,
 		KeyModuleRateLimit,
 		KeyActionBotSecurityIngest,
+		strconv.FormatInt(windowUnix, 10),
+		KeyDimensionIP,
+		clientIP,
+	)
+}
+
+// BuildOAuth2LogoutRateLimitKey counts requests to the anonymous logout
+// endpoints from one caller address in one fixed window.
+func BuildOAuth2LogoutRateLimitKey(windowUnix int64, clientIP string) string {
+	return buildKey(
+		KeyPrefixHaruki,
+		KeyModuleRateLimit,
+		KeyActionOAuth2Logout,
 		strconv.FormatInt(windowUnix, 10),
 		KeyDimensionIP,
 		clientIP,

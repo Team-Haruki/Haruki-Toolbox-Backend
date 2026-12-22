@@ -11,6 +11,7 @@ import (
 
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincontent"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/sponsor"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/upload"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userauthorizesocial"
@@ -134,6 +135,9 @@ func requestBodyLimit(header *fasthttp.RequestHeader, uploadLimit int) int {
 	if header.IsPost() {
 		if limit, ok := upload.GameDataBodyLimit(path, uploadLimit); ok {
 			return limit
+		}
+		if path == oauth2.LogoutPath+"/accept" || path == oauth2.LogoutPath+"/reject" {
+			return oauth2.LogoutRequestBodyLimit
 		}
 		if secret, ok := strings.CutPrefix(path, sponsor.AfdianCallbackPath+"/"); path == sponsor.AfdianCallbackPath || (ok && !strings.Contains(secret, "/")) {
 			return sponsor.AfdianCallbackBodyLimit

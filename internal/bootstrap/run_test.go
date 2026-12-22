@@ -66,6 +66,8 @@ func TestRequestBodyLimitsBeforeFiberRouting(t *testing.T) {
 		{http.MethodPut, "/API/User/test-user/ProFile/?view=avatar", 3 << 20},
 		{http.MethodPost, "/api/admin/content/friend-links", 16 << 10},
 		{http.MethodPut, "/api/admin/content/friend-links/1", 16 << 10},
+		{http.MethodPost, "/api/oauth2/logout/accept", 8 << 10},
+		{http.MethodPost, "/api/oauth2/logout/reject/?x=1", 8 << 10},
 		{http.MethodPost, "/api/tickets", 1 << 20},
 		{http.MethodDelete, "/api/manual/jp/1/suite/upload", 1 << 20},
 		{http.MethodPatch, "/api/user/test-user/authorize-social-platform/1", 1 << 20},
