@@ -531,7 +531,7 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 
 **登录钩子。** Kratos 的会话记录不是登录日志，看不出某次登录是为哪个请求、第二因素是什么时候用的。所以由 Kratos 的登录后钩子逐次报告登录（`hydra_login_hook.go`；请求体由 `external/kratos/hooks/login.jsonnet` 生成）。绑定第二因素、注册和找回账号都不是登录，不会报告。登录发生时的 `return_to` 是带 `login_challenge` 的登录页时，这次登录就算作对该请求的回应。后端自己校验密码用的 API 流程不记录。
 
-**身份状态库。** 上述记录放在独立的 PostgreSQL 数据库（`idp.db_url`，schema 在 `ent/idp/`，读写在 `internal/platform/idp`），有自己的角色，不含任何工具箱概念，以后可以整体移交给别的服务。内容只有三张表：登录事务（2 小时）、登录记录与 Hydra 会话对应关系（30 天），每小时清理一次。challenge 与浏览器标识只存 SHA-256。
+**身份状态库。** 上述记录放在独立的 PostgreSQL 数据库（`idp.db_url`，schema 在 `ent/idp/`，读写在 `internal/platform/idp`），有自己的角色，不含任何工具箱概念，以后可以整体移交给别的服务。内容只有四张表：登录事务和登出请求（2 小时）、登录记录与 Hydra 会话对应关系（30 天），每小时清理一次。登出请求只有联动登出（§10.2.3）使用。challenge 与浏览器标识只存 SHA-256。
 
 第一次查询某个 `login_challenge` 时建立登录事务，记下时间和当时已登录的账号，并用 cookie `__Host-idp_txn`（2 小时，每次请求续期）绑定浏览器。接受时按下表判断：
 
@@ -560,7 +560,7 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 
 **启用顺序**（每一步都可以单独停留或回退）：
 
-1. 建立数据库和角色，设置 `IDP_DB_URL`，重建 backend。三张表由 backend 建立，需要 `BACKEND_AUTO_MIGRATE=true`（compose 的默认值；配置文件的默认值是 `false`）。关闭自动迁移的部署要先按 `ent/idp/schema/` 手工建表，日志里没有 `Sign-ins will not be recorded` 才能继续
+1. 建立数据库和角色，设置 `IDP_DB_URL`，重建 backend。四张表由 backend 建立，需要 `BACKEND_AUTO_MIGRATE=true`（compose 的默认值；配置文件的默认值是 `false`）。关闭自动迁移的部署要先按 `ent/idp/schema/` 手工建表，日志里没有 `Sign-ins will not be recorded` 才能继续
 2. 把整个 `external/kratos/hooks/` 目录复制到 `${STACK_HOST_ROOT}/kratos/hooks`。必须先于重建 Kratos，否则 Docker 会在那里建一个空目录，Kratos 找不到请求体模板而拒绝所有登录
 3. 设置 `IDP_LOGIN_HOOK_TOKEN`（同一个值同时交给 Kratos 与 backend，只能含字母、数字、`-`、`_`，至少 16 个字符）并开启身份入口与 `BACKEND_INTERNAL_PORT`（§11.4）。先重建 backend，再重建 Kratos，然后立即登录一次：`login_records` 应该多一行。登录失败时看 Kratos 日志里的 web hook 错误。此后只记录登录，不影响判断
 4. 设置 `OAUTH2_LOGIN_TRANSACTIONS=true`，重建 backend。第 3 步之前登录的会话没有第二因素记录，`acr_values=aal2` 会让这些用户再验证一次
@@ -598,13 +598,15 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 **联动登出**（`oauth2.linked_logout`，代码在 `internal/modules/oauth2/hydra_linked_logout.go`）还要求 `oauth2.remember_login_session`，否则 Hydra 不会把浏览器带到登出页。Hydra 自己只结束 ID Token 指明的那一次登录；打开后，后端按登录事务记下的对应关系把同一个 Kratos 会话产生的其他登录一起结束，登记了 back-channel logout 的应用会收到通知：
 
 - `GET /api/oauth2/logout` 多返回一个 `skip`。只有登出由第一方客户端发起，并且 ID Token 对应的正是本浏览器当前的 Kratos 会话时才是 `true`，页面可以不询问直接接受。第三方发起、没有登录、登录的是别人、对应关系未知，或者查询失败时都是 `false`，页面必须先问用户。字段不存在（开关关闭）时同样要问
-- `POST /api/oauth2/logout/accept` 先向 Hydra 接受，再结束该会话的其他 Hydra 登录，最后撤销 Kratos 会话。要结束哪个会话只看浏览器自己的 Kratos cookie，不看 ID Token 属于谁：Hydra 不核对登出链接里的 ID Token 是不是这个浏览器的，不能凭它结束别处的会话。因为用到 cookie，这个端点也按 §6.3 检查来源，来源不对返回 403
-- 有两种情况 Kratos 不告诉后端浏览器用的是哪个会话。一是会话已经结束：页面先向 Kratos 退出再接受登出，或者重复提交上一次没有完成的登出。二是用户在别处设置了第二因素、本浏览器还没有用过，`whoami` 因 `required_aal` 返回 403；这时后端用 Kratos 的登出流程结束它，该流程不检查级别。两种情况下都改从这次登出的 Hydra 登录找到它所属的 Kratos 会话，确认那个会话已经结束，才结束它的其他登录
-- Hydra 已接受，但身份状态库、Kratos 或其他登录处理失败，或者结束了浏览器的会话却不知道它有哪些登录时，仍返回 `redirect_to`，并带 `incomplete: true`：账号或其他应用可能还保持登录，页面应当告诉用户。在离开页面之前重复提交会继续处理剩下的。Hydra 不可用时返回错误，什么都不改变，可以重试
+- `POST /api/oauth2/logout/accept` 先向 Hydra 接受，再结束该会话的其他 Hydra 登录，最后撤销 Kratos 会话。要结束哪个会话只看浏览器自己的 Kratos cookie：Hydra 不核对登出链接里的 ID Token 是不是这个浏览器的，不能凭它结束别人的会话。因为用到 cookie，这个端点也按 §6.3 检查来源，来源不对返回 403
+- 查询登出请求时，后端记下本浏览器当时的 Kratos 会话（表 `logout_requests`，2 小时，challenge 只存 SHA-256）。接受时会话可能已经不在：页面先向 Kratos 退出再接受，或者重复提交上一次没有完成的登出。这时用记下的会话，确认它已经结束后结束它的登录。所以页面在两者之间哪个先做都可以，但要先查询、再退出
+- 用户在别处设置了第二因素、本浏览器还没有用过时，`whoami` 因 `required_aal` 返回 403，不说明是哪个会话。后端用 Kratos 的登出流程结束它，该流程不检查级别；如果 ID Token 所属的会话随之结束，浏览器用的就是它。否则不知道它有哪些登录，重复提交也不会改变这个结果
+- ID Token 可能属于另一个会话。同一个用户的（应用保存的 ID Token 比会话更久，或者用社交账号重新登录后会话换了，旧的仍然有效）：询问过用户之后一并结束，包括它的 Kratos 会话。别人的：只在它已经结束时清理它剩下的登录，否则除了 Hydra 结束的那一次登录，其他都不动
+- Hydra 已接受，但身份状态库、Kratos 或其他登录处理失败，或者不能确定本浏览器的会话都已结束时，仍返回 `redirect_to`，并带 `incomplete: true`：账号或其他应用可能还保持登录，页面应当告诉用户。没有人登录、ID Token 所属的会话却还有效时也是这样，因为它可能是本浏览器以前的会话。在离开页面之前重复提交会继续处理剩下的。Hydra 不可用时返回错误，什么都不改变，可以重试
 - 后端撤销某个用户的全部 Kratos 会话时，同时结束这些会话产生的全部 Hydra 登录。这包括管理端的强制下线、封禁、修改邮箱、带强制下线的重置密码。没有全部结束时按「会话没有清理干净」返回（例如强制下线返回 `clearedSessions: false`），再执行一次会继续处理剩下的
 - 永久删除用户时，在撤销授权之前先结束这些登录，因为 Hydra 靠授权记录找到要通知的应用。没有全部结束时返回 503，用户保持原样，可以重试
 
-其他浏览器和设备上的会话不受登出影响。令牌也不受影响，要让 access token 和 refresh token 失效需要撤销授权。用户直接在 Kratos 完成的操作不经过后端，不会联动：退出、「退出其他设备」、修改密码和找回账号。页面先向 Kratos 退出、再接受登出时，会话按上面的办法从 ID Token 找到；如果链接里是别人的 ID Token，本浏览器其他应用的登录就会留下，所以页面最好只接受登出，不再自己退出。
+其他浏览器和设备上的会话不受登出影响，除非登出链接里的 ID Token 就来自那里。令牌也不受影响，要让 access token 和 refresh token 失效需要撤销授权。用户直接在 Kratos 完成的操作不经过后端，不会联动：退出、「退出其他设备」、修改密码和找回账号。
 
 ### 10.3 Token Introspection
 
@@ -1262,7 +1264,7 @@ external/e2e/stack.sh down    # 失败时先用 stack.sh logs 看各服务日志
 - RP 发起的登出，以及已登录时的 `prompt=login`
 - 登录事务（§10.2.2）：`prompt=login`、`max_age`、`acr_values=aal2` 与 `prompt=none`，换账号，绑定 TOTP 不算登录，登录页打开两次或在另一个浏览器打开，身份状态库不可用
 - 第一方与第三方客户端（§10.2.3）：只有第一方得到自动同意和 `seiunx_auth`
-- 联动登出（§10.2.3）：需要与不需要确认、ID Token 属于别人、同一会话的多次登录、强制下线，以及身份状态库或 Hydra 不可用
+- 联动登出（§10.2.3）：需要与不需要确认、ID Token 属于别人或同一用户更早的会话、同一会话的多次登录、强制下线，以及身份状态库或 Hydra 不可用
 - 从其他页面、或不带来源提交登录表单
 - 只供身份服务使用的内部路由在所有公开和已发布的端口上都不可达
 
