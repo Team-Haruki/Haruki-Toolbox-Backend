@@ -1,0 +1,146 @@
+# Identity ingress: a small reverse proxy in front of Kratos' public port and
+# Oathkeeper's proxy port. See README.md in this directory. Nothing in
+# docker-compose.yml starts it yet.
+#
+# Everything passes through unchanged. The only rule is the origin check on
+# the Kratos listener. No database, no Redis, no outbound connections.
+{
+	admin {$IDENTITY_INGRESS_ADMIN:localhost:2019}
+	persist_config off
+	auto_https off
+	default_bind {$IDENTITY_INGRESS_BIND:0.0.0.0}
+
+	# How long requests in flight may take to finish after a reload or a stop.
+	grace_period 2m
+
+	servers {
+		protocols h1
+		# The limit of the servers behind it. Caddy's default of 16 KiB is less
+		# than an authorization redirect with its cookies can need.
+		max_header_size 1MiB
+	}
+
+	# Caddy attaches the request (URL with query, headers) and the response
+	# headers to its log lines. Drop them whole instead of listing what is
+	# secret; the origin check adds back the few fields it needs.
+	log {
+		format filter {
+			request delete
+			headers delete
+			resp_headers delete
+			user_id delete
+			bytes_read delete
+		}
+	}
+}
+
+# Proxies to args[0] so that the upstream sees the request as if it had been
+# connected directly.
+(passthrough) {
+	# Caddy replaces X-Forwarded-* with what it sees itself and adds Via. The
+	# edge proxy in front has already set them, and the backend takes the
+	# client address from the last entry it does not trust, so an additional
+	# hop would become the address of every client. Send what arrived, and
+	# nothing where nothing arrived.
+	map {header.X-Forwarded-For} {absent_forwarded_for} {
+		"" X-Forwarded-For
+	}
+	map {header.X-Forwarded-Proto} {absent_forwarded_proto} {
+		"" X-Forwarded-Proto
+	}
+	map {header.X-Forwarded-Host} {absent_forwarded_host} {
+		"" X-Forwarded-Host
+	}
+	map {header.Via} {absent_via} {
+		"" Via
+	}
+
+	reverse_proxy {args[0]} {
+		header_up X-Forwarded-For {header.X-Forwarded-For}
+		header_up X-Forwarded-Proto {header.X-Forwarded-Proto}
+		header_up X-Forwarded-Host {header.X-Forwarded-Host}
+		header_up Via {header.Via}
+		header_up -{absent_forwarded_for}
+		header_up -{absent_forwarded_proto}
+		header_up -{absent_forwarded_host}
+		header_up -{absent_via}
+
+		# WebSockets outlive a reload by this long instead of being cut by it.
+		stream_close_delay 1h
+
+		transport http {
+			# Do not add Accept-Encoding, and never use HTTP_PROXY.
+			compression off
+			network_proxy none
+			# Shorter than the upstreams' own 2 minutes, so that a request is
+			# never sent on a connection the upstream is closing.
+			keepalive 30s
+		}
+	}
+}
+
+# IDENTITY_INGRESS_ORIGIN_CHECK picks one of these two by name; any other
+# value makes the configuration invalid.
+(origin_check_log) {
+	log_append origin_check would_refuse
+}
+
+(origin_check_enforce) {
+	log_append origin_check refused
+	header Content-Type application/json
+	respond `{"error":{"code":403,"status":"Forbidden","message":"untrusted request origin"}}` 403
+}
+
+:{$IDENTITY_INGRESS_KRATOS_PORT:4433} {
+	log
+
+	# What the log may say about a request that fails the check. Values that do
+	# not look like a Kratos route or an origin are named, not copied.
+	map {path} {log_path} {
+		~^/sessions/[^/]+$ /sessions/{id}
+		~^(/[a-z-]{1,40}){1,8}$ ${0}
+		default other
+	}
+	map {header.Origin} {log_origin} {
+		"" missing
+		~^([a-z][a-z0-9+.-]{0,31}://[A-Za-z0-9.:\[\]-]{1,253}|null)$ ${0}
+		default malformed
+	}
+	map {header.User-Agent} {log_user_agent} {
+		~^.{1,200} ${0}
+	}
+
+	route {
+		# The header is compared as one value: a repeated Origin header is
+		# joined with a comma and matches nothing. The pattern keeps "null" and
+		# an empty value out even if the list contains them.
+		@untrusted {
+			not method GET HEAD OPTIONS
+			not {
+				vars {header.Origin} {$IDENTITY_INGRESS_ALLOWED_ORIGINS}
+				vars_regexp {header.Origin} ^https?://[a-z0-9.-]+(:[0-9]+)?$
+			}
+			# Sign in with Apple returns with a form post from appleid.apple.com.
+			# Matched on the request line as received: no other spelling counts.
+			not {
+				method POST
+				vars_regexp {http.request.orig_uri} ^/self-service/methods/oidc/callback/apple(\?.*)?$
+			}
+		}
+		handle @untrusted {
+			log_append method {method}
+			log_append path {log_path}
+			log_append origin {log_origin}
+			log_append user_agent {log_user_agent}
+			import "origin_check_{$IDENTITY_INGRESS_ORIGIN_CHECK:log}"
+		}
+		handle {
+			log_skip
+		}
+		import passthrough {$IDENTITY_INGRESS_KRATOS_UPSTREAM:kratos:4433}
+	}
+}
+
+:{$IDENTITY_INGRESS_OATHKEEPER_PORT:4455} {
+	import passthrough {$IDENTITY_INGRESS_OATHKEEPER_UPSTREAM:oathkeeper:4455}
+}
