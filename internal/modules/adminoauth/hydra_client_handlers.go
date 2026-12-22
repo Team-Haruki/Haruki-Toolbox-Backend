@@ -251,9 +251,12 @@ func handleUpdateHydraOAuthClientActive(apiHelper *harukiAPIHelper.HarukiToolbox
 			// client is already disabled here, so revocation failures are reported in a
 			// 200 and the admin can finish the job with revoke-all. The two calls that
 			// cover all tokens at once come first: the sweep can take long or run out
-			// of time.
-			tokensErr := errors.Join(hydraConfig.PurgeRefreshGrants(ctx, clientID),
-				oauth2Module.DeleteHydraOAuthTokensByClientID(ctx, hydraConfig, clientID))
+			// of time. A grant store that does not answer must leave time for the steps
+			// that only need Hydra.
+			purgeCtx, cancelPurge := withHydraRevocationStep(ctx)
+			purgeErr := hydraConfig.PurgeRefreshGrants(purgeCtx, clientID)
+			cancelPurge()
+			tokensErr := errors.Join(purgeErr, oauth2Module.DeleteHydraOAuthTokensByClientID(ctx, hydraConfig, clientID))
 			if tokensErr != nil {
 				harukiLogger.Warnf("Failed to delete tokens of disabled oauth client %s: %v", clientID, tokensErr)
 				metadata["revokeTokensFailed"] = true

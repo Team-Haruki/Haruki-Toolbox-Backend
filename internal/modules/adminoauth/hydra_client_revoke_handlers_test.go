@@ -603,6 +603,133 @@ func TestRevokeAllDoesNotDependOnTheCount(t *testing.T) {
 	}
 }
 
+// A grant store that never answers, not even when its context ends, must not hold the
+// request or the client's lock, nor what Hydra itself can still do.
+func TestClientRevocationAnswersWhenTheGrantStoreHangs(t *testing.T) {
+	setHydraClientRevocationTimeout(t, 1500*time.Millisecond)
+	hydra := newFakeHydraClients(t, confidentialBotClient)
+	helper := newAdminOAuthTestHelper(t)
+	seedBotGrantHolders(t, helper, hydra)
+	adminURL, err := hydra.config.AdminEndpoint("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held atomic.Bool
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	cfg := platformOAuth2.NewHydraConfig(platformOAuth2.HydraConfigOptions{
+		AdminURL: adminURL,
+		PurgeRefreshGrants: func(context.Context, string) error {
+			<-stop
+			return errors.New("fixture store stopped")
+		},
+		GrantSubjects: func(context.Context, string) ([]string, error) {
+			<-stop
+			return nil, errors.New("fixture store stopped")
+		},
+		LockClientGrants: func(context.Context, string, bool) (func(), error) {
+			held.Store(true)
+			return func() { held.Store(false) }, nil
+		},
+	})
+	app := newHydraClientHandlerTestAppAs(helper, cfg, "super-admin-1", adminCoreModule.RoleSuperAdmin)
+
+	status, envelope := doAdminOAuthClientRequest(t, app, http.MethodPut, "/oauth-clients/bot-1/active", `{"active":false}`)
+	if status != http.StatusOK || held.Load() {
+		t.Fatalf("disable: status %d, lock held %t, body = %#v", status, held.Load(), envelope)
+	}
+	var disabled adminOAuthClientActiveResponse
+	decodeUpdatedData(t, envelope, &disabled)
+	// The refresh grants are the store's part, so the disable stays incomplete.
+	if disabled.Active || disabled.RevocationComplete || disabled.RevokedSubjects != 7 || len(disabled.FailedSubjects) != 0 {
+		t.Fatalf("response = %#v, want every local subject revoked, but incomplete", disabled)
+	}
+	assertAccessStopsBeforeSweep(t, hydra.takeRequests(), "GET /admin/clients/bot-1", "PATCH /admin/clients/bot-1")
+	assertConsentClients(t, hydra, map[string][]string{"kratos-1": {}, "u-2": {}, "u-3": {}, "kratos-4": {"other-1"}})
+	assertLatestAuditMetadata(t, helper, adminAuditActionOAuthClientActiveUpdate, map[string]any{"revocationComplete": false, "revokeTokensFailed": true})
+
+	status, envelope = doAdminOAuthClientRequest(t, app, http.MethodPost, "/oauth-clients/bot-1/revoke", "")
+	if status != http.StatusInternalServerError || envelope.Message != "failed to revoke refresh grants" || held.Load() {
+		t.Fatalf("revoke all: status %d, lock held %t, body = %#v", status, held.Load(), envelope)
+	}
+}
+
+// startUserScanAt fixes the user at which the next scan of all local users starts.
+func startUserScanAt(t *testing.T, start int) {
+	t.Helper()
+	previous := hydraUserScanStart
+	hydraUserScanStart = func(int) int { return start }
+	t.Cleanup(func() { hydraUserScanStart = previous })
+}
+
+// answerOnlyRevocationsOf leaves the revocation of every other subject unanswered, so
+// that a run gets no further than the subjects it takes first.
+func answerOnlyRevocationsOf(hydra *fakeHydraClients, subjects []string) {
+	hydra.holdRequests(func(r *http.Request) {
+		if isFakeConsentRevocation(r) && !slices.Contains(subjects, r.URL.Query().Get("subject")) {
+			<-r.Context().Done()
+		}
+	})
+}
+
+// Without the grant store a scan may be too long for one run. Each run starts at
+// another user, so that several runs reach everyone.
+func TestUserScanReachesEveryoneInSeveralRuns(t *testing.T) {
+	setHydraClientRevocationTimeout(t, time.Second)
+	hydra := newFakeHydraClients(t, confidentialBotClient)
+	helper := newAdminOAuthTestHelper(t)
+	var users []string
+	for i := range 60 {
+		id := fmt.Sprintf("u-%02d", i)
+		users = append(users, id)
+		seedAdminOAuthTestUser(t, helper, id, "", userSchema.RoleUser)
+		hydra.addConsent(id, "bot-1", "consent-"+id)
+	}
+	app := newHydraClientHandlerTestAppAs(helper, hydra.config, "super-admin-1", adminCoreModule.RoleSuperAdmin)
+
+	for _, start := range []int{45, 5, 25} { // the first run goes on from u-59 to u-00
+		startUserScanAt(t, start)
+		answerOnlyRevocationsOf(hydra, slices.Concat(users, users)[start:start+20])
+		status, envelope := doAdminOAuthClientRequest(t, app, http.MethodPut, "/oauth-clients/bot-1/active", `{"active":false}`)
+		var resp adminOAuthClientActiveResponse
+		decodeUpdatedData(t, envelope, &resp)
+		if status != http.StatusOK || resp.RevocationComplete || resp.RevokedSubjects != 20 || len(resp.FailedSubjects) != 40 {
+			t.Fatalf("run from user %d: status %d, revoked %d, failed %d, complete %t", start, status, resp.RevokedSubjects, len(resp.FailedSubjects), resp.RevocationComplete)
+		}
+	}
+	for _, id := range users {
+		if len(hydra.consentClients(id)) != 0 {
+			t.Errorf("%s still holds its grant after three runs", id)
+		}
+	}
+}
+
+func TestUserScanRevokesKnownHoldersFirst(t *testing.T) {
+	setHydraClientRevocationTimeout(t, 3*time.Second)
+	hydra := newFakeHydraClients(t, confidentialBotClient)
+	helper := newAdminOAuthTestHelper(t)
+	for i := range 40 {
+		seedAdminOAuthTestUser(t, helper, fmt.Sprintf("u-%02d", i), "", userSchema.RoleUser)
+	}
+	holders := []string{"u-37", "u-38", "u-39"}
+	for _, subject := range holders {
+		hydra.addConsent(subject, "bot-1", "consent-"+subject)
+	}
+	startUserScanAt(t, 0)
+	answerOnlyRevocationsOf(hydra, holders)
+	app := newHydraClientHandlerTestAppAs(helper, hydra.config, "super-admin-1", adminCoreModule.RoleSuperAdmin)
+
+	status, envelope := doAdminOAuthClientRequest(t, app, http.MethodPost, "/oauth-clients/bot-1/revoke", "")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, body = %#v", status, envelope)
+	}
+	var resp adminOAuthClientRevokeResponse
+	decodeUpdatedData(t, envelope, &resp)
+	if resp.RevokedAuthorizations != 3 || resp.RevokedSubjects != 3 || len(resp.FailedSubjects) != 37 || resp.RevocationComplete {
+		t.Fatalf("revoked %d authorizations and %d subjects, failed %d, complete %t", resp.RevokedAuthorizations, resp.RevokedSubjects, len(resp.FailedSubjects), resp.RevocationComplete)
+	}
+}
+
 func TestFailedSubjectsWithoutLocalUserAreForSuperAdmins(t *testing.T) {
 	revocation := hydraClientGrantRevocation{
 		failed: []string{"u-1", "deleted-user"},

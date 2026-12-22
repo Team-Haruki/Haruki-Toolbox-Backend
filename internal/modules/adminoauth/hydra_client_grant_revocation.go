@@ -3,6 +3,7 @@ package adminoauth
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"time"
@@ -20,6 +21,15 @@ import (
 // It leaves room below the 60 s after which the web frontend gives up and never sees
 // the outcome.
 var hydraClientRevocationTimeout = 30 * time.Second
+
+// withHydraRevocationStep limits one step that may go unanswered, so that it leaves
+// time for the steps after it.
+func withHydraRevocationStep(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, hydraClientRevocationTimeout/3)
+}
+
+// hydraUserScanStart picks the user at which a scan of n local users starts.
+var hydraUserScanStart = rand.IntN
 
 // hydraClientGrantRevocation is the outcome of revoking one client's grants subject
 // by subject.
@@ -40,9 +50,11 @@ type hydraClientGrantRevocation struct {
 // Hydra v25.4.0 requires a subject for consent revocation by client. The grant store
 // names the subjects that hold grants. Without it, or when it cannot be read, both
 // subjects of every local user are tried, tens of thousands of requests on a large
-// installation; subjects with no local user are then outside this sweep. The consent
-// list never decides whom to revoke: it omits some grants whose refresh tokens are
-// still valid.
+// installation; subjects with no local user are then outside this sweep. That scan
+// starts at a random user each time: when it cannot finish in time, the next attempt
+// must not end at the same users again. The consent list never decides whom to revoke,
+// because it omits some grants whose refresh tokens are still valid; the holders it
+// names only go first in the scan.
 //
 // A local user lookup failure prevents the sweep. withRecords also collects the
 // consent sessions for the counts; that is best effort, and a failed listing does not
@@ -57,21 +69,34 @@ func revokeHydraClientGrantsPerSubject(ctx context.Context, apiHelper *harukiAPI
 	if err != nil {
 		return hydraClientGrantRevocation{}, err
 	}
-	subjects, err := hydraConfig.ListGrantSubjects(ctx, clientID)
-	if err == nil {
+	lookupCtx, cancelLookup := withHydraRevocationStep(ctx)
+	subjects, err := hydraConfig.ListGrantSubjects(lookupCtx, clientID)
+	cancelLookup()
+	holdersOnly := err == nil
+	if holdersOnly {
 		users = hydraUsersWithSubjects(users, subjects)
 	} else {
 		if !errors.Is(err, harukiOAuth2.ErrGrantStoreNotConfigured) {
 			harukiLogger.Warnf("Failed to list grant subjects of oauth client %s, trying every local user: %v", clientID, err)
 		}
-		subjects = hydraClientAuthorizationSubjects(users)
+		if len(users) > 0 {
+			start := hydraUserScanStart(len(users))
+			users = slices.Concat(users[start:], users[:start])
+		}
 	}
 	result := hydraClientGrantRevocation{users: users}
 	if withRecords {
-		// Counting must not use up the time for revoking.
-		listCtx, cancel := context.WithTimeout(ctx, hydraClientRevocationTimeout/3)
-		result.records, result.recordsErr = collectHydraClientAuthorizationRecordsForUsers(listCtx, hydraConfig, clientID, users, 0)
-		cancel()
+		countCtx, cancelCount := withHydraRevocationStep(ctx)
+		result.records, result.recordsErr = collectHydraClientAuthorizationRecordsForUsers(countCtx, hydraConfig, clientID, users, 0)
+		cancelCount()
+	}
+	if !holdersOnly {
+		// Holders appear twice in this list; their subjects are kept once.
+		holdersFirst := make([]*postgresql.User, 0, len(result.records)+len(users))
+		for _, record := range result.records {
+			holdersFirst = append(holdersFirst, record.User)
+		}
+		subjects = hydraClientAuthorizationSubjects(append(holdersFirst, users...))
 	}
 	result.revoked, result.failed, err = oauth2Module.RevokeHydraClientConsentSessions(ctx, hydraConfig, clientID, subjects)
 	if err != nil {
