@@ -228,7 +228,7 @@ func (l *loginTransactions) handleAccept(c fiber.Ctx) error {
 		return l.restartForAccount(c, loginReq, transaction, account)
 	}
 	if loginReq.SessionID != "" {
-		if err := l.store.LinkHydraSession(ctx, loginReq.SessionID, account); err != nil {
+		if err := l.linkHydraSession(ctx, loginReq.SessionID, account); err != nil {
 			return respondHydraError(c, l.unavailable(err), loginAcceptFailed)
 		}
 	}
@@ -414,9 +414,9 @@ func (l *loginTransactions) signInURL(step loginStep, challenge string) string {
 	return l.kratosURL + "/self-service/login/browser?" + query.Encode()
 }
 
-// leaveSession ends the session this browser had when the request came, unless
-// it still has it. A user who signs in again with a social account gets a new
-// session, and Kratos keeps the old one: the applications then belong to the new.
+// leaveSession ends a session this browser had before, unless it still has it. A
+// user who signs in again with a social account gets a new session, and Kratos
+// keeps the old one: the applications then belong to the new.
 func (l *loginTransactions) leaveSession(ctx context.Context, original, current idp.Account) error {
 	if original.IdentityID != current.IdentityID {
 		return l.endOtherAccount(ctx, original, current)
@@ -424,10 +424,27 @@ func (l *loginTransactions) leaveSession(ctx context.Context, original, current 
 	if original.SessionID == "" || original.SessionID == current.SessionID {
 		return nil
 	}
-	if err := l.store.MoveHydraSessions(ctx, original.SessionID, current); err != nil {
+	// The links tell a second attempt which session to end, so they move last.
+	if err := l.revokeKratosSession(ctx, original.SessionID); err != nil {
 		return err
 	}
-	return l.revokeKratosSession(ctx, original.SessionID)
+	return l.store.MoveHydraSessions(ctx, original.SessionID, current)
+}
+
+// linkHydraSession notes that the login Hydra remembers in this browser came from
+// the account's session. When it came from another one of the same user, that was
+// replaced before the request, for example in the account settings.
+func (l *loginTransactions) linkHydraSession(ctx context.Context, sid string, account idp.Account) error {
+	before, err := l.store.HydraSession(ctx, sid)
+	if err != nil {
+		return err
+	}
+	if before.IdentityID == account.IdentityID {
+		if err := l.leaveSession(ctx, before, account); err != nil {
+			return err
+		}
+	}
+	return l.store.LinkHydraSession(ctx, sid, account)
 }
 
 func (l *loginTransactions) revokeKratosSession(ctx context.Context, sessionID string) error {

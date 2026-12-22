@@ -528,6 +528,33 @@ func TestAReplacedSessionIsEnded(t *testing.T) {
 	}
 }
 
+// The session may also have been replaced before the request, by a sign-in that
+// the account settings asked for. Only the login Hydra remembers leads to it.
+func TestASessionReplacedBeforeTheRequestIsEnded(t *testing.T) {
+	env := newLoginTransactionEnv(t, fakeHydraBrowserURL, LoginPolicy{})
+	env.hydra.rememberedSubject = "alice"
+	env.signIn("session-1", "alice", "")
+	for _, sid := range []string{fakeHydraLoginSessionID, "sid-2"} {
+		if err := env.store.LinkHydraSession(t.Context(), sid, idp.Account{IdentityID: "alice", SessionID: "session-1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env.signIn("session-2", "alice", "")
+	env.load()
+	env.kratosDown = "/admin/sessions/session-1"
+	env.wantRefused("Kratos does not end the old session", env.accept(), fiber.StatusServiceUnavailable, "login_state_unavailable")
+	env.kratosDown = ""
+	env.wantAccepted("the new session", "alice", "aal1")
+	if env.sessions["session-1"] != nil || env.sessions["session-2"] == nil || len(env.hydra.endedSessions()) != 0 {
+		t.Fatalf("sessions at Kratos %v, ended at Hydra %v", env.sessions, env.hydra.endedSessions())
+	}
+	sids, err := env.store.HydraSessions(t.Context(), "session-2")
+	slices.Sort(sids)
+	if want := []string{fakeHydraLoginSessionID, "sid-2"}; err != nil || !slices.Equal(sids, want) {
+		t.Fatalf("Hydra sessions of the new session: %v %v, want %v", sids, err, want)
+	}
+}
+
 // Nobody was signed in here when the request came, but Hydra remembers somebody
 // else in this browser.
 func TestTheRememberedAccountIsEndedToo(t *testing.T) {
