@@ -425,6 +425,21 @@ func TestUnknownReadSourceIsRejected(t *testing.T) {
 	}
 }
 
+func TestOAuth2LoginPolicyIsOffUntilSwitchedOn(t *testing.T) {
+	cfg := defaultConfig()
+	if cfg.OAuth2.EnforceFreshLogin || cfg.OAuth2.RememberLoginSession {
+		t.Fatal("the live frontend needs both switches off by default")
+	}
+	t.Setenv("OAUTH2_ENFORCE_FRESH_LOGIN", "true")
+	t.Setenv("OAUTH2_REMEMBER_LOGIN_SESSION", "true")
+	if err := applyEnvOverrides(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.OAuth2.EnforceFreshLogin || !cfg.OAuth2.RememberLoginSession {
+		t.Fatalf("oauth2 = %+v", cfg.OAuth2)
+	}
+}
+
 func TestOAuth2DeviceFlowDefaultsAndEnv(t *testing.T) {
 	tmp := t.TempDir()
 	cfgPath := filepath.Join(tmp, "cfg.yaml")

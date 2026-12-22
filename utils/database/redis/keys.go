@@ -48,6 +48,8 @@ const (
 	KeyModuleBot      = "bot"
 	KeyActionRegister = "register"
 
+	// KeyModuleOAuth2Login holds the first sight of Hydra login requests.
+	KeyModuleOAuth2Login = "oauth2-login"
 	// KeyModuleOAuth2Device holds RFC 8628 device flows; KeyActionOAuth2Device is
 	// the device-flow namespace under KeyModuleRateLimit.
 	KeyModuleOAuth2Device = "oauth2-device"
@@ -104,6 +106,12 @@ func (b KeyBuilder) BuildBotSendMailRateLimitTargetKey(qq string) string {
 
 func (b KeyBuilder) BuildBotRegisterRateLimitUserKey(actorID string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleBot, KeyActionRegister, KeyActionAttempt, b.hashExactIdentifier("bot-register-actor", actorID))
+}
+
+// BuildOAuth2LoginSeenKey keeps when a Hydra login request was first seen. The
+// challenge is a credential and enters the key only as a hash.
+func (b KeyBuilder) BuildOAuth2LoginSeenKey(loginChallenge string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleOAuth2Login, "seen", b.hashExactIdentifier("login-challenge", loginChallenge))
 }
 
 func (b KeyBuilder) BuildEmailVerifyKey(email string) string {

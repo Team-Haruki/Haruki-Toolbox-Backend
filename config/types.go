@@ -321,6 +321,14 @@ type OAuth2Config struct {
 	HydraClientID             string `yaml:"hydra_client_id"`
 	HydraClientSecret         string `yaml:"hydra_client_secret"`
 	HydraRequestTimeoutSecond int    `yaml:"hydra_request_timeout_seconds"`
+	// EnforceFreshLogin makes a login request with prompt=login or max_age
+	// refuse a sign-in that is older (403 fresh_login_required). Off by
+	// default: a frontend that does not know the code leaves signed-in users
+	// at an error.
+	EnforceFreshLogin bool `yaml:"enforce_fresh_login"`
+	// RememberLoginSession has Hydra remember every login, which RP-initiated
+	// logout needs to reach the logout page.
+	RememberLoginSession bool `yaml:"remember_login_session"`
 	// DeviceFlow configures the RFC 8628 device authorization grant.
 	DeviceFlow OAuth2DeviceFlowConfig `yaml:"device_flow"`
 	// InternalAPI configures POST /internal/oauth2/introspect.

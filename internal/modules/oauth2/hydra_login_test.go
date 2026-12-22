@@ -11,7 +11,7 @@ func TestLoginAcceptIgnoresBrowserACR(t *testing.T) {
 	hydra := &fakeHydraAdmin{requestURL: fakeHydraBrowserURL}
 	hydraConfig := hydra.start(t)
 	app := newGenericOAuth2TestApp()
-	app.Post("/api/oauth2/login/accept", handleHydraAcceptLogin(hydraConfig))
+	app.Post("/api/oauth2/login/accept", handleHydraAcceptLogin(hydraConfig, loginFreshness{}, false))
 
 	resp := doGenericOAuth2Request(t, app, http.MethodPost, "/api/oauth2/login/accept", `{"loginChallenge":"lc","remember":true,"rememberFor":3600,"acr":"aal2"}`)
 	if resp.StatusCode != fiber.StatusOK {

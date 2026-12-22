@@ -73,6 +73,9 @@ OIDC 客户端应从 Discovery 文档读取端点。`/api/oauth2/authorize` 是�
 > 到达登出挑战的用户正在退出，Kratos 会话可能已经失效，要求登录会让登出恰好在最需要时失败；
 > challenge 本身就是凭证）；前端 `/logout` 页面消费它们，并在确认时一并结束 Kratos 会话。
 >
+> 只有 Hydra 记住过的登录才会进入登出确认页，由部署设置「记住登录」决定，见
+> [`ory-suite-usage.zh-CN.md`](ory-suite-usage.zh-CN.md) §10.2.1。
+>
 > RP 侧需要登记 `post_logout_redirect_uri`，请求时带 `id_token_hint`。详见
 > [`oidc-provider.zh-CN.md`](oidc-provider.zh-CN.md) §5。
 
@@ -173,7 +176,14 @@ https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/authorize?response_type=
 GET https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/login?login_challenge=...
 ```
 
-返回 `{status, message, updatedData}`，login request 在 `updatedData` 中，前端应关心其中的 `challenge`、`skip`、`subject`、`client`、`requested_scope`。
+返回 `{status, message, updatedData}`，login request 在 `updatedData` 中，前端应关心其中的 `challenge`、`skip`、`subject`、`client`、`requested_scope`，以及：
+
+| 字段 | 含义 |
+| --- | --- |
+| `fresh_login_required` | 布尔值，始终返回。`true` 表示客户端用 `prompt=login` 或 `max_age` 要求重新登录，接受时会检查登录时间 |
+| `fresh_login_after` | 仅在上一项为 `true` 时返回，RFC 3339 时间。Kratos 会话的 `authenticated_at` 早于它就会被拒绝 |
+
+该端点匿名可用。**页面一打开就要调用它，并且要在让用户登录之前调用**：后端把第一次看到这个 challenge 的时间当作授权请求的时间，此后的登录才算「重新登录」。重复调用不会推后这个时间。
 
 ### 第 6 步：用户未登录则先完成 Kratos 登录
 
@@ -194,6 +204,28 @@ POST https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/login/accept
 ```
 
 返回结果的 `updatedData.redirect_to` 即跳转地址，前端执行 `window.location = redirect_to`。
+
+`remember` 与 `rememberFor` 可以省略；部署开启了「记住登录」时以后端的设置为准。
+
+**需要重新登录时**，接受请求返回 403，不会向 Hydra 发出 accept，`login_challenge` 仍然有效：
+
+```json
+{
+  "status": 403,
+  "message": "this application asks you to sign in again",
+  "updatedData": { "code": "fresh_login_required", "fresh_login_after": "2026-12-22T04:57:54Z" }
+}
+```
+
+前端按 `updatedData.code` 判断，说明「该应用要求重新登录」，再打开 Kratos 登录流程并带上 `refresh=true`，`return_to` 指回当前的 `/oauth2/login?login_challenge=...`。用户登录后回到本页，用同一个 `login_challenge` 再次接受即可。步骤：
+
+1. 第 5 步返回 `fresh_login_required: true`，且当前会话的 `authenticated_at` 早于 `fresh_login_after`：不要自动接受，直接请用户重新登录，省去一次必然失败的请求
+2. 仍要处理接受时的 403：是否通过由后端用 Kratos 的会话记录判断，浏览器提交的任何时间都不参与
+3. 用户还没有登录：走第 6 步的普通登录即可，不需要 `refresh=true`
+
+后端暂时查不到登录时间时返回 503，`updatedData.code` 为 `fresh_login_check_unavailable`，可以重试。
+
+「切换账号」把原授权请求加上 `prompt=login` 重新发起，并先结束当前会话，因此登录一定发生在新的授权请求之后，不会被要求登录两次。
 
 ### 第 8 步：浏览器进入前端 consent 页面
 

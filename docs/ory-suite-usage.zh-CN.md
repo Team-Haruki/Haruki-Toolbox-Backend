@@ -469,6 +469,10 @@ Hydra 需要 subject。项目里的策略是：
 
 - **拒绝设备授权模式的 challenge**：Hydra 的 login / consent 请求不带设备授权标记，只能靠 `request_url` 识别（路径以 `/oauth2/device/verify` 结尾）。查询、接受、拒绝（含旧版 `authorize/consent` 的两个分支）一律返回 403（`updatedData.code` 为 `device_flow_challenge`），不向 Hydra 发出 accept / reject。设备授权的 challenge 只由设备授权专用端点处理，即使泄漏也不能从通用端点接受或拒绝。为此 login accept / reject 会先 GET 一次 login request。consent 端点先校验请求主体：不属于当前用户的请求仍返回原有的主体不符错误，不暴露它是不是设备授权流程。
 - **不转发浏览器提交的 `acr`**：login accept 只发送 `subject`、`remember`、`remember_for`，用户不能自报 id_token 里的认证强度。
+- **登录时间检查**（`oauth2.enforce_fresh_login`，默认关闭，`hydra_login_freshness.go`）：Hydra 收到 `prompt=login` 或过期的 `max_age` 时只会重新要一次 login accept，并把 accept 的时刻记为 `auth_time`；用户是否真的重新登录过，只有 Kratos 知道。开启后，accept 从 `request_url` 读取这两个参数，再用 Oathkeeper 注入的会话 ID 向 Kratos admin API 查该会话的 `authenticated_at`：早于授权请求的时间（`max_age` 则为早于 `现在 - max_age` 且早于授权请求）就返回 403 `fresh_login_required`，不发出 accept。查不到时返回 503，不放行。浏览器提交的时间一律不看。
+  - Hydra 的 login request 不包含 `requested_at`（v26.2.0 实测），所以用后端第一次看到该 challenge 的时间代替，存于 Redis `haruki:oauth2-login:seen:{hash}`，2 小时过期。登录页在用户登录之前就会查询 login request，因此未登录的用户只登录一次。记录丢失的后果是多登录一次，不会放过旧会话
+  - `prompt=none` 且会话过旧时不能展示页面，后端直接 reject 为 `login_required`，返回的 `redirect_to` 照常跳转
+  - 前端契约见 [`oauth2-integration.zh-CN.md`](oauth2-integration.zh-CN.md) 第 5、7 步。不认识 `fresh_login_required` 的前端会让已登录的用户停在错误提示上，只能自行退出后重试，所以要先上线前端再开启
 - **停用的 client 不能完成 consent**：Hydra 不认识 `metadata.haruki.active`。consent accept 在主体校验之后、发出 accept 之前查 client，已停用或已删除都返回 403（`updatedData.code` 为 `client_disabled`，不区分两者），查询失败返回 503（措辞与 bearer 中间件相同）；OAuth2 webhook 扇出（`WebhookAuthorizer`）同样剔除停用的 client。已签发的 token 仍由 bearer 中间件按 client 状态拦截。
 
 ### 10.2.1 RP-Initiated Logout（2026-08-26 打通）
@@ -495,6 +499,13 @@ RP 带 id_token_hint 请求 /oauth2/sessions/logout
   → accept 时前端同时注销 Kratos 会话
   → 浏览器跳回 RP 的 post_logout_redirect_uri
 ```
+
+**登出确认页依赖「记住登录」**（`oauth2.remember_login_session`，默认关闭）。Hydra 处理 `id_token_hint` 时按其中的 `sid` 查找登录会话，而且只认 `remember = TRUE` 的会话；找不到就直接跳回 RP，不产生 `logout_challenge`，也不展示 `/logout`（v26.2.0 实测，`TestHydraLoginLive`）。前端目前接受登录时不带 `remember`，所以开启这个开关之前签发的 ID Token 都走这条路：RP 看到的登出是「成功」的，Kratos 会话却还在。开启后：
+
+- 后端对每次 login accept 发送 `remember=true, remember_for=0`（用满 Hydra 的 `ttl.authentication_session`），忽略浏览器提交的值；设备授权链不受影响，仍然是 `remember=false`
+- 同一浏览器再次授权时 login request 会带 `skip=true`，accept 仍要求有效的 Kratos 会话，不会凭 Hydra 会话静默登录
+- 浏览器里换了 Toolbox 账号时，Hydra 会话还属于上一个用户。后端先按 `sid` 结束那个会话，再让浏览器重走原授权请求。如果直接 accept，Hydra 会自己给请求加上 `prompt=login`，变成客户端没有提过的重新登录要求
+- `prompt=none` 会进入登录页而不再直接返回 `login_required`；Kratos 会话已失效的用户会看到登录按钮
 
 **前端在 accept 时一并注销 Kratos 会话**，这是必需的：只结束 Hydra 会话而保留 Kratos 的话，
 用户下次授权会因 `skip=true` 被静默重新登录，等于没退出。
@@ -1055,6 +1066,8 @@ backend 位于 Oathkeeper 之后，`c.IP()` 取到的是 Oathkeeper 的地址而
 - `oauth2.hydra_client_id`
 - `oauth2.hydra_client_secret`
 - `oauth2.hydra_request_timeout_seconds`
+- `oauth2.enforce_fresh_login`（§10.2）
+- `oauth2.remember_login_session`（§10.2.1）
 
 环境变量覆盖项：
 
@@ -1066,6 +1079,8 @@ backend 位于 Oathkeeper 之后，`c.IP()` 取到的是 Oathkeeper 的地址而
 - `HYDRA_CLIENT_ID`
 - `HYDRA_CLIENT_SECRET`
 - `HYDRA_REQUEST_TIMEOUT_SECONDS`
+- `OAUTH2_ENFORCE_FRESH_LOGIN`（compose 总会设置，默认 `false`）
+- `OAUTH2_REMEMBER_LOGIN_SESSION`（同上）
 
 #### 公开客户端强制 PKCE
 
@@ -1115,7 +1130,7 @@ Toolbox 使用公开 API 基址（`backend.backend_url`）作为 Hydra access to
 
 #### 真实 Hydra 集成测试（升级门禁）
 
-`internal/modules/oauth2/hydra_device_live_test.go`（build tag `hydra_live`，普通 `go test ./...` 不编译它）在真实的 non-dev Hydra + Postgres 18 上走完整个设备流程，并复核 §10.5.1 记录的 Hydra 行为（失败消息以「§10.5.1」开头）。后端在测试进程内按正式路由表启动（Redis 用 miniredis、用户库用 SQLite），只有 Hydra 与它的 Postgres 是真的。`external/hydra/it/docker-compose.device-it.yml` 与仓库 `docker-compose.yml` 同构（https issuer + 明文 http、仓库的 `hydra.yml`、同一组设备环境变量），差别只有：用户码 1 分钟过期（让过期类子测试一分钟内跑完）、没有清理服务（测试从 `docker-compose.yml` 提取清理 SQL 自己执行）。端口只绑 `127.0.0.1`（14444 / 14445 / 15432）。子测试 `GoXOAuth2Sample` 运行的就是 [OAuth2 / OIDC 接入](oauth2-integration.zh-CN.md) §4A.8 的 Go 示例，并注入一次 503 验证外层退避；普通 `go test` 里的 `TestIntegrationDocGoSampleMatchesLiveTest` 保证文档与测试代码一致。
+`internal/modules/oauth2/hydra_device_live_test.go`（build tag `hydra_live`，普通 `go test ./...` 不编译它）在真实的 non-dev Hydra + Postgres 18 上走完整个设备流程，并复核 §10.5.1 记录的 Hydra 行为（失败消息以「§10.5.1」开头）。后端在测试进程内按正式路由表启动（Redis 用 miniredis、用户库用 SQLite），只有 Hydra 与它的 Postgres 是真的。`external/hydra/it/docker-compose.device-it.yml` 与仓库 `docker-compose.yml` 同构（https issuer + 明文 http、仓库的 `hydra.yml`、同一组设备环境变量），差别只有：用户码 1 分钟过期（让过期类子测试一分钟内跑完）、没有清理服务（测试从 `docker-compose.yml` 提取清理 SQL 自己执行）。端口只绑 `127.0.0.1`（14444 / 14445 / 15432）。子测试 `GoXOAuth2Sample` 运行的就是 [OAuth2 / OIDC 接入](oauth2-integration.zh-CN.md) §4A.8 的 Go 示例，并注入一次 503 验证外层退避；普通 `go test` 里的 `TestIntegrationDocGoSampleMatchesLiveTest` 保证文档与测试代码一致。 `hydra_login_live_test.go`（`TestHydraLoginLive`）用同一个 Hydra 复核 §10.2.1 依赖的登录会话与登出行为。
 
 本地运行（每个版本各一遍，用完 `down -v`）：
 
@@ -1123,7 +1138,7 @@ Toolbox 使用公开 API 基址（`backend.backend_url`）作为 Hydra access to
 export COMPOSE_FILE=external/hydra/it/docker-compose.device-it.yml
 for v in v25.4.0 v26.2.0; do
   HYDRA_IT_VERSION=$v docker compose up -d --wait
-  HYDRA_IT_VERSION=$v go test -race -tags hydra_live -count=1 -run TestHydraDeviceFlowLive -v ./internal/modules/oauth2
+  HYDRA_IT_VERSION=$v go test -race -tags hydra_live -count=1 -run 'TestHydra(DeviceFlow|Login)Live' -v ./internal/modules/oauth2
   docker compose down -v
 done
 ```

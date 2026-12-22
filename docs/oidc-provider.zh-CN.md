@@ -91,6 +91,18 @@ scope=openid profile email
 - 校验 `exp` 未过期
 - 校验 `nonce` 与你发起授权时生成的一致
 
+### 要求用户重新登录
+
+授权请求支持标准的 `prompt=login` 与 `max_age=<秒>`。启用了登录时间检查的部署按下面的规则执行；未启用时，已登录的用户会直接通过，这两个参数不会要求他重新登录。
+
+| 参数 | 行为 |
+| --- | --- |
+| `prompt=login` | 用户必须在这次授权请求之后登录过一次，已有的登录态不算数 |
+| `max_age=<秒>` | 用户上次登录距今不超过这个秒数，否则要求重新登录；`0` 等同于 `prompt=login` |
+| `prompt=none` | 不要依赖它做静默登录：用户没有可用的登录态，或没有记住过授权时，返回 `login_required` 或 `consent_required` |
+
+ID Token 里的 `auth_time` 是 Haruki 确认这次登录的时间，**不是**用户上次输入凭据的时间。没有带上面两个参数时，用户可能早就登录过，`auth_time` 仍然是刚才；带 `max_age` 时，两者最多相差 `max_age`。需要确认用户刚刚登录过，就带 `prompt=login`，不要只看 `auth_time`。
+
 ### 用 `sub` 做主键
 
 ```text
@@ -136,13 +148,15 @@ Discovery 公布的 `end_session_endpoint` 现已可用：
 https://toolbox-api-direct.haruki.seiunx.com/oauth2/sessions/logout
 ```
 
-标准流程：带 `id_token_hint`（可选 `post_logout_redirect_uri`）请求该端点 → Haruki 展示确认页 →
+标准流程：带 `id_token_hint`（可选 `post_logout_redirect_uri`、`state`）请求该端点 → Haruki 展示确认页 →
 用户确认后浏览器跳回你的 `post_logout_redirect_uri`。
+
+如果 ID Token 对应的那次登录已经结束，或签发它的部署当时没有开启「记住登录」，浏览器不经确认页直接跳回，此时用户在 Haruki 的登录态**不会**被结束。回跳本身不能证明用户已经从 Haruki 登出；登出后需要强制重新登录时，下次授权请带 `prompt=login`。
 
 **`post_logout_redirect_uri` 必须随 client 一起登记**，和 `redirect_uris` 一样精确匹配。申请
 client 时一并提供；它的 scheme、host、port 必须与你登记的某个 `redirect_uri` 相同。
 
-两个行为需要知道：
+进入确认页时，还有两个行为需要知道：
 
 - **必须带 `id_token_hint`。** 只带 `post_logout_redirect_uri` 而不带它，Hydra 会返回
   `invalid_request`。多数库默认会带。

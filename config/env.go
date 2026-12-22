@@ -174,6 +174,12 @@ func applyEnvOverrides(cfg *Config) error {
 	if err := overrideInt(&cfg.OAuth2.HydraRequestTimeoutSecond, "HYDRA_REQUEST_TIMEOUT_SECONDS"); err != nil {
 		return err
 	}
+	if err := overrideBool(&cfg.OAuth2.EnforceFreshLogin, "OAUTH2_ENFORCE_FRESH_LOGIN"); err != nil {
+		return err
+	}
+	if err := overrideBool(&cfg.OAuth2.RememberLoginSession, "OAUTH2_REMEMBER_LOGIN_SESSION"); err != nil {
+		return err
+	}
 	if err := overrideBool(&cfg.OAuth2.DeviceFlow.Enabled, "OAUTH2_DEVICE_FLOW_ENABLED"); err != nil {
 		return err
 	}

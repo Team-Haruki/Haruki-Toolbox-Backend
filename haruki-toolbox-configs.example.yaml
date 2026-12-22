@@ -91,6 +91,12 @@ oauth2:
   hydra_client_id: ""
   hydra_client_secret: ""
   hydra_request_timeout_seconds: 10
+  # Refuse a session older than prompt=login or max_age asks for (403
+  # fresh_login_required). Turn it on only with a frontend that handles the code.
+  enforce_fresh_login: false # env OAUTH2_ENFORCE_FRESH_LOGIN
+  # Let Hydra remember every login. Without it an RP-initiated logout goes
+  # straight back to the client and the user stays signed in here.
+  remember_login_session: false # env OAUTH2_REMEMBER_LOGIN_SESSION
   # RFC 8628 device authorization (POST /api/oauth2/device/auth and the device
   # branch of POST /api/oauth2/token). Validated at startup only when enabled;
   # enabling it requires user_system.session_sign_token (>= 16 characters),

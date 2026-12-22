@@ -582,7 +582,7 @@ func TestDeviceRoutesRequireSession(t *testing.T) {
 		DBManager:      env.db,
 		SessionHandler: harukiAPIHelper.NewSessionHandler(nil, ""),
 	}
-	registerHydraOAuth2Routes(apiHelper, env.hydraConfig, env.cfg)
+	registerHydraOAuth2Routes(apiHelper, env.hydraConfig, env.cfg, LoginPolicy{})
 	keysBefore := len(env.redis.Keys())
 	callsBefore := len(env.hydra.calls)
 	for _, path := range []string{"/api/oauth2/device/lookup", "/api/oauth2/device/approve", "/api/oauth2/device/deny"} {
