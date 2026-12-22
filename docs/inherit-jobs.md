@@ -197,7 +197,7 @@ Server to client (JSON text frames):
 
 The server also sends WebSocket ping control frames every 15 seconds (browsers answer them by themselves) and closes the socket when nothing has arrived for 60 seconds. When the job ends, the last `event` carries the final snapshot and the server closes with code 1000. A job that is already finished gets one `snapshot` and a close.
 
-An unfinished job keeps its shared lease across backend replicas. A replica can report the shared job state while the lease and the job's heartbeat are live. The runner verifies the lease before consuming or issuing an inheritance code. If Redis cannot check the lease after consumption and neither vault store saved the credential, the runner can recover a replacement code while still holding the owner lock. A recovery result that Redis cannot store is available on the running replica until the job expires. A WebSocket connected to another replica sends one snapshot. Live updates and confirmation are served by the replica running the job.
+An unfinished job keeps its shared lease across backend replicas. A replica can report the shared job state while the lease and the job's heartbeat are live. The runner verifies the lease before consuming or issuing an inheritance code. If Redis cannot check the lease after consumption and neither vault store saved the credential, the runner can recover a replacement code while still holding the owner lock. A recovery result that neither store takes is available on the running replica until the job expires; meanwhile the replica keeps trying to store it (§7.1). A WebSocket connected to another replica sends one snapshot. Live updates and confirmation are served by the replica running the job.
 
 Client to server:
 
@@ -348,6 +348,7 @@ Unlock errors: `password_required`, `vault_pin_required`, `vault_pin_invalid_for
 
 - From the stop signal on, no job crosses the executing call any more. Jobs that wait (for a confirmation or a captcha) end at once with `job_interrupted`, `code_state: unused`.
 - A job past that point is allowed to finish; the backend exits only when it has ended (at most `backend.transfer_drain_timeout_seconds`, 150 by default). New requests are not accepted meanwhile, but an open WebSocket keeps receiving events.
+- When neither PostgreSQL nor Redis takes the result, the new code exists only in the backend's memory. The job is already reported as finished, with a `vault_store_failed` warning, but the backend keeps trying to store the code (and the credential) and holds up a restart for the same time. Once the vault has them, the warning disappears and `vault_entry_id` appears on the finished job. If no store answers in time, the code is lost and the log names the job.
 - When the process is killed anyway, the job's heartbeat (a Redis key with a 45-second life) expires. Snapshots then report the job as `failed`, and the owner can start another one, without waiting for the 15-minute lease. The backend looks the job up in the vault first: if the credential is there, the snapshot carries its `vault_entry_id` even though the job never recorded it.
 
 ## 8. Storage, retention and security

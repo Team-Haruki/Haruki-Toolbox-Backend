@@ -289,6 +289,11 @@ type jobRuntime struct {
 	nextSub            int
 	recoveryReserved   bool
 	terminalSaveFailed bool
+	// leaveCritical ends the critical section the executing call opened, and
+	// storeInVault stores a credential neither store took, with the new code.
+	// Both belong to the goroutine that runs the job.
+	leaveCritical func()
+	storeInVault  func() bool
 	// wafToken is the shared WAF token last injected into the game session.
 	wafToken string
 }

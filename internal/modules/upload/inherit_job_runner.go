@@ -28,6 +28,12 @@ func (s *inheritService) run(rt *jobRuntime, breakerToken uint64) {
 	server := harukiUtils.SupportedInheritUploadServer(rt.job.Server)
 	stopHeartbeat := s.startHeartbeat(rt.job.ID)
 	defer stopHeartbeat()
+	kept := false
+	defer func() {
+		if rt.leaveCritical != nil && !kept {
+			rt.leaveCritical()
+		}
+	}()
 	outcome := s.runRecovered(rt, server, breakerToken)
 
 	rt.mu.Lock()
@@ -37,22 +43,72 @@ func (s *inheritService) run(rt *jobRuntime, breakerToken uint64) {
 	keepRecovery := rt.recoveryReserved && rt.terminalSaveFailed && len(rt.job.LiveCode) > 0 && rt.job.VaultEntryID == ""
 	recoveryTTL := time.Until(rt.job.CreatedAt.Add(inheritJobTTL))
 	rt.mu.Unlock()
-	removeJob := func() {
+	end := func() {
 		s.registry.remove(jobID)
 		if rt.recoveryReserved {
 			<-s.registry.recoverySlots
 		}
 	}
 	if keepRecovery && recoveryTTL > 0 {
-		// The encrypted result stays available to the owner on this replica
-		// for the original job lifetime when both stores were unavailable.
-		time.AfterFunc(recoveryTTL, removeJob)
+		// The critical section stays open: this process has the only copy.
+		kept = true
+		go harukiBackground.Guard("unstored inherit job "+jobID, func() {
+			defer rt.leaveCritical()
+			defer end()
+			s.keepUnstored(rt, recoveryTTL)
+		})
 	} else {
-		removeJob()
+		end()
 	}
 	// The one log line per job: no user, game or inherit identifiers.
 	s.logger.Infof("inherit job finished job=%s server=%s upload_type=%s final_step=%s outcome=%s code=%s duration_ms=%d",
 		rt.job.ID, rt.job.Server, rt.job.UploadType, outcome.finalStep, outcome.status, outcome.code, time.Since(started).Milliseconds())
+}
+
+// keepUnstored holds the result of a transfer neither store took. The new code
+// is the only way back into the account, and its owner can read it from this
+// process alone, so it keeps trying to store it: until the job record has it,
+// or for the lifetime of the job. A process that is stopping waits for it like
+// for a running transfer, but once the vault has the account nothing is lost.
+func (s *inheritService) keepUnstored(rt *jobRuntime, lifetime time.Duration) {
+	jobID, server := rt.job.ID, rt.job.Server
+	s.logger.Errorf("inherit job holds a new transfer code no store has taken, retrying job=%s server=%s", jobID, server)
+	expired := time.NewTimer(lifetime)
+	defer expired.Stop()
+	retry := time.NewTicker(s.rescuePause)
+	defer retry.Stop()
+	shutdown := harukiBackground.ShutdownSignal(s.runner)
+	stopping, inVault := false, false
+	for {
+		select {
+		case <-expired.C:
+			if !inVault {
+				s.logger.Errorf("inherit job drops a new transfer code no store has taken job=%s server=%s", jobID, server)
+			}
+			return
+		case <-shutdown:
+			shutdown, stopping = nil, true
+			if inVault {
+				return
+			}
+			s.logger.Errorf("the process is stopping with a new transfer code no store has taken, retrying until the drain ends job=%s server=%s", jobID, server)
+		case <-retry.C:
+			if !inVault && rt.storeInVault != nil && rt.storeInVault() {
+				inVault = true
+				rt.leaveCritical()
+			}
+			rt.mu.Lock()
+			snap := rt.job.clone()
+			rt.mu.Unlock()
+			if s.saveJobSnapshot(snap) == nil {
+				s.logger.Infof("inherit job stored the new transfer code job=%s server=%s in_vault=%t", jobID, server, inVault)
+				return
+			}
+			if inVault && stopping {
+				return
+			}
+		}
+	}
 }
 
 // runRecovered is runPhases with a panic turned into a failed job. Otherwise
@@ -354,12 +410,13 @@ func (s *inheritService) runTransferPhase(rt *jobRuntime, server harukiUtils.Sup
 	// until the credential or a new code is stored, the only way back into the
 	// account is in this process's memory. The section spans the rest of the
 	// job: during some events a transfer cannot be repeated, so the data is
-	// worth the few seconds it takes.
+	// worth the few seconds it takes. It outlasts the job only while no store
+	// has taken the result (keepUnstored).
 	leaveCritical, admitted := harukiBackground.EnterCritical(s.runner)
 	if !admitted {
 		return s.failStep(rt, stepExecute, codeJobInterrupted)
 	}
-	defer leaveCritical()
+	rt.leaveCritical = leaveCritical // run leaves it
 	if err := s.markExecuting(rt); err != nil {
 		return s.failStep(rt, stepExecute, codeStoreUnavailable)
 	}
@@ -419,6 +476,7 @@ func (s *inheritService) runTransferPhase(rt *jobRuntime, server harukiUtils.Sup
 	// keeps trying to store it.
 	rescueCredential := func() bool {
 		releaseGame()
+		s.logger.Errorf("inherit job holds the credential of an executed transfer no store has taken, retrying job=%s server=%s", job.ID, job.Server)
 		deadline := time.Now().Add(s.rescueWindow)
 		for time.Now().Before(deadline) {
 			time.Sleep(s.rescuePause)
@@ -486,20 +544,35 @@ func (s *inheritService) runTransferPhase(rt *jobRuntime, server harukiUtils.Sup
 		})
 		s.setStep(rt, stepIssueNewCode, stepOK, "")
 
-		s.setStep(rt, stepVaultStoreCode, stepRunning, "")
-		if !credentialStored {
-			s.setStep(rt, stepVaultStoreCode, stepSkipped, codeVaultStoreFailed)
-		} else if loc, err := s.vault.PutCode(context.WithoutCancel(ctx), inheritvault.CodeInput{
-			EntryID: entryID, UserID: job.OwnerUserID, Server: job.Server, KeyVersion: conf.keyVersion, PublicKey: conf.publicKey,
-			InheritID: newInheritID, Password: newPassword,
-		}); err != nil {
-			s.setStep(rt, stepVaultStoreCode, stepFailed, codeVaultStoreFailed)
-			s.addWarning(rt, codeVaultStoreFailed)
-		} else {
+		storeCode := func() {
+			loc, err := s.vault.PutCode(context.WithoutCancel(ctx), inheritvault.CodeInput{
+				EntryID: entryID, UserID: job.OwnerUserID, Server: job.Server, KeyVersion: conf.keyVersion, PublicKey: conf.publicKey,
+				InheritID: newInheritID, Password: newPassword,
+			})
+			if err != nil {
+				s.setStep(rt, stepVaultStoreCode, stepFailed, codeVaultStoreFailed)
+				s.addWarning(rt, codeVaultStoreFailed)
+				return
+			}
 			if loc == inheritvault.LocationFallback && location != inheritvault.LocationFallback {
 				s.addWarning(rt, codeVaultFallback)
 			}
 			s.setStep(rt, stepVaultStoreCode, stepOK, "")
+		}
+		if credentialStored {
+			s.setStep(rt, stepVaultStoreCode, stepRunning, "")
+			storeCode()
+		} else {
+			s.setStep(rt, stepVaultStoreCode, stepSkipped, codeVaultStoreFailed)
+			rt.storeInVault = func() bool {
+				if !storeCredential() {
+					return false
+				}
+				s.removeWarning(rt, codeVaultStoreFailed)
+				auditStore(true)
+				storeCode()
+				return true
+			}
 		}
 	}
 

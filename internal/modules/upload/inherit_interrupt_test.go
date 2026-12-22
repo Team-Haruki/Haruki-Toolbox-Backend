@@ -353,6 +353,58 @@ func TestCredentialIsRescuedWhenNoCodeCouldBeIssued(t *testing.T) {
 	}
 }
 
+// Neither store takes anything after the executing call, but the game issues a
+// new code: it exists only in this process. An ordinary restart must not drop
+// it while a store may still come back.
+func TestRestartWaitsUntilAStoreHasTheOnlyCopyOfTheNewCode(t *testing.T) {
+	for name, tc := range map[string]struct {
+		vault   func(env *inheritTestEnv) *inheritvault.Store
+		inVault bool
+	}{
+		"in the vault": {func(env *inheritTestEnv) *inheritvault.Store { return env.svc.vault }, true},
+		"in the job record": {func(env *inheritTestEnv) *inheritvault.Store {
+			return inheritvault.NewStore(env.vaultClient, nil, env.svc.vault.Master())
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newInheritTestEnv(t)
+			group := harukiBackground.NewTaskGroup(nil)
+			env.svc.runner, env.svc.rescuePause, env.svc.vault = group, 20*time.Millisecond, tc.vault(env)
+			env.game.onExecute = func() {
+				_ = env.vaultClient.Close()
+				env.redis.SetError("redis is down")
+			}
+			id := env.createJob(validJobRequest())
+			if job := env.confirmAndWait(id, "succeeded", "failed"); job["status"] != "succeeded" || job["new_code"] == nil || job["vault_entry_id"] != nil {
+				t.Fatalf("job = %v", job)
+			}
+
+			drained := make(chan error, 1)
+			group.BeginShutdown()
+			go func() { drained <- group.Drain(30*time.Second, time.Now().Add(time.Minute)) }()
+			select {
+			case err := <-drained:
+				t.Fatalf("the drain ended (%v) with the only copy of the new code in memory", err)
+			case <-time.After(100 * time.Millisecond):
+			}
+			env.redis.SetError("")
+			if err := <-drained; err != nil {
+				t.Fatalf("drain = %v", err)
+			}
+
+			// The next process only has what is in the stores.
+			waitFor(t, func() bool { return env.svc.registry.get(id) == nil })
+			job := env.job(id)
+			if job["status"] != "succeeded" || job["current_step"] != stepDone || job["new_code"] == nil || (job["vault_entry_id"] != nil) != tc.inVault {
+				t.Fatalf("job after the restart = %v", job)
+			}
+			if slices.Contains(warningCodes(job), codeVaultStoreFailed) == tc.inVault {
+				t.Errorf("warnings = %v", warningCodes(job))
+			}
+		})
+	}
+}
+
 func TestLostCredentialIsNotReportedAsSaved(t *testing.T) {
 	env := newInheritTestEnv(t)
 	env.svc.rescuePause, env.svc.rescueWindow = time.Millisecond, 0
