@@ -214,3 +214,36 @@ func TestIOSScriptAliasesSharePreLookupAdmission(t *testing.T) {
 		}
 	}
 }
+
+// The generated modules also intercept the second host of a region, and a
+// region without a host must not take uploads of another one.
+func TestIOSScriptUploadKnowsEveryConfiguredHost(t *testing.T) {
+	previous := config.Cfg.SekaiClient
+	t.Cleanup(func() { config.Cfg.SekaiClient = previous })
+	config.Cfg.SekaiClient = config.SekaiClientConfig{TWServerAPIHost: "tw-a.example.test", TWServerAPIHost2: "tw-b.example.test"}
+	db := enttest.Open(t, "sqlite3", uniqueUploadAuditSQLiteDSN(t, "hosts"))
+	defer db.Close()
+	db.User.Create().SetID("owner").SetName("owner").SetEmail("owner@example.com").SaveX(t.Context())
+	db.GameAccountBinding.Create().SetServer("tw").SetGameUserID("123").SetVerified(true).SetUserID("owner").SaveX(t.Context())
+	db.IOSScriptCode.Create().SetUserID("owner").SetUploadCode("test-user-code").SaveX(t.Context())
+	helper := &api.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{DB: db, Redis: &redisManager.HarukiRedisManager{Redis: newIOSUploadRedisClient(t)}}}
+	d := testUploadDependencies()
+	app := fiber.New()
+	app.Post("/:upload_code", handleIOSScriptUploadWithValidation(helper, d, d.DataHandlerLogger))
+	for host, want := range map[string]int{"tw-a.example.test": 200, "tw-b.example.test": 200, "jp.example.test": 400} {
+		// The first of two chunks is stored without processing anything.
+		req := httptest.NewRequest("POST", "/test-user-code", strings.NewReader("first half"))
+		req.Header.Set("X-Chunk-Index", "0")
+		req.Header.Set("X-Total-Chunks", "2")
+		req.Header.Set("X-Upload-Id", host)
+		req.Header.Set("X-Original-Url", "https://"+host+"/api/suite/user/123")
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s: %d, want %d", host, resp.StatusCode, want)
+		}
+	}
+}

@@ -12,10 +12,10 @@ import (
 	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	iosModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api/ios"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/iosscriptcode"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
@@ -226,14 +226,8 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 		if uploadType == "" {
 			return harukiAPIHelper.ErrorBadRequest(c, "Unknown upload type")
 		}
-		var server harukiUtils.SupportedDataUploadServer
-		for s, tuple := range sekai.GetAPIEndpoint() {
-			if strings.Contains(header.OriginalUrl, tuple[1]) {
-				server = s
-				break
-			}
-		}
-		if server == "" {
+		server, ok := iosModule.RegionForGameURL(header.OriginalUrl)
+		if !ok {
 			return harukiAPIHelper.ErrorBadRequest(c, "Unknown game server")
 		}
 		access, err := apiHelper.DBManager.DB.CanWriteGameAccountData(ctx, toolboxUserID, string(server), strconv.FormatInt(gameUserId, 10), string(uploadType), time.Now().UTC())
