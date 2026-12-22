@@ -1,6 +1,7 @@
 package sponsor
 
 import (
+	"bytes"
 	"context"
 	json "encoding/json/v2"
 	"errors"
@@ -174,6 +175,62 @@ func TestSyncContinuesPastEntryThatCannotBeStored(t *testing.T) {
 			}
 			if manual, err := db.SponsorManualDuration.Query().Where(manualSchema.SponsorIDEQ("afdian_bad")).Exist(ctx); err != nil || manual {
 				t.Fatalf("manual entry=%v err=%v", manual, err)
+			}
+		})
+	}
+}
+
+// Afdian text that is not valid Unicode must not cost the page or the callback
+// it arrives in.
+func TestAfdianInvalidTextIsReplaced(t *testing.T) {
+	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+	for name, sent := range map[string]string{
+		"half a surrogate pair": `a\ud83d`,
+		"cut character":         "a\xe4\xb8",
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			// The marker is replaced after encoding, which would refuse the text.
+			encode := func(value any) []byte {
+				out, err := json.Marshal(value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return bytes.ReplaceAll(out, []byte("MARKER"), []byte(sent))
+			}
+			odd := orderJSON("odd", "202606200000000000000001", "plan", 0, 1, now.Add(-time.Hour))
+			odd["remark"] = "MARKER"
+			orders := []map[string]any{odd, orderJSON("good", "202606190000000000000001", "plan", 0, 1, now.Add(-24*time.Hour))}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				list := orders
+				if r.URL.Path == afdianQuerySponsorPath {
+					list = []map[string]any{supporterJSON("odd", "MARKER"), supporterJSON("good", "stored")}
+				}
+				_, _ = w.Write(encode(map[string]any{"ec": 200, "data": map[string]any{"total_page": 1, "list": list}}))
+			}))
+			defer server.Close()
+			cfg := NewAfdianConfig(AfdianConfigOptions{UserID: "dev", APIToken: "token", APIBaseURL: server.URL})
+
+			db := openSponsorDB(t)
+			result, err := SyncAfdianSponsors(ctx, db, cfg, now, SyncOptions{Full: true})
+			if err != nil || result.Orders != 2 || result.Imported != 2 || result.Failed != 0 {
+				t.Fatalf("result = %+v err=%v", result, err)
+			}
+			order, err := db.SponsorAfdianOrder.Get(ctx, "202606200000000000000001")
+			if err != nil || !strings.HasPrefix(order.Remark, "a\uFFFD") || !utf8.ValidString(order.Remark) {
+				t.Fatalf("order = %+v err=%v", order, err)
+			}
+			row, err := db.Sponsor.Get(ctx, "afdian_odd")
+			if err != nil || !strings.HasPrefix(stringPtrValue(row.Name), "a\uFFFD") {
+				t.Fatalf("sponsor = %+v err=%v", row, err)
+			}
+
+			body := encode(map[string]any{"ec": 200, "data": map[string]any{"type": "order", "order": odd}})
+			for _, apiConfigured := range []bool{false, true} {
+				parsed, ok := parseAfdianCallbackBody(body, now, apiConfigured)
+				if !ok || parsed.OutTradeNo != "202606200000000000000001" || !utf8.ValidString(parsed.Remark) {
+					t.Fatalf("callback (api %v) = %+v ok=%v", apiConfigured, parsed, ok)
+				}
 			}
 		})
 	}
