@@ -100,6 +100,57 @@ func TestLinkedLogout(t *testing.T) {
 	}
 }
 
+// TestLogoutOfAnUnnamedSession: Kratos does not tell the backend which session the browser has.
+// Either the page has signed it out already, as today's does before it accepts, or the user has set
+// up a second factor in another browser since. The logins that came from it end all the same.
+func TestLogoutOfAnUnnamedSession(t *testing.T) {
+	needLinkedLogout(t)
+	for name, test := range map[string]struct {
+		change func(b, elsewhere *browser, user *account)
+		kratos int // what Kratos then says of the session here
+	}{
+		"signed out by the page": {func(b, _ *browser, _ *account) { b.signOut() }, http.StatusUnauthorized},
+		"second factor missing":  {func(_, elsewhere *browser, user *account) { elsewhere.setUpTOTP(user) }, http.StatusForbidden},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := newFirstPartyApplication(t)
+			b, user, before, logout := signInTwice(t, app, "Unnamed session")
+			elsewhere := newBrowser(t)
+			if status, _ := elsewhere.signIn(user, ""); status != http.StatusOK {
+				t.Fatalf("sign-in elsewhere: %d", status)
+			}
+			elsewhere.connect(app)
+			challenge := b.openPage(logout, "/logout", "logout_challenge")
+			test.change(b, elsewhere, user)
+			whoami := func() int {
+				return b.fetch(http.MethodGet, stack.auth+"/sessions/whoami", nil, nil, &struct{}{})
+			}
+			if status := whoami(); status != test.kratos {
+				t.Fatalf("the session here before the logout: %d, want %d", status, test.kratos)
+			}
+			if status, request := b.logoutRequest(challenge); status != http.StatusOK || request.Skip {
+				t.Errorf("logout request: %d %+v, want a question", status, request)
+			}
+			status, answer := b.acceptLogout(challenge)
+			if status != http.StatusOK || answer.Incomplete {
+				t.Fatalf("logout: %d %+v", status, answer)
+			}
+			if status := whoami(); status != http.StatusUnauthorized {
+				t.Errorf("the session here after the logout: %d", status)
+			}
+			if at := b.open(answer.RedirectTo); at.String() != appGoodbye+"?state=bye" {
+				t.Errorf("after the logout: %s", at)
+			}
+			if b.remembered(app) || before.remembered(app) {
+				t.Error("Hydra still remembers a login of the session here")
+			}
+			if !elsewhere.remembered(app) {
+				t.Error("the other browser was signed out")
+			}
+		})
+	}
+}
+
 // TestLogoutOfSomebodyElse opens a logout with the ID token of another user.
 func TestLogoutOfSomebodyElse(t *testing.T) {
 	needLinkedLogout(t)
@@ -122,7 +173,8 @@ func TestLogoutOfSomebodyElse(t *testing.T) {
 	}
 }
 
-// TestRevokedSessions: an administrator signs a user out everywhere, at Hydra too.
+// TestRevokedSessions: an administrator signs a user out everywhere, at Hydra too, and learns when
+// that did not work. Deleting a user does the same.
 func TestRevokedSessions(t *testing.T) {
 	needLinkedLogout(t)
 	app := newApplication(t)
@@ -131,19 +183,43 @@ func TestRevokedSessions(t *testing.T) {
 	if status, _ := elsewhere.signIn(user, ""); status != http.StatusOK {
 		t.Fatalf("sign-in elsewhere: %d", status)
 	}
+	deleted, deletedUser := newUser(t, "Deleted user")
 	admin, administrator := newUser(t, "Administrator")
 	admin.setUpTOTP(administrator)
 	runStack(t, "admin", administrator.userID)
-	for _, browser := range []*browser{b, elsewhere, admin} {
+	for _, browser := range []*browser{b, elsewhere, deleted, admin} {
 		browser.connect(app)
 	}
-	if status := admin.call(http.MethodPost, "/api/admin/users/"+user.userID+"/force-logout", nil, nil); status != http.StatusOK {
-		t.Fatalf("force-logout: %d", status)
+	forceLogout := func(wantCleared bool) {
+		t.Helper()
+		var answer struct {
+			Cleared bool `json:"clearedSessions"`
+		}
+		if status := admin.call(http.MethodPost, "/api/admin/users/"+user.userID+"/force-logout", nil, &answer); status != http.StatusOK || answer.Cleared != wantCleared {
+			t.Fatalf("force-logout: %d %+v, want cleared %t", status, answer, wantCleared)
+		}
 	}
+	switchOff(t, "hydra")
+	forceLogout(false)
+	switchOn(t, "hydra")
+	if status, _ := b.whoAmI(nil); status != http.StatusUnauthorized || !b.remembered(app) {
+		t.Fatalf("without Hydra only the session at Kratos ends: %d", status)
+	}
+	forceLogout(true)
 	for where, browser := range map[string]*browser{"here": b, "elsewhere": elsewhere} {
 		if status, _ := browser.whoAmI(nil); status != http.StatusUnauthorized || browser.remembered(app) {
 			t.Errorf("%s: %d, or Hydra still remembers the login", where, status)
 		}
+	}
+
+	if status := admin.call(http.MethodPost, "/api/admin/me/reauth", map[string]any{"password": administrator.password}, nil); status != http.StatusOK {
+		t.Fatalf("the administrator's password: %d", status)
+	}
+	if status := admin.call(http.MethodDelete, "/api/admin/users/"+deletedUser.userID+"/permanent", map[string]any{"confirmUserId": deletedUser.userID}, nil); status != http.StatusOK {
+		t.Fatalf("deletion: %d", status)
+	}
+	if status, _ := deleted.whoAmI(nil); status != http.StatusUnauthorized || deleted.remembered(app) {
+		t.Errorf("the deleted user: %d, or Hydra still remembers the login", status)
 	}
 	if status, _ := admin.whoAmI(nil); status != http.StatusOK || !admin.remembered(app) {
 		t.Errorf("another user was signed out: %d", status)
