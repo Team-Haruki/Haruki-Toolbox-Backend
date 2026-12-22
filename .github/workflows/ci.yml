@@ -21,8 +21,21 @@ jobs:
   go:
     name: Go
     uses: seiunx-dev/ci-templates/.github/workflows/go-ci.yml@v1
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }} # only to pull postgres-image
     with:
       coverage: true # staticcheck comes from the go.mod tool directive
+      postgres-image: docker.io/library/postgres:18-alpine # the major version of docker-compose.yml
+      # All DSNs can name one database: utils/database/pgtest gives every test its own schema.
+      # HARUKI_TEST_REQUIRE_PG makes a test whose DSN is missing here fail instead of skip.
+      env: |
+        HARUKI_TEST_REQUIRE_PG=1
+        GAMEDATA_HANDLER_TEST_PG=${CI_POSTGRES_URL}
+        GAMEDATA_OAUTH_TEST_PG=${CI_POSTGRES_URL}
+        GAMEDATA_PUBLIC_TEST_PG=${CI_POSTGRES_URL}
+        GAMEDATA_RECOMMEND_TEST_PG=${CI_POSTGRES_URL}
+        GAMEDATA_WRITE_TEST_PG=${CI_POSTGRES_URL}
+        HARUKI_TEST_UPLOAD_ANALYTICS_DSN=${CI_POSTGRES_URL}
 
   sonar:
     name: Sonar
