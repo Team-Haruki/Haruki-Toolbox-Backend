@@ -3,10 +3,9 @@ package msgpackcodec
 import "fmt"
 
 // Limits bound what one untrusted document may decode into. The size of the
-// payload says little about it: an empty map is one byte on the wire and a
-// one-entry map three, but they take 64 and about 340 bytes decoded, so 2 MiB
-// became 235 MiB of live heap. Running out of memory cannot be recovered from,
-// so the limits are checked before the decoder runs.
+// payload says little about it, because small containers take far more room
+// decoded than on the wire. Running out of memory cannot be recovered from, so
+// the limits are checked before the decoder runs.
 //
 // A field that is not positive takes its default.
 type Limits struct {
