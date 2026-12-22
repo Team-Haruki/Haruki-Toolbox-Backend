@@ -68,6 +68,7 @@ var publicPathPrefixes = []string{
 func newFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
 	app := fiber.New(fiberConfig(cfg))
 	app.Server().HeaderReceived = requestBodyLimits(uploadBodyLimit(cfg))
+	app.Server().ErrorHandler = answerRefusedRequests(app.Server().ErrorHandler)
 
 	app.Use(recoverPanics)
 	app.Use(compress.New(compress.Config{Level: compress.LevelBestSpeed, Next: skipCompression}))
@@ -264,5 +265,6 @@ func configureAccessLog(app *fiber.App, cfg harukiConfig.Config) (func() error, 
 		loggerConfig.Stream = redact.Writer(accessLogFile)
 	}
 	app.Use(logger.New(loggerConfig))
+	app.Use(logRefusedStatus)
 	return closeAccessLogFile, nil
 }

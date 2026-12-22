@@ -214,6 +214,7 @@ alternate route（统计、审计、风险、OAuth、工单等），并为普通
 | `large_documents_mib` | 512 | 所有正在处理的大文档合计占用的内存，按内容估算 |
 
 - 超限返回 413，`error_code` 仍是 `invalid_upload_payload`，不可重试。日志与上传审计只记录规模（字节数、值数、map 数、待还原行数、列数）和限额，不记录内容；真实文档被误拒时按日志里的规模调高限额
+- 请求体超过路由的字节上限时，后端先读掉并丢弃剩余的请求体，再返回 413，否则经过代理的客户端会随机收到 502 或连接中断。丢弃有上限：128 MiB、10 秒、对方停发 2 秒、同时 16 个；超出时立即拒绝（`internal/bootstrap/refused_request.go`）
 - 读取已存的 compact 值时，展开耗时与输入输出成正比，并随请求的 context 结束；公开接口遇到超限的值返回 422
 - 单个文档的限额挡不住同时上传的多个文档，所以解码前还要估算它解码并还原后占用的内存（`msgpackcodec.Size`；有结构文件的区服把数组也按还原后的 map 计入）。估算不超过 64 MiB 的是普通文档，从不为此等待，数量由上传并发数（10）限制；更大的共享 `large_documents_mib`，数据写入后立即归还，单个超过总额时独占处理（`internal/platform/upload/decode_admission.go`）。普通上传不会被大文档挡住：大文档等待时让出上传并发名额
 - 大文档的请求最多等 30 秒，之后返回 503（`temporarily_unavailable`，可重试；浏览器和 OAuth2 上传接口附 `Retry-After`）；引继任务和 iOS 脚本上传有自己的期限，等到期限为止
