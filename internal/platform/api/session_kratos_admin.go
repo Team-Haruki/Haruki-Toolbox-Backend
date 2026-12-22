@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -108,6 +109,44 @@ func (s *SessionHandler) KratosSessionAuthenticatedAt(ctx context.Context, ident
 		return time.Time{}, fmt.Errorf("%w: kratos session has no authenticated_at", errIdentityProviderUnavailable)
 	}
 	return *session.AuthenticatedAt, nil
+}
+
+// ActiveKratosSession returns an active session with its times.
+func (s *SessionHandler) ActiveKratosSession(ctx context.Context, identityID, sessionID string) (KratosSession, error) {
+	session, err := s.fetchActiveKratosSession(ctx, identityID, sessionID)
+	if err != nil {
+		return KratosSession{}, err
+	}
+	if session.AuthenticatedAt == nil || session.IssuedAt == nil {
+		return KratosSession{}, fmt.Errorf("%w: kratos session has no issued_at or authenticated_at", errIdentityProviderUnavailable)
+	}
+	return KratosSession{
+		ID:              session.ID,
+		IdentityID:      session.Identity.ID,
+		AssuranceLevel:  session.AssuranceLevel,
+		IssuedAt:        *session.IssuedAt,
+		AuthenticatedAt: *session.AuthenticatedAt,
+		ExpiresAt:       *session.ExpiresAt,
+	}, nil
+}
+
+// BrowserKratosSession returns who is signed in with a Kratos session cookie
+// and in which session, or empty strings when nobody is. It is for routes that
+// also serve browsers without a session; it does not authenticate a request.
+func (s *SessionHandler) BrowserKratosSession(ctx context.Context, sessionCookie string) (identityID, sessionID string, err error) {
+	if sessionCookie == "" {
+		return "", "", nil
+	}
+	session, err := s.fetchKratosWhoami(ctx, "", (&http.Cookie{Name: s.KratosSessionCookie, Value: sessionCookie}).String())
+	switch {
+	case errors.Is(err, errSessionUnauthorized):
+		return "", "", nil
+	case err != nil:
+		return "", "", err
+	case !session.Active || session.ID == "" || session.Identity.ID == "":
+		return "", "", nil
+	}
+	return session.Identity.ID, session.ID, nil
 }
 
 // fetchActiveKratosSession reads one session from the admin API and refuses
