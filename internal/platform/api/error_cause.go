@@ -41,7 +41,7 @@ func LogInternalErrors(c fiber.Ctx) error {
 			cause = errNoCause
 		}
 		// The route pattern, not the path: a path can carry a credential.
-		harukiLogger.Errorf("500 %s %s: %s", c.Method(), c.Route().Path, trimAndLimit(redact.Cause(cause), maxLoggedCauseBytes))
+		harukiLogger.Errorf("500 %s %s request_id=%s: %s", c.Method(), c.Route().Path, RequestID(c), trimAndLimit(redact.Cause(cause), maxLoggedCauseBytes))
 	}
 	return err
 }
