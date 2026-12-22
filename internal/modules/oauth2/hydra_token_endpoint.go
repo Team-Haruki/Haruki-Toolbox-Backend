@@ -31,8 +31,6 @@ const (
 // deviceSettleRetryBackoff spaces the two retries of a settle that failed after
 // Hydra already issued tokens.
 var deviceSettleRetryBackoff = []time.Duration{50 * time.Millisecond, 150 * time.Millisecond}
-var tokenGrantAdmission = make(chan struct{}, 16)
-var confidentialDeviceAdmission = make(chan struct{}, 8)
 
 // handleHydraTokenEndpoint is POST /api/oauth2/token. Every request that is not
 // a form-encoded device_code grant is forwarded to Hydra byte for byte, exactly
@@ -67,12 +65,11 @@ func handleHydraTokenEndpoint(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 				if !valid {
 					return respondDeviceOAuthError(c, fiber.StatusUnauthorized, oauthErrorInvalidClient, deviceInvalidClientText)
 				}
-				select {
-				case tokenGrantAdmission <- struct{}{}:
-					defer func() { <-tokenGrantAdmission }()
-				default:
+				release, admitted := admitTokenRequest(c, tokenGrantAdmission)
+				if !admitted {
 					return respondDeviceUnavailable(c)
 				}
+				defer release()
 				unlock, err := hydraConfig.LockClientGrants(c.Context(), clientID, false)
 				if err != nil {
 					return respondDeviceUnavailable(c)
@@ -205,12 +202,11 @@ func (s *deviceTokenShim) handle(c fiber.Ctx, form url.Values) error {
 		admission = confidentialDeviceAdmission
 	}
 	if confidential || protectGrants {
-		select {
-		case admission <- struct{}{}:
-			defer func() { <-admission }()
-		default:
+		release, admitted := admitTokenRequest(c, admission)
+		if !admitted {
 			return respondDeviceUnavailable(c)
 		}
+		defer release()
 	}
 	if protectGrants {
 		unlock, err := s.hydraConfig.LockClientGrants(ctx, client.ClientID, false)

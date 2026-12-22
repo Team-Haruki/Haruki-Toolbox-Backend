@@ -664,7 +664,7 @@ API = `https://toolbox-api-direct.haruki.seiunx.com`，FE = `https://haruki.seiu
 2. 功能闸门 `cfg.Active(ctx)`：明确关闭 ⇒ 400 `unauthorized_client`；运行时配置读取出错（且无 1 s 内缓存值）⇒ 503。
 3. H2，结果按 `client_id` 进程内缓存 5 s（存在与 404 都缓存）。404 ⇒ 计数 `auth-attempt:unknown-client`（只告警）并 401 `invalid_client`；Hydra admin 不可达 ⇒ 503。
 4. `auth-attempt:client:{hx}` 计数，**只告警不拒绝**：机密客户端的 secret 要到 H3 才由 Hydra 校验，按客户端拒绝会让带错误 secret 的匿名洪泛挡住真正的客户端。
-5. 校验允许名单、启用状态、设备授权许可和 scope 策略（§10.5.11）。公开客户端在 H3 前预占当期发码额度。机密客户端在 H3 前检查剩余额度，并受单客户端与机密客户端池的并发限制，认证通过后才预占发码额度。发码额度耗尽时返回 429 `temporarily_unavailable` 并附带 `Retry-After`。
+5. 校验允许名单、启用状态、设备授权许可和 scope 策略（§10.5.11）。公开客户端在 H3 前预占当期发码额度。机密客户端在 H3 前检查剩余额度，并受并发限制（见 §10.5.4 末尾），认证通过后才预占发码额度。发码额度耗尽时返回 429 `temporarily_unavailable` 并附带 `Retry-After`。
 6. H3 只发送 `client_id` 和 `scope`，转发原 `Authorization`。上游失败时释放公开客户端的预占。Hydra 的非 200 响应原样透传。已通过认证但未获发码额度的上游记录由清理服务处理。
 7. 自检：`normalizeDeviceUserCode(user_code)` 须成功且等于原值，否则 500 并记 `charset_mismatch`；`expires_in` 不得超过 `user_code_ttl` 5 s 以上，否则 500 并记 `ttl_mismatch`（Hydra 与后端配置漂移时失败关闭）。
 8. 生成 `fid`、`hdc`、密封值，`deviceFlowCreateScript`（`UC_COLLISION` ⇒ 500；Redis 失败 ⇒ 503，已产生的 Hydra 行交给清理服务）→ 200，`interval = max(Hydra interval, min_poll_interval_seconds)`。
@@ -674,6 +674,8 @@ API = `https://toolbox-api-direct.haruki.seiunx.com`，FE = `https://haruki.seiu
 #### 10.5.4 令牌端点兼容层 `POST /api/oauth2/token`
 
 `handleHydraTokenEndpoint`（`hydra_token_endpoint.go`）。不是表单、或 `grant_type` 不是设备授权许可的请求经 `handleHydraPublicProxy` 逐字节转发（§10.1）。设备分支从 Basic 用户名或表单 `client_id` 获取客户端 ID，校验参数、`hdc_`、`dc` 索引、流程归属及功能闸门。公开客户端在调用 Hydra 前运行 `deviceFlowPollScript`。机密客户端使用独立的并发预算，先把解封后的设备码交给 Hydra 认证，收到 `authorization_pending` 后才运行轮询脚本。Hydra 签发令牌后，后端重新读取客户端配置，校验客户端启用状态、设备授权许可和流程 scope，再执行 `deviceFlowSettleScript`。
+
+**并发限制按客户端地址分配**（`hydra_admission.go`）：令牌请求同时处理 16 个，单个地址最多 8 个；机密客户端的设备轮询与设备码签发各有独立的 8 个，单个地址最多 4 个，同一地址上的同一客户端最多同时签发 2 个。超出份额的请求排队，最多等 2 秒，仍轮不到时返回 503 `temporarily_unavailable`，请求没有到达 Hydra，可以原样重试。`client_id` 是公开的，不能单独作为份额的依据，否则任何人都能用错误的密钥占满指定客户端的份额。
 
 | 条件 | 响应 | 状态变化 |
 | --- | --- | --- |
