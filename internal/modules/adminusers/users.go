@@ -33,7 +33,7 @@ func handleListUsers(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fibe
 
 		total, err := baseQuery.Clone().Count(dbCtx)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to count users")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count users")
 		}
 
 		offset := (filters.Page - 1) * filters.PageSize
@@ -53,7 +53,7 @@ func handleListUsers(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fibe
 			).
 			All(dbCtx)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query users")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query users")
 		}
 
 		totalPages := platformPagination.CalculateTotalPages(total, filters.PageSize)
@@ -130,7 +130,7 @@ func handleBanUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraC
 				return harukiAPIHelper.ErrorNotFound(c, "user not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBan, adminAuditTargetTypeUser, targetUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query target user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query target user")
 		}
 
 		if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, targetUser.ID, string(targetUser.Role)); err != nil {
@@ -156,7 +156,7 @@ func handleBanUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraC
 		affected, err := update.Save(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBan, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonBanUserFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to ban user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to ban user")
 		}
 		if affected == 0 {
 			missErr := resolveManagedTargetUserUpdateMiss(c, apiHelper, actorUserID, actorRole, targetUser.ID)
@@ -176,7 +176,7 @@ func handleBanUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraC
 				return harukiAPIHelper.ErrorNotFound(c, "user not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBan, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query target user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query target user")
 		}
 
 		resp := userBanStatusResponse{
@@ -232,7 +232,7 @@ func handleUnbanUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fibe
 				return harukiAPIHelper.ErrorNotFound(c, "user not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserUnban, adminAuditTargetTypeUser, targetUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query target user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query target user")
 		}
 
 		if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, targetUser.ID, string(targetUser.Role)); err != nil {
@@ -253,7 +253,7 @@ func handleUnbanUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fibe
 		).Save(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserUnban, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUnbanUserFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to unban user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to unban user")
 		}
 		if affected == 0 {
 			missErr := resolveManagedTargetUserUpdateMiss(c, apiHelper, actorUserID, actorRole, targetUser.ID)
@@ -273,7 +273,7 @@ func handleUnbanUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fibe
 				return harukiAPIHelper.ErrorNotFound(c, "user not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserUnban, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query target user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query target user")
 		}
 
 		resp := userBanStatusResponse{

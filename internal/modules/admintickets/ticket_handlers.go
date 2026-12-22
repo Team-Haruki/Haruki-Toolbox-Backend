@@ -35,7 +35,7 @@ func handleAdminListTickets(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelper
 			Where(ticketsModule.LimitAdminTicketVisibility(actorRole))
 		total, err := baseQuery.Clone().Count(c.Context())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to count tickets")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count tickets")
 		}
 		rows, err := baseQuery.Clone().
 			WithMessages(func(q *postgresql.TicketMessageQuery) {
@@ -50,13 +50,13 @@ func handleAdminListTickets(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelper
 				ticket.FieldCreatedAt, ticket.FieldUpdatedAt, ticket.FieldClosedAt).
 			All(c.Context())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query tickets")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query tickets")
 		}
 
 		totalPages := platformPagination.CalculateTotalPages(total, filters.PageSize)
 		userNameByUserID, err := loadAdminTicketUserNames(c.Context(), apiHelper.DBManager.DB, collectAdminTicketUserIDs(rows))
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket users")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket users")
 		}
 		items := make([]adminTicketListItem, 0, len(rows))
 		for _, row := range rows {
@@ -95,7 +95,7 @@ func handleAdminGetTicketDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorNotFound(c, "ticket not found")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket detail")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket detail")
 		}
 		if err := ensureAdminCanManageTicketCreator(c, apiHelper, actorUserID, actorRole, row); err != nil {
 			if postgresql.IsNotFound(err) {
@@ -109,17 +109,17 @@ func handleAdminGetTicketDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 			return harukiAPIHelper.ErrorNotFound(c, "ticket message not found")
 		}
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket messages")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket messages")
 		}
 		if beforeID == 0 {
 			row.Edges.Messages = messages
 		} else if err := loadLatestAdminTicketMessage(c.Context(), apiHelper.DBManager.DB, actorRole, row); err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query latest ticket message")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query latest ticket message")
 		}
 		userIDs := append(collectAdminTicketUserIDs([]*postgresql.Ticket{row}), collectAdminTicketMessageSenderUserIDs(messages)...)
 		userNameByUserID, err := loadAdminTicketUserNames(c.Context(), apiHelper.DBManager.DB, userIDs)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket users")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket users")
 		}
 
 		resp := adminTicketDetailResponse{
@@ -156,7 +156,7 @@ func handleAdminAppendTicketMessage(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorNotFound(c, "ticket not found")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket")
 		}
 		if err := ensureAdminCanManageTicketCreator(c, apiHelper, actorUserID, actorRole, row); err != nil {
 			if postgresql.IsNotFound(err) {
@@ -181,9 +181,9 @@ func handleAdminAppendTicketMessage(apiHelper *harukiAPIHelper.HarukiToolboxRout
 				return harukiAPIHelper.ErrorNotFound(c, "ticket not found")
 			}
 			if errors.Is(err, ticketsModule.ErrPersistTicketStatus) {
-				return harukiAPIHelper.ErrorInternal(c, "failed to update ticket status")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to update ticket status")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to append ticket message")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to append ticket message")
 		}
 
 		if notification != nil {
@@ -198,7 +198,7 @@ func handleAdminAppendTicketMessage(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		}
 		userNameByUserID, err := loadAdminTicketUserNames(c.Context(), apiHelper.DBManager.DB, collectAdminTicketMessageSenderUserIDs([]*postgresql.TicketMessage{savedMessage}))
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket users")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket users")
 		}
 		items := buildAdminTicketMessageItems([]*postgresql.TicketMessage{savedMessage}, userNameByUserID)
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionTicketMessageAppend, adminAuditTargetTypeTicket, row.TicketID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
@@ -233,7 +233,7 @@ func handleAdminUpdateTicketStatus(apiHelper *harukiAPIHelper.HarukiToolboxRoute
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorNotFound(c, "ticket not found")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket")
 		}
 		if err := ensureAdminCanManageTicketCreator(c, apiHelper, actorUserID, actorRole, row); err != nil {
 			if postgresql.IsNotFound(err) {
@@ -249,17 +249,17 @@ func handleAdminUpdateTicketStatus(apiHelper *harukiAPIHelper.HarukiToolboxRoute
 				return harukiAPIHelper.ErrorNotFound(c, "ticket not found")
 			}
 			if errors.Is(err, ticketsModule.ErrAppendSystemMessage) {
-				return harukiAPIHelper.ErrorInternal(c, "failed to append ticket system message")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to append ticket system message")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to update ticket status")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update ticket status")
 		}
 		if err := loadLatestAdminTicketMessage(c.Context(), apiHelper.DBManager.DB, actorRole, updated); err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query updated ticket")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query updated ticket")
 		}
 
 		userNameByUserID, err := loadAdminTicketUserNames(c.Context(), apiHelper.DBManager.DB, collectAdminTicketUserIDs([]*postgresql.Ticket{updated}))
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket users")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket users")
 		}
 		resp := buildAdminTicketListItem(updated, userNameByUserID)
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionTicketStatusUpdate, adminAuditTargetTypeTicket, updated.TicketID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
@@ -290,7 +290,7 @@ func handleAdminAssignTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorNotFound(c, "ticket not found")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket")
 		}
 		if err := ensureAdminCanManageTicketCreator(c, apiHelper, actorUserID, actorRole, row); err != nil {
 			if postgresql.IsNotFound(err) {
@@ -305,7 +305,7 @@ func handleAdminAssignTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		}
 		tx, err := apiHelper.DBManager.DB.Tx(c.Context())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to assign ticket")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to assign ticket")
 		}
 		defer tx.Rollback()
 		row, err = ticketsModule.LockAdminTicket(c.Context(), tx, row.ID, actorRole)
@@ -313,7 +313,7 @@ func handleAdminAssignTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 			return harukiAPIHelper.ErrorNotFound(c, "ticket not found")
 		}
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to assign ticket")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to assign ticket")
 		}
 		if assignee != "" {
 			assigneeUser, err := tx.User.Query().
@@ -324,7 +324,7 @@ func handleAdminAssignTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 				if postgresql.IsNotFound(err) {
 					return harukiAPIHelper.ErrorNotFound(c, "assignee admin not found")
 				}
-				return harukiAPIHelper.ErrorInternal(c, "failed to query assignee admin")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to query assignee admin")
 			}
 			normalizedRole := adminCoreModule.NormalizeRole(string(assigneeUser.Role))
 			if normalizedRole != adminCoreModule.RoleAdmin && normalizedRole != adminCoreModule.RoleSuperAdmin {
@@ -353,26 +353,26 @@ func handleAdminAssignTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 			return harukiAPIHelper.ErrorNotFound(c, "ticket not found")
 		}
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to assign ticket")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to assign ticket")
 		}
 		if previousAssignee != assignee {
 			names, err := loadAdminTicketUserNames(c.Context(), tx.Client(), []string{previousAssignee, assignee})
 			if err != nil {
-				return harukiAPIHelper.ErrorInternal(c, "failed to query ticket users")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket users")
 			}
 			if err := ticketsModule.AppendSystemMessage(c.Context(), tx, row.ID, actorUserID, buildAdminTicketAssigneeEventMessage(previousAssignee, assignee, names)); err != nil {
-				return harukiAPIHelper.ErrorInternal(c, "failed to append ticket system message")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to append ticket system message")
 			}
 		}
 		if err := tx.Commit(); err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to assign ticket")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to assign ticket")
 		}
 		if err := loadLatestAdminTicketMessage(c.Context(), apiHelper.DBManager.DB, actorRole, updated); err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query updated ticket")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query updated ticket")
 		}
 		userNameByUserID, err := loadAdminTicketUserNames(c.Context(), apiHelper.DBManager.DB, collectAdminTicketUserIDs([]*postgresql.Ticket{updated}))
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket users")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket users")
 		}
 		resp := buildAdminTicketListItem(updated, userNameByUserID)
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionTicketAssign, adminAuditTargetTypeTicket, updated.TicketID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{

@@ -36,6 +36,8 @@ const (
 	adminFailureReasonSaveFailed  = "update_failed"
 )
 
+var errNoDatabase = errors.New("the database is not configured")
+
 var validAlertStatuses = map[string]botsecurityalert.Status{
 	string(botsecurityalert.StatusOpen):     botsecurityalert.StatusOpen,
 	string(botsecurityalert.StatusResolved): botsecurityalert.StatusResolved,
@@ -195,13 +197,13 @@ func (h *adminHandlers) list(c fiber.Ctx) error {
 	}
 	db := h.db()
 	if db == nil {
-		return harukiAPIHelper.ErrorInternal(c, "database unavailable")
+		return harukiAPIHelper.ErrorInternal(c, errNoDatabase, "database unavailable")
 	}
 	role, _ := c.Locals("userRole").(string)
 	query := applyAlertFilters(db.BotSecurityAlert.Query().Where(visibleBotAlert(role)), filters)
 	total, err := query.Clone().Count(c.Context())
 	if err != nil {
-		return harukiAPIHelper.ErrorInternal(c, "failed to count bot security alerts")
+		return harukiAPIHelper.ErrorInternal(c, err, "failed to count bot security alerts")
 	}
 	rows, err := query.Clone().
 		Order(botsecurityalert.ByAlertTime(sql.OrderDesc()), botsecurityalert.ByID(sql.OrderDesc())).
@@ -209,7 +211,7 @@ func (h *adminHandlers) list(c fiber.Ctx) error {
 		Limit(filters.PageSize).
 		All(c.Context())
 	if err != nil {
-		return harukiAPIHelper.ErrorInternal(c, "failed to query bot security alerts")
+		return harukiAPIHelper.ErrorInternal(c, err, "failed to query bot security alerts")
 	}
 	resp := alertListResponse{
 		Items:    h.buildItems(c.Context(), rows),
@@ -253,7 +255,7 @@ func (h *adminHandlers) update(c fiber.Ctx) error {
 
 	db := h.db()
 	if db == nil {
-		return harukiAPIHelper.ErrorInternal(c, "database unavailable")
+		return harukiAPIHelper.ErrorInternal(c, errNoDatabase, "database unavailable")
 	}
 	row, err := db.BotSecurityAlert.Query().Where(botsecurityalert.IDEQ(id), visibleBotAlert(role)).Only(c.Context())
 	if err != nil {
@@ -261,7 +263,7 @@ func (h *adminHandlers) update(c fiber.Ctx) error {
 			h.audit(c, idValue, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonNotFound, nil))
 			return harukiAPIHelper.ErrorNotFound(c, "bot security alert not found")
 		}
-		return harukiAPIHelper.ErrorInternal(c, "failed to query bot security alert")
+		return harukiAPIHelper.ErrorInternal(c, err, "failed to query bot security alert")
 	}
 
 	sameReviewer := botsecurityalert.HandledByUserIDIsNil()
@@ -286,7 +288,7 @@ func (h *adminHandlers) update(c fiber.Ctx) error {
 		if postgresql.IsNotFound(err) {
 			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "alert changed; refresh before updating", nil)
 		}
-		return harukiAPIHelper.ErrorInternal(c, "failed to update bot security alert")
+		return harukiAPIHelper.ErrorInternal(c, err, "failed to update bot security alert")
 	}
 	h.audit(c, idValue, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
 		"fromStatus":  string(row.Status),
@@ -307,7 +309,7 @@ func (h *adminHandlers) audit(c fiber.Ctx, targetID, result string, metadata map
 func (h *adminHandlers) summary(c fiber.Ctx) error {
 	db := h.db()
 	if db == nil {
-		return harukiAPIHelper.ErrorInternal(c, "database unavailable")
+		return harukiAPIHelper.ErrorInternal(c, errNoDatabase, "database unavailable")
 	}
 	ctx := c.Context()
 	now := h.now().UTC()
@@ -320,7 +322,7 @@ func (h *adminHandlers) summary(c fiber.Ctx) error {
 		GroupBy(botsecurityalert.FieldKind).
 		Aggregate(postgresql.Count()).
 		Scan(ctx, &byKind); err != nil {
-		return harukiAPIHelper.ErrorInternal(c, "failed to summarize bot security alerts")
+		return harukiAPIHelper.ErrorInternal(c, err, "failed to summarize bot security alerts")
 	}
 	sort.Slice(byKind, func(i, j int) bool {
 		if byKind[i].Count != byKind[j].Count {
@@ -336,10 +338,10 @@ func (h *adminHandlers) summary(c fiber.Ctx) error {
 
 	var err error
 	if resp.Last24h, err = base.Clone().Where(botsecurityalert.AlertTimeGTE(now.Add(-24 * time.Hour))).Count(ctx); err != nil {
-		return harukiAPIHelper.ErrorInternal(c, "failed to summarize bot security alerts")
+		return harukiAPIHelper.ErrorInternal(c, err, "failed to summarize bot security alerts")
 	}
 	if resp.Last7d, err = base.Clone().Where(botsecurityalert.AlertTimeGTE(now.Add(-7 * 24 * time.Hour))).Count(ctx); err != nil {
-		return harukiAPIHelper.ErrorInternal(c, "failed to summarize bot security alerts")
+		return harukiAPIHelper.ErrorInternal(c, err, "failed to summarize bot security alerts")
 	}
 	return harukiAPIHelper.Responses.SuccessResponse(c, "success", &resp)
 }

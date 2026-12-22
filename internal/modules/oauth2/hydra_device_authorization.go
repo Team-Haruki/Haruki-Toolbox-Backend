@@ -1,9 +1,11 @@
 package oauth2
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"mime"
 	"net/http"
 	"net/url"
@@ -11,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
@@ -89,6 +92,12 @@ func respondDeviceOAuthError(c fiber.Ctx, status int, code, description string) 
 	return respondDeviceOAuthBody(c, status, deviceOAuthErrorBody{Error: code, ErrorDescription: description})
 }
 
+// respondDeviceServerError answers 500. cause is for the log only.
+func respondDeviceServerError(c fiber.Ctx, cause error) error {
+	harukiAPIHelper.SetErrorCause(c, cause)
+	return respondDeviceOAuthError(c, fiber.StatusInternalServerError, oauthErrorServerError, deviceServerErrorText)
+}
+
 func respondDeviceOAuthBody(c fiber.Ctx, status int, body any) error {
 	encoded, err := json.Marshal(body)
 	if err != nil {
@@ -106,6 +115,7 @@ func respondDeviceUnavailable(c fiber.Ctx) error {
 // respondDeviceHydraPassthrough relays a Hydra response unchanged except for
 // the no-store headers.
 func respondDeviceHydraPassthrough(c fiber.Ctx, resp *hydraPublicResponse) error {
+	setHydraStatusCause(c, resp.Status)
 	copyHydraResponseHeaders(c, resp.Header)
 	setDeviceNoStore(c)
 	c.Status(resp.Status)
@@ -411,18 +421,18 @@ func handleHydraDeviceAuthorization(hydraConfig *harukiOAuth2.HydraConfig, cfg D
 		var hydraResp hydraDeviceAuthorizationResponse
 		if err := json.Unmarshal(resp.Body, &hydraResp); err != nil || hydraResp.DeviceCode == "" {
 			logDeviceEvent(logger, "error", "authorize", "", clientID, "stage=H3", "reason=malformed_hydra_response")
-			return respondDeviceOAuthError(c, fiber.StatusInternalServerError, oauthErrorServerError, deviceServerErrorText)
+			return respondDeviceServerError(c, fmt.Errorf("device authorization of Hydra: %w", cmp.Or(err, errors.New("no device code"))))
 		}
 		// Self-checks fail closed when Hydra and the backend drift apart.
 		normalizedUserCode, ok := normalizeDeviceUserCode(hydraResp.UserCode, cfg.UserCodeCharset(), cfg.UserCodeLength())
 		if !ok || normalizedUserCode != hydraResp.UserCode {
 			logDeviceEvent(logger, "error", "charset_mismatch", "", clientID)
-			return respondDeviceOAuthError(c, fiber.StatusInternalServerError, oauthErrorServerError, deviceServerErrorText)
+			return respondDeviceServerError(c, errors.New("the user code of Hydra has another alphabet or length than configured"))
 		}
 		expiresIn := time.Duration(hydraResp.ExpiresIn) * time.Second
 		if hydraResp.ExpiresIn <= 0 || expiresIn > cfg.UserCodeTTL()+5*time.Second {
 			logDeviceEvent(logger, "error", "ttl_mismatch", "", clientID, "expires_in="+strconv.Itoa(hydraResp.ExpiresIn))
-			return respondDeviceOAuthError(c, fiber.StatusInternalServerError, oauthErrorServerError, deviceServerErrorText)
+			return respondDeviceServerError(c, errors.New("the user code of Hydra has another lifetime than configured"))
 		}
 
 		flowID := newDeviceFlowID()
@@ -430,7 +440,7 @@ func handleHydraDeviceAuthorization(hydraConfig *harukiOAuth2.HydraConfig, cfg D
 		sealed, err := sealHydraDeviceCode(raw, flowID, clientID, hydraResp.DeviceCode)
 		if err != nil {
 			logDeviceEvent(logger, "error", "authorize", flowID, clientID, "reason=seal_failed")
-			return respondDeviceOAuthError(c, fiber.StatusInternalServerError, oauthErrorServerError, deviceServerErrorText)
+			return respondDeviceServerError(c, err)
 		}
 		interval := max(hydraResp.Interval, int(cfg.minPollInterval()/time.Second))
 		created, err := store.create(ctx, deviceFlowRecord{
@@ -453,7 +463,7 @@ func handleHydraDeviceAuthorization(hydraConfig *harukiOAuth2.HydraConfig, cfg D
 		}
 		if !created {
 			logDeviceEvent(logger, "error", "authorize", flowID, clientID, "reason=uc_collision")
-			return respondDeviceOAuthError(c, fiber.StatusInternalServerError, oauthErrorServerError, deviceServerErrorText)
+			return respondDeviceServerError(c, errors.New("the user code is in use"))
 		}
 		logDeviceEvent(logger, "info", "authorize", flowID, clientID, "ctype="+clientType)
 

@@ -42,7 +42,7 @@ func handleListHydraOAuthClients(apiHelper *harukiAPIHelper.HarukiToolboxRouterH
 		hydraClients, err := oauth2Module.ListHydraOAuthClients(c.Context(), hydraConfig)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientList, adminAuditTargetTypeOAuthClient, "", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryClientsFailed, map[string]any{"hydraMode": true}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query oauth clients")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query oauth clients")
 		}
 
 		clients := make([]oauth2Module.HydraOAuthClient, 0, len(hydraClients))
@@ -139,16 +139,16 @@ func handleCreateHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 			plainSecret, err = harukiOAuth2.GenerateRandomToken(32)
 			if err != nil {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientCreate, adminAuditTargetTypeOAuthClient, payload.ClientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCreateClientFailed, map[string]any{"hydraMode": true}))
-				return harukiAPIHelper.ErrorInternal(c, "failed to create oauth client")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to create oauth client")
 			}
 		}
 		unlock, err := hydraConfig.LockClientGrants(c.Context(), payload.ClientID, true)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve oauth client")
 		}
 		defer unlock()
 		if err := retireOrphanedClientWebhooks(c.Context(), apiHelper, hydraConfig, payload.ClientID); err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to clear previous oauth client webhooks")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to clear previous oauth client webhooks")
 		}
 		createdClient, err := oauth2Module.CreateHydraOAuthClient(c.Context(), hydraConfig, oauth2Module.HydraOAuthClientUpsertInput{
 			ClientID:               payload.ClientID,
@@ -168,7 +168,7 @@ func handleCreateHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 				return harukiAPIHelper.ErrorBadRequest(c, "clientId already exists")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientCreate, adminAuditTargetTypeOAuthClient, payload.ClientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCreateClientFailed, map[string]any{"hydraMode": true}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to create oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create oauth client")
 		}
 		grantTypes, deviceEnabled, devicePolicy := adminOAuthClientDeviceView(createdClient)
 		resp := adminOAuthClientCreateResponse{
@@ -221,7 +221,7 @@ func handleUpdateHydraOAuthClientActive(apiHelper *harukiAPIHelper.HarukiToolbox
 		}
 		unlock, err := hydraConfig.LockClientGrants(c.Context(), clientID, true)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve oauth client update")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve oauth client update")
 		}
 		defer unlock()
 		updatedClient, err := oauth2Module.SetHydraOAuthClientActive(c.Context(), hydraConfig, clientID, active)
@@ -234,7 +234,7 @@ func handleUpdateHydraOAuthClientActive(apiHelper *harukiAPIHelper.HarukiToolbox
 			if errors.Is(err, harukiOAuth2.ErrGrantStoreNotConfigured) {
 				return respondGrantStoreNotConfigured(c)
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to update oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update oauth client")
 		}
 		resp := adminOAuthClientActiveResponse{
 			ClientID:           updatedClient.ClientID,
@@ -293,7 +293,7 @@ func handleUpdateHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 		}
 		unlock, err := hydraConfig.LockClientGrants(c.Context(), clientID, true)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve oauth client update")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve oauth client update")
 		}
 		defer unlock()
 		currentClient, err := oauth2Module.GetHydraOAuthClient(c.Context(), hydraConfig, clientID)
@@ -303,7 +303,7 @@ func handleUpdateHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 				return harukiAPIHelper.ErrorNotFound(c, "client not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientUpdate, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryClientFailed, map[string]any{"hydraMode": true}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query oauth client")
 		}
 		if payload.PostLogoutRedirectURIs == nil {
 			if err := ensureAdminOAuthClientKeptPostLogoutRedirectURIsMatch(currentClient.PostLogoutRedirectURIs, payload.RedirectURIs); err != nil {
@@ -329,7 +329,7 @@ func handleUpdateHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 			plainSecret, err = harukiOAuth2.GenerateRandomToken(32)
 			if err != nil {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientUpdate, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonGenerateClientSecretFailed, map[string]any{"hydraMode": true}))
-				return harukiAPIHelper.ErrorInternal(c, "failed to update oauth client")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to update oauth client")
 			}
 		}
 		// Nil GrantTypes and DevicePolicy (omitted in the payload) keep the
@@ -354,7 +354,7 @@ func handleUpdateHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 			// ErrHydraClientSecretRequired stays a 500: this handler generates the secret
 			// whenever the switch needs one, so that error means a bug, not bad input.
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientUpdate, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateClientFailed, map[string]any{"hydraMode": true}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to update oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update oauth client")
 		}
 		grantTypes, deviceEnabled, devicePolicy := adminOAuthClientDeviceView(updatedClient)
 		resp := adminOAuthClientUpdateResponse{
@@ -404,7 +404,7 @@ func handleRotateHydraOAuthClientSecret(apiHelper *harukiAPIHelper.HarukiToolbox
 		plainSecret, err := harukiOAuth2.GenerateRandomToken(32)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRotateSecret, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonGenerateClientSecretFailed, map[string]any{"hydraMode": true}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to rotate oauth client secret")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to rotate oauth client secret")
 		}
 		if _, err := oauth2Module.RotateHydraOAuthClientSecret(c.Context(), hydraConfig, clientID, plainSecret); err != nil {
 			if oauth2Module.IsHydraNotFoundError(err) {
@@ -416,7 +416,7 @@ func handleRotateHydraOAuthClientSecret(apiHelper *harukiAPIHelper.HarukiToolbox
 				return harukiAPIHelper.Responses.UpdatedDataResponse(c, fiber.StatusBadRequest, "public clients have no secret to rotate", &adminOAuthClientErrorData{Code: adminOAuthClientErrorCodePublicClientHasNoSecret})
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRotateSecret, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateClientSecretFailed, map[string]any{"hydraMode": true}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to rotate oauth client secret")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to rotate oauth client secret")
 		}
 		resp := adminOAuthClientRotateSecretResponse{ClientID: clientID, ClientSecret: plainSecret}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRotateSecret, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{"hydraMode": true})
@@ -443,20 +443,20 @@ func handleDeleteHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 		}
 		unlock, err := hydraConfig.LockClientGrants(c.Context(), clientID, true)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve oauth client")
 		}
 		defer unlock()
 		if _, err := oauth2Module.GetHydraOAuthClient(c.Context(), hydraConfig, clientID); err != nil {
 			if oauth2Module.IsHydraNotFoundError(err) {
 				if err := deleteOAuth2ClientWebhooks(c.Context(), apiHelper, clientID); err != nil {
 					adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientDelete, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, map[string]any{"reason": "delete_webhooks_failed"})
-					return harukiAPIHelper.ErrorInternal(c, "oauth client deleted but webhook cleanup failed")
+					return harukiAPIHelper.ErrorInternal(c, err, "oauth client deleted but webhook cleanup failed")
 				}
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientDelete, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonClientNotFound, map[string]any{"hydraMode": true}))
 				return harukiAPIHelper.ErrorNotFound(c, "client not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientDelete, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryClientFailed, map[string]any{"hydraMode": true}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query oauth client")
 		}
 		deletedAuthorizations := 0
 		if options.DeleteAuthorizations {
@@ -470,16 +470,16 @@ func handleDeleteHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 		if options.DeleteTokens {
 			if err := oauth2Module.DeleteHydraOAuthTokensByClientID(c.Context(), hydraConfig, clientID); err != nil {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientDelete, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDeleteTokensFailed, map[string]any{"hydraMode": true}))
-				return harukiAPIHelper.ErrorInternal(c, "failed to delete oauth tokens")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to delete oauth tokens")
 			}
 		}
 		if err := oauth2Module.DeleteHydraOAuthClient(c.Context(), hydraConfig, clientID); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientDelete, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDeleteClientFailed, map[string]any{"hydraMode": true}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to delete oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete oauth client")
 		}
 		if err := deleteOAuth2ClientWebhooks(c.Context(), apiHelper, clientID); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientDelete, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, map[string]any{"reason": "delete_webhooks_failed"})
-			return harukiAPIHelper.ErrorInternal(c, "oauth client deleted but webhook cleanup failed")
+			return harukiAPIHelper.ErrorInternal(c, err, "oauth client deleted but webhook cleanup failed")
 		}
 		resp := adminOAuthClientDeleteResponse{
 			ClientID:              clientID,

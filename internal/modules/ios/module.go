@@ -40,7 +40,7 @@ func handleModuleGeneration(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelper
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorUnauthorized(c, "invalid upload code")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to validate upload code")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to validate upload code")
 		}
 		userID := record.UserID
 		filepath = strings.TrimPrefix(filepath, "/")
@@ -118,7 +118,7 @@ func handleModuleGeneration(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelper
 				if postgresql.IsNotFound(err) {
 					return harukiAPIHelper.ErrorBadRequest(c, "user not found")
 				}
-				return harukiAPIHelper.ErrorInternal(c, "failed to query user")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to query user")
 			}
 			if !u.AllowCnMysekai {
 				return harukiAPIHelper.ErrorForbidden(c, "You are not allowed to use CN mysekai function")
@@ -153,7 +153,7 @@ func handleModuleGeneration(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelper
 		endpoint := endpoints.endpoint(endpointType)
 		content, err := iosGen.GenerateModule(req, endpoint, endpointStr)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to generate module")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to generate module")
 		}
 		c.Set("Content-Type", app.ContentType())
 		c.Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", req.FileName()))

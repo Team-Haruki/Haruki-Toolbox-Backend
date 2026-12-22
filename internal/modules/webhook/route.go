@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -11,7 +12,6 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/pagination"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/golang-jwt/jwt/v5"
@@ -22,7 +22,7 @@ const webhookRegistrationPerMinute = 120
 func ValidateWebhookUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		if apiHelper == nil {
-			return harukiAPIHelper.ErrorInternal(c, "Internal server error")
+			return harukiAPIHelper.ErrorInternal(c, errors.New("the route has no dependencies"), "Internal server error")
 		}
 		jwtToken := c.Get(TokenHeaderName)
 		if jwtToken == "" {
@@ -32,17 +32,20 @@ func ValidateWebhookUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) 
 			return harukiAPIHelper.ErrorForbidden(c, "Invalid or expired JWT")
 		}
 		ctx := c.Context()
-		configUnavailable := false
+		var configErr error
 		token, err := jwt.Parse(jwtToken, func(t *jwt.Token) (any, error) {
 			snapshot, err := apiHelper.CurrentRuntimeConfigForAuthentication(ctx)
-			if err != nil || snapshot.WebhookJWTSecret == "" || config.IsExampleCredential(snapshot.WebhookJWTSecret) {
-				configUnavailable = true
+			if err == nil && (snapshot.WebhookJWTSecret == "" || config.IsExampleCredential(snapshot.WebhookJWTSecret)) {
+				err = errors.New("the signing secret is not configured")
+			}
+			if err != nil {
+				configErr = err
 				return nil, fiber.ErrServiceUnavailable
 			}
 			return []byte(snapshot.WebhookJWTSecret), nil
 		}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
-		if configUnavailable {
-			return harukiAPIHelper.ErrorInternal(c, "webhook authentication unavailable")
+		if configErr != nil {
+			return harukiAPIHelper.ErrorInternal(c, configErr, "webhook authentication unavailable")
 		}
 		if err != nil || !token.Valid {
 			return harukiAPIHelper.ErrorForbidden(c, "Invalid or expired JWT")
@@ -57,13 +60,11 @@ func ValidateWebhookUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) 
 			return harukiAPIHelper.ErrorForbidden(c, "Invalid token payload")
 		}
 		if apiHelper.DBManager == nil || apiHelper.DBManager.DB == nil {
-			harukiLogger.Errorf("Webhook PostgreSQL client is not initialized")
-			return harukiAPIHelper.ErrorInternal(c, "Database error")
+			return harukiAPIHelper.ErrorInternal(c, errors.New("the database is not configured"), "Database error")
 		}
 		user, err := apiHelper.DBManager.DB.GetWebhookUser(ctx, _id, credential)
 		if err != nil {
-			harukiLogger.Errorf("Failed to get webhook user: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "Database error")
+			return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("get webhook user: %w", err), "Database error")
 		}
 		if user == nil {
 			return harukiAPIHelper.ErrorForbidden(c, "Webhook user not found or credential mismatch")
@@ -98,8 +99,7 @@ func handleGetSubscribers(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers)
 		}
 		users, nextBeforeID, err := apiHelper.DBManager.DB.GetWebhookSubscribers(ctx, webhookID, beforeID, pageSize)
 		if err != nil {
-			harukiLogger.Errorf("Failed to get subscribers for webhook %s: %v", webhookID, err)
-			return harukiAPIHelper.ErrorInternal(c, "Failed to get subscribers")
+			return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("webhook %s: %w", webhookID, err), "Failed to get subscribers")
 		}
 		if nextBeforeID != 0 {
 			c.Set("X-Next-Before-ID", strconv.Itoa(nextBeforeID))
@@ -148,8 +148,7 @@ func handlePutWebhookUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers)
 			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, err.Error(), nil)
 		}
 		if err != nil {
-			harukiLogger.Errorf("Failed to add webhook push user: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to register webhook push user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to register webhook push user")
 		}
 		return harukiAPIHelper.Responses.SuccessResponse[string](c, "Registered webhook push user successfully.", nil)
 	}
@@ -175,8 +174,7 @@ func handleDeleteWebhookUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		}
 		err = apiHelper.DBManager.DB.RemoveWebhookPushUser(ctx, userID, string(server), string(dataType), webhookID)
 		if err != nil {
-			harukiLogger.Errorf("Failed to remove webhook push user: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to unregister webhook push user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to unregister webhook push user")
 		}
 		return harukiAPIHelper.Responses.SuccessResponse[string](c, "Unregistered webhook push user successfully.", nil)
 	}

@@ -1,6 +1,8 @@
 package userpasswordreset
 
 import (
+	"fmt"
+
 	userauth "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userauth"
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -35,7 +37,7 @@ func handleSendResetPassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		resp, err := harukiCloudflare.Verify(c.Context(), turnstileVerifier, payload.ChallengeToken, clientIP)
 		if err != nil {
 			reason = "challenge_service_unavailable"
-			return harukiAPIHelper.ErrorInternal(c, "captcha service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, err, "captcha service unavailable")
 		}
 		if resp == nil || !resp.Success {
 			reason = "invalid_challenge"
@@ -44,7 +46,7 @@ func handleSendResetPassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		limited, limitKey, limitMessage, err := checkResetPasswordSendRateLimit(c, apiHelper, clientIP, payload.Email)
 		if err != nil {
 			reason = "rate_limit_check_failed"
-			return harukiAPIHelper.ErrorInternal(c, "reset service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, err, "reset service unavailable")
 		}
 		if limited {
 			reason = "rate_limited"
@@ -89,11 +91,10 @@ func handleSendResetPasswordViaKratos(
 	if err := apiHelper.SessionHandler.StartKratosRecoveryByEmail(c.Context(), email); err != nil {
 		if harukiAPIHelper.IsIdentityProviderUnavailableError(err) {
 			*reason = "identity_provider_unavailable"
-			return harukiAPIHelper.ErrorInternal(c, "reset service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, err, "reset service unavailable")
 		}
-		harukiLogger.Errorf("Failed to start Kratos recovery flow for %s: %v", email, err)
 		*reason = "start_kratos_recovery_failed"
-		return harukiAPIHelper.ErrorInternal(c, "reset service unavailable")
+		return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("start Kratos recovery flow: %w", err), "reset service unavailable")
 	}
 	*result = harukiAPIHelper.SystemLogResultSuccess
 	*reason = "ok"

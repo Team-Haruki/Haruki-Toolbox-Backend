@@ -49,7 +49,7 @@ func (h *handlers) currentStatus(c fiber.Ctx) (sponsorStatus, error) {
 func (h *handlers) status(c fiber.Ctx) error {
 	s, err := h.currentStatus(c)
 	if err != nil {
-		return api.ErrorInternal(c, "failed to load sponsor status")
+		return api.ErrorInternal(c, err, "failed to load sponsor status")
 	}
 	return api.Responses.SuccessResponse(c, "success", &s)
 }
@@ -64,12 +64,12 @@ type frameAccount struct {
 func (h *handlers) frames(c fiber.Ctx) error {
 	s, err := h.currentStatus(c)
 	if err != nil {
-		return api.ErrorInternal(c, "failed to load sponsor status")
+		return api.ErrorInternal(c, err, "failed to load sponsor status")
 	}
 	uid, _ := usercore.CurrentUserID(c)
 	bindings, err := h.api.DBManager.DB.GameAccountBinding.Query().Where(gameaccountbinding.HasUserWith(user.IDEQ(uid))).All(c.Context())
 	if err != nil {
-		return api.ErrorInternal(c, "failed to load game accounts")
+		return api.ErrorInternal(c, err, "failed to load game accounts")
 	}
 	frames := h.catalog.snapshot()
 	accounts := make([]frameAccount, 0, len(bindings))
@@ -109,12 +109,12 @@ func (h *handlers) saveFrame(c fiber.Ctx) error {
 		return api.ErrorNotFound(c, "verified game account not found")
 	}
 	if err != nil {
-		return api.ErrorInternal(c, "failed to load game account")
+		return api.ErrorInternal(c, err, "failed to load game account")
 	}
 	if id != "" {
 		s, err := h.currentStatus(c)
 		if err != nil {
-			return api.ErrorInternal(c, "failed to load sponsor status")
+			return api.ErrorInternal(c, err, "failed to load sponsor status")
 		}
 		if !s.Eligible {
 			return api.ErrorForbidden(c, "sponsor access is required")
@@ -129,7 +129,7 @@ func (h *handlers) saveFrame(c fiber.Ctx) error {
 	}
 	n, err := update.Save(ctx)
 	if err != nil {
-		return api.ErrorInternal(c, "failed to save frame")
+		return api.ErrorInternal(c, err, "failed to save frame")
 	}
 	if n != 1 {
 		return api.ErrorNotFound(c, "verified game account not found")
@@ -149,12 +149,12 @@ func (h *handlers) gameFrame(c fiber.Ctx) error {
 		gameaccountbinding.HasUserWith(user.BannedEQ(false))).WithUser().Only(ctx)
 	var frame *Frame
 	if err != nil && !postgresql.IsNotFound(err) {
-		return api.ErrorInternal(c, "failed to load frame")
+		return api.ErrorInternal(c, err, "failed to load frame")
 	}
 	if err == nil && b.Edges.User != nil {
 		s, err := h.statusFor(ctx, b.Edges.User)
 		if err != nil {
-			return api.ErrorInternal(c, "failed to load frame")
+			return api.ErrorInternal(c, err, "failed to load frame")
 		}
 		if s.Eligible && b.SponsorFrameID != nil {
 			frame = lookupFrame(h.catalog.snapshot(), *b.SponsorFrameID)

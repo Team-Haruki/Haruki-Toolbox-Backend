@@ -7,7 +7,6 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -34,8 +33,7 @@ func loadCurrentUserData(
 		if postgresql.IsNotFound(err) {
 			return nil, fiber.NewError(fiber.StatusUnauthorized, "invalid user session")
 		}
-		harukiLogger.Errorf("Failed to query user settings: %v", err)
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "failed to query user settings")
+		return nil, harukiAPIHelper.InternalError(c, err, "failed to query user settings")
 	}
 	var emailVerifiedOverride *bool
 	if verified, ok := c.Locals("emailVerified").(bool); ok {

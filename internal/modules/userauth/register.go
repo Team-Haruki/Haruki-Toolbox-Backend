@@ -2,6 +2,7 @@ package userauth
 
 import (
 	"crypto/subtle"
+	"fmt"
 	"strings"
 	"time"
 
@@ -72,7 +73,7 @@ func handleRegister(
 		vresp, err := harukiCloudflare.Verify(c.Context(), turnstileVerifier, req.ChallengeToken, c.IP())
 		if err != nil {
 			logRegister(harukiAPIHelper.SystemLogResultFailure, "", registerReasonChallengeServiceUnavailable)
-			return harukiAPIHelper.ErrorInternal(c, "captcha service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, err, "captcha service unavailable")
 		}
 		if vresp == nil || !vresp.Success {
 			logRegister(harukiAPIHelper.SystemLogResultFailure, "", registerReasonInvalidChallenge)
@@ -81,7 +82,7 @@ func handleRegister(
 		verified, err := verifyEmailOTP(c, apiHelper, req.Email, req.OneTimePassword)
 		if err != nil {
 			logRegister(harukiAPIHelper.SystemLogResultFailure, "", registerReasonInvalidEmailOTP)
-			return harukiAPIHelper.ErrorInternal(c, "redis error")
+			return harukiAPIHelper.ErrorInternal(c, err, "redis error")
 		}
 		if !verified {
 			logRegister(harukiAPIHelper.SystemLogResultFailure, "", registerReasonInvalidEmailOTP)
@@ -156,8 +157,7 @@ func checkEmailAvailability(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolbo
 		Where(userSchema.EmailEqualFold(normalizedEmail), userSchema.KratosIdentityIDNotNil(), userSchema.KratosIdentityIDNEQ("")).
 		Exist(ctx)
 	if err != nil {
-		harukiLogger.Errorf("Failed to query user: %v", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "database error")
+		return harukiAPIHelper.InternalError(c, err, "database error")
 	}
 	if userExists {
 		released, err := apiHelper.SessionHandler.ReleaseReassignedEmail(ctx, normalizedEmail)
@@ -196,11 +196,10 @@ func handleRegisterViaKratos(
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid request payload")
 		case harukiAPIHelper.IsIdentityProviderUnavailableError(err):
 			logRegister(harukiAPIHelper.SystemLogResultFailure, "", "identity_provider_unavailable")
-			return harukiAPIHelper.ErrorInternal(c, "failed to create user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create user")
 		default:
-			harukiLogger.Errorf("Kratos registration failed for email %s: %v", req.Email, err)
 			logRegister(harukiAPIHelper.SystemLogResultFailure, "", registerReasonCreateUserFailed)
-			return harukiAPIHelper.ErrorInternal(c, "failed to create user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create user")
 		}
 	}
 	revokeIssuedSession := func(stage string) {
@@ -212,9 +211,8 @@ func handleRegisterViaKratos(
 	userID, err := apiHelper.SessionHandler.ResolveUserIDFromKratosSession(ctx, sessionToken, "")
 	if err != nil {
 		revokeIssuedSession("resolve user")
-		harukiLogger.Errorf("Kratos registration succeeded but resolve identity failed for email %s: %v", req.Email, err)
 		logRegister(harukiAPIHelper.SystemLogResultFailure, "", "resolve_identity_failed")
-		return harukiAPIHelper.ErrorInternal(c, "failed to create user")
+		return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("resolve identity after Kratos registration: %w", err), "failed to create user")
 	}
 
 	if name := strings.TrimSpace(req.Name); name != "" {
@@ -236,9 +234,8 @@ func handleRegisterViaKratos(
 		Only(ctx)
 	if err != nil {
 		revokeIssuedSession("load local user")
-		harukiLogger.Errorf("Failed to load provisioned user %s after Kratos registration: %v", userID, err)
 		logRegister(harukiAPIHelper.SystemLogResultFailure, userID, registerReasonCreateUserFailed)
-		return harukiAPIHelper.ErrorInternal(c, "failed to create user")
+		return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("load provisioned user %s after Kratos registration: %w", userID, err), "failed to create user")
 	}
 
 	role := string(newUser.Role)

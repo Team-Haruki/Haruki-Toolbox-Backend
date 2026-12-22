@@ -17,6 +17,8 @@ type apiProblem struct {
 	Status  int
 	Code    string
 	Message string
+	// cause is why an internal_error happened, for the log only.
+	cause error
 }
 
 func (p *apiProblem) Error() string { return p.Code }
@@ -29,7 +31,15 @@ type problemBody struct {
 }
 
 func respondProblem(c fiber.Ctx, p *apiProblem) error {
+	harukiAPIHelper.SetErrorCause(c, p.cause)
 	return harukiAPIHelper.Responses.UpdatedDataResponse(c, p.Status, p.Message, &problemBody{Code: p.Code})
+}
+
+// internalProblem is internal_error with its cause.
+func internalProblem(cause error) *apiProblem {
+	p := *errInternal
+	p.cause = cause
+	return &p
 }
 
 // respondJobAlreadyRunning answers job_already_running with the owner's

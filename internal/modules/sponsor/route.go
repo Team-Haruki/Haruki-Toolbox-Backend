@@ -45,7 +45,7 @@ func handleGetSponsors(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fi
 	return func(c fiber.Ctx) error {
 		rows, err := QuerySponsors(c.Context(), apiHelper.DBManager.DB)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query sponsors")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query sponsors")
 		}
 		resp := BuildSponsorPageResponse(rows, time.Now().UTC())
 		return harukiAPIHelper.Responses.SuccessResponse(c, "success", &resp)
@@ -122,6 +122,7 @@ func handleAfdianCallback(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers,
 		}
 
 		if _, err := RecordAfdianOrder(c.Context(), apiHelper.DBManager.DB, parsed, now); err != nil {
+			harukiAPIHelper.SetErrorCause(c, err)
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 				"ec": 500,
 				"em": "failed to save sponsor order",

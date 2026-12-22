@@ -61,8 +61,7 @@ func handleOAuth2GetGameData(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 
 		access, err := apiHelper.DBManager.DB.CanAccessGameAccountData(ctx, authUserID, string(server), strconv.FormatInt(gameUserID, 10), string(dataType), time.Now().UTC())
 		if err != nil {
-			harukiLogger.Errorf("Failed to verify oauth2 game account data access: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to query game account binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query game account binding")
 		}
 		if access == nil || !access.Allowed {
 			return harukiAPIHelper.ErrorNotFound(c, "game account binding not found or not owned by you")
@@ -110,11 +109,11 @@ func handleOAuth2GetGameData(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 			return data.RespondPublishedReadsBusy(c)
 		}
 		if err != nil {
-			if fErr, ok := err.(*fiber.Error); ok {
+			harukiAPIHelper.SetErrorCause(c, err)
+			if fErr, ok := errors.AsType[*fiber.Error](err); ok {
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fErr.Code, fErr.Message, nil)
 			}
-			harukiLogger.Errorf("Failed to load OAuth2 game data: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to get user data")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to get user data")
 		}
 		return nil
 	}

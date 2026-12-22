@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -15,7 +16,7 @@ func buildAdminReauthMarkerKey(userID, sessionMarker string) string {
 
 func ensureCurrentAdminSessionReauthenticated(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, userID string) error {
 	if apiHelper == nil || apiHelper.DBManager == nil || apiHelper.DBManager.Redis == nil || apiHelper.DBManager.Redis.Redis == nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "session store unavailable")
+		return harukiAPIHelper.InternalError(c, errors.New("redis is not configured"), "session store unavailable")
 	}
 
 	sessionMarker, err := resolveCurrentAdminSessionMarker(c, apiHelper)
@@ -25,7 +26,7 @@ func ensureCurrentAdminSessionReauthenticated(c fiber.Ctx, apiHelper *harukiAPIH
 	reauthKey := buildAdminReauthMarkerKey(userID, sessionMarker)
 	exists, redisErr := apiHelper.DBManager.Redis.Redis.Exists(c.Context(), reauthKey).Result()
 	if redisErr != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "session store unavailable")
+		return harukiAPIHelper.InternalError(c, redisErr, "session store unavailable")
 	}
 	if exists == 0 {
 		return fiber.NewError(fiber.StatusForbidden, "reauthentication required")
@@ -35,7 +36,7 @@ func ensureCurrentAdminSessionReauthenticated(c fiber.Ctx, apiHelper *harukiAPIH
 
 func markCurrentAdminSessionReauthenticated(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, userID string) error {
 	if apiHelper == nil || apiHelper.DBManager == nil || apiHelper.DBManager.Redis == nil || apiHelper.DBManager.Redis.Redis == nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "session store unavailable")
+		return harukiAPIHelper.InternalError(c, errors.New("redis is not configured"), "session store unavailable")
 	}
 
 	sessionMarker, err := resolveCurrentAdminSessionMarker(c, apiHelper)
@@ -44,7 +45,7 @@ func markCurrentAdminSessionReauthenticated(c fiber.Ctx, apiHelper *harukiAPIHel
 	}
 	reauthKey := buildAdminReauthMarkerKey(userID, sessionMarker)
 	if err := apiHelper.DBManager.Redis.Redis.Set(c.Context(), reauthKey, adminNowUTC().Format(time.RFC3339Nano), adminReauthTTL).Err(); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "session store unavailable")
+		return harukiAPIHelper.InternalError(c, err, "session store unavailable")
 	}
 	return nil
 }

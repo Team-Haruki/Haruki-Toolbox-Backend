@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"fmt"
+
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 
@@ -29,7 +31,7 @@ func recoverPanics(c fiber.Ctx) (err error) {
 			c.Set(fiber.HeaderContentSecurityPolicy, csp)
 		}
 		c.Set(fiber.HeaderCacheControl, "private, no-store")
-		err = harukiAPIHelper.ErrorInternal(c, "internal server error")
+		err = harukiAPIHelper.ErrorInternal(c, fmt.Errorf("panic: %v", recovered), "internal server error")
 	}()
 	return c.Next()
 }

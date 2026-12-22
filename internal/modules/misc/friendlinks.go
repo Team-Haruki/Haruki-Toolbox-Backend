@@ -27,7 +27,7 @@ func handleGetFriendLinks(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers,
 		}
 		links, hasMore, err := apiHelper.DBManager.DB.ReadFriendLinkPage(c.Context(), page, size)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "Failed to fetch friend links")
+			return harukiAPIHelper.ErrorInternal(c, err, "Failed to fetch friend links")
 		}
 		if hasMore {
 			c.Set("X-Next-Page", strconv.Itoa(page+1))

@@ -98,7 +98,7 @@ func resolveManagedTargetUserUpdateMiss(c fiber.Ctx, apiHelper *harukiAPIHelper.
 		if postgresql.IsNotFound(err) {
 			return fiber.NewError(fiber.StatusNotFound, "user not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to query target user")
+		return harukiAPIHelper.InternalError(c, err, "failed to query target user")
 	}
 	if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, target.ID, string(target.Role)); err != nil {
 		return err

@@ -44,7 +44,7 @@ func CheckUserNotBanned(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) f
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorUnauthorized(c, "invalid user session")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to validate user status")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to validate user status")
 		}
 		if user.Banned {
 			banMessage := "Your account has been banned"

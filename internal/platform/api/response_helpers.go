@@ -32,6 +32,7 @@ func (ResponseBuilder) ResponseWithStruct[T any](c fiber.Ctx, status int, data T
 
 // RespondError answers with the status and message of err.
 func RespondError(c fiber.Ctx, err *fiber.Error) error {
+	SetErrorCause(c, err)
 	return Responses.UpdatedDataResponse[string](c, err.Code, err.Message, nil)
 }
 
@@ -51,7 +52,10 @@ func ErrorNotFound(c fiber.Ctx, message string) error {
 	return Responses.UpdatedDataResponse[string](c, fiber.StatusNotFound, message, nil)
 }
 
-func ErrorInternal(c fiber.Ctx, message string) error {
+// ErrorInternal answers 500. cause says what failed, for the log only (see
+// LogInternalErrors): the client gets message and nothing of the cause.
+func ErrorInternal(c fiber.Ctx, cause error, message string) error {
+	setErrorCause(c, cause, message)
 	return Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, message, nil)
 }
 

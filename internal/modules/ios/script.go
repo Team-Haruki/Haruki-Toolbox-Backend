@@ -26,7 +26,7 @@ func handleScriptGeneration(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelper
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorUnauthorized(c, "invalid upload code")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to validate upload code")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to validate upload code")
 		}
 		chunkSizeMB := 1
 		if chunkStr := c.Query("chunk"); chunkStr != "" {

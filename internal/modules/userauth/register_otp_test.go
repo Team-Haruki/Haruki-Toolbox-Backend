@@ -55,7 +55,7 @@ func TestVerifyEmailOTPConsumesCode(t *testing.T) {
 	app.Get("/verify", func(c fiber.Ctx) error {
 		ok, err := verifyEmailOTP(c, apiHelper, email, code)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "redis error")
+			return harukiAPIHelper.ErrorInternal(c, err, "redis error")
 		}
 		if !ok {
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid or expired verification code")
@@ -106,7 +106,7 @@ func TestVerifyEmailOTPRejectsAfterAttemptLimit(t *testing.T) {
 	app.Get("/verify/:otp", func(c fiber.Ctx) error {
 		ok, err := verifyEmailOTP(c, apiHelper, email, c.Params("otp"))
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "redis error")
+			return harukiAPIHelper.ErrorInternal(c, err, "redis error")
 		}
 		if !ok {
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid or expired verification code")

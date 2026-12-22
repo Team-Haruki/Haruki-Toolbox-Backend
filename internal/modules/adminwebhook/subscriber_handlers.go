@@ -37,7 +37,7 @@ func handleListAdminWebhookSubscribers(apiHelper *harukiAPIHelper.HarukiToolboxR
 			Exist(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionSubscribers, adminWebhookTargetType, webhookID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminWebhookFailureReasonQueryWebhooksFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query webhook")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query webhook")
 		}
 		if !exists {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionSubscribers, adminWebhookTargetType, webhookID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminWebhookFailureReasonWebhookNotFound, nil))
@@ -59,12 +59,12 @@ func handleListAdminWebhookSubscribers(apiHelper *harukiAPIHelper.HarukiToolboxR
 		}
 		total, err := query.Clone().Count(c.Context())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to count webhook subscribers")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count webhook subscribers")
 		}
 		rows, nextBeforeID, err := postgresql.ReadWebhookSubscriberPage(c.Context(), query, beforeID, pageSize)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionSubscribers, adminWebhookTargetType, webhookID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminWebhookFailureReasonQuerySubscribersFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query webhook subscribers")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query webhook subscribers")
 		}
 
 		items := make([]adminWebhookSubscriberItem, 0, len(rows))

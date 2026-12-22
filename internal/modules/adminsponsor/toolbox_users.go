@@ -82,11 +82,11 @@ func handleAdminListToolboxSponsors(helper *api.HarukiToolboxRouterHelpers) fibe
 		}
 		total, err := query.Clone().Count(c.Context())
 		if err != nil {
-			return api.ErrorInternal(c, "failed to count sponsor users")
+			return api.ErrorInternal(c, err, "failed to count sponsor users")
 		}
 		users, err := query.Order(user.ByID()).Offset((page - 1) * size).Limit(size).All(c.Context())
 		if err != nil {
-			return api.ErrorInternal(c, "failed to query sponsor users")
+			return api.ErrorInternal(c, err, "failed to query sponsor users")
 		}
 		ids := make([]string, 0, len(users))
 		for _, u := range users {
@@ -98,7 +98,7 @@ func handleAdminListToolboxSponsors(helper *api.HarukiToolboxRouterHelpers) fibe
 		if len(ids) > 0 {
 			rows, err = db.Sponsor.Query().Where(sponsorSchema.AfdianUserIDIn(ids...)).All(c.Context())
 			if err != nil {
-				return api.ErrorInternal(c, "failed to query sponsorships")
+				return api.ErrorInternal(c, err, "failed to query sponsorships")
 			}
 		}
 		result := toolboxSponsorList{Items: make([]toolboxSponsorItem, 0, len(users)), Total: total, Page: page, PageSize: size}
@@ -144,7 +144,7 @@ func handleAdminUpdateToolboxSponsor(helper *api.HarukiToolboxRouterHelpers) fib
 		}
 		if err != nil {
 			fail("query_failed")
-			return api.ErrorInternal(c, "failed to load user")
+			return api.ErrorInternal(c, err, "failed to load user")
 		}
 		if err := ensureCanManageToolboxSponsor(actorID, role, u.ID, string(u.Role)); err != nil {
 			fail("target_not_manageable")
@@ -173,7 +173,7 @@ func handleAdminUpdateToolboxSponsor(helper *api.HarukiToolboxRouterHelpers) fib
 		n, err := update.Save(c.Context())
 		if err != nil {
 			fail("save_failed")
-			return api.ErrorInternal(c, "failed to save sponsor access")
+			return api.ErrorInternal(c, err, "failed to save sponsor access")
 		}
 		if n != 1 {
 			fail("target_changed")

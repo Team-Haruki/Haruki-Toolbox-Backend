@@ -47,7 +47,7 @@ func TestEnforceResetPasswordSendRateLimit(t *testing.T) {
 	app.Get("/send", func(c fiber.Ctx) error {
 		limited, key, message, err := checkResetPasswordSendRateLimit(c, apiHelper, clientIP, email)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "reset service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, err, "reset service unavailable")
 		}
 		if limited {
 			return respondResetPasswordRateLimited(c, key, message, apiHelper)
@@ -92,7 +92,7 @@ func TestEnforceResetPasswordApplyRateLimit(t *testing.T) {
 	app.Get("/apply", func(c fiber.Ctx) error {
 		limited, key, message, err := checkResetPasswordApplyRateLimit(c, apiHelper, clientIP, target)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "reset service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, err, "reset service unavailable")
 		}
 		if limited {
 			return respondResetPasswordRateLimited(c, key, message, apiHelper)
@@ -136,7 +136,7 @@ func TestResetPasswordApplyRateLimitNonEmailTargetUsesIPBucket(t *testing.T) {
 		target := c.Query("target")
 		limited, key, message, err := checkResetPasswordApplyRateLimit(c, apiHelper, clientIP, target)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "reset service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, err, "reset service unavailable")
 		}
 		if limited {
 			return respondResetPasswordRateLimitedWithWindow(c, key, message, resetPasswordApplyRateLimitWindow, apiHelper)

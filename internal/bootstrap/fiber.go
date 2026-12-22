@@ -81,6 +81,8 @@ func newFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
 	// After the access log, so that a panic or a refusal is logged like any
 	// answer.
 	app.Use(recoverPanics)
+	// After recoverPanics, which logs a panic itself.
+	app.Use(harukiAPIHelper.LogInternalErrors)
 	app.Use(refuseEncodedBody)
 	return app, closeAccessLogFile, nil
 }

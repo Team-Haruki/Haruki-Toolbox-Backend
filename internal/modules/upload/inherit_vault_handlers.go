@@ -224,7 +224,7 @@ func (s *inheritService) handleVaultReveal(c fiber.Ctx) error {
 	inheritID, password, err := unlocked.OpenCode(entry)
 	if err != nil {
 		s.writeAudit(meta, "inherit.vault.reveal", "failure", entryID, map[string]any{"reason": "decrypt_failed"})
-		return respondProblem(c, errInternal)
+		return respondProblem(c, internalProblem(err))
 	}
 	s.writeAudit(meta, "inherit.vault.reveal", "success", entryID, s.entryAuditMeta(entry))
 	s.notify(meta, mailtemplate.InheritCodeRevealed, entry)
@@ -269,7 +269,7 @@ func (s *inheritService) handleVaultReissue(c fiber.Ctx) error {
 	credential, err := unlocked.OpenCredential(entry)
 	if err != nil {
 		unlocked.Close()
-		return fail(errInternal)
+		return fail(internalProblem(err))
 	}
 	defer clear(credential)
 	newPassword := randomInheritPassword()
@@ -324,7 +324,7 @@ func (s *inheritService) handleVaultReissue(c fiber.Ctx) error {
 func (s *inheritService) reissue(ctx context.Context, server harukiUtils.SupportedInheritUploadServer, gameUserID int64, credential, password string) (string, *apiProblem, error) {
 	game, err := s.newGame(server, nil)
 	if err != nil {
-		return "", errInternal, nil
+		return "", internalProblem(err), nil
 	}
 	if err := game.Bootstrap(ctx); err != nil {
 		return "", errReissueFailed, err

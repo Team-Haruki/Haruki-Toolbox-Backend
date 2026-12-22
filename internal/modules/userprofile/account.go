@@ -107,9 +107,8 @@ func handleUpdateProfile(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 				reason = "user_not_found"
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusUnauthorized, "invalid user session", nil)
 			}
-			harukiLogger.Errorf("Failed to query current user profile: %v", err)
 			reason = "query_user_failed"
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to update profile", nil)
+			return harukiAPIHelper.ErrorInternal(c, err, "Failed to update profile")
 		}
 		oldAvatarPath := ""
 		if currentUser.AvatarPath != nil {
@@ -171,15 +170,13 @@ func handleUpdateProfile(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 			}
 			avatarFileName = uuid.NewString() + ext
 			if err := ensureAvatarSaveDir(profileConfig.AvatarSaveDir()); err != nil {
-				harukiLogger.Errorf("Failed to prepare avatar directory: %v", err)
 				reason = "save_avatar_failed"
-				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to save avatar", nil)
+				return harukiAPIHelper.ErrorInternal(c, err, "Failed to save avatar")
 			}
 			savePath := buildAvatarFilePath(profileConfig.AvatarSaveDir(), avatarFileName)
 			if err := os.WriteFile(savePath, decodedAvatar, 0644); err != nil {
-				harukiLogger.Errorf("Failed to save avatar file: %v", err)
 				reason = "save_avatar_failed"
-				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to save avatar", nil)
+				return harukiAPIHelper.ErrorInternal(c, err, "Failed to save avatar")
 			}
 			newAvatarSavePath = savePath
 			ub = ub.SetAvatarPath(avatarFileName)
@@ -195,9 +192,8 @@ func handleUpdateProfile(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 				reason = "avatar_concurrently_changed"
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "Avatar changed, please retry", nil)
 			}
-			harukiLogger.Errorf("Failed to update user profile: %v", err)
 			reason = "update_profile_failed"
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to update profile", nil)
+			return harukiAPIHelper.ErrorInternal(c, err, "Failed to update profile")
 		}
 		updatedAvatar = newAvatarSavePath != ""
 		if updatedAvatar && oldAvatarPath != "" && oldAvatarPath != avatarFileName {
@@ -245,9 +241,8 @@ func handleChangePassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers)
 				reason = "user_not_found"
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusUnauthorized, "invalid user session", nil)
 			}
-			harukiLogger.Errorf("Failed to query user %s: %v", userID, err)
 			reason = "query_user_failed"
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to verify user", nil)
+			return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("user %s: %w", userID, err), "Failed to verify user")
 		}
 		if apiHelper != nil && apiHelper.SessionHandler != nil && apiHelper.SessionHandler.UsesKratosProvider() {
 			return handleChangePasswordViaKratos(c, apiHelper, u, payload, &result, &reason, &sessionClearFailed)
@@ -297,11 +292,10 @@ func handleChangePasswordViaKratos(
 		}
 		if harukiAPIHelper.IsIdentityProviderUnavailableError(err) {
 			*reason = "identity_provider_unavailable"
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to process request", nil)
+			return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("user %s: %w", user.ID, err), "Failed to process request")
 		}
-		harukiLogger.Errorf("Kratos old password verification failed for user %s: %v", user.ID, err)
 		*reason = "verify_old_password_failed"
-		return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to process request", nil)
+		return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("user %s: %w", user.ID, err), "Failed to process request")
 	}
 
 	if err := apiHelper.SessionHandler.UpdateKratosPasswordByIdentityID(ctx, kratosIdentityID, payload.NewPassword); err != nil {
@@ -311,11 +305,10 @@ func handleChangePasswordViaKratos(
 		}
 		if harukiAPIHelper.IsIdentityProviderUnavailableError(err) {
 			*reason = "identity_provider_unavailable"
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to process request", nil)
+			return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("user %s: %w", user.ID, err), "Failed to process request")
 		}
-		harukiLogger.Errorf("Kratos password update failed for user %s: %v", user.ID, err)
 		*reason = "update_kratos_password_failed"
-		return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to update password", nil)
+		return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("user %s: %w", user.ID, err), "Failed to update password")
 	}
 
 	if err := apiHelper.SessionHandler.RevokeKratosSessionsByIdentityID(ctx, kratosIdentityID); err != nil {

@@ -1,6 +1,7 @@
 package userauth
 
 import (
+	"fmt"
 	"strings"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -54,7 +55,7 @@ func handleLogin(
 		result, err := harukiCloudflare.Verify(c.Context(), turnstileVerifier, payload.ChallengeToken, c.IP())
 		if err != nil {
 			logLogin(harukiAPIHelper.SystemLogResultFailure, "", "", "challenge_service_unavailable")
-			return harukiAPIHelper.ErrorInternal(c, "captcha service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, err, "captcha service unavailable")
 		}
 		if result == nil || !result.Success {
 			logLogin(harukiAPIHelper.SystemLogResultFailure, "", "", "invalid_challenge")
@@ -63,7 +64,7 @@ func handleLogin(
 		limited, rateLimitKey, rateLimitMessage, err := checkLoginRateLimit(c, apiHelper, c.IP(), payload.Email)
 		if err != nil {
 			logLogin(harukiAPIHelper.SystemLogResultFailure, "", "", "rate_limit_check_failed")
-			return harukiAPIHelper.ErrorInternal(c, "login service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, err, "login service unavailable")
 		}
 		if limited {
 			logLogin(harukiAPIHelper.SystemLogResultFailure, "", "", "rate_limited")
@@ -125,11 +126,11 @@ func handleLoginViaKratos(
 		if harukiAPIHelper.IsIdentityProviderUnavailableError(err) {
 			rollbackLoginRateLimitReservation(c, apiHelper, payload.Email)
 			logLogin(harukiAPIHelper.SystemLogResultFailure, "", "", "identity_provider_unavailable")
-			return harukiAPIHelper.ErrorInternal(c, "login service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, err, "login service unavailable")
 		}
 		rollbackLoginRateLimitReservation(c, apiHelper, payload.Email)
 		logLogin(harukiAPIHelper.SystemLogResultFailure, "", "", "kratos_login_failed")
-		return harukiAPIHelper.ErrorInternal(c, "login service unavailable")
+		return harukiAPIHelper.ErrorInternal(c, err, "login service unavailable")
 	}
 	revokeIssuedSession := func(stage string) {
 		if revokeErr := apiHelper.SessionHandler.RevokeKratosSessionByToken(ctx, sessionToken); revokeErr != nil {
@@ -148,11 +149,11 @@ func handleLoginViaKratos(
 		if harukiAPIHelper.IsIdentityProviderUnavailableError(err) {
 			rollbackLoginRateLimitReservation(c, apiHelper, payload.Email)
 			logLogin(harukiAPIHelper.SystemLogResultFailure, "", "", "identity_provider_unavailable")
-			return harukiAPIHelper.ErrorInternal(c, "login service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, err, "login service unavailable")
 		}
 		rollbackLoginRateLimitReservation(c, apiHelper, payload.Email)
 		logLogin(harukiAPIHelper.SystemLogResultFailure, "", "", "resolve_identity_failed")
-		return harukiAPIHelper.ErrorInternal(c, "login service unavailable")
+		return harukiAPIHelper.ErrorInternal(c, err, "login service unavailable")
 	}
 
 	user, err := apiHelper.DBManager.DB.User.
@@ -171,9 +172,8 @@ func handleLoginViaKratos(
 			return harukiAPIHelper.ErrorUnauthorized(c, "invalid user session")
 		}
 		rollbackLoginRateLimitReservation(c, apiHelper, payload.Email)
-		harukiLogger.Errorf("Kratos login succeeded but failed to query local user %s: %v", userID, err)
 		logLogin(harukiAPIHelper.SystemLogResultFailure, "", "", "query_user_failed")
-		return harukiAPIHelper.ErrorInternal(c, "login service unavailable")
+		return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("query local user %s after Kratos login: %w", userID, err), "login service unavailable")
 	}
 	if user.Banned {
 		revokeIssuedSession("banned user")

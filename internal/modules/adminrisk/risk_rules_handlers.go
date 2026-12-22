@@ -33,7 +33,7 @@ func handleListRiskRules(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) 
 			Order(riskrule.ByRuleKey(sql.OrderAsc())).
 			All(c.Context())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query risk rules")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query risk rules")
 		}
 
 		items := make([]riskRuleItem, 0, len(rows))
@@ -80,7 +80,7 @@ func handleUpsertRiskRules(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 				Where(riskrule.RuleKeyEQ(key)).
 				Only(c.Context())
 			if err != nil && !postgresql.IsNotFound(err) {
-				return harukiAPIHelper.ErrorInternal(c, "failed to upsert risk rule")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to upsert risk rule")
 			}
 
 			description := strings.TrimSpace(item.Description)
@@ -94,7 +94,7 @@ func handleUpsertRiskRules(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 				}
 				row, err := builder.Save(c.Context())
 				if err != nil {
-					return harukiAPIHelper.ErrorInternal(c, "failed to upsert risk rule")
+					return harukiAPIHelper.ErrorInternal(c, err, "failed to upsert risk rule")
 				}
 				updated = append(updated, normalizeRiskRuleItem(row))
 				continue
@@ -110,7 +110,7 @@ func handleUpsertRiskRules(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			}
 			row, err := update.Save(c.Context())
 			if err != nil {
-				return harukiAPIHelper.ErrorInternal(c, "failed to upsert risk rule")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to upsert risk rule")
 			}
 			updated = append(updated, normalizeRiskRuleItem(row))
 		}

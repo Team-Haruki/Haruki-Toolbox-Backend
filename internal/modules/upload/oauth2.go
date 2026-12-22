@@ -46,8 +46,7 @@ func handleOAuth2Upload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, d
 		access, err := apiHelper.DBManager.DB.CanWriteGameAccountData(
 			ctx, authUserID, string(server), gameUserIDStr, string(dataType), time.Now().UTC())
 		if err != nil {
-			harukiLogger.Errorf("Failed to verify oauth2 upload access: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to query game account binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query game account binding")
 		}
 		if access == nil || !access.Allowed {
 			// Same message for "no such binding" and "not yours": telling them

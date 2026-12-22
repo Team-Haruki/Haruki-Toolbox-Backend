@@ -47,7 +47,7 @@ func handleResetPassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) 
 		limited, limitKey, limitMessage, err := checkResetPasswordApplyRateLimit(c, apiHelper, c.IP(), rateLimitTarget)
 		if err != nil {
 			reason = "rate_limit_check_failed"
-			return harukiAPIHelper.ErrorInternal(c, "reset service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, err, "reset service unavailable")
 		}
 		if limited {
 			reason = "rate_limited"
@@ -87,11 +87,10 @@ func handleResetPasswordViaKratos(
 			return harukiAPIHelper.ErrorUnauthorized(c, "invalid user session")
 		case harukiAPIHelper.IsIdentityProviderUnavailableError(err):
 			*reason = "identity_provider_unavailable"
-			return harukiAPIHelper.ErrorInternal(c, "Reset service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, err, "Reset service unavailable")
 		default:
-			harukiLogger.Errorf("Failed to reset kratos password by recovery code: %v", err)
 			*reason = "update_kratos_password_failed"
-			return harukiAPIHelper.ErrorInternal(c, "Failed to update password")
+			return harukiAPIHelper.ErrorInternal(c, err, "Failed to update password")
 		}
 	}
 	if strings.TrimSpace(userID) == "" {

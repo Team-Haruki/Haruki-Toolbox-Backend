@@ -20,7 +20,7 @@ func handleRegenerateUserIOSUploadCode(apiHelper *harukiAPIHelper.HarukiToolboxR
 		code, err := generateAdminIOSUploadCode()
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonGenerateUploadCodeFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to generate upload code")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to generate upload code")
 		}
 
 		existing, err := apiHelper.DBManager.DB.IOSScriptCode.Query().
@@ -28,13 +28,13 @@ func handleRegenerateUserIOSUploadCode(apiHelper *harukiAPIHelper.HarukiToolboxR
 			Only(c.Context())
 		if err != nil && !postgresql.IsNotFound(err) {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryIosUploadCodeFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query upload code")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query upload code")
 		}
 
 		if existing != nil {
 			if _, err := existing.Update().SetUploadCode(code).Save(c.Context()); err != nil {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateIosUploadCodeFailed, nil))
-				return harukiAPIHelper.ErrorInternal(c, "failed to update upload code")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to update upload code")
 			}
 		} else {
 			if _, err := apiHelper.DBManager.DB.IOSScriptCode.Create().
@@ -46,7 +46,7 @@ func handleRegenerateUserIOSUploadCode(apiHelper *harukiAPIHelper.HarukiToolboxR
 					return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "upload code conflict", nil)
 				}
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCreateIosUploadCodeFailed, nil))
-				return harukiAPIHelper.ErrorInternal(c, "failed to create upload code")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to create upload code")
 			}
 		}
 
@@ -69,7 +69,7 @@ func handleClearUserIOSUploadCode(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 			Exec(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonClearIosUploadCodeFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to clear ios upload code")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to clear ios upload code")
 		}
 
 		resp := adminUserClearIOSUploadCodeResponse{
