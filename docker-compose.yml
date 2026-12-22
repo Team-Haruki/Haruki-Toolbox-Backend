@@ -282,6 +282,7 @@ services:
       AUTH_PROVIDER: kratos
       AUTH_PROXY_ENABLED: "true"
       AUTH_PROXY_TRUSTED_VALUE: ${OATHKEEPER_SHARED_SECRET:?Set a deployment-specific OATHKEEPER_SHARED_SECRET}
+      AUTH_PROXY_PREVIOUS_TRUSTED_VALUE: ${OATHKEEPER_PREVIOUS_SHARED_SECRET:-}
       AUTH_PROXY_SESSION_HEADER: X-Auth-Proxy-Session-Id
       HARUKI_DB_TYPE: postgres
       HARUKI_DB_URL: postgresql://${HARUKI_DB_USER}:${HARUKI_DB_PASSWORD}@postgres:5432/toolbox?sslmode=disable

@@ -83,6 +83,8 @@ Oathkeeper 在当前项目里不是 OAuth2 server，也不是用户数据库，�
 
 其中 `auth_proxy_session_header` 现在是强制项，原因是后台某些敏感操作不只需要知道“是谁”，还需要知道“是哪个浏览器会话完成了重认证”。
 
+更换代理密钥时，可以用 `auth_proxy_previous_trusted_value` 暂时保留旧值：backend 同时接受两个值，Oathkeeper 与 backend 不必在同一时刻切换。设置期间每次启动都会记录一条警告，更换完成后必须清空，否则旧值仍能冒充任何用户。
+
 ### 3.3 Hydra
 
 Hydra 在当前项目里负责：
@@ -1048,6 +1050,7 @@ Kratos 通过 `courier.template_override_path`（compose 中为 `COURIER_TEMPLAT
 - `user_system.auth_proxy_enabled`
 - `user_system.auth_proxy_trusted_header`
 - `user_system.auth_proxy_trusted_value`
+- `user_system.auth_proxy_previous_trusted_value`（只在更换密钥期间设置，见 §3.2）
 - `user_system.auth_proxy_subject_header`
 - `user_system.auth_proxy_name_header`
 - `user_system.auth_proxy_email_header`

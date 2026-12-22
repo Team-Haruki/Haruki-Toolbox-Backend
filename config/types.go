@@ -123,6 +123,11 @@ type UserSystemConfig struct {
 	FrontendURL                  string     `yaml:"frontend_url"`
 	TrustedBrowserOrigins        []string   `yaml:"trusted_browser_origins"`
 	SocialPlatformVerifyToken    string     `yaml:"social_platform_verify_token"`
+
+	// AuthProxyPreviousTrustedValue is accepted besides AuthProxyTrustedValue,
+	// so that the proxy and the backend need not change the secret at the same
+	// moment. Set only while the secret is being changed.
+	AuthProxyPreviousTrustedValue string `yaml:"auth_proxy_previous_trusted_value"`
 }
 
 type BackendConfig struct {

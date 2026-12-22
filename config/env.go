@@ -110,6 +110,7 @@ func applyEnvOverrides(cfg *Config) error {
 	}
 	overrideString(&cfg.UserSystem.AuthProxyTrustedHeader, "AUTH_PROXY_TRUSTED_HEADER")
 	overrideString(&cfg.UserSystem.AuthProxyTrustedValue, "AUTH_PROXY_TRUSTED_VALUE", "OATHKEEPER_SHARED_SECRET")
+	overrideString(&cfg.UserSystem.AuthProxyPreviousTrustedValue, "AUTH_PROXY_PREVIOUS_TRUSTED_VALUE", "OATHKEEPER_PREVIOUS_SHARED_SECRET")
 	overrideString(&cfg.UserSystem.AuthProxySubjectHeader, "AUTH_PROXY_SUBJECT_HEADER")
 	overrideString(&cfg.UserSystem.AuthProxyNameHeader, "AUTH_PROXY_NAME_HEADER")
 	overrideString(&cfg.UserSystem.AuthProxyEmailHeader, "AUTH_PROXY_EMAIL_HEADER")

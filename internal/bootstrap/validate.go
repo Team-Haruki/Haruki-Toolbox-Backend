@@ -47,10 +47,15 @@ func validateUserSystemConfig(cfg harukiConfig.Config) error {
 		if trustedValue == "" {
 			return fmt.Errorf("user_system.auth_proxy_trusted_value is required when auth_proxy_enabled=true")
 		}
-		// This single secret is the entire identity-forging trust boundary, so refuse
-		// to start with the shipped placeholder or an obviously weak value.
+		// This secret is the entire identity-forging trust boundary, so refuse
+		// to start with the shipped placeholder or an obviously weak value. The
+		// one being replaced opens the same door while it is set.
 		if harukiConfig.IsExampleCredential(trustedValue) || len(trustedValue) < 16 {
 			return fmt.Errorf("user_system.auth_proxy_trusted_value must be changed from the placeholder and be at least 16 characters")
+		}
+		if previousValue := strings.TrimSpace(cfg.UserSystem.AuthProxyPreviousTrustedValue); previousValue != "" &&
+			(harukiConfig.IsExampleCredential(previousValue) || len(previousValue) < 16) {
+			return fmt.Errorf("user_system.auth_proxy_previous_trusted_value must be empty, or at least 16 characters and not a placeholder")
 		}
 		if strings.TrimSpace(cfg.UserSystem.AuthProxySubjectHeader) == "" {
 			return fmt.Errorf("user_system.auth_proxy_subject_header is required when auth_proxy_enabled=true")
