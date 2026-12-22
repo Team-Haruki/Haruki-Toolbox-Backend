@@ -26,6 +26,7 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | --- | --- |
 | `internal/platform/api` | HTTP 公共响应、会话验证、身份集成、审计及游戏数据访问；`data`、`ios` 为子包 |
 | `internal/platform/upload` | 游戏上传预处理、Suite 复原编排、同步与通知 |
+| `internal/platform/gamebindings` | 游戏账号绑定的规则：绑定、转移、解绑与默认账号，用户端与管理端共用 |
 | `internal/platform/runtimeconfig` | Redis 中可由管理员修改的运行期设置（如 `oauth2DeviceFlowEnabled`） |
 | `internal/platform/mailnotify` | 有界的通知邮件派发 |
 | `internal/platform/mailtemplate` | 所有邮件（含生成的 Kratos 邮件模板）的统一版式与内容 |
