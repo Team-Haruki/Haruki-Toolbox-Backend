@@ -1096,7 +1096,7 @@ station:room:write
 - 把公开客户端改成 `confidential` 时，更新响应会带一次性的 `clientSecret`，与创建时一样只返回这一次
 - 公开客户端没有 secret，对它调用 `rotate-secret` 返回 400，`updatedData.code` 为 `public_client_has_no_secret`
 - 停用客户端后，该客户端的 token 不能再访问本服务的资源接口（资源端会检查客户端是否启用），Sekai Station 也不再接受它的令牌；设备授权随即对它关闭（客户端状态有最多 5 秒的缓存）：发起返回 `unauthorized_client`，已批准未兑换的流程兑换时返回 `access_denied`。后端先清掉该客户端的全部 refresh token 和 access token，再撤销所有持有它的授权的 subject，包括授权列表不显示的授权和已没有本地账号的 subject。见 [ory-suite-usage.zh-CN.md](./ory-suite-usage.zh-CN.md) §10.4
-- 停用生效后返回 200。`revokedSubjects` 是 Hydra 接受撤销请求的 subject 数，即实际持有该客户端授权的 subject 数（服务端无法直接查询持有者时会逐个尝试本地用户，此时还含没有授权的 subject）。`failedSubjects` 列出没有确认撤销的 subject，包括 30 秒总时限内没有处理到的。`revocationComplete` 表示 subject 撤销以及请求的令牌清理全部完成；为 false 时用「撤销全部授权」继续（逐个尝试本地用户时，用户多则一次可能做不完，见 [ory-suite-usage.zh-CN.md](./ory-suite-usage.zh-CN.md) §12.8）。「撤销全部授权」部分失败时同样返回 200 和这三个字段；撤销失败且无法确认有任何授权成功撤销时返回 500
+- 停用生效后返回 200。`revokedSubjects` 是 Hydra 接受撤销请求的 subject 数，即实际持有该客户端授权的 subject 数（服务端无法直接查询持有者时会逐个尝试本地用户，此时还含没有授权的 subject）。`failedSubjects` 列出没有确认撤销的 subject，包括 30 秒总时限内没有处理到的。`revocationComplete` 表示 subject 撤销以及请求的令牌清理全部完成；为 false 时用「撤销全部授权」继续（服务端没有配置授权库时它返回 503，要先配置；逐个尝试本地用户时，用户多则一次可能做不完，见 [ory-suite-usage.zh-CN.md](./ory-suite-usage.zh-CN.md) §12.8）。「撤销全部授权」部分失败时同样返回 200 和这三个字段；撤销失败且无法确认有任何授权成功撤销时返回 500
 - 删除客户端时，它的授权和 token 由 Hydra 一并删除
 
 公开客户端示例：
