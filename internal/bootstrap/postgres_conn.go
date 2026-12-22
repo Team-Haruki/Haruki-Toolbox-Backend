@@ -78,7 +78,7 @@ func (c *limitedConn) ExecContext(ctx context.Context, query string, args []driv
 // contexts that do not pass through here.
 func (c *limitedConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
 	c.limit.follow(ctx)
-	defer c.limit.follow(context.Background())
+	defer c.limit.follow(context.WithoutCancel(ctx))
 	return c.pqConn.PrepareContext(ctx, query)
 }
 

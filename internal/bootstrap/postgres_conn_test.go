@@ -203,6 +203,7 @@ func TestStalledPostgreSQLReleasesItsCallers(t *testing.T) {
 			}
 			return rows.Err()
 		},
+		"ping": func(ctx context.Context, db *sql.DB) error { return db.PingContext(ctx) },
 		"prepare": func(ctx context.Context, db *sql.DB) error {
 			statement, err := db.PrepareContext(ctx, "SELECT $1")
 			if err == nil {
@@ -235,6 +236,11 @@ func TestStalledPostgreSQLReleasesItsCallers(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
+			// The connection is open already, so that only the limit of the operation
+			// itself can end the wait.
+			if _, err := db.ExecContext(t.Context(), "SELECT"); err != nil {
+				t.Fatal(err)
+			}
 			ctx, cancel := context.WithTimeout(t.Context(), limit)
 			defer cancel()
 			started := time.Now()
