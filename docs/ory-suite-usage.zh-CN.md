@@ -1166,6 +1166,10 @@ done
 
 单遍约 80 秒（子测试并行，耗时取决于等待过期的两项）。`HYDRA_IT_VERSION` 设置时测试会核对 Hydra `/version`，避免测到旧容器；其余 `HYDRA_IT_*` 变量（地址、DSN、issuer、前端地址、用户码寿命）默认值与 IT compose 一致，只在改端口时需要设置。GitHub Actions 的 `Device flow live`（`.github/workflows/device-flow-live.yml`，只能手动触发、不是必需检查）对两个版本各跑一遍；上线前与修改 `ORY_VERSION` 前都要在待部署的 commit 上跑通。
 
+### 11.4 身份入口（尚未启用）
+
+`external/identity-ingress/` 是 Kratos public 与 Oathkeeper 前面的一层 Caddy 反向代理的配置：Kratos 一侧检查改状态请求的 `Origin`（默认只记录、不拦截），其余原样通过。仓库的 `docker-compose.yml` 没有接入它，Kratos 与 Oathkeeper 仍然自己发布端口，本文描述的请求路径都不经过它。规则、环境变量与测试见 [身份入口](../external/identity-ingress/README.md)。
+
 ## 12. 当前架构下的常见坑
 
 ### 12.1 忘记配置 `auth_proxy_session_header`

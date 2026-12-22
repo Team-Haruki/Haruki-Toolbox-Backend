@@ -40,7 +40,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `version/`（构建时由 `-ldflags -X` 注入版本信息）
 - `.github/copilot-instructions.md`
 - `docs/`（架构说明、Ory 文档、API 对接文档）
-- `external/`（Kratos / Hydra / Oathkeeper 配置；`external/oathkeeper/` 含 access rules，`external/hydra/it/` 是真实 Hydra 集成测试用的 compose）
+- `external/`（Kratos / Hydra / Oathkeeper 配置；`external/oathkeeper/` 含 access rules，`external/hydra/it/` 是真实 Hydra 集成测试用的 compose；`external/identity-ingress/` 是尚未启用的身份入口代理的 Caddy 配置）
 
 请不要在没有明确需求的情况下重新引入以下类型的内容：
 
@@ -200,6 +200,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
   - Toolbox: `go generate ./ent/toolbox`
   - Bot: `go generate ./ent/bot`
 - 真实 Hydra 的设备授权测试（`internal/modules/oauth2/hydra_device_live_test.go`，build tag `hydra_live`）不在 `go test ./...` 里，需要真实 Hydra：本地步骤见 `docs/ory-suite-usage.zh-CN.md` §11.3，CI 见下文 `Device flow live`
+- 改 `external/identity-ingress/` 时跑身份入口测试（`internal/architecture/identity_ingress_live_test.go`，build tag `ingress_live`），需要真实 Caddy：步骤见 `external/identity-ingress/README.md`，CI 见下文 `Identity ingress`
 
 Ory 相关改动尤其建议关注：
 
@@ -251,6 +252,7 @@ Ory 相关改动尤其建议关注：
 - `docs/inherit-jobs.md` — 引继任务与引继码保险库的前后端接口契约（前端上线后删除）
 - `external/oathkeeper/access-rules.yml` — Oathkeeper 访问规则
 - `external/oathkeeper/oathkeeper.yml` — Oathkeeper auth-proxy header mutator 约定
+- `external/identity-ingress/README.md` — 身份入口（尚未启用）的规则、环境变量、重新加载与测试
 
 ## 提交前检查清单
 
@@ -351,6 +353,11 @@ The files in `.github/workflows` are thin callers:
   the `hydra_live`-tagged OAuth2 device-flow test against each. Run it on the commit to
   deploy and before changing `ORY_VERSION`; the local recipe is in
   `docs/ory-suite-usage.zh-CN.md` §11.3.
+- `identity-ingress.yml` (`Identity ingress`) runs on pull requests that touch
+  `external/identity-ingress/`, its test or the workflow, and is not part of `CI OK`: a custom
+  job (the `go-ci` template has no build tags and no Caddy) that downloads the pinned Caddy
+  release, checks its SHA-512 and runs the `ingress_live`-tagged test. Change the version and
+  the checksum together, and deploy that version.
 - Dockerfile: modules are downloaded in their own layer; `VERSION`, `GIT_SHA` and
   `BUILD_DATE` are declared right before `go build` (and after the runtime stage's `RUN`),
   so their per-commit values no longer invalidate the earlier layers; the builder
