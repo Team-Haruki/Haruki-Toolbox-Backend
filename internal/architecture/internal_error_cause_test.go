@@ -21,8 +21,8 @@ var madeHere = map[string]string{
 	"internal/platform/api/response_helpers.go ErrorInternal": "takes the cause",
 
 	// The error carries the cause to the handler.
-	"internal/modules/upload/inherit_job_errors.go var":       "errInternal; internalProblem adds the cause",
-	"internal/platform/api/data/fetch_postgres.go readFailed": "takes the cause",
+	"internal/modules/upload/inherit_job_errors.go internalProblem": "takes the cause",
+	"internal/platform/api/data/fetch_postgres.go readFailed":       "takes the cause",
 
 	// The answer has a body of its own.
 	"internal/modules/oauth2/hydra_device_authorization.go respondDeviceServerError": "takes the cause",
@@ -99,6 +99,40 @@ func TestInternalErrorsHaveACause(t *testing.T) {
 	}
 }
 
+func TestCauseProblem(t *testing.T) {
+	for source, wanted := range map[string]bool{
+		`if err != nil { ErrorInternal(c, err, "") }`:                                   false,
+		`if err != nil { ErrorInternal(c, nil, "") }`:                                   true,
+		`if err != nil { ErrorInternal(c, errors.New("failed"), "") }`:                  true,
+		`if err != nil && x { ErrorInternal(c, err, "") }`:                              false,
+		`if err != nil || rowErr != nil { ErrorInternal(c, err, "") }`:                  true,
+		`if (err != nil || rowErr != nil) && x { ErrorInternal(c, rowErr, "") }`:        true,
+		`if err != nil || rowErr != nil { ErrorInternal(c, errors.Join(err, rowErr)) }`: false,
+		`if err != nil || rowErr != nil { if x { ErrorInternal(c, err, "") } }`:         true,
+		`if err != nil { if undoErr != nil { ErrorInternal(c, err, "") } }`:             false,
+		`if err != nil { return internalProblem(errors.New("failed")) }`:                true,
+		`if err != nil { return readFailed("", err) }`:                                  false,
+	} {
+		file, err := parser.ParseFile(token.NewFileSet(), "", "package p\nfunc f() { "+source+" }", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := 0
+		ast.PreorderStack(file, nil, func(node ast.Node, stack []ast.Node) bool {
+			if cause := causeArgument(node); cause != nil {
+				found++
+				if problem := causeProblem(cause, stack); (problem != "") != wanted {
+					t.Errorf("%s: problem = %q", source, problem)
+				}
+			}
+			return true
+		})
+		if found != 1 {
+			t.Errorf("%s: %d causes found", source, found)
+		}
+	}
+}
+
 // writesInternalServerError reports a status 500 that is not only compared
 // with.
 func writesInternalServerError(node ast.Node, stack []ast.Node) bool {
@@ -142,14 +176,21 @@ func writesInternalServerError(node ast.Node, stack []ast.Node) bool {
 // passes on.
 func causeArgument(node ast.Node) ast.Expr {
 	call, ok := node.(*ast.CallExpr)
-	if !ok || len(call.Args) < 2 {
+	if !ok {
 		return nil
 	}
+	position := 1
 	switch calledName(call) {
-	case "ErrorInternal", "InternalError", "SetErrorCause", "respondDeviceServerError":
-		return call.Args[1]
+	case "ErrorInternal", "InternalError", "SetErrorCause", "respondDeviceServerError", "readFailed":
+	case "internalProblem":
+		position = 0
+	default:
+		return nil
 	}
-	return nil
+	if len(call.Args) <= position {
+		return nil
+	}
+	return call.Args[position]
 }
 
 func causeProblem(cause ast.Expr, stack []ast.Node) string {
@@ -164,46 +205,57 @@ func causeProblem(cause ast.Expr, stack []ast.Node) string {
 		return "the cause is nil; pass the error, or errors.New with what is wrong"
 	}
 	failed := failedErrors(stack)
-	if len(failed) > 0 && !slices.ContainsFunc(failed, func(name string) bool { return names[name] }) {
-		return "the cause does not contain " + strings.Join(failed, " or ") + ", the error that failed"
+	if len(failed) > 0 && !slices.ContainsFunc(failed, func(errs []string) bool {
+		return !slices.ContainsFunc(errs, func(name string) bool { return !names[name] })
+	}) {
+		var wanted []string
+		for _, errs := range failed {
+			wanted = append(wanted, strings.Join(errs, " and "))
+		}
+		return "the cause does not contain " + strings.Join(wanted, " or ") + ", the error that failed"
 	}
 	return ""
 }
 
-// failedErrors returns the names of the errors that the enclosing
+// failedErrors returns the names of the errors that each enclosing
 // "if err != nil" found.
-func failedErrors(stack []ast.Node) []string {
-	var names []string
+func failedErrors(stack []ast.Node) [][]string {
+	var failed [][]string
 	for i := len(stack) - 2; i >= 0; i-- {
 		switch node := stack[i].(type) {
 		case *ast.FuncLit:
-			return names
+			return failed
 		case *ast.IfStmt:
-			if name := nonNilError(node.Cond); name != "" && stack[i+1] == node.Body {
-				names = append(names, name)
+			if errs := nonNilErrors(node.Cond); len(errs) > 0 && stack[i+1] == node.Body {
+				failed = append(failed, errs)
 			}
 		}
 	}
-	return names
+	return failed
 }
 
-func nonNilError(condition ast.Expr) string {
-	binary, ok := condition.(*ast.BinaryExpr)
+// nonNilErrors returns the errors that condition compares with nil. Of
+// "a != nil || b != nil" it is both, because either one can be the nil one.
+func nonNilErrors(condition ast.Expr) []string {
+	binary, ok := ast.Unparen(condition).(*ast.BinaryExpr)
 	if !ok {
-		return ""
+		return nil
 	}
-	if binary.Op == token.LAND {
-		if name := nonNilError(binary.X); name != "" {
-			return name
+	switch binary.Op {
+	case token.LOR:
+		return append(nonNilErrors(binary.X), nonNilErrors(binary.Y)...)
+	case token.LAND:
+		if errs := nonNilErrors(binary.X); len(errs) > 0 {
+			return errs
 		}
-		return nonNilError(binary.Y)
+		return nonNilErrors(binary.Y)
 	}
 	left, ok := binary.X.(*ast.Ident)
 	right, isName := binary.Y.(*ast.Ident)
 	if ok && isName && binary.Op == token.NEQ && right.Name == "nil" && strings.HasSuffix(strings.ToLower(left.Name), "err") {
-		return left.Name
+		return []string{left.Name}
 	}
-	return ""
+	return nil
 }
 
 func calledName(call *ast.CallExpr) string {

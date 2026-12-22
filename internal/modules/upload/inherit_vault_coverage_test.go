@@ -774,7 +774,7 @@ func TestUnlockVaultCreateFailures(t *testing.T) {
 			u.Close()
 		})
 	}
-	if _, _, p := env.svc.unlockVault(ctx, meta, unlockInput{Password: testOwnerPassword}, true); p == nil || p.Code != errInternal.Code || p.cause == nil {
+	if _, _, p := env.svc.unlockVault(ctx, meta, unlockInput{Password: testOwnerPassword}, true); p == nil || p.Code != codeInternal || p.cause == nil {
 		t.Fatalf("racing create = %v", p)
 	}
 	u, res, p := env.svc.unlockVault(ctx, meta, unlockInput{Password: testOwnerPassword}, true)
