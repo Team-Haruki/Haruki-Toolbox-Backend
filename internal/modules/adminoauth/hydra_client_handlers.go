@@ -224,7 +224,9 @@ func handleUpdateHydraOAuthClientActive(apiHelper *harukiAPIHelper.HarukiToolbox
 			return harukiAPIHelper.ErrorInternal(c, "failed to reserve oauth client update")
 		}
 		defer unlock()
-		updatedClient, err := oauth2Module.SetHydraOAuthClientActive(c.Context(), hydraConfig, clientID, active)
+		ctx, cancel := context.WithTimeout(c.Context(), hydraClientRevocationTimeout)
+		defer cancel()
+		updatedClient, err := oauth2Module.SetHydraOAuthClientActive(ctx, hydraConfig, clientID, active)
 		if err != nil {
 			if oauth2Module.IsHydraNotFoundError(err) {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientActiveUpdate, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonClientNotFound, map[string]any{"hydraMode": true}))
@@ -247,17 +249,22 @@ func handleUpdateHydraOAuthClientActive(apiHelper *harukiAPIHelper.HarukiToolbox
 		if !active {
 			// Disabling must cut existing access, not only flip the metadata flag. The
 			// client is already disabled here, so revocation failures are reported in a
-			// 200 and the admin can finish the job with revoke-all.
-			revocation, enumerateErr := revokeHydraClientGrantsPerSubject(c.Context(), apiHelper, hydraConfig, clientID)
-			if err := errors.Join(enumerateErr, revocation.recordsErr); err != nil {
-				harukiLogger.Warnf("Failed to list grants of disabled oauth client %s: %v", clientID, err)
-				metadata["queryAuthorizationsFailed"] = true
-			}
-			tokensErr := errors.Join(hydraConfig.PurgeRefreshGrants(c.Context(), clientID),
-				oauth2Module.DeleteHydraOAuthTokensByClientID(c.Context(), hydraConfig, clientID))
+			// 200 and the admin can finish the job with revoke-all. The two calls that
+			// cover all tokens at once come first: the sweep can take long or run out
+			// of time. A grant store that does not answer must leave time for the steps
+			// that only need Hydra.
+			purgeCtx, cancelPurge := withHydraRevocationStep(ctx)
+			purgeErr := hydraConfig.PurgeRefreshGrants(purgeCtx, clientID)
+			cancelPurge()
+			tokensErr := errors.Join(purgeErr, oauth2Module.DeleteHydraOAuthTokensByClientID(ctx, hydraConfig, clientID))
 			if tokensErr != nil {
-				harukiLogger.Warnf("Failed to delete access tokens of disabled oauth client %s: %v", clientID, tokensErr)
+				harukiLogger.Warnf("Failed to delete tokens of disabled oauth client %s: %v", clientID, tokensErr)
 				metadata["revokeTokensFailed"] = true
+			}
+			revocation, enumerateErr := revokeHydraClientGrantsPerSubject(ctx, apiHelper, hydraConfig, clientID, false)
+			if enumerateErr != nil {
+				harukiLogger.Warnf("Failed to list grants of disabled oauth client %s: %v", clientID, enumerateErr)
+				metadata["queryAuthorizationsFailed"] = true
 			}
 			resp.RevokedSubjects = revocation.revoked
 			resp.FailedSubjects = revocation.failedSubjectsVisibleTo(actorUserID, actorRole)
