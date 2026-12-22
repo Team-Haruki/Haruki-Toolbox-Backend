@@ -231,8 +231,8 @@ Kratos 会话 cookie 是 `SameSite=Lax`，挡不住同一注册域名下的其�
 Auth Proxy 模式下所有请求都检查；直接 Kratos 模式下只检查由 cookie 携带会话的请求，
 `Authorization: Bearer` 与 `X-Session-Token` 客户端不受影响。OAuth2 中由登录用户操作的端点
 （登录、同意与设备授权的决定）同样经过它；令牌、设备码申请、撤销和登出端点，以及公开 API、iOS、
-webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授权的 lookup / approve / deny 先按
-自己的规则检查，这两种拒绝因此带 `updatedData.code`（见 §10.5.5）。
+webhook 与内部接口不经过 `VerifySessionToken`，不受影响；例外是打开联动登出后的接受登出（§10.2.3），
+它自己做同样的检查。设备授权的 lookup / approve / deny 先按自己的规则检查，这两种拒绝因此带 `updatedData.code`（见 §10.5.5）。
 
 `trusted_browser_origins`（环境变量 `TRUSTED_BROWSER_ORIGINS`，CSV）写成 `scheme://host[:port]`，
 不带路径，格式不对时 backend 拒绝启动。Oathkeeper 的 CORS 列表里如有需要用浏览器会话写数据的来源，
@@ -520,7 +520,7 @@ RP 带 id_token_hint 请求 /oauth2/sessions/logout
 - `prompt=none` 会进入登录页而不再直接返回 `login_required`；Kratos 会话已失效的用户会看到登录按钮
 
 **前端在 accept 时一并注销 Kratos 会话**，这是必需的：只结束 Hydra 会话而保留 Kratos 的话，
-用户下次授权会因 `skip=true` 被静默重新登录，等于没退出。
+用户下次授权会因 `skip=true` 被静默重新登录，等于没退出。打开联动登出（§10.2.3）后由后端负责，前端再注销一次也没有影响。
 
 一个实现细节：`reject` 不能复用 `sendHydraAdminJSON`。Hydra 对它返回 204 空 body，而那个
 helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —— 用户取消登出反而收到 500。
@@ -567,7 +567,42 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 
 回退按相反的顺序。清除钩子令牌时先重建 Kratos，再重建 backend：没有令牌的 backend 不提供接收登录报告的路由，仍带钩子的 Kratos 会因此拒绝所有登录。把 backend 换回没有登录钩子的旧版本之前也必须先这样做。
 
+第一方客户端与联动登出（§10.2.3）是在第 4 步之后各自打开的两个开关，回退第 4 步之前要先关掉它们，否则 backend 拒绝启动。
+
 `docker-compose.yml` 为 Kratos 的每一种登录方式各配置一份钩子，因为设置了单独钩子的方式不再执行全局钩子；增加登录方式时必须同时增加（`TestKratosReportsEverySignInMethod`）。需要 Docker Compose 2.24 以上，更旧的版本会把这个值展开成无效的 JSON。
+
+### 10.2.3 第一方客户端与联动登出（默认关闭）
+
+两个互相独立的开关，都建立在登录事务之上：设置了任何一个而没有打开 `oauth2.login_transactions` 时，backend 拒绝启动。
+
+**第一方客户端**（`oauth2.first_party_clients`，代码在 `internal/modules/oauth2/hydra_first_party.go`）是我们自己的应用，按 client ID 列出，默认为空。只列出还不够：Hydra 里登记的 client 必须有密钥（`token_endpoint_auth_method` 不是 `none`）并且没有停用。公开 client 的 ID 谁都可以冒用，列了也按第三方处理，日志里会有一条警告。对第一方客户端：
+
+- `GET /api/oauth2/consent` 返回 `skip: true`，同意页收到后自动提交；请求带 `prompt=consent` 时仍然询问
+- 接受同意时固定发送 `remember=true, remember_for=0`。Hydra 对没有记住过同意的 `prompt=none` 请求直接回答 `consent_required`，不会来问后端，所以必须记住
+- ID Token 带 claim `seiunx_auth`，说明这次登录的情况：
+
+| 字段 | 含义 |
+| --- | --- |
+| `aal` | 12 小时内在登录流程中用过第二因素为 `aal2`，否则 `aal1`，与 `acr` 一致 |
+| `session` | Kratos 会话 ID |
+| `aal2_at` | 本会话最近一次在登录流程中使用第二因素的时间，没有则为 0 |
+| `reauth_at` | 用户为本次请求用密码、passkey 或安全密钥登录的时间；没有重新登录，或用的是社交账号、验证码时为 0 |
+| `cred_changed_at` | 所用凭据（含最近一次的第二因素）中最晚的新增或修改时间；为本次请求登录过多次时全部计入。查不到时填本次登录的时间，不会让凭据显得比实际更旧 |
+
+时间都是 Unix 秒。注册不算登录，所以注册后没有再登录过的会话，`cred_changed_at` 就是本次登录的时间。恢复码每次使用都会被 Kratos 改写，因此也总是刚刚修改过。刷新令牌得到的 ID Token 沿用原来的值，不会更新。
+
+这些内容在接受登录时算好，作为 `context` 交给 Hydra，再由 Hydra 随同意请求交回；同意页的接口不返回它。第三方客户端、公开客户端和设备授权（§10.5）都没有自动同意，也得不到这个 claim。
+
+把一个 client 移出名单后，用管理端撤销它的全部授权：Hydra 记住的同意不会随名单失效，在撤销之前同意页仍会跳过。
+
+**联动登出**（`oauth2.linked_logout`，代码在 `internal/modules/oauth2/hydra_linked_logout.go`）还要求 `oauth2.remember_login_session`，否则 Hydra 不会把浏览器带到登出页。Hydra 自己只结束 ID Token 指明的那一次登录；打开后，后端按登录事务记下的对应关系把同一个 Kratos 会话产生的其他登录一起结束，登记了 back-channel logout 的应用会收到通知：
+
+- `GET /api/oauth2/logout` 多返回一个 `skip`。只有登出由第一方客户端发起，并且 ID Token 对应的正是本浏览器当前的 Kratos 会话时才是 `true`，页面可以不询问直接接受。第三方发起、没有登录、登录的是别人、对应关系未知，或者查询失败时都是 `false`，页面必须先问用户。字段不存在（开关关闭）时同样要问
+- `POST /api/oauth2/logout/accept` 先向 Hydra 接受，再结束该会话的其他 Hydra 登录，最后撤销 Kratos 会话。要结束哪个会话只看浏览器自己的 Kratos cookie，不看 ID Token 属于谁：Hydra 不核对登出链接里的 ID Token 是不是这个浏览器的，不能凭它结束别处的会话。因为用到 cookie，这个端点也按 §6.3 检查来源，来源不对返回 403
+- Hydra 已接受，但身份状态库、Kratos 或其他登录处理失败时仍返回 `redirect_to`，并带 `incomplete: true`：账号或其他应用可能还保持登录，页面应当告诉用户。Hydra 不可用时返回错误，什么都不改变，可以重试
+- 后端撤销某个用户的全部 Kratos 会话时（管理端强制下线、封禁等），同时结束这些会话产生的全部 Hydra 登录；失败只记日志，再执行一次会继续处理剩下的
+
+其他浏览器和设备上的会话不受登出影响。令牌也不受影响，要让 access token 和 refresh token 失效需要撤销授权。前端直接向 Kratos 发起的退出和「退出其他设备」不经过后端，不会联动。
 
 ### 10.3 Token Introspection
 
@@ -1137,6 +1172,7 @@ backend 位于 Oathkeeper 之后，`c.IP()` 取到的是 Oathkeeper 的地址而
 - `oauth2.enforce_fresh_login`（§10.2）
 - `oauth2.remember_login_session`（§10.2.1）
 - `oauth2.login_transactions`、`idp.db_url`、`idp.login_hook_token`（§10.2.2）
+- `oauth2.first_party_clients`、`oauth2.linked_logout`（§10.2.3）
 
 环境变量覆盖项：
 
@@ -1152,6 +1188,8 @@ backend 位于 Oathkeeper 之后，`c.IP()` 取到的是 Oathkeeper 的地址而
 - `OAUTH2_ENFORCE_FRESH_LOGIN`（compose 总会设置，默认 `false`）
 - `OAUTH2_REMEMBER_LOGIN_SESSION`（同上）
 - `OAUTH2_LOGIN_TRANSACTIONS`（同上）
+- `OAUTH2_FIRST_PARTY_CLIENTS`（逗号分隔；compose 总会设置，默认为空）
+- `OAUTH2_LINKED_LOGOUT`（compose 总会设置，默认 `false`）
 - `IDP_DB_URL`、`IDP_LOGIN_HOOK_TOKEN`（空串视为未设置）
 
 #### 公开客户端强制 PKCE
@@ -1221,14 +1259,16 @@ external/e2e/stack.sh down    # 失败时先用 stack.sh logs 看各服务日志
 - 撤销授权后 access token 和 refresh token 都失效
 - RP 发起的登出，以及已登录时的 `prompt=login`
 - 登录事务（§10.2.2）：`prompt=login`、`max_age`、`acr_values=aal2` 与 `prompt=none`，换账号，绑定 TOTP 不算登录，登录页打开两次或在另一个浏览器打开，身份状态库不可用
+- 第一方与第三方客户端（§10.2.3）：只有第一方得到自动同意和 `seiunx_auth`
+- 联动登出（§10.2.3）：需要与不需要确认、ID Token 属于别人、同一会话的多次登录、强制下线，以及身份状态库或 Hydra 不可用
 - 从其他页面、或不带来源提交登录表单
 - 只供身份服务使用的内部路由在所有公开和已发布的端口上都不可达
 
-登出与 `prompt=login` 的结果取决于 `OAUTH2_REMEMBER_LOGIN_SESSION`（§10.2.1）和 `OAUTH2_ENFORCE_FRESH_LOGIN`（§10.2），来源一项取决于 `IDENTITY_INGRESS_ORIGIN_CHECK`（§11.4）。登录事务的测试只在 `OAUTH2_LOGIN_TRANSACTIONS=true` 时执行，`stack.sh` 这时会一并打开身份状态库与登录钩子。`stack.sh up` 从环境变量读取这些开关（当前 shell 导出的其他部署变量一律忽略），测试按实际启动的值判断；`prompt=login` 的预期集中写在 `TestPromptLogin` 开头，规则变了只改那里。
+登出与 `prompt=login` 的结果取决于 `OAUTH2_REMEMBER_LOGIN_SESSION`（§10.2.1）和 `OAUTH2_ENFORCE_FRESH_LOGIN`（§10.2），来源一项取决于 `IDENTITY_INGRESS_ORIGIN_CHECK`（§11.4）。登录事务与第一方客户端的测试只在 `OAUTH2_LOGIN_TRANSACTIONS=true` 时执行，`stack.sh` 这时会一并打开身份状态库与登录钩子，并列出两个第一方客户端；联动登出的测试还需要 `OAUTH2_LINKED_LOGOUT=true`。`stack.sh up` 从环境变量读取这些开关（当前 shell 导出的其他部署变量一律忽略），测试按实际启动的值判断；`prompt=login` 的预期集中写在 `TestPromptLogin` 开头，规则变了只改那里。
 
 **没有真实前端，也没有真实浏览器。** 测试程序保存 cookie、跟随跳转，并发出前端页面会发的请求。因此 `SameSite`、CORS、前端页面本身、passkey、安全密钥和社交登录都不在覆盖范围内；设备授权见下一节。
 
-GitHub Actions 的 `Identity end to end`（`.github/workflows/identity-e2e.yml`）在改动相关路径的 PR 上自动运行，也可以手动触发，默认设置跑一遍，登录时间检查与记住登录都打开并且来源检查为 `enforce` 时再跑一遍，登录事务打开时跑第三遍；它不属于 `CI OK`。修改 `.env.example` 的 `ORY_VERSION` 也会触发它，用新版本运行。
+GitHub Actions 的 `Identity end to end`（`.github/workflows/identity-e2e.yml`）在改动相关路径的 PR 上自动运行，也可以手动触发，默认设置跑一遍，登录时间检查与记住登录都打开并且来源检查为 `enforce` 时再跑一遍，登录事务与联动登出都打开时跑第三遍；它不属于 `CI OK`。修改 `.env.example` 的 `ORY_VERSION` 也会触发它，用新版本运行。
 
 #### 真实 Hydra 集成测试（升级门禁）
 

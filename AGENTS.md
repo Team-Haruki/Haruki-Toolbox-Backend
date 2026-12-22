@@ -151,6 +151,13 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - 每个 `login_challenge` 只向 Hydra 回答一次，接受与拒绝都算；challenge 先过 `isHydraChallenge` 再使用，Hydra 接受同一个 challenge 的多种写法。challenge 与 `__Host-idp_txn` 的值只存哈希，不进日志
 - 新增 Kratos 登录方式时在 `docker-compose.yml` 里同时加上它的钩子（`TestKratosReportsEverySignInMethod`）
 
+第一方客户端（`oauth2.first_party_clients`，`hydra_first_party.go`）与联动登出（`oauth2.linked_logout`，`hydra_linked_logout.go`）建立在登录事务之上，规则见同一文档 §10.2.3。改动时保持：
+
+- 是不是第一方只由 `firstPartyClients.has` 判断：在名单里，并且 Hydra 确认有密钥、未停用。第三方、公开客户端和设备授权永远没有自动同意，也得不到 `seiunx_auth`
+- `seiunx_auth` 不返回给同意页；拿不准的时间宁可显得更新（`cred_changed_at`）或当作没有发生（`reauth_at`、`aal2_at` 为 0）
+- 登出结束哪个 Kratos 会话只看浏览器自己的 cookie，不看 `id_token_hint` 属于谁；不确定就返回 `skip: false`，由页面询问用户
+- 撤销一个用户的全部 Kratos 会话一律走 `SessionHandler.RevokeKratosSessionsByIdentityID`，Hydra 会话由它一并结束
+
 ### 7. OAuth2 设备授权（RFC 8628）由后端中介
 
 设备授权的代码集中在 `internal/modules/oauth2`（`hydra_device_*.go`、`hydra_token_endpoint.go`），架构见 `docs/ory-suite-usage.zh-CN.md` §10.5，配置与开关见 §10.6。改动时保持：
@@ -367,9 +374,10 @@ The files in `.github/workflows` are thin callers:
   starts `docker-compose.yml` with the override next to the script, and then the
   `identity_e2e`-tagged tests in `internal/e2e`: once with the default settings, once with
   `OAUTH2_ENFORCE_FRESH_LOGIN` and `OAUTH2_REMEMBER_LOGIN_SESSION` on and
-  `IDENTITY_INGRESS_ORIGIN_CHECK=enforce`, and once with `OAUTH2_LOGIN_TRANSACTIONS` and
-  `OAUTH2_REMEMBER_LOGIN_SESSION` on. A service that becomes part of the identity path must
-  be added to `depends_on` in the override or, like the ingress, to the `up` in the script.
+  `IDENTITY_INGRESS_ORIGIN_CHECK=enforce`, and once with `OAUTH2_LOGIN_TRANSACTIONS`,
+  `OAUTH2_REMEMBER_LOGIN_SESSION` and `OAUTH2_LINKED_LOGOUT` on. A service that becomes part
+  of the identity path must be added to `depends_on` in the override or, like the ingress, to
+  the `up` in the script.
 - `device-flow-live.yml` (`Device flow live`) is manual dispatch only and not part of
   `CI OK`: a custom matrix job (the `go-ci` template cannot start Hydra) that brings up
   `external/hydra/it/docker-compose.device-it.yml` with Hydra `v26.2.0` (`ORY_VERSION` in
