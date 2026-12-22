@@ -124,6 +124,7 @@ Errors: `invalid_request`, `invalid_server`, `invalid_upload_type`, `inherit_id_
   "new_password_mode": "reuse",
   "status": "awaiting_confirm",
   "current_step": "awaiting_confirm",
+  "code_state": "unused",
   "steps": [
     {"name": "bootstrap", "status": "done", "started_at": "…", "finished_at": "…",
      "substeps": [{"name": "cookies", "status": "done", "at": "…"}, {"name": "version", "status": "done", "at": "…"}]},
@@ -156,6 +157,7 @@ Errors: `invalid_request`, `invalid_server`, `invalid_upload_type`, `inherit_id_
 }
 ```
 
+- `code_state` says what is known about the transfer code the owner entered: `unused` (no transfer was executed, the code still works), `unknown` (the executing call was sent and nobody knows whether the game carried it out), `used` (the game executed the transfer), `rejected` (the game does not accept the code). It is the only field to derive "is my code still valid?" from; step statuses and error codes are not (a step that was never reached is `skipped`, also when the job failed before `execute`). It is absent for jobs created by an older backend: show nothing about the code then. The backend saves `unknown` before it sends the executing call, so the value is right even when the process is killed.
 - `transfer_restriction` mirrors the game's `UserRestrictInfo`; `restrict_end_at` is in epoch milliseconds. It is absent when the game sends none. If `is_restrict_device_transfer` is true and `rest_transfer_count` is 0, the job fails with `transfer_restricted` instead of waiting.
 - `unlock` says what the confirm step needs (§6): `kind` is `password` (the Toolbox password) or `pin` (a vault PIN). `initialized: false` means the owner's vault key does not exist yet and the confirm input creates it.
 - `new_code` appears as soon as `issue_new_code` succeeded and stays for the life of the job record (one hour), **whatever happens afterwards**: a later failure still shows it. After that, the code is only available from the vault (§5).
@@ -195,7 +197,7 @@ Server to client (JSON text frames):
 
 The server also sends WebSocket ping control frames every 15 seconds (browsers answer them by themselves) and closes the socket when nothing has arrived for 60 seconds. When the job ends, the last `event` carries the final snapshot and the server closes with code 1000. A job that is already finished gets one `snapshot` and a close.
 
-An unfinished job keeps its shared lease across backend replicas. A replica can report the shared job state while the lease is live. The runner verifies the lease before consuming or issuing an inheritance code. If Redis cannot check the lease after consumption and neither vault store saved the credential, the runner can recover a replacement code while still holding the owner lock. A recovery result that Redis cannot store is available on the running replica until the job expires. A WebSocket connected to another replica sends one snapshot. Live updates and confirmation are served by the replica running the job.
+An unfinished job keeps its shared lease across backend replicas. A replica can report the shared job state while the lease and the job's heartbeat are live. The runner verifies the lease before consuming or issuing an inheritance code. If Redis cannot check the lease after consumption and neither vault store saved the credential, the runner can recover a replacement code while still holding the owner lock. A recovery result that Redis cannot store is available on the running replica until the job expires. A WebSocket connected to another replica sends one snapshot. Live updates and confirmation are served by the replica running the job.
 
 Client to server:
 
@@ -324,11 +326,13 @@ Unlock errors: `password_required`, `vault_pin_required`, `vault_pin_invalid_for
 | `captcha_required` | The game's WAF asked for a CAPTCHA (405 with `x-amzn-waf-action: captcha`) and none was solved: the owner did not pass it within 5 minutes, the token ran out before the call, or no captcha service is configured. The code was not used; start again and complete the CAPTCHA (§10) | yes |
 | `game_maintenance`, `game_unavailable`, `game_error` | Before `execute`: nothing used. During fetch: see below | |
 | `game_version_outdated` | The game answered `426`: it has newer data than Toolbox knows, and a refresh found nothing newer yet (Toolbox has not caught up with a game update). Not a problem with the code. Ask the owner to try again later | before `execute` (including a `426` on the executing call itself): yes; after: no. The new code, if one was issued, is in the snapshot, and in the vault unless a `vault_store_failed` warning says otherwise |
-| `execute_uncertain` | The executing call failed in transit: the code may have been used. Tell the owner not to retry it elsewhere and to check the vault | unknown |
+| `execute_uncertain` | The executing call failed without a definite answer (a timeout, a 5xx, an unexpected status, an unreadable answer), or the backend stopped while it was running: the code may have been used. Tell the owner not to retry it elsewhere and to check the vault. With `code_state: used` the transfer certainly happened and only the credential is in doubt | see `code_state` |
+| `credential_lost` | The transfer was executed, but the credential could be stored neither in PostgreSQL nor in Redis for five minutes, and no new code was issued | no |
+| `store_unavailable` | The job state could not be saved right before the executing call, so the call was not made | yes |
 | `login_failed` | The credential is in the vault but login failed. Offer re-issue from the vault | no |
 | `fetch_failed`, `mysekai_unavailable` | Data could not be fetched. The new code (if issued) is in the snapshot and the vault | no |
 | `upload_failed`, `upload_forbidden` | The data could not be stored (`upload_forbidden`: the account is bound to another Toolbox user) | no |
-| `job_interrupted` | The backend restarted during the job | depends on the last finished step |
+| `job_interrupted` | The job was cut off (usually a backend restart) in a state that is known. `code_state: unused`: nothing was executed. `code_state: used`: the account is safe, either `new_code` is present or the `issue_code_failed` warning asks the owner to re-issue from the vault (§7.1) | see `code_state` |
 | `internal_error` | | |
 
 `job.warnings[].code` (the job went on):
@@ -339,6 +343,12 @@ Unlock errors: `password_required`, `vault_pin_required`, `vault_pin_invalid_for
 | `vault_db_unavailable` | PostgreSQL was down; the sealed credential is parked in Redis and moved over later | Informational |
 | `vault_store_failed` | The credential (or the new code) could not be stored at all | Insist that the owner writes down `new_code` now |
 | `game_version_outdated` | Accompanies `login_failed` or `issue_code_failed` when the cause was a `426` that a refresh could not cure | Say the game was just updated. Re-issuing from the vault later works only when the credential was stored (no `vault_store_failed` warning) |
+
+### 7.1 A job and a backend restart
+
+- From the stop signal on, no job crosses the executing call any more. Jobs that wait (for a confirmation or a captcha) end at once with `job_interrupted`, `code_state: unused`.
+- A job past that point is allowed to finish; the backend exits only when it has ended (at most `backend.transfer_drain_timeout_seconds`, 150 by default). New requests are not accepted meanwhile, but an open WebSocket keeps receiving events.
+- When the process is killed anyway, the job's heartbeat (a Redis key with a 45-second life) expires. Snapshots then report the job as `failed`, and the owner can start another one, without waiting for the 15-minute lease. The backend looks the job up in the vault first: if the credential is there, the snapshot carries its `vault_entry_id` even though the job never recorded it.
 
 ## 8. Storage, retention and security
 

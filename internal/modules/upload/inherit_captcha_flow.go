@@ -198,8 +198,11 @@ func (s *inheritService) admitGated(rt *jobRuntime, server harukiUtils.Supported
 		if !allowed {
 			return 0, s.failStep(rt, step, codeGameDegraded), true
 		}
-		if !s.acquireSlot(server) {
+		if !s.acquireSlot(server, shutdown) {
 			s.breaker.ReleaseProbe(server, breakerToken)
+			if shutdownRequested(shutdown) {
+				return 0, s.failStep(rt, step, codeJobInterrupted), true
+			}
 			return 0, s.failStep(rt, step, codeServerBusy), true
 		}
 		if !s.captchaWaitNeeded(server) || s.injectFreshToken(rt, server, game) {

@@ -3,7 +3,9 @@ package upload
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	json "encoding/json/v2"
@@ -53,6 +55,10 @@ type inheritService struct {
 	phaseTimeout   time.Duration
 	slotWait       time.Duration
 	issueBackoff   func(attempt int) time.Duration
+	heartbeatEvery time.Duration
+	heartbeatTTL   time.Duration
+	rescueWindow   time.Duration
+	rescuePause    time.Duration
 
 	newGame         func(server harukiUtils.SupportedInheritUploadServer, progress harukiSekai.Progress) (inheritGame, error)
 	upload          func(ctx context.Context, job *inheritJob, gameUserID int64, suite, mysekai []byte) error
@@ -83,6 +89,10 @@ func newInheritService(api *harukiAPIHelper.HarukiToolboxRouterHelpers, deps Dep
 		phaseTimeout:   inheritPhaseTimeout,
 		slotWait:       inheritSlotWait,
 		issueBackoff:   func(attempt int) time.Duration { return time.Duration(attempt) * time.Second },
+		heartbeatEvery: inheritHeartbeatEvery,
+		heartbeatTTL:   inheritHeartbeatTTL,
+		rescueWindow:   inheritRescueWindow,
+		rescuePause:    inheritRescuePause,
 	}
 	if api != nil && api.DBManager != nil && api.DBManager.Redis != nil {
 		s.redis = api.DBManager.Redis.Redis
@@ -145,6 +155,7 @@ type jobView struct {
 	Status          inheritJobStatus `json:"status"`
 	CurrentStep     string           `json:"current_step"`
 	Steps           []jobStep        `json:"steps"`
+	CodeState       inheritCodeState `json:"code_state,omitempty"`
 	Preview         *jobPreview      `json:"preview,omitempty"`
 	Unlock          *jobUnlock       `json:"unlock,omitempty"`
 	Error           *jobProblem      `json:"error,omitempty"`
@@ -173,7 +184,7 @@ type liveCode struct {
 func (s *inheritService) view(job *inheritJob) *jobView {
 	v := &jobView{
 		ID: job.ID, Server: job.Server, UploadType: job.UploadType, NewPasswordMode: job.NewPasswordMode,
-		Status: job.Status, CurrentStep: job.CurrentStep, Steps: job.Steps, Preview: job.Preview, Unlock: job.Unlock,
+		Status: job.Status, CurrentStep: job.CurrentStep, Steps: job.Steps, CodeState: job.CodeState, Preview: job.Preview, Unlock: job.Unlock,
 		Error: job.Error, Warnings: job.Warnings, ConfirmDeadline: job.ConfirmDeadline, VaultEntryID: job.VaultEntryID,
 		CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, FinishedAt: job.FinishedAt,
 	}
@@ -215,13 +226,19 @@ type jobEvent struct {
 // update changes the job under its lock, then stores it and pushes the event
 // and the new snapshot to every WebSocket subscriber.
 func (s *inheritService) update(rt *jobRuntime, event *jobEvent, change func(*inheritJob)) {
+	_ = s.saveJobSnapshot(s.updateLocal(rt, event, change))
+}
+
+// updateLocal is update without the store write; it returns the snapshot. The
+// owner's live view changes at once, and nothing waits for Redis.
+func (s *inheritService) updateLocal(rt *jobRuntime, event *jobEvent, change func(*inheritJob)) *inheritJob {
 	rt.mu.Lock()
+	defer rt.mu.Unlock()
 	change(rt.job)
 	rt.job.UpdatedAt = s.now()
 	snap := rt.job.clone()
 	s.publishJobLocked(rt, event, snap)
-	rt.mu.Unlock()
-	_ = s.saveJobSnapshot(snap)
+	return snap
 }
 
 func (s *inheritService) publishJobLocked(rt *jobRuntime, event *jobEvent, snap *inheritJob) {
@@ -237,8 +254,17 @@ func (s *inheritService) saveJobSnapshot(snap *inheritJob) error {
 }
 
 func (s *inheritService) setStep(rt *jobRuntime, name string, status stepStatus, code string) {
+	_ = s.saveJobSnapshot(s.setStepLocal(rt, name, status, code, nil))
+}
+
+// setStepLocal is setStep without the store write; also changes the record
+// further with extra, when given.
+func (s *inheritService) setStepLocal(rt *jobRuntime, name string, status stepStatus, code string, extra func(*inheritJob)) *inheritJob {
 	now := s.now()
-	s.update(rt, &jobEvent{Step: name, Status: string(status), Code: code, At: &now}, func(j *inheritJob) {
+	return s.updateLocal(rt, &jobEvent{Step: name, Status: string(status), Code: code, At: &now}, func(j *inheritJob) {
+		if extra != nil {
+			extra(j)
+		}
 		st := j.step(name)
 		if st == nil {
 			return
@@ -256,6 +282,20 @@ func (s *inheritService) setStep(rt *jobRuntime, name string, status stepStatus,
 			st.ErrorCode = code
 		}
 	})
+}
+
+// markExecuting records, before the executing call is sent, that the code may
+// be used up from now on. Unlike every other write it must succeed: without it
+// a killed process would leave a record that claims the code is untouched.
+func (s *inheritService) markExecuting(rt *jobRuntime) error {
+	set := func(state inheritCodeState) *inheritJob {
+		return s.updateLocal(rt, nil, func(j *inheritJob) { j.CodeState = state })
+	}
+	if err := s.saveJobSnapshot(set(codeStateUnknown)); err != nil {
+		set(codeStateUnused)
+		return err
+	}
+	return nil
 }
 
 // progressFor turns session sub-step reports into job events on the step
@@ -306,10 +346,17 @@ func (s *inheritService) addWarning(rt *jobRuntime, code string) {
 	})
 }
 
+func (s *inheritService) removeWarning(rt *jobRuntime, code string) {
+	s.update(rt, nil, func(j *inheritJob) {
+		j.Warnings = slices.DeleteFunc(j.Warnings, func(w jobProblem) bool { return w.Code == code })
+	})
+}
+
 // finish saves the terminal job before releasing its lease, so peers can
 // distinguish completion from interruption. Local readers and subscribers
-// see the result after the release, when they can start another job.
-func (s *inheritService) finish(rt *jobRuntime, status inheritJobStatus, code string) {
+// see the result after the release, when they can start another job. It
+// returns the code the job ended with, which stopProblem may have changed.
+func (s *inheritService) finish(rt *jobRuntime, status inheritJobStatus, code string) string {
 	now := s.now()
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -319,7 +366,8 @@ func (s *inheritService) finish(rt *jobRuntime, status inheritJobStatus, code st
 	j.FinishedAt = &now
 	j.ConfirmDeadline = nil
 	if code != "" {
-		j.Error = jobProblemFor(code)
+		j.Error = stopProblem(j, code)
+		code = j.Error.Code
 	}
 	for i := range j.Steps {
 		switch {
@@ -336,6 +384,7 @@ func (s *inheritService) finish(rt *jobRuntime, status inheritJobStatus, code st
 	rt.terminalSaveFailed = s.saveJobSnapshot(snap) != nil
 	s.releaseActive(j.OwnerUserID, j.ID)
 	s.publishJobLocked(rt, &jobEvent{Step: stepDone, Status: string(status), Code: code, At: &now}, snap)
+	return code
 }
 
 // loadJob returns the job if it exists and belongs to userID; a job owned by
@@ -367,7 +416,13 @@ func (s *inheritService) loadJob(ctx context.Context, userID, jobID string) (*in
 			return nil, nil, errStoreUnavailable
 		}
 		if holder == jobID {
-			return job, nil, nil
+			gone, err := s.abandoned(ctx, job)
+			if err != nil {
+				return nil, nil, errStoreUnavailable
+			}
+			if !gone {
+				return job, nil, nil
+			}
 		}
 		job, err = s.jobs.load(ctx, jobID)
 		if err != nil {
@@ -379,15 +434,88 @@ func (s *inheritService) loadJob(ctx context.Context, userID, jobID string) (*in
 		if job.Status.terminal() {
 			return job, nil, nil
 		}
-		now := s.now()
-		job.Status, job.FinishedAt, job.Error, job.ConfirmDeadline = jobStatusFailed, &now, jobProblemFor(codeJobInterrupted), nil
-		for i := range job.Steps {
-			if job.Steps[i].Status == stepPending || job.Steps[i].Status == stepRunning {
-				job.Steps[i].Status = stepSkipped
+		s.settleInterrupted(ctx, job)
+	}
+	return job, nil, nil
+}
+
+// settleInterrupted turns the record of a job whose process is gone into what
+// its owner has to know: whether the code was used, and where the account is.
+func (s *inheritService) settleInterrupted(ctx context.Context, job *inheritJob) {
+	execute := job.step(stepExecute)
+	if job.CodeState == "" && execute != nil && execute.Status != stepPending && execute.Status != stepSkipped {
+		job.CodeState = codeStateUnknown
+	}
+	// The process may have stored the credential without living long enough to
+	// record it; the vault knows.
+	if job.VaultEntryID == "" && (job.CodeState == codeStateUnknown || job.CodeState == codeStateUsed) {
+		if entries, err := s.vault.List(ctx, job.OwnerUserID); err == nil {
+			for _, entry := range entries {
+				if entry.JobID == job.ID {
+					job.VaultEntryID, job.CodeState = entry.ID, codeStateUsed
+				}
 			}
 		}
 	}
-	return job, nil, nil
+	now := s.now()
+	problem := stopProblem(job, codeJobInterrupted)
+	job.Status, job.FinishedAt, job.Error, job.ConfirmDeadline = jobStatusFailed, &now, problem, nil
+	if job.VaultEntryID != "" {
+		for _, name := range []string{stepExecute, stepVaultStoreCredential} {
+			if st := job.step(name); st != nil {
+				st.Status = stepOK
+			}
+		}
+		if len(job.LiveCode) == 0 && !slices.ContainsFunc(job.Warnings, func(w jobProblem) bool { return w.Code == codeIssueCodeFailed }) {
+			job.Warnings = append(job.Warnings, *jobProblemFor(codeIssueCodeFailed))
+		}
+	}
+	for i := range job.Steps {
+		switch job.Steps[i].Status {
+		case stepPending:
+			job.Steps[i].Status = stepSkipped
+		case stepRunning:
+			job.Steps[i].Status, job.Steps[i].ErrorCode = stepFailed, problem.Code
+		}
+	}
+}
+
+func inheritHeartbeatKey(jobID string) string { return inheritHeartbeatKeyPrefix + jobID }
+
+// startHeartbeat keeps the job's heartbeat key alive until the returned
+// function is called.
+func (s *inheritService) startHeartbeat(jobID string) func() {
+	beat := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = s.redis.Set(ctx, inheritHeartbeatKey(jobID), "1", s.heartbeatTTL).Err()
+	}
+	beat()
+	stop := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(s.heartbeatEvery)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				beat()
+			case <-stop:
+				return
+			}
+		}
+	}()
+	return sync.OnceFunc(func() { close(stop) })
+}
+
+// abandoned reports whether an unfinished job was cut off with its process:
+// its heartbeat has expired and nothing has touched the record for as long.
+// Records without a heartbeat only end with their lease.
+func (s *inheritService) abandoned(ctx context.Context, job *inheritJob) (bool, error) {
+	if !job.Heartbeat || s.now().Sub(job.UpdatedAt) < s.heartbeatTTL {
+		return false, nil
+	}
+	alive, err := s.redis.Exists(ctx, inheritHeartbeatKey(job.ID)).Result()
+	return err == nil && alive == 0, err
 }
 
 // writeAudit records a system log row for a vault or job action. It never

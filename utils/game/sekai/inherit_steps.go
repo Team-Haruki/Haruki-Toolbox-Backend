@@ -189,7 +189,7 @@ func (s *InheritSession) Preview(ctx context.Context, code InheritCode) (*Inheri
 func (s *InheritSession) Execute(ctx context.Context, code InheritCode) (string, error) {
 	s.AddSecrets(code.InheritID, code.Password)
 	if err := pause(ctx, remaining(s.previewedAt, s.pacing.AfterInheritCheck)); err != nil {
-		return "", NewAuthError("inherit", "interrupted before the executing inherit call", err)
+		return "", NewAuthError("inherit", "interrupted before the executing inherit call", fmt.Errorf("%w: %w", ErrTransferNotSent, err))
 	}
 	var credential string
 	// ⚠️ Never retried, not even on a 426: this call uses up the code.
@@ -217,7 +217,7 @@ func (s *InheritSession) inherit(ctx context.Context, code InheritCode, execute 
 		"password":  code.Password,
 	}).SignedString([]byte(s.jwtSecret))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("%w: %w", ErrTransferNotSent, err)
 	}
 	flag := "False"
 	if execute {

@@ -33,6 +33,17 @@ const (
 	inheritActiveKeyPrefix   = harukiRedis.InheritActiveKeyPrefix
 	inheritRateKeyPrefix     = "inherit:jobs:rate:"
 	inheritRandomPasswordLen = 12
+
+	// A running job refreshes its heartbeat key every inheritHeartbeatEvery;
+	// a job whose key has expired was cut off with its process.
+	inheritHeartbeatKeyPrefix = "inherit:job-alive:"
+	inheritHeartbeatEvery     = 10 * time.Second
+	inheritHeartbeatTTL       = 45 * time.Second
+
+	// inheritRescueWindow is how long a job keeps trying to store a credential
+	// that exists nowhere else, and inheritRescuePause the wait in between.
+	inheritRescueWindow = 5 * time.Minute
+	inheritRescuePause  = 3 * time.Second
 )
 
 type inheritJobStatus string
@@ -50,6 +61,24 @@ const (
 func (s inheritJobStatus) terminal() bool {
 	return s == jobStatusSucceeded || s == jobStatusFailed || s == jobStatusCancelled
 }
+
+// inheritCodeState says what the job knows about the transfer code the owner
+// entered. It is part of the record, so it survives the process: the switch to
+// codeStateUnknown is saved before the executing call is sent.
+type inheritCodeState string
+
+const (
+	// codeStateUnused: the executing call was never sent, or the game
+	// definitely refused it without using the code.
+	codeStateUnused inheritCodeState = "unused"
+	// codeStateUnknown: the executing call may have reached the game.
+	codeStateUnknown inheritCodeState = "unknown"
+	// codeStateUsed: the game executed the transfer.
+	codeStateUsed inheritCodeState = "used"
+	// codeStateRejected: the game does not accept the code (wrong, already
+	// used, or older than 24 hours).
+	codeStateRejected inheritCodeState = "rejected"
+)
 
 // Job steps, in order.
 const (
@@ -143,6 +172,8 @@ type inheritJob struct {
 	Status          inheritJobStatus `json:"status"`
 	CurrentStep     string           `json:"current_step"`
 	Steps           []jobStep        `json:"steps"`
+	// CodeState is empty only in records written before it existed.
+	CodeState       inheritCodeState `json:"code_state,omitempty"`
 	Preview         *jobPreview      `json:"preview,omitempty"`
 	Unlock          *jobUnlock       `json:"unlock,omitempty"`
 	Error           *jobProblem      `json:"error,omitempty"`
@@ -152,15 +183,19 @@ type inheritJob struct {
 	CodeExpiresAt   *time.Time       `json:"code_expires_at,omitempty"`
 	LiveCode        []byte           `json:"live_code,omitempty"`
 	Instance        string           `json:"instance"`
-	CreatedAt       time.Time        `json:"created_at"`
-	UpdatedAt       time.Time        `json:"updated_at"`
-	FinishedAt      *time.Time       `json:"finished_at,omitempty"`
+	// Heartbeat is true when the process running the job keeps the job's
+	// heartbeat key alive, so its absence proves that the process is gone.
+	Heartbeat  bool       `json:"heartbeat,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
 func newInheritJob(ownerUserID, server, uploadType, mode string, now time.Time) *inheritJob {
 	job := &inheritJob{
 		ID: uuid.NewString(), OwnerUserID: ownerUserID, Server: server, UploadType: uploadType, NewPasswordMode: mode,
-		Status: jobStatusRunning, CurrentStep: stepBootstrap, Instance: inheritInstanceID, CreatedAt: now, UpdatedAt: now,
+		Status: jobStatusRunning, CurrentStep: stepBootstrap, CodeState: codeStateUnused, Instance: inheritInstanceID, Heartbeat: true,
+		CreatedAt: now, UpdatedAt: now,
 	}
 	for _, name := range inheritJobSteps {
 		job.Steps = append(job.Steps, jobStep{Name: name, Status: stepPending})
@@ -189,9 +224,8 @@ func (j *inheritJob) clone() *inheritJob {
 	return &c
 }
 
-// inheritInstanceID tells this process's jobs apart from those of a process
-// that has since stopped: a non-final job owned by another instance can no
-// longer progress.
+// inheritInstanceID names the process that runs a job, for tracing. Whether
+// that process still lives is told by the job's lease and heartbeat.
 var inheritInstanceID = uuid.NewString()
 
 // jobStore persists job records in Redis.

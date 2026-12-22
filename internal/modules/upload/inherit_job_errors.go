@@ -123,7 +123,13 @@ const (
 	// captcha. No accepted token was available after automatic and/or manual
 	// solving on this backend's inherit egress; the code was not used.
 	codeCaptchaRequired = "captcha_required"
-	codeInternal        = "internal_error"
+	// codeCredentialLost: the game executed the transfer, but the credential
+	// could be stored nowhere and no new code was issued.
+	codeCredentialLost = "credential_lost"
+	// codeStoreUnavailable: the job state could not be saved right before the
+	// executing call, so the call was not made.
+	codeStoreUnavailable = "store_unavailable"
+	codeInternal         = "internal_error"
 )
 
 var jobMessages = map[string]string{
@@ -149,6 +155,8 @@ var jobMessages = map[string]string{
 	codeServerBusy:          "当前引继请求过多，未执行引继，请稍后再试",
 	codeGameDegraded:        "游戏服务器暂时不稳定，未执行引继，请稍后再试",
 	codeCaptchaRequired:     "未完成游戏的人机验证，未执行引继，请重试并完成验证码",
+	codeCredentialLost:      "引继已执行，但账号凭据未能保存，也未能签发新引继码；请立即联系工具箱管理员，并尝试通过游戏官方途径找回账号",
+	codeStoreUnavailable:    "服务器暂时无法保存任务状态，未执行引继，引继码仍然有效，请稍后再试",
 	codeInternal:            "服务器内部错误",
 }
 
@@ -156,8 +164,67 @@ func jobProblemFor(code string) *jobProblem {
 	return &jobProblem{Code: code, Message: jobMessages[code]}
 }
 
-// gameFailureCode classifies a game API failure. A bare 403 on the inherit
-// calls means the code is wrong, used, or older than 24 hours.
+// unusedCodeClaims are the codes whose message says that no transfer was
+// executed. They may only end a job whose code state is codeStateUnused.
+var unusedCodeClaims = map[string]bool{
+	codeTransferRestricted: true, codeConfirmTimeout: true, codeCancelled: true, codeServerBusy: true,
+	codeGameDegraded: true, codeCaptchaRequired: true, codeStoreUnavailable: true,
+}
+
+// stopProblem is what a job that stopped with code tells its owner. An
+// interruption or an internal error means something different on each side of
+// the executing call, and once that call may have reached the game no answer
+// may say that the code is still valid.
+func stopProblem(job *inheritJob, code string) *jobProblem {
+	if code != codeJobInterrupted && code != codeInternal && !unusedCodeClaims[code] {
+		return jobProblemFor(code)
+	}
+	switch job.CodeState {
+	case codeStateUnknown:
+		return &jobProblem{Code: codeExecuteUncertain, Message: "执行引继时任务中断，无法确定引继码是否已被使用；请勿在其他设备重试，请先在保险库查看是否已保存该账号的凭据"}
+	case codeStateUsed:
+		switch {
+		case len(job.LiveCode) > 0:
+			return &jobProblem{Code: codeJobInterrupted, Message: "任务已中断：引继已完成，新引继码已签发，但游戏数据没有上传完成"}
+		case job.VaultEntryID != "":
+			return &jobProblem{Code: codeJobInterrupted, Message: "任务已中断：引继已完成，账号凭据已保存到保险库，请在保险库重新签发引继码"}
+		}
+		return &jobProblem{Code: codeExecuteUncertain, Message: "引继已执行，原引继码已失效，但任务随即中断，无法确定账号凭据是否已保存；请先在保险库查看"}
+	case codeStateUnused:
+		if code == codeJobInterrupted {
+			return &jobProblem{Code: code, Message: "任务已中断，未执行引继，引继码仍然有效"}
+		}
+	}
+	return jobProblemFor(code)
+}
+
+// executeFailure classifies a failed executing call. Only an answer that is
+// known to leave the code untouched keeps it "unused"; everything else (a
+// timeout, a 5xx, an unexpected status, a 200 that cannot be read) may hide a
+// transfer that went through.
+func executeFailure(err error) (string, inheritCodeState) {
+	switch {
+	case errors.Is(err, harukiSekai.ErrTransferNotSent):
+		return codeGameUnavailable, codeStateUnused
+	case harukiSekai.IsGameVersionOutdated(err):
+		// A 426 is the game's definite answer: the code was not used.
+		return codeGameVersionOutdated, codeStateUnused
+	case harukiSekai.IsCaptchaRequired(err):
+		// The WAF refuses before the game logic runs.
+		return codeCaptchaRequired, codeStateUnused
+	}
+	switch harukiSekai.APIStatus(err) {
+	case http.StatusForbidden:
+		return codeInheritInvalid, codeStateRejected
+	case http.StatusMethodNotAllowed:
+		return codeInheritRestricted, codeStateUnused
+	}
+	return codeExecuteUncertain, codeStateUnknown
+}
+
+// gameFailureCode classifies a game API failure of a call that changes nothing
+// (see executeFailure for the executing one). A bare 403 on the inherit calls
+// means the code is wrong, used, or older than 24 hours.
 func gameFailureCode(err error) string {
 	switch {
 	case harukiSekai.IsMaintenanceError(err):
@@ -165,12 +232,9 @@ func gameFailureCode(err error) string {
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		return codeGameUnavailable
 	case harukiSekai.IsGameVersionOutdated(err):
-		// A 426 is the game's definite answer: on the executing call it
-		// means the code was not used, so it is never execute_uncertain.
 		return codeGameVersionOutdated
 	case harukiSekai.IsCaptchaRequired(err):
-		// A WAF 405 captcha challenge is refused before the game logic runs,
-		// so the code was not used. Distinct from a real inherit 405
+		// A WAF 405 captcha challenge is distinct from a real inherit 405
 		// restriction, which carries no x-amzn-waf-action header.
 		return codeCaptchaRequired
 	}
