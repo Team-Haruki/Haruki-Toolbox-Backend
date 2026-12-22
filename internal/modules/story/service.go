@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,6 +24,9 @@ const failedRetryAfter = 6 * time.Hour
 
 // maxFailedAttempts stops retrying an episode that keeps failing.
 const maxFailedAttempts = 5
+
+// maxStoredError is in bytes and stays below the limit of the error column.
+const maxStoredError = 1900
 
 const maxPendingRetranslations = 32
 
@@ -294,10 +298,7 @@ func (s *Service) save(ctx context.Context, id, hash string, res *translation) e
 }
 
 func (s *Service) saveFailure(ctx context.Context, id string, cause error) error {
-	msg := cause.Error()
-	if len(msg) > 1900 {
-		msg = msg[:1900]
-	}
+	msg := storedError(cause)
 	existing, err := s.db.StoryTranslation.Query().
 		Where(storytranslation.ScenarioID(id), storytranslation.Lang(TranslationLang)).Only(ctx)
 	switch {
@@ -311,4 +312,12 @@ func (s *Service) saveFailure(ctx context.Context, id string, cause error) error
 			SetStatus(storytranslation.StatusFailed).SetError(msg).SetAttempts(1).Exec(ctx)
 	}
 	return cause
+}
+
+// storedError is the error text for the database: cut between characters and
+// without the bytes PostgreSQL refuses in text, which would lose the failure.
+func storedError(err error) string {
+	msg := err.Error()
+	msg = strings.ToValidUTF8(msg[:min(len(msg), maxStoredError)], "")
+	return strings.ReplaceAll(msg, "\x00", "")
 }
