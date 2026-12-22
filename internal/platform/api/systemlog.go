@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"time"
 
@@ -18,6 +19,15 @@ func BuildSystemLogEntryFromFiber(c fiber.Ctx, action string, result string, tar
 		actorType = roleToActorType(userRole)
 	}
 
+	if clientID := ClientRequestID(c); clientID != "" {
+		// In a copy: the map belongs to the caller.
+		metadata = maps.Clone(metadata)
+		if metadata == nil {
+			metadata = make(map[string]any, 1)
+		}
+		metadata["clientRequestId"] = clientID
+	}
+
 	return SystemLogEntry{
 		ActorUserID: ptrString(trimAndLimit(userID, 64)),
 		ActorRole:   ptrString(trimAndLimit(strings.ToLower(userRole), 32)),
@@ -30,7 +40,7 @@ func BuildSystemLogEntryFromFiber(c fiber.Ctx, action string, result string, tar
 		UserAgent:   ptrString(trimAndLimit(c.Get("User-Agent"), 1024)),
 		Method:      ptrString(trimAndLimit(c.Method(), 16)),
 		Path:        ptrString(trimAndLimit(c.Path(), 512)),
-		RequestID:   ptrString(trimAndLimit(c.Get("X-Request-ID"), 128)),
+		RequestID:   ptrString(RequestID(c)),
 		Metadata:    metadata,
 	}
 }

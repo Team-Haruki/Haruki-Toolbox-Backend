@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"strings"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
@@ -27,6 +28,8 @@ type runtimeConfigPayload struct {
 	WebhookEnabled      *bool       `json:"webhookEnabled,omitzero"`
 	// OAuth2DeviceFlowEnabled is the device-flow runtime switch; omitted keeps it.
 	OAuth2DeviceFlowEnabled *bool `json:"oauth2DeviceFlowEnabled,omitzero"`
+	// DiagnosticsEnabled opens or closes the diagnostics listener; omitted keeps it.
+	DiagnosticsEnabled *bool `json:"diagnosticsEnabled,omitzero"`
 }
 
 type runtimeConfigResponse struct {
@@ -38,6 +41,8 @@ type runtimeConfigResponse struct {
 	WebhookEnabled             bool   `json:"webhookEnabled"`
 	// OAuth2DeviceFlowEnabled is the effective switch: a missing field is false.
 	OAuth2DeviceFlowEnabled bool `json:"oauth2DeviceFlowEnabled"`
+	// DiagnosticsEnabled is the switch as well, not whether the listener is open.
+	DiagnosticsEnabled bool `json:"diagnosticsEnabled"`
 }
 
 func sanitizePublicAPIAllowedKeys(keys []string) ([]string, error) {
@@ -74,9 +79,11 @@ func sanitizeOptionalRuntimeSecret(raw *string, fieldName string) (*string, erro
 	return &out, nil
 }
 
-func buildRuntimeConfigResponse(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) runtimeConfigResponse {
+func buildRuntimeConfigResponse(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) runtimeConfigResponse {
 	privateAPIToken, privateAPIUserAgent := apiHelper.GetPrivateAPIAuth()
 	webhookJWTSecret := apiHelper.GetWebhookJWTSecret()
+	// On an error this is the last known snapshot, as for the values above.
+	snapshot, _ := apiHelper.CurrentRuntimeConfig(ctx)
 
 	return runtimeConfigResponse{
 		AllowedKeys: append([]string(nil), apiHelper.GetAllowedKeys()...),
@@ -86,6 +93,7 @@ func buildRuntimeConfigResponse(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 		WebhookJWTSecretConfigured: strings.TrimSpace(webhookJWTSecret) != "",
 		WebhookEnabled:             apiHelper.GetWebhookEnabled(),
 		OAuth2DeviceFlowEnabled:    apiHelper.GetOAuth2DeviceFlowEnabled(),
+		DiagnosticsEnabled:         snapshot.DiagnosticsSwitchOn(),
 	}
 }
 
@@ -159,7 +167,7 @@ func handleUpdatePublicAPIAllowedKeys(apiHelper *harukiAPIHelper.HarukiToolboxRo
 
 func handleGetRuntimeConfig(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
 	return func(c fiber.Ctx) error {
-		resp := buildRuntimeConfigResponse(apiHelper)
+		resp := buildRuntimeConfigResponse(c.Context(), apiHelper)
 		return harukiAPIHelper.Responses.SuccessResponse(c, "success", &resp)
 	}
 }
@@ -209,6 +217,7 @@ func handleUpdateRuntimeConfig(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 		if payload.OAuth2DeviceFlowEnabled != nil {
 			update.OAuth2DeviceFlowEnabled = payload.OAuth2DeviceFlowEnabled
 		}
+		update.DiagnosticsEnabled = payload.DiagnosticsEnabled
 
 		if update.AllowedKeys != nil {
 			if err := clearPublicAccessCache(apiHelper, c); err != nil {
@@ -221,7 +230,7 @@ func handleUpdateRuntimeConfig(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 			return harukiAPIHelper.ErrorInternal(c, "failed to persist runtime config")
 		}
 
-		resp := buildRuntimeConfigResponse(apiHelper)
+		resp := buildRuntimeConfigResponse(c.Context(), apiHelper)
 		auditMetadata := map[string]any{
 			"updatedPublicAPIKeys": payload.AllowedKeys != nil,
 			"updatedPrivateToken":  privateAPIToken != nil,
@@ -231,6 +240,9 @@ func handleUpdateRuntimeConfig(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 		if payload.OAuth2DeviceFlowEnabled != nil {
 			// The new value, so an incident review sees who switched it and how.
 			auditMetadata["oauth2DeviceFlowEnabled"] = *payload.OAuth2DeviceFlowEnabled
+		}
+		if payload.DiagnosticsEnabled != nil {
+			auditMetadata["diagnosticsEnabled"] = *payload.DiagnosticsEnabled
 		}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionConfigRuntimeUpdate, adminAuditTargetTypeConfig, "runtime", harukiAPIHelper.SystemLogResultSuccess, auditMetadata)
 		return harukiAPIHelper.Responses.SuccessResponse(c, "runtime config updated", &resp)

@@ -211,6 +211,12 @@ func normalizeConfigDefaults(cfg *Config) error {
 	if cfg.Backend.ProfilingIntervalSeconds <= 0 {
 		cfg.Backend.ProfilingIntervalSeconds = 15
 	}
+	if cfg.Backend.DiagnosticsPort == 0 {
+		cfg.Backend.DiagnosticsPort = 6060
+		if cfg.Backend.Port == 6060 {
+			cfg.Backend.DiagnosticsPort = 6061
+		}
+	}
 	if cfg.UserSystem.SMTP.TimeoutSeconds <= 0 {
 		cfg.UserSystem.SMTP.TimeoutSeconds = 10
 	}

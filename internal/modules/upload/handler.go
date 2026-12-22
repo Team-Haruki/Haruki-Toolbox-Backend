@@ -14,16 +14,29 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/perfstats"
 )
 
-var uploadSemaphore = make(chan struct{}, 10)
+var (
+	uploadSemaphore = make(chan struct{}, 10)
+	// uploadWaiters counts the uploads that wait for a place in uploadSemaphore for
+	// a limited time.
+	uploadWaiters atomic.Int32
+)
+
+// PlaceStats counts the uploads that are being processed and those that wait.
+type PlaceStats struct {
+	Running int `json:"running"`
+	Max     int `json:"max"`
+	Waiting int `json:"waiting"`
+}
+
+func Places() PlaceStats {
+	return PlaceStats{Running: len(uploadSemaphore), Max: cap(uploadSemaphore), Waiting: int(uploadWaiters.Load())}
+}
 
 // Every waiting upload keeps its whole body in memory and its client connected,
 // so both the wait and the number that wait are limited.
 const maxUploadWaiters = 32
 
-var (
-	uploadPlaceWait = 10 * time.Second
-	uploadWaiters   atomic.Int32
-)
+var uploadPlaceWait = 10 * time.Second
 
 // errUploadsBusy refuses an upload that got no place among the running ones. It
 // says nothing about the document: the same upload can be sent again.
@@ -123,7 +136,8 @@ func HandleUpload(
 		classifyAttemptFailure(attempt, stage, err)
 		if err != nil && handler.Logger != nil {
 			handler.Logger.Warnf(
-				"Upload failed stage=%s method=%s server=%s dataType=%s expectedGameUserId=%s parsedGameUserId=%s parsedGameUserIdType=%s err=%v",
+				"Upload failed requestId=%s stage=%s method=%s server=%s dataType=%s expectedGameUserId=%s parsedGameUserId=%s parsedGameUserIdType=%s err=%v",
+				attempt.RequestID,
 				stage,
 				uploadCtx.UploadMethod,
 				uploadCtx.Server,

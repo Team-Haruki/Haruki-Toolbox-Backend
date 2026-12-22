@@ -27,7 +27,7 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | `internal/platform/api` | HTTP 公共响应、会话验证、身份集成、审计及游戏数据访问；`data`、`ios` 为子包 |
 | `internal/platform/upload` | 游戏上传预处理、Suite 复原编排、同步与通知 |
 | `internal/platform/gamebindings` | 游戏账号绑定的规则：绑定、转移、解绑与默认账号，用户端与管理端共用 |
-| `internal/platform/runtimeconfig` | Redis 中可由管理员修改的运行期设置（如 `oauth2DeviceFlowEnabled`） |
+| `internal/platform/runtimeconfig` | 可由管理员修改的运行期设置（如 `oauth2DeviceFlowEnabled`、`diagnosticsEnabled`） |
 | `internal/platform/mailnotify` | 有界的通知邮件派发 |
 | `internal/platform/mailtemplate` | 所有邮件（含生成的 Kratos 邮件模板）的统一版式与内容 |
 | `internal/platform/{authheader,filtering,identity,pagination,timeutil}` | bearer 头解析、CSV 过滤值、邮箱规范化、分页与时间范围工具 |
@@ -116,7 +116,7 @@ main -> bootstrap -> api -> modules -> platform
 `Application.Serve` 只负责运行并响应取消；`Application.Close` 幂等完成关闭。收到停止信号后依次执行：
 
 1. **通知任务组**（`TaskGroup.BeginShutdown`）：立即执行，先于任何可能耗时的阶段。此后不再有任务能进入不可逆步骤（`background.EnterCritical` 返回 false），只在等待的任务（等确认、等验证码、等重试）马上结束。任务组这时仍接受新任务，因为正在收尾的请求可能还要派生后续工作。
-2. **停止长期 scheduler**：爱发电同步、OAuth2 设备授权回收器（`oauth2.device_flow.enabled=true` 时启动，不受运行时总开关影响）、日志保留期清理、性能采样等。
+2. **停止长期 scheduler**：爱发电同步、OAuth2 设备授权回收器（`oauth2.device_flow.enabled=true` 时启动，不受运行时总开关影响）、日志保留期清理、性能采样、诊断监听器等。
 3. **Fiber 停止接收请求并完成 handler drain**。
 4. **封口任务组并有界等待**（`TaskGroup.Drain`）：upload audit、上传 fanout、birthday/webhook 通知、iOS 异步组包、引继任务都属于请求派生的有限任务。
 
@@ -305,6 +305,13 @@ iOS 上传脚本（1.1.3 起）向 `POST /ios/script/upload` 提交，上传码�
 不进入 URL，也就不会留在 CDN 日志里。`/ios/script/{upload_code}/upload` 为已安装的旧模块保留。
 
 `api/testdata/routes.golden` 固定完整路由清单。任何预期的 API 变化都应单独评审，并同步 Oathkeeper 规则和对接文档。
+
+### 运行情况的观测
+
+- **请求 ID**：后端为每个请求生成一个 ID（`internal/platform/api/request_id.go`），写入响应头 `X-Request-ID`。access log 的 `${requestID}`、system log 与上传日志的 `requestId`、上传失败和 handler panic 的日志行都是同一个值，凭用户报告的响应头即可找到对应记录。客户端自带的 `X-Request-ID` 清理并截断到 64 个字符后单独记录（access log 的 `${clientRequestID}`、system log 元数据的 `clientRequestId`）。两个例外：iOS 代理上传转发游戏服务器自己的 `X-Request-ID` 响应头（如果有），日志仍用后端的 ID；引继任务的上传在请求结束之后进行，有自己的 ID。HTTP 服务器在进入任何 handler 之前就拒绝的请求（例如请求体过大）没有 ID，也不在 access log 里
+- **慢语句**：耗时 500 毫秒以上的数据库语句记一行（`utils/database/slowlog`），含数据库名、动词与表名、耗时、是否失败；不含参数、语句文本和错误内容。等待连接池的时间不计入
+- **运行数据**：采样器（`internal/bootstrap/stats_sampler.go`）始终运行，每 5 分钟记录一次 PostgreSQL 与 Redis 连接池、正在处理与等待名额的上传、上传后的推送队列、后台任务、各处理阶段的耗时分布和 Go 运行时；`backend.profiling_enabled=true` 时改用 `profiling_interval_seconds`。这些数据只有计数、大小和时间，不得加入用户、账号或请求的标识
+- **诊断监听器**：`internal/bootstrap/diagnostics.go` 提供 pprof（`/debug/pprof/`）和 `/debug/vars`（与采样器相同的数据，当场读取）。它与对外的 HTTP 服务分开，没有登录检查，所以只监听 `127.0.0.1`，端口为 `backend.diagnostics_port`（默认 6060，`backend.port` 是 6060 时为 6061）。缺省关闭，由运行期设置 `diagnosticsEnabled` 开关（`PUT /api/admin/config/runtime`，需要超级管理员近期重新验证），各实例在 10 秒内生效，不需要重启；读不到设置时保持原状。不提供进程的命令行。用完后应关闭：抓取 profile 和 trace 会占用 CPU
 
 ## 8. 渐进迁移顺序
 

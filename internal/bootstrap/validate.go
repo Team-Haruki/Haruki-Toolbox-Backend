@@ -81,6 +81,10 @@ func validateBackendConfig(cfg harukiConfig.Config) error {
 			return fmt.Errorf("backend.ssl_cert and backend.ssl_key are required when backend.ssl=true")
 		}
 	}
+	// The diagnostics listener may be open before the server's own.
+	if port := cfg.Backend.DiagnosticsPort; port < 0 || port > math.MaxUint16 || port != 0 && port == cfg.Backend.Port {
+		return fmt.Errorf("backend.diagnostics_port must be a port other than backend.port")
+	}
 	if cfg.Backend.EnableTrustProxy {
 		if strings.TrimSpace(cfg.Backend.ProxyHeader) == "" {
 			return fmt.Errorf("backend.proxy_header is required when backend.enable_trust_proxy=true")

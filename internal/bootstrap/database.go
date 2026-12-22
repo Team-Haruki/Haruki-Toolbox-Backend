@@ -8,6 +8,7 @@ import (
 	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/slowlog"
 
 	"github.com/lib/pq"
 )
@@ -70,7 +71,7 @@ func openSQLDB(driverName, dataSourceName string, maxOpen, maxIdle int, serverLi
 			}
 			cfg.Runtime[name] = strconv.FormatInt(limit.Milliseconds(), 10)
 		}
-		db = sql.OpenDB(postgresConnector{cfg: cfg})
+		db = sql.OpenDB(slowlog.Connector(cfg.Database, postgresConnector{cfg: cfg}))
 	} else {
 		var err error
 		if db, err = sql.Open(driverName, dataSourceName); err != nil {

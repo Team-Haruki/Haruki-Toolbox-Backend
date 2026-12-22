@@ -59,6 +59,13 @@ func TestZeroMaxConnsKeepsThePgxDefault(t *testing.T) {
 	}
 }
 
+func TestSlowStatementsAreTraced(t *testing.T) {
+	cfg, err := resolvePoolConfig(PoolConfig{URL: testDSN})
+	if err != nil || cfg.ConnConfig.Tracer == nil {
+		t.Fatalf("no tracer for slow statements: %v", err)
+	}
+}
+
 func TestLifetimesArePassedThrough(t *testing.T) {
 	cfg, err := resolvePoolConfig(PoolConfig{
 		URL: testDSN, MaxConns: 4,

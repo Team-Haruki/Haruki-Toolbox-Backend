@@ -107,6 +107,7 @@ func captureMeta(c fiber.Ctx) (requestMeta, *apiProblem) {
 		IP:            strings.Clone(c.IP()),
 		UserAgent:     strings.Clone(c.Get("User-Agent")),
 		Path:          strings.Clone(c.Path()),
+		RequestID:     harukiAPIHelper.RequestID(c),
 		Method:        strings.Clone(c.Method()),
 		EmailVerified: usercore.IsCurrentUserEmailVerified(c),
 	}, nil

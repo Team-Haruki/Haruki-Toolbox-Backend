@@ -182,3 +182,32 @@ func TestOAuth2DeviceFlowSwitchUpdateKeepsOtherFields(t *testing.T) {
 		t.Fatal("Current leaked the switch pointer")
 	}
 }
+
+func TestDiagnosticsSwitch(t *testing.T) {
+	if (Snapshot{}).DiagnosticsSwitchOn() {
+		t.Error("a missing field switches diagnostics on")
+	}
+	if encoded, err := marshalSnapshot(Snapshot{}); err != nil || bytes.Contains(encoded, []byte("diagnosticsEnabled")) {
+		t.Errorf("a missing field is written: %s, %v", encoded, err)
+	}
+	store, _ := newRuntimeConfigRedisStore(t)
+	service := New(Snapshot{PrivateAPIToken: "seed"}, store)
+	for _, value := range []bool{true, false} {
+		if err := service.Update(t.Context(), Update{DiagnosticsEnabled: &value}); err != nil {
+			t.Fatal(err)
+		}
+		agent := "agent"
+		if err := service.Update(t.Context(), Update{PrivateAPIUserAgent: &agent}); err != nil {
+			t.Fatal(err)
+		}
+		current, err := New(Snapshot{}, store).Current(t.Context())
+		if err != nil || current.DiagnosticsEnabled == nil || *current.DiagnosticsEnabled != value || current.PrivateAPIToken != "seed" {
+			t.Errorf("stored %t, read %+v, %v", value, current, err)
+		}
+		before, _ := service.Current(t.Context())
+		*before.DiagnosticsEnabled = !value
+		if after, _ := service.Current(t.Context()); after.DiagnosticsSwitchOn() != value {
+			t.Error("a change to a copy reached the settings")
+		}
+	}
+}

@@ -253,15 +253,9 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	if storyService != nil {
 		waitStory = storyService.Start(schedulerCtx)
 	}
-	waitStatsSampler := func() {}
-	if cfg.Backend.ProfilingEnabled {
-		sqlPools := []sqlPoolSource{{name: "toolbox", db: resources.toolboxSQLDB}}
-		if resources.botSQLDB != nil {
-			sqlPools = append(sqlPools, sqlPoolSource{name: "bot", db: resources.botSQLDB})
-		}
-		samplerInterval := time.Duration(cfg.Backend.ProfilingIntervalSeconds) * time.Second
-		waitStatsSampler = startStatsSampler(schedulerCtx, samplerInterval, sqlPools, resources.gameDataPool, uploadFanout, resources.logger)
-	}
+	figures := newStatsSources(resources, uploadFanout, application.backgroundTasks)
+	waitStatsSampler := startStatsSampler(schedulerCtx, samplerInterval(cfg.Backend.ProfilingEnabled, cfg.Backend.ProfilingIntervalSeconds), figures, resources.logger)
+	waitDiagnostics := newDiagnostics(cfg.Backend.DiagnosticsPort, runtimeConfig, figures, resources.logger).start(schedulerCtx)
 	// Workers are owned by Application so Serve/Close always cancel and drain them
 	// before any database resource is released.
 	application.stopWorkers = func() {
@@ -273,6 +267,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		waitLogRetention()
 		waitStory()
 		waitStatsSampler()
+		waitDiagnostics()
 	}
 
 	loadedRegions, failedRegions := suiteRestoreService.LoadStatus()

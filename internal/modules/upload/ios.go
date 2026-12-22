@@ -300,7 +300,7 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 		totalChunks := header.TotalChunks
 		codeID, codeValue := record.ID, strings.Clone(record.UploadCode)
 		toolboxUserIDCopy := toolboxUserID
-		attempt := newAttempt(harukiUtils.UploadMethodIOSScript, 0)
+		attempt := newRequestAttempt(c, harukiUtils.UploadMethodIOSScript, 0)
 		processed := make(chan error, 1)
 		accepted := startBackgroundTask(dependencies.BackgroundTasks, logger, "ios-upload-assembly", func() {
 			defer func() { <-iosUploadAssemblySlots }()

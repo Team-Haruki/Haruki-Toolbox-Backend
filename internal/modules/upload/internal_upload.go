@@ -50,7 +50,6 @@ import (
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/google/uuid"
 )
 
 // InternalUploadPath is the route pattern of the internal upload endpoint.
@@ -181,14 +180,13 @@ func internalUploadAttempt(c fiber.Ctx) *platform.Attempt {
 		return a
 	}
 	a := &platform.Attempt{
-		RequestID:    uuid.NewString(),
+		RequestID:    harukiAPIHelper.RequestID(c),
 		ReceivedAt:   time.Now().UTC(),
 		RequestBytes: int64(len(c.Request().Body())),
 		AuthMethod:   internalUploadAuthMethod,
 	}
 	a.Client.Platform = "not_applicable"
 	c.Locals(proxyAttemptKey{}, a)
-	c.Set("X-Request-ID", a.RequestID)
 	return a
 }
 
