@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -80,4 +81,26 @@ func TestCleanupGoesOnAfterTheRequestDeadline(t *testing.T) {
 			t.Fatalf("ended after %v with %v", elapsed, cleanup.Err())
 		}
 	})
+}
+
+func TestSessionCheckAnswers503WhenKratosStalls(t *testing.T) {
+	t.Parallel()
+	kratos := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	t.Cleanup(kratos.Close)
+	handler := NewSessionHandler(nil, "")
+	handler.ConfigureIdentityProvider("kratos", kratos.URL, "", "X-Session-Token", "ory_kratos_session", false, false, time.Minute, nil)
+	app := fiber.New()
+	app.Get("/", handler.VerifySessionToken, func(c fiber.Ctx) error { return c.SendStatus(http.StatusNoContent) })
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("X-Session-Token", "test-session")
+	started := time.Now()
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 30 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if elapsed := time.Since(started); resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(body), "identity provider unavailable") || elapsed > IdentityCheckTimeout+3*time.Second {
+		t.Fatalf("status %d after %v: %s", resp.StatusCode, elapsed, body)
+	}
 }

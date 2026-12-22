@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -47,7 +48,8 @@ func (s *SessionHandler) VerifySessionToken(c fiber.Ctx) error {
 		return c.Next()
 	}
 
-	requestCtx := WithHTTPRequestMetadata(c.Context(), c.Get("User-Agent"), c.IP())
+	requestCtx, cancel := context.WithTimeout(WithHTTPRequestMetadata(c.Context(), c.Get("User-Agent"), c.IP()), IdentityCheckTimeout)
+	defer cancel()
 	if proxyUserID, proxyIdentityID, proxyDisplayName, proxyEmailVerified, handled, err := s.verifyAuthProxySession(requestCtx, c); handled {
 		if err != nil {
 			return respondSessionVerifyError(c, err)
