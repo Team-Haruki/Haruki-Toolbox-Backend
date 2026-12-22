@@ -1,0 +1,388 @@
+package upload
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	json "encoding/json/v2"
+
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
+
+	"entgo.io/ent"
+	"github.com/fasthttp/websocket"
+	"github.com/gofiber/fiber/v3"
+)
+
+const (
+	testVaultPIN  = "my-vault-pin"
+	testOtherPIN  = "other-vault-pin"
+	rewrapAction  = "inherit.vault.key.rewrap"
+	testChangedPW = "changed-pass-2"
+)
+
+func movePIN(oldPassword, pin string) map[string]any {
+	return map[string]any{"previous_password": oldPassword, "vault_pin": pin}
+}
+
+func pinOnly(pin string) map[string]any { return map[string]any{"vault_pin": pin} }
+
+func (env *inheritTestEnv) reveal(entryID string, body map[string]any) apiResult {
+	env.t.Helper()
+	return env.call(testOwner, "POST", entryPath(entryID)+"/reveal", body)
+}
+
+func (env *inheritTestEnv) keyInfo() *inheritvault.KeyInfo {
+	env.t.Helper()
+	info, err := env.svc.vault.KeyInfo(context.Background(), testOwner)
+	if err != nil {
+		env.t.Fatal(err)
+	}
+	return info
+}
+
+// expectCode checks a refusal by status and code.
+func expectCode(t *testing.T, what string, res apiResult, p *apiProblem) {
+	t.Helper()
+	if res.Status != p.Status || res.code() != p.Code {
+		t.Fatalf("%s = %d %s, want %d %s", what, res.Status, res.Raw, p.Status, p.Code)
+	}
+}
+
+func expectOK(t *testing.T, what string, res apiResult) {
+	t.Helper()
+	if res.Status != http.StatusOK {
+		t.Fatalf("%s = %d %s", what, res.Status, res.Raw)
+	}
+}
+
+// kratosDown makes every identity call fail: what still works does not
+// depend on Kratos.
+func kratosDown(env *inheritTestEnv) *identityFaults {
+	f := installIdentityFaults(env)
+	f.emailErr.Store(true)
+	f.hasPwErr.Store(true)
+	f.verifyErr.Store(true)
+	return f
+}
+
+// The password that opens the key and a new PIN in one request move the key
+// to the PIN, without Kratos and also after the Toolbox password changed. The
+// request can be repeated, and the password is no longer accepted afterwards.
+func TestOldPasswordAndNewPINMoveTheKey(t *testing.T) {
+	env := newInheritTestEnv(t)
+	_, job := env.runToSuccess()
+	entryID := job["vault_entry_id"].(string)
+	env.password[testOwner] = testChangedPW
+	kratosDown(env)
+	before := env.keyInfo()
+
+	expectCode(t, "PIN without the old password", env.reveal(entryID, pinOnly(testVaultPIN)), errPasswordRequired)
+	expectCode(t, "the current password as the old one", env.reveal(entryID, movePIN(testChangedPW, testVaultPIN)), errPreviousPwInvalid)
+	expectCode(t, "a short PIN", env.reveal(entryID, movePIN(testOwnerPassword, strings.Repeat("p", vaultPINMinLen-1))), errPINFormat)
+	expectCode(t, "a long PIN", env.reveal(entryID, movePIN(testOwnerPassword, strings.Repeat("p", vaultPINMaxLen+1))), errPINFormat)
+	if info := env.keyInfo(); info.SecretKind != inheritvault.SecretKindPassword || !info.UpdatedAt.Equal(before.UpdatedAt) {
+		t.Fatalf("a refused request changed the key: %+v", info)
+	}
+	if n := env.auditCount(rewrapAction, "success") + env.auditCount(rewrapAction, "failure"); n != 0 {
+		t.Fatalf("refused requests wrote %d key change entries", n)
+	}
+
+	res := env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN))
+	expectOK(t, "move", res)
+	if res.data()["inherit_id"] != testIssuedID {
+		t.Fatalf("the moving request did not answer with the code: %s", res.Raw)
+	}
+	if info := env.keyInfo(); info.SecretKind != inheritvault.SecretKindPIN || info.KeyVersion != before.KeyVersion {
+		t.Fatalf("key after the move = %+v", info)
+	}
+	if env.redis.Exists(unlockAttemptPrefix + testOwner) {
+		t.Fatal("the successful move did not clear the attempt counter")
+	}
+
+	expectOK(t, "the same request again", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)))
+	expectOK(t, "PIN alone", env.reveal(entryID, pinOnly(testVaultPIN)))
+	expectCode(t, "a second tab with another PIN", env.reveal(entryID, movePIN(testOwnerPassword, testOtherPIN)), errPINInvalid)
+	expectCode(t, "an old tab with the password", env.reveal(entryID, map[string]any{"password": testChangedPW}), errPINRequired)
+
+	rows := env.db.SystemLog.Query().Where(systemlog.ActionEQ(rewrapAction)).AllX(context.Background())
+	if len(rows) != 1 || rows[0].Result != systemlog.ResultSuccess ||
+		rows[0].Metadata["secret_kind"] != "pin" || rows[0].Metadata["previous_secret_kind"] != "password" ||
+		rows[0].ActorUserID == nil || *rows[0].ActorUserID != testOwner {
+		t.Fatalf("system log entries of the move = %+v", rows)
+	}
+	env.expectNoSecrets(testOwnerPassword, testChangedPW, testVaultPIN, testOtherPIN)
+}
+
+// expectNoSecrets looks for the secrets in the system log and in Redis, key
+// names and string values alike.
+func (env *inheritTestEnv) expectNoSecrets(secrets ...string) {
+	env.t.Helper()
+	var places []string
+	for _, row := range env.db.SystemLog.Query().AllX(context.Background()) {
+		places = append(places, fmt.Sprintf("%+v %v", row, row.Metadata))
+	}
+	for _, key := range env.redis.Keys() {
+		value, _ := env.redis.Get(key)
+		places = append(places, key+"="+value)
+	}
+	for _, place := range places {
+		for _, secret := range secrets {
+			if strings.Contains(place, secret) {
+				env.t.Fatalf("%q found in %q", secret, place)
+			}
+		}
+	}
+}
+
+func TestReissueMovesTheKeyToAPIN(t *testing.T) {
+	env := newInheritTestEnv(t)
+	_, job := env.runToSuccess()
+	entryID := job["vault_entry_id"].(string)
+	kratosDown(env)
+	body := movePIN(testOwnerPassword, testVaultPIN)
+	body["new_password_mode"] = newPasswordModeReuse
+	expectOK(t, "reissue", env.call(testOwner, "POST", entryPath(entryID)+"/reissue", body))
+	if info := env.keyInfo(); info.SecretKind != inheritvault.SecretKindPIN {
+		t.Fatalf("key after reissue = %+v", info)
+	}
+	// The code sealed after the move opens with the PIN as well.
+	expectOK(t, "reveal", env.reveal(entryID, pinOnly(testVaultPIN)))
+}
+
+// Wrong old passwords use up the same attempts as every other wrong secret,
+// and the right one does not help any more once they are gone.
+func TestWrongOldPasswordsAreLimited(t *testing.T) {
+	env := newInheritTestEnv(t)
+	_, job := env.runToSuccess()
+	entryID := job["vault_entry_id"].(string)
+	expectCode(t, "wrong password", env.reveal(entryID, map[string]any{"password": "wrong"}), errPasswordInvalid)
+	for range unlockAttemptLimit - 1 {
+		expectCode(t, "wrong old password", env.reveal(entryID, movePIN("wrong", testVaultPIN)), errPreviousPwInvalid)
+	}
+	if got, _ := env.redis.Get(unlockAttemptPrefix + testOwner); got != strconv.Itoa(unlockAttemptLimit) {
+		t.Fatalf("attempts = %q", got)
+	}
+	// Only the attempt limit is left to refuse the next request.
+	env.redis.Del(unlockWorkPrefix + testOwner)
+	expectCode(t, "right old password over the limit", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)), errUnlockRateLimited)
+	if info := env.keyInfo(); info.SecretKind != inheritvault.SecretKindPassword {
+		t.Fatalf("key changed over the limit: %+v", info)
+	}
+	env.redis.Del(unlockAttemptPrefix + testOwner)
+	expectOK(t, "after the window", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)))
+}
+
+// A request that carries the password keeps its meaning whatever else it
+// sends: the key stays password based.
+func TestPasswordFormatIsUnchanged(t *testing.T) {
+	env := newInheritTestEnv(t)
+	id := env.createJob(validJobRequest())
+	env.waitStatus(id, "awaiting_confirm")
+	res := env.call(testOwner, "POST", "/api/inherit/jobs/"+id+"/confirm", map[string]any{"password": testOwnerPassword, "vault_pin": testVaultPIN})
+	if res.Status != http.StatusAccepted {
+		t.Fatalf("confirm = %d %s", res.Status, res.Raw)
+	}
+	entryID := env.waitStatus(id, "succeeded")["vault_entry_id"].(string)
+	expectKind := func(what string) {
+		t.Helper()
+		if info := env.keyInfo(); info.SecretKind != inheritvault.SecretKindPassword {
+			t.Fatalf("%s: key = %+v", what, info)
+		}
+	}
+	expectKind("create")
+	expectOK(t, "unlock", env.reveal(entryID, map[string]any{"password": testOwnerPassword, "vault_pin": testVaultPIN}))
+	expectKind("unlock")
+	env.password[testOwner] = testChangedPW
+	expectOK(t, "carry over", env.reveal(entryID, map[string]any{"password": testChangedPW, "previous_password": testOwnerPassword, "vault_pin": testVaultPIN}))
+	expectKind("carry over")
+	expectOK(t, "after the carry over", env.reveal(entryID, map[string]any{"password": testChangedPW}))
+}
+
+// An owner with a Toolbox password can choose a PIN for a new key; the
+// identity is not consulted then.
+func TestPasswordIdentityCanCreateAPINKey(t *testing.T) {
+	env := newInheritTestEnv(t)
+	id := env.createJob(validJobRequest())
+	env.waitStatus(id, "awaiting_confirm")
+	kratosDown(env)
+	confirm := "/api/inherit/jobs/" + id + "/confirm"
+	expectCode(t, "short PIN", env.call(testOwner, "POST", confirm, pinOnly("short")), errPINFormat)
+	if res := env.call(testOwner, "POST", confirm, pinOnly(testVaultPIN)); res.Status != http.StatusAccepted {
+		t.Fatalf("confirm = %d %s", res.Status, res.Raw)
+	}
+	entryID := env.waitStatus(id, "succeeded")["vault_entry_id"].(string)
+	if info := env.keyInfo(); info.SecretKind != inheritvault.SecretKindPIN {
+		t.Fatalf("key = %+v", info)
+	}
+	expectOK(t, "reveal", env.reveal(entryID, pinOnly(testVaultPIN)))
+	rows := env.db.SystemLog.Query().Where(systemlog.ActionEQ("inherit.vault.key.create")).AllX(context.Background())
+	if len(rows) != 1 || rows[0].Metadata["secret_kind"] != "pin" {
+		t.Fatalf("system log entries of the creation = %+v", rows)
+	}
+}
+
+// The confirm step takes the PIN format too, over HTTP and over the socket.
+func TestConfirmMovesTheKeyToAPIN(t *testing.T) {
+	t.Run("http", func(t *testing.T) {
+		env := newInheritTestEnv(t)
+		env.runToSuccess()
+		id := env.createJob(validJobRequest())
+		env.waitStatus(id, "awaiting_confirm")
+		kratosDown(env)
+		confirm := "/api/inherit/jobs/" + id + "/confirm"
+		expectCode(t, "wrong old password", env.call(testOwner, "POST", confirm, movePIN("wrong", testVaultPIN)), errPreviousPwInvalid)
+		if res := env.call(testOwner, "POST", confirm, movePIN(testOwnerPassword, testVaultPIN)); res.Status != http.StatusAccepted {
+			t.Fatalf("confirm = %d %s", res.Status, res.Raw)
+		}
+		entryID := env.waitStatus(id, "succeeded")["vault_entry_id"].(string)
+		expectOK(t, "reveal", env.reveal(entryID, pinOnly(testVaultPIN)))
+	})
+	t.Run("websocket", func(t *testing.T) {
+		env := newInheritTestEnv(t)
+		env.runToSuccess()
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { _ = env.app.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true}) }()
+		t.Cleanup(func() { _ = env.app.Shutdown() })
+		id := env.createJob(validJobRequest())
+		env.waitStatus(id, "awaiting_confirm")
+		ticket := env.call(testOwner, "POST", "/api/inherit/jobs/"+id+"/ws-ticket", nil).data()["ticket"].(string)
+		conn, _, err := websocket.DefaultDialer.Dial("ws://"+ln.Addr().String()+"/api/inherit/jobs/"+id+"/ws?ticket="+ticket, http.Header{"X-Test-User": {testOwner}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		msg, _ := json.Marshal(map[string]string{"type": "confirm", "previous_password": testOwnerPassword, "vault_pin": testVaultPIN})
+		if err := conn.WriteMessage(websocket.TextMessage, msg); err != nil {
+			t.Fatal(err)
+		}
+		entryID := env.waitStatus(id, "succeeded")["vault_entry_id"].(string)
+		expectOK(t, "reveal", env.reveal(entryID, pinOnly(testVaultPIN)))
+	})
+}
+
+// Two tabs send different PINs at the same moment: one of them wins, and the
+// key opens with the PIN of the request that was accepted.
+func TestConcurrentMovesHaveOneWinner(t *testing.T) {
+	env := newInheritTestEnv(t)
+	env.runToSuccess()
+	pins := []string{testVaultPIN, testOtherPIN}
+	problems := make([]*apiProblem, len(pins))
+	var wg sync.WaitGroup
+	for i, pin := range pins {
+		wg.Go(func() {
+			u, _, p := env.svc.unlockVault(context.Background(), requestMeta{UserID: testOwner}, unlockInput{PreviousPassword: testOwnerPassword, VaultPIN: pin}, false)
+			u.Close()
+			problems[i] = p
+		})
+	}
+	wg.Wait()
+	winner := -1
+	for i, p := range problems {
+		switch p {
+		case nil:
+			if winner >= 0 {
+				t.Fatal("both moves were accepted")
+			}
+			winner = i
+		case errUnlockRateLimited, errPINInvalid, errStoreUnavailable:
+		default:
+			t.Fatalf("losing move = %v", p)
+		}
+	}
+	if winner < 0 {
+		t.Fatalf("no move was accepted: %v", problems)
+	}
+	u, err := env.svc.vault.Unlock(context.Background(), testOwner, []byte(pins[winner]))
+	if err != nil || u.SecretKind != inheritvault.SecretKindPIN {
+		t.Fatalf("unlock with the accepted PIN = %+v, %v", u, err)
+	}
+	u.Close()
+	if n := env.auditCount(rewrapAction, "success"); n != 1 {
+		t.Fatalf("%d system log entries for one key change", n)
+	}
+}
+
+// onNextKeyUpdate replaces the next vault key update by fn, which gets the
+// real update as an argument.
+func (env *inheritTestEnv) onNextKeyUpdate(fn func(update func() (postgresql.Value, error)) (postgresql.Value, error)) {
+	var armed atomic.Bool
+	armed.Store(true)
+	env.vaultClient.InheritVaultKey.Use(func(next postgresql.Mutator) postgresql.Mutator {
+		return postgresql.MutateFunc(func(ctx context.Context, m postgresql.Mutation) (postgresql.Value, error) {
+			update := func() (postgresql.Value, error) { return next.Mutate(ctx, m) }
+			if m.Op().Is(ent.OpUpdate) && armed.CompareAndSwap(true, false) {
+				return fn(update)
+			}
+			return update()
+		})
+	})
+}
+
+// Without the Redis lease the database still lets only one move through. The
+// loser is told to repeat, and the repeat sees the new state.
+func TestMoveThatLosesTheDatabaseRaceCanBeRepeated(t *testing.T) {
+	env := newInheritTestEnv(t)
+	_, job := env.runToSuccess()
+	entryID := job["vault_entry_id"].(string)
+	env.onNextKeyUpdate(func(update func() (postgresql.Value, error)) (postgresql.Value, error) {
+		u, err := env.svc.vault.RewrapToPIN(context.Background(), testOwner, []byte(testOwnerPassword), []byte(testOtherPIN))
+		if err != nil {
+			t.Errorf("the other move: %v", err)
+		}
+		u.Close()
+		return update()
+	})
+	expectCode(t, "losing move", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)), errStoreUnavailable)
+	expectCode(t, "repeat", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)), errPINInvalid)
+	expectOK(t, "the accepted PIN", env.reveal(entryID, pinOnly(testOtherPIN)))
+}
+
+// The change is stored but its answer never arrives: the system log keeps a
+// trace of it, and the same request goes on where it stopped.
+func TestMoveWithALostDatabaseAnswerCanBeRepeated(t *testing.T) {
+	env := newInheritTestEnv(t)
+	_, job := env.runToSuccess()
+	entryID := job["vault_entry_id"].(string)
+	env.onNextKeyUpdate(func(update func() (postgresql.Value, error)) (postgresql.Value, error) {
+		if _, err := update(); err != nil {
+			t.Errorf("update: %v", err)
+		}
+		return nil, errors.New("connection lost")
+	})
+	expectCode(t, "lost answer", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)), errInternal)
+	rows := env.db.SystemLog.Query().Where(systemlog.ActionEQ(rewrapAction)).AllX(context.Background())
+	if len(rows) != 1 || rows[0].Result != systemlog.ResultFailure || rows[0].Metadata["secret_kind"] != "pin" || rows[0].Metadata["reason"] != "internal_error" {
+		t.Fatalf("system log entries of a change with an unknown result = %+v", rows)
+	}
+	expectOK(t, "repeat", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)))
+	if info := env.keyInfo(); info.SecretKind != inheritvault.SecretKindPIN {
+		t.Fatalf("key = %+v", info)
+	}
+}
+
+// A code that has expired does not stop the move: the key is PIN based after
+// the unlock step, whatever the endpoint answers then.
+func TestKeyMovesEvenWhenTheRequestFailsLater(t *testing.T) {
+	env := newInheritTestEnv(t)
+	_, job := env.runToSuccess()
+	entryID := job["vault_entry_id"].(string)
+	env.vaultClient.InheritVaultEntry.UpdateOneID(entryID).SetCodeExpiresAt(time.Now().Add(-time.Hour)).ExecX(context.Background())
+	expectCode(t, "expired code", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)), errCodeNotAvailable)
+	if key := env.call(testOwner, "GET", "/api/inherit/vault/key", nil); key.data()["kind"] != "pin" || key.data()["initialized"] != true {
+		t.Fatalf("key = %s", key.Raw)
+	}
+}

@@ -159,7 +159,7 @@ Errors: `invalid_request`, `invalid_server`, `invalid_upload_type`, `inherit_id_
 
 - `code_state` says what is known about the transfer code the owner entered: `unused` (no transfer was executed, the code still works), `unknown` (the executing call was sent and nobody knows whether the game carried it out), `used` (the game executed the transfer), `rejected` (the game does not accept the code). It is the only field to derive "is my code still valid?" from; step statuses and error codes are not (a step that was never reached is `skipped`, also when the job failed before `execute`). It is absent for jobs created by an older backend: show nothing about the code then. The backend saves `unknown` before it sends the executing call, so the value is right even when the process is killed.
 - `transfer_restriction` mirrors the game's `UserRestrictInfo`; `restrict_end_at` is in epoch milliseconds. It is absent when the game sends none. If `is_restrict_device_transfer` is true and `rest_transfer_count` is 0, the job fails with `transfer_restricted` instead of waiting.
-- `unlock` says what the confirm step needs (§6): `kind` is `password` (the Toolbox password) or `pin` (a vault PIN). `initialized: false` means the owner's vault key does not exist yet and the confirm input creates it.
+- `unlock` says what the confirm step needs (§6): `kind` is `password` (the Toolbox password) or `pin` (a vault PIN). `initialized: false` means the owner's vault key does not exist yet and the confirm input creates it. The value is the one from the creation of the job; it does not follow a move to a PIN (§6.1) or a vault reset made since, `GET /api/inherit/vault/key` (§5.1) does.
 - `new_code` appears as soon as `issue_new_code` succeeded and stays for the life of the job record (one hour), **whatever happens afterwards**: a later failure still shows it. After that, the code is only available from the vault (§5).
 - `error` is set when the status is `failed` or `cancelled`; `warnings` lists problems that did not stop the job (§7).
 - `vault_entry_id` appears once the credential is stored.
@@ -172,7 +172,7 @@ Errors: `invalid_request`, `invalid_server`, `invalid_upload_type`, `inherit_id_
 {"password": "toolbox password"}
 ```
 
-or, for `unlock.kind: pin`, `{"vault_pin": "…"}`. See §6 for `previous_password`. `202` with the snapshot. The job then executes the transfer.
+or, for `unlock.kind: pin`, `{"vault_pin": "…"}`. See §6 for `previous_password` and for choosing a PIN when `unlock.kind` is `password`. `202` with the snapshot. The job then executes the transfer.
 
 Errors: `job_not_found` (404); `job_not_awaiting_confirm` (409); `job_hosted_by_another_replica` (409, retry confirmation on the replica running the job); every unlock error of §6.
 
@@ -205,6 +205,7 @@ Client to server:
 {"type": "confirm", "password": "…"}
 {"type": "confirm", "vault_pin": "…"}
 {"type": "confirm", "password": "…", "previous_password": "…"}
+{"type": "confirm", "previous_password": "…", "vault_pin": "…"}
 {"type": "cancel"}
 {"type": "pong"}
 ```
@@ -297,7 +298,7 @@ Confirming a job, revealing and re-issuing all carry the owner's secret in the b
 | `password` | `password`: the Toolbox password | Kratos (a real password login) |
 | `pin` | `vault_pin`: 8–128 characters | opening the key |
 
-- **First use.** The first job confirmation creates the key pair from the same input: the password for identities that have one, otherwise a new vault PIN the owner chooses then. Ask for the PIN twice in the UI; it cannot be recovered.
+- **First use.** The first job confirmation creates the key pair from the same input: a new vault PIN the owner chooses then (`vault_pin` without `password`), or the password for identities that have one. Ask for the PIN twice in the UI; it cannot be recovered.
 - **Identities without a password.** Toolbox accounts created through Google or Apple sign-in, or with a passkey only, have no Toolbox password; they use a vault PIN. Such an account that later adds a password keeps its PIN for the vault.
 - **Password changed.** Toolbox passwords are changed in the Kratos settings page, which the backend never sees. After a change, the new password passes Kratos but does not open the key: the request fails with `409 vault_password_changed`. Ask for the previous password once and repeat the request with both:
 
@@ -307,9 +308,27 @@ Confirming a job, revealing and re-issuing all carry the owner's secret in the b
 
   The key is then protected by the new password from that request on.
 - **Password reset (forgotten password).** After a reset through account recovery the previous password is unknown, so the stored entries cannot be opened any more. The same `vault_password_changed` answer appears; the only way forward is the vault reset (§5.6), which destroys the entries. The message says so; show the reset as the second option of that dialog. A forgotten vault PIN works the same way.
-- **Attempts.** At most 10 unlock attempts per user per 15 minutes; then `429 unlock_rate_limited`. A success clears the count.
+- **Attempts.** At most 10 unlock attempts per user per 15 minutes; then `429 unlock_rate_limited`. A success clears the count. Wrong passwords, old passwords and PINs share the count. A second unlock while one is still running gets the same answer.
 
 Unlock errors: `password_required`, `vault_pin_required`, `vault_pin_invalid_format` (400); `password_invalid`, `vault_pin_invalid`, `previous_password_invalid` (403); `vault_password_changed`, `vault_not_initialized` (409); `unlock_rate_limited` (429); `identity_unavailable`, `vault_unavailable`, `store_unavailable` (503).
+
+### 6.1 A PIN instead of the password
+
+The vault is moving from the Toolbox password to a PIN of its own. A request asks for a PIN based key by sending `vault_pin` and **no `password`**. This works wherever the unlock body goes: confirm (HTTP and WebSocket), reveal and re-issue.
+
+| Key (§5.1) | Send | Result |
+| --- | --- | --- |
+| `initialized: false` (confirm only) | `vault_pin` | A PIN based key is created, also for identities with a password |
+| `kind: password` | `previous_password`, `vault_pin` | The key is opened with the old password and protected by the PIN from then on |
+| `kind: password` | `vault_pin` | `400 password_required`: ask for the old password as well |
+| `kind: pin` | `vault_pin` | The key is opened; a `previous_password` is ignored |
+
+- `previous_password` is the password the vault was last protected with: the Toolbox password, or the one from before if it was changed and the vault was never carried over. Opening the key is the only check; the current password is not asked for. A wrong one gets `403 previous_password_invalid`.
+- The key changes in the unlock step. It is PIN based from then on, even if the same request fails afterwards for another reason (`code_not_available`, `game_degraded`, …). Entries stay readable and `key_version` stays the same. There is no way back to the password except a reset (§5.6).
+- When the answer was lost or was a `5xx`, the same unlock body can be sent again: a key that is already PIN based opens with `vault_pin`.
+- When two tabs choose different PINs, the first one counts. The other gets `403 vault_pin_invalid` (`429 unlock_rate_limited` while the first request is still running). A tab that still sends only `password` gets `400 vault_pin_required`.
+- An owner who does not know the old password any more has to reset the vault.
+- With a `password` in the body nothing changes: the request means what it meant before, and the `vault_pin` of a password based key is ignored. A later release will stop accepting passwords.
 
 ## 7. Job error and warning codes
 
