@@ -257,12 +257,8 @@ func TestStoppedEpisodeReturnsToItsPlaceAfterTheOutage(t *testing.T) {
 	}
 	llm.recover()
 	s.translateRun(t.Context())
-	if rows := storyRows(t, db); rows != "old_00:done:1 old_01:done:1 sp_05_01:done:1" {
+	if rows := storyRows(t, db); rows != "event_02_01:done:1 event_02_02:done:1 sp_05_01:done:1" {
 		t.Fatalf("rows after the first run of the working service = %s", rows)
-	}
-	s.translateRun(t.Context())
-	if rows := storyRows(t, db); !strings.HasPrefix(rows, "event_02_01:done:1 event_02_02:done:1 old_00:done:1 old_01:done:1 old_02:done:1 ") {
-		t.Fatalf("the episodes that met the outage did not come first: %s", rows)
 	}
 	s.translateRun(t.Context())
 	if len(s.stops) != 0 {
@@ -290,6 +286,51 @@ func TestLongOutageCountsOnceForAnEpisodeStoppedBefore(t *testing.T) {
 	}
 }
 
+// Without a limit one run takes the whole backlog, so an episode that met an
+// outage must get its place back within the run.
+func TestStoppedEpisodeReturnsWithinTheRun(t *testing.T) {
+	llm := newFlakyLLM(t)
+	s, db, _ := newBacklogService(t, llm, 1, 12, 2)
+	llm.answer(http.StatusServiceUnavailable, "")
+	s.translateRun(t.Context())
+	llm.recover()
+	s.translateRun(t.Context())
+	var order []string
+	for _, r := range db.StoryTranslation.Query().Order(storytranslation.ByID()).AllX(t.Context()) {
+		order = append(order, r.ScenarioID)
+	}
+	if len(order) != 15 || strings.Join(order[:3], " ") != "event_02_02 event_02_01 sp_05_01" {
+		t.Fatalf("order after the outage = %v", order)
+	}
+}
+
+// A quota can be smaller than one run. What it allows goes to the newest first.
+func TestSmallQuotaDoesNotKeepTheNewestEpisodeBack(t *testing.T) {
+	llm := newFlakyLLM(t)
+	s, db, _ := newBacklogService(t, llm, 1, 12, 0)
+	var quota atomic.Int32
+	refuse := func(w http.ResponseWriter, _ string) bool {
+		if quota.Add(-1) >= 0 {
+			return false
+		}
+		http.Error(w, "quota", http.StatusTooManyRequests)
+		return true
+	}
+	llm.refuse.Store(&refuse)
+	s.translateRun(t.Context())
+	quota.Store(2)
+	s.translateRun(t.Context())
+	s.translateRun(t.Context())
+	if rows := storyRows(t, db); rows != "event_02_01:done:1 event_02_02:done:1" {
+		t.Fatalf("rows after the first quota = %s", rows)
+	}
+	for id, stop := range s.stops {
+		if stop.count > 1 {
+			t.Fatalf("%s counts as refused: %+v", id, stop)
+		}
+	}
+}
+
 // Some gateways refuse one text with a 403 or a 5xx.
 func TestEpisodeThatLooksLikeAnOutageDoesNotBlockTheOthers(t *testing.T) {
 	llm := newFlakyLLM(t)
@@ -299,9 +340,9 @@ func TestEpisodeThatLooksLikeAnOutageDoesNotBlockTheOthers(t *testing.T) {
 	done := func() int {
 		return db.StoryTranslation.Query().Where(storytranslation.StatusEQ(storytranslation.StatusDone)).CountX(t.Context())
 	}
-	// It ends the first run and, back at its place, the third one. From then on
-	// it comes behind the backlog, also when its wait is over.
-	for run, want := range []int{0, 3, 3, 6, 9} {
+	// It ends the first run and, back at its place, the second one. From then
+	// on it comes behind the backlog, also when its wait is over.
+	for run, want := range []int{0, 1, 4, 7, 10} {
 		s.translateRun(t.Context())
 		if n := done(); n != want {
 			t.Fatalf("%d episodes done after run %d, want %d (%s)", n, run+1, want, storyRows(t, db))
@@ -351,14 +392,17 @@ func TestSuspectDoesNotCutTheOthersShort(t *testing.T) {
 // The run in which the suspect gets its turn shows that the service works.
 func TestSuspectThatEndsAWorkingRunIsNotExcusedAgain(t *testing.T) {
 	llm := newFlakyLLM(t)
-	s, _, _ := newRetryService(t, llm, 1)
+	s, db, _ := newRetryService(t, llm, 1)
 	s.stops["event_02_01"] = runStop{count: 1, at: time.Now().Add(-failedRetryAfter)}
 	llm.answer(http.StatusForbidden, "ようこそ")
 	s.translateRun(t.Context())
+	if stop, rows := s.stops["event_02_01"], storyRows(t, db); stop.count != 2 || rows != "event_02_02:done:1" {
+		t.Fatalf("stop = %+v, rows = %s", stop, rows)
+	}
 	llm.calls.Store(0)
 	s.translateRun(t.Context())
-	if stop := s.stops["event_02_01"]; stop.count != 2 || llm.calls.Load() != 0 {
-		t.Fatalf("stop = %+v, %d requests", stop, llm.calls.Load())
+	if rows := storyRows(t, db); llm.calls.Load() != 1 || rows != "event_02_02:done:1 sp_05_01:done:1" {
+		t.Fatalf("%d requests, rows = %s", llm.calls.Load(), rows)
 	}
 }
 

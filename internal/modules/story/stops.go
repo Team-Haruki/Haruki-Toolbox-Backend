@@ -40,6 +40,17 @@ func (r runStops) serviceWorked(sent time.Time) {
 	}
 }
 
+// unproven reports whether an episode is held back only because the service
+// has not answered anything since.
+func (r runStops) unproven() bool {
+	for _, stop := range r {
+		if stop.count == 1 && !stop.worked {
+			return true
+		}
+	}
+	return false
+}
+
 // suspect reports whether the episode may end the next run as well: the
 // outage it met is not known to be over, or it was not an outage.
 func (r runStops) suspect(id string) bool {

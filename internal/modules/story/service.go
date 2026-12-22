@@ -205,7 +205,10 @@ func (s *Service) translateRun(ctx context.Context) {
 		}
 	}
 	s.stops.serviceWorked(s.tr.llm.workedAt())
-	pending := c.pendingOrder(func(id string) bool { return skip[id] || s.stops.waiting(id) })
+	left := func() []*Episode {
+		return c.pendingOrder(func(id string) bool { return skip[id] || s.stops.waiting(id) })
+	}
+	pending := left()
 	if len(pending) == 0 {
 		return
 	}
@@ -217,9 +220,18 @@ func (s *Service) translateRun(ctx context.Context) {
 	workers := max(1, s.cfg.Translation.Concurrency)
 	s.logger.Infof("story translation: %d JP-only episodes pending (this run: %d, %d at a time)", len(pending), thisRun, workers)
 
-	// Suspects start when the others are done, so they cannot cut them short.
 	run := &runState{limit: int64(limit)}
 	others, suspects := s.stops.split(pending)
+	// After an outage the others go one by one until the service answers. Then
+	// the episodes that met the outage have their place back, in this run: it
+	// may take the whole backlog, or all that a quota allows.
+	for s.stops.unproven() && len(others) > 0 && ctx.Err() == nil && !run.over() {
+		skip[others[0].ScenarioID] = true
+		s.translateSeries(ctx, c, others[:1], 1, run)
+		s.stops.serviceWorked(s.tr.llm.workedAt())
+		others, suspects = s.stops.split(left())
+	}
+	// Suspects start when the others are done, so they cannot cut them short.
 	s.translateSeries(ctx, c, others, workers, run)
 	s.translateSeries(ctx, c, suspects, workers, run)
 	s.stops.serviceWorked(s.tr.llm.workedAt())
