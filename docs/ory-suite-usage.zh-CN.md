@@ -744,7 +744,7 @@ consent accept 的请求体由 `buildHydraConsentAcceptBody` 构造，浏览器�
 
 密封：`key = HKDF-SHA256(raw32, salt=fid, info="haruki/oauth2-device/dc-wrap/v1")`；AES-256-GCM，12 字节随机 nonce，AAD = `"v1|" + fid + "|" + cid`。Redis 里只有密文 `wdc`，没有 `hdc` 解不开。
 
-`hx(d, v)` = hex(HMAC-SHA256(`user_system.session_sign_token`, d + "\x00" + v))，**不 trim、不转小写**（`hdc` 区分大小写）。设备流程启用时启动校验要求该密钥非空且 ≥ 16 字符，不接受无密钥的 SHA-256 退化（否则拿到 Redis 转储即可离线穷举 2.56×10^10 的码空间）。更换它会让进行中的设备流程（以及邮箱验证码、重置链接、QQ 验证码）失效。
+`hx(d, v)` = hex(HMAC-SHA256(`user_system.session_sign_token`, d + "\x00" + v))，**不 trim、不转小写**（`hdc` 区分大小写）。设备流程启用时启动校验要求该密钥非空且 ≥ 16 字符，不接受无密钥的 SHA-256 退化（否则拿到 Redis 转储即可离线穷举 2.56×10^10 的码空间）。更换它会让进行中的设备流程（以及邮箱验证码、QQ 验证码）失效。
 
 | Key | 类型 | 值 | TTL |
 | --- | --- | --- | --- |
@@ -890,7 +890,7 @@ compose 总会设置 7 个 backend `OAUTH2_DEVICE_FLOW_*` 变量（空串也算�
 5. `user_code_ttl` 可解析且在 1–30 min，并通过 §10.5.10 的预算公式。
 6. `user_system.session_sign_token`（env `SESSION_SIGN_TOKEN`）trim 后至少 16 个字符。
 
-**`session_sign_token` 是什么**：它**不是**会话签名密钥（`NewSessionHandler` 忽略该参数，登录会话由 Kratos 管理），现在唯一的用途是 Redis 键名里邮箱、QQ 等标识的 HMAC 化名密钥，设备流程的 `hx` 也用它。设置或更改它只会让当时进行中的邮箱验证码、重置链接、QQ 验证码与设备流程作废、限流计数归零，**不会让任何人掉登录**。所以在首次启用设备授权时生成写入，之后不再更改、不打印。
+**`session_sign_token` 是什么**：它**不是**会话签名密钥（`NewSessionHandler` 忽略该参数，登录会话由 Kratos 管理），现在唯一的用途是 Redis 键名里邮箱、QQ 等标识的 HMAC 化名密钥，设备流程的 `hx` 也用它。设置或更改它只会让当时进行中的邮箱验证码、QQ 验证码与设备流程作废、限流计数归零，**不会让任何人掉登录**，也不影响找回密码：恢复码由 Kratos 签发和保存。所以在首次启用设备授权时生成写入，之后不再更改、不打印。
 
 #### 10.6.2 开关层级与运行时总开关
 
