@@ -13,7 +13,12 @@
 
 ## 来源检查
 
-发往 Kratos 监听端口的请求，方法不是 `GET`、`HEAD`、`OPTIONS` 时（即 `POST`、`PUT`、`PATCH`、`DELETE` 以及任何少见的方法），`Origin` 必须与 `IDENTITY_INGRESS_ALLOWED_ORIGINS` 中的一项逐字相同。没有 `Origin`、`Origin: null`、重复的 `Origin` 都不通过。
+发往 Kratos 监听端口的请求，在下面两种情况下 `Origin` 必须与 `IDENTITY_INGRESS_ALLOWED_ORIGINS` 中的一项逐字相同：
+
+- 方法不是 `GET`、`HEAD`、`OPTIONS`，即 `POST`、`PUT`、`PATCH`、`DELETE` 以及任何少见的方法。
+- 查询参数里有 `csrf_token`：按提交表单处理，不论方法。
+
+没有 `Origin`、`Origin: null`、重复的 `Origin` 都不通过。
 
 唯一的例外是 `POST /self-service/methods/oidc/callback/apple`：Apple 用表单从自己的域名返回。只认这一种写法，编码、大小写、多余的斜杠都不算。
 
@@ -22,10 +27,11 @@
 - `log`（默认）：照常转发，只记一行 `"origin_check":"would_refuse"`。
 - `enforce`：返回 403 与 JSON 错误，不转发，记一行 `"origin_check":"refused"`。
 
-先用 `log` 运行几天，确认日志里没有正常用户的请求，再改成 `enforce`。需要留意两类：
+先用 `log` 运行几天，确认日志里没有正常用户的请求，再改成 `enforce`。需要留意三类：
 
 - 向 Kratos 提交表单的页面不能使用 `Referrer-Policy: no-referrer`，否则浏览器发送 `Origin: null`。
 - 直接调用 Kratos 的非浏览器程序通常不带 `Origin`。
+- 浏览器打开链接时不带 `Origin`，所以链接里不能有 `csrf_token`。
 
 ## 原样通过
 

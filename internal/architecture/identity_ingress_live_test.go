@@ -481,6 +481,15 @@ var ingressOriginCases = []struct {
 	{name: "HEAD without origin", method: "HEAD", target: "/"},
 	{name: "preflight from elsewhere", method: "OPTIONS", target: "/self-service/login", headers: []string{"Origin: https://evil.example"}},
 
+	{name: "GET with a code", method: "GET", target: "/self-service/recovery?flow=f&code=1"},
+	{name: "GET with a form token inside another value", method: "GET", target: "/self-service/login/browser?return_to=%2F%3Fa%26csrf_token%3Dt"},
+	{name: "GET with a form token, allowed origin", method: "GET", target: "/self-service/login?flow=f&csrf_token=t", headers: []string{"Origin: " + ingressOrigin}},
+	{name: "GET with a form token", method: "GET", target: "/self-service/login?flow=f&csrf_token=t", refused: true, path: "/self-service/login", origin: "missing"},
+	{name: "GET with a form token from elsewhere", method: "GET", target: "/self-service/login?csrf_token=t", headers: []string{"Origin: https://evil.example"}, refused: true, path: "/self-service/login", origin: "https://evil.example"},
+	{name: "GET with an encoded form token", method: "GET", target: "/self-service/login?flow=f&csrf%5Ftoken=t", refused: true, path: "/self-service/login", origin: "missing"},
+	{name: "GET with a repeated form token", method: "GET", target: "/self-service/login?csrf_token=&csrf_token=t", refused: true, path: "/self-service/login", origin: "missing"},
+	{name: "GET with a form token in a malformed query", method: "GET", target: "/self-service/login?a=%zz&b;c&csrf_token=t", refused: true, path: "/self-service/login", origin: "missing"},
+
 	{name: "POST without origin", method: "POST", target: "/self-service/login?flow=f", refused: true, path: "/self-service/login", origin: "missing"},
 	{name: "PUT without origin", method: "PUT", target: "/self-service/login", refused: true, path: "/self-service/login", origin: "missing"},
 	{name: "PATCH without origin", method: "PATCH", target: "/self-service/login", refused: true, path: "/self-service/login", origin: "missing"},
