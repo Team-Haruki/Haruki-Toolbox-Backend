@@ -5,7 +5,6 @@ package e2e
 import (
 	"net/http"
 	"net/url"
-	"os/exec"
 	"slices"
 	"testing"
 	"time"
@@ -331,16 +330,9 @@ func TestMissingStore(t *testing.T) {
 	needLoginTransactions(t)
 	app := newApplication(t)
 	b, user := newUser(t, "Patient user")
-	store := func(state string) {
-		t.Helper()
-		if output, err := exec.Command("../../external/e2e/stack.sh", "idp", state).CombinedOutput(); err != nil {
-			t.Fatalf("stack.sh idp %s: %v: %s", state, err, output)
-		}
-	}
 	authorization := app.newAuthorization()
 	challenge, _ := b.openLogin(authorization)
-	store("off")
-	t.Cleanup(func() { store("on") })
+	switchOff(t, "idp")
 
 	var refusal decision
 	if status := b.call(http.MethodGet, "/api/oauth2/login?login_challenge="+url.QueryEscape(challenge), nil, &refusal); status != http.StatusServiceUnavailable || refusal.Code != "login_state_unavailable" {
@@ -360,7 +352,7 @@ func TestMissingStore(t *testing.T) {
 		t.Errorf("after that sign-in: %d", status)
 	}
 
-	store("on")
+	switchOn(t, "idp")
 	b.finish("the same page afterwards", authorization, challenge, user, "aal1")
 	if status, _ := elsewhere.signIn(user, ""); status != http.StatusOK {
 		t.Errorf("a sign-in afterwards: %d", status)

@@ -3,16 +3,19 @@
 # Kratos, Hydra, Oathkeeper, the identity ingress in front of them, a mailbox and the backend
 # built from this tree.
 #
-#   external/e2e/stack.sh up      start it, replacing a running one: empty databases, new secrets
-#   external/e2e/stack.sh logs    print the logs of its services
-#   external/e2e/stack.sh idp off make the identity state database refuse everybody; on: undo it
-#   external/e2e/stack.sh down    remove it
+#   external/e2e/stack.sh up        start it, replacing a running one: empty databases, new secrets
+#   external/e2e/stack.sh logs      print the logs of its services
+#   external/e2e/stack.sh idp off   make the identity state database refuse everybody; on: undo it
+#   external/e2e/stack.sh hydra off stop Hydra; on: start it again
+#   external/e2e/stack.sh admin ID  make the user with this ID an administrator
+#   external/e2e/stack.sh down      remove it
 #
-# OAUTH2_ENFORCE_FRESH_LOGIN, OAUTH2_REMEMBER_LOGIN_SESSION and OAUTH2_LOGIN_TRANSACTIONS (true or
-# false) and IDENTITY_INGRESS_ORIGIN_CHECK (log or enforce) are taken from the environment of `up`;
-# the test reads them back from the .env written here and expects the behaviour that belongs to
-# them. Every other setting exported there is ignored. OAUTH2_LOGIN_TRANSACTIONS=true also turns on
-# what it needs, the identity state database and the login hook of Kratos.
+# OAUTH2_ENFORCE_FRESH_LOGIN, OAUTH2_REMEMBER_LOGIN_SESSION, OAUTH2_LOGIN_TRANSACTIONS and
+# OAUTH2_LINKED_LOGOUT (true or false) and IDENTITY_INGRESS_ORIGIN_CHECK (log or enforce) are taken
+# from the environment of `up`; the test reads them back from the .env written here and expects the
+# behaviour that belongs to them. Every other setting exported there is ignored.
+# OAUTH2_LOGIN_TRANSACTIONS=true also turns on what it needs, the identity state database and the
+# login hook of Kratos, and names two first-party clients, which the test registers.
 set -eu
 cd "$(dirname "$0")/../.."
 env_file=external/e2e/.env
@@ -34,10 +37,11 @@ up() {
   # On top of .env.example. The .test domains lead nowhere: the test sends requests for them to
   # the ports below.
   gamedata_password=$(secret)
-  idp_db_url='' login_hook_token=''
+  idp_db_url='' login_hook_token='' first_party_clients=''
   if [ "${OAUTH2_LOGIN_TRANSACTIONS:-false}" = true ]; then
     idp_db_url="postgres://idp:$gamedata_password@postgres:5432/idp?sslmode=disable"
     login_hook_token=$(secret)
+    first_party_clients=e2e-first-party,e2e-first-party-public
   fi
   cat >"$env_file" <<ENV
 STACK_HOST_ROOT=./external
@@ -61,6 +65,8 @@ KRATOS_PASSKEY_RP_ORIGIN=https://haruki.e2e.test
 OAUTH2_ENFORCE_FRESH_LOGIN=${OAUTH2_ENFORCE_FRESH_LOGIN:-false}
 OAUTH2_REMEMBER_LOGIN_SESSION=${OAUTH2_REMEMBER_LOGIN_SESSION:-false}
 OAUTH2_LOGIN_TRANSACTIONS=${OAUTH2_LOGIN_TRANSACTIONS:-false}
+OAUTH2_FIRST_PARTY_CLIENTS=$first_party_clients
+OAUTH2_LINKED_LOGOUT=${OAUTH2_LINKED_LOGOUT:-false}
 IDP_DB_URL=$idp_db_url
 IDP_LOGIN_HOOK_TOKEN=$login_hook_token
 IDENTITY_INGRESS_ORIGIN_CHECK=${IDENTITY_INGRESS_ORIGIN_CHECK:-log}
@@ -103,6 +109,19 @@ idp() {
     -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'idp'"
 }
 
+hydra() {
+  case "$1" in
+  on) compose start hydra ;;
+  off) compose stop hydra ;;
+  *) echo "usage: $0 hydra on|off" >&2 && exit 2 ;;
+  esac
+}
+
+admin() {
+  compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d toolbox -q \
+    -c "UPDATE users SET role = 'admin' WHERE id = '$1'"
+}
+
 down() {
   compose down -v
   rm "$env_file"
@@ -113,8 +132,10 @@ up) up ;;
 down) down ;;
 logs) compose logs --no-color ;;
 idp) idp "${2:-}" ;;
+hydra) hydra "${2:-}" ;;
+admin) admin "${2:-}" ;;
 *)
-  echo "usage: $0 up|logs|idp on|idp off|down" >&2
+  echo "usage: $0 up|logs|idp on|idp off|hydra on|hydra off|admin ID|down" >&2
   exit 2
   ;;
 esac

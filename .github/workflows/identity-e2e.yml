@@ -72,10 +72,11 @@ jobs:
         run: external/e2e/stack.sh up
       - name: Test with all of these on
         run: go test -mod=readonly -tags identity_e2e -count=1 -v ./internal/e2e
-      - name: Start the stack with login transactions and remembered logins
+      - name: Start the stack with login transactions, remembered logins and linked logout
         env:
           OAUTH2_LOGIN_TRANSACTIONS: "true"
           OAUTH2_REMEMBER_LOGIN_SESSION: "true"
+          OAUTH2_LINKED_LOGOUT: "true"
           IDENTITY_INGRESS_ORIGIN_CHECK: enforce
         run: external/e2e/stack.sh up
       - name: Test the login transactions

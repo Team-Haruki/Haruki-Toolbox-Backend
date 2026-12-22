@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -32,8 +33,10 @@ type identityStack struct {
 	mailbox             string // Mailpit
 	hosts               map[string]string
 	// What the backend was started with; some expectations depend on it.
-	enforceFreshLogin, rememberLogin, loginTransactions bool
-	enforceOrigin                                       bool // of the ingress
+	enforceFreshLogin, rememberLogin, loginTransactions, linkedLogout bool
+	enforceOrigin                                                     bool // of the ingress
+	// The clients that the backend takes for our own when they have a secret.
+	firstPartyClients []string
 }
 
 var stack *identityStack
@@ -79,8 +82,32 @@ func loadStack(path string) (*identityStack, error) {
 		enforceFreshLogin: env["OAUTH2_ENFORCE_FRESH_LOGIN"] == "true",
 		rememberLogin:     env["OAUTH2_REMEMBER_LOGIN_SESSION"] == "true",
 		loginTransactions: env["OAUTH2_LOGIN_TRANSACTIONS"] == "true",
+		linkedLogout:      env["OAUTH2_LINKED_LOGOUT"] == "true",
+		firstPartyClients: strings.Split(env["OAUTH2_FIRST_PARTY_CLIENTS"], ","),
 		enforceOrigin:     env["IDENTITY_INGRESS_ORIGIN_CHECK"] == "enforce",
 	}, nil
+}
+
+func runStack(t *testing.T, arguments ...string) {
+	t.Helper()
+	if output, err := exec.Command("../../external/e2e/stack.sh", arguments...).CombinedOutput(); err != nil {
+		t.Fatalf("stack.sh %v: %v: %s", arguments, err, output)
+	}
+}
+
+// switchOff takes a service away, until switchOn or the end of the test.
+func switchOff(t *testing.T, service string) {
+	t.Helper()
+	t.Cleanup(func() { switchOn(t, service) })
+	runStack(t, service, "off")
+}
+
+func switchOn(t *testing.T, service string) {
+	t.Helper()
+	runStack(t, service, "on")
+	if err := stack.waitUntilReady(time.Minute); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // RoundTrip stands in for the TLS terminating proxy in front of Oathkeeper and Kratos. It
