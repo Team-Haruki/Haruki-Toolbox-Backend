@@ -44,7 +44,7 @@ jobs:
           archive="caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
           mkdir "$RUNNER_TEMP/caddy"
           cd "$RUNNER_TEMP/caddy"
-          curl -fsSL --retry 3 -O "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/${archive}"
+          curl --proto '=https' -fsSL --retry 3 -O "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/${archive}"
           echo "${CADDY_SHA512}  ${archive}" | sha512sum --check --strict
           tar -xzf "$archive" caddy
       - name: Vet
