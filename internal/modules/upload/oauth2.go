@@ -1,6 +1,7 @@
 package upload
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"time"
@@ -43,11 +44,13 @@ func handleOAuth2Upload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, d
 			return harukiAPIHelper.ErrorBadRequest(c, "Invalid game user_id, it must be integer")
 		}
 
+		checkCtx, cancel := context.WithTimeout(ctx, harukiAPIHelper.StoreCheckTimeout)
 		access, err := apiHelper.DBManager.DB.CanWriteGameAccountData(
-			ctx, authUserID, string(server), gameUserIDStr, string(dataType), time.Now().UTC())
+			checkCtx, authUserID, string(server), gameUserIDStr, string(dataType), time.Now().UTC())
+		cancel()
 		if err != nil {
 			harukiLogger.Errorf("Failed to verify oauth2 upload access: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to query game account binding")
+			return uploadProcessingErrorResponse(c, fiber.NewError(fiber.StatusServiceUnavailable, "failed to query game account binding"))
 		}
 		if access == nil || !access.Allowed {
 			// Same message for "no such binding" and "not yours": telling them
@@ -100,6 +103,7 @@ func registerOAuth2UploadRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 	o := apiHelper.Router.Group("/api/oauth2/game-data")
 	o.Get("/upload-targets", harukiOAuth2.VerifyOAuth2Token(dependencies.HydraConfig, apiHelper.DBManager.DB, harukiOAuth2.ScopeGameDataWrite, dependencies.OAuth2ClientActiveChecker), harukiOAuth2.VerifyOAuth2Token(dependencies.HydraConfig, apiHelper.DBManager.DB, harukiOAuth2.ScopeBindingsRead, dependencies.OAuth2ClientActiveChecker), handleOAuthUploadTargets(apiHelper))
 	o.Post("/:server/:data_type/:user_id",
+		harukiAPIHelper.NoRequestDeadline,
 		harukiOAuth2.VerifyOAuth2Token(
 			dependencies.HydraConfig,
 			apiHelper.DBManager.DB,

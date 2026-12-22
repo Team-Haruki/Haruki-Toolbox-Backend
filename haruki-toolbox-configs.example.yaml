@@ -16,6 +16,7 @@ user_system:
   auth_proxy_enabled: false # enable when backend is behind Oathkeeper
   auth_proxy_trusted_header: "X-Auth-Proxy-Secret"
   auth_proxy_trusted_value: ""
+  auth_proxy_previous_trusted_value: "" # env AUTH_PROXY_PREVIOUS_TRUSTED_VALUE or OATHKEEPER_PREVIOUS_SHARED_SECRET when not empty; also accepted; set only while the secret is being changed (a warning at startup)
   auth_proxy_subject_header: "X-Kratos-Identity-Id"
   auth_proxy_name_header: "X-User-Name"
   auth_proxy_email_header: "X-User-Email"
@@ -87,9 +88,12 @@ oauth2:
   hydra_browser_url: "" # optional browser-facing public entrypoint; defaults to hydra_public_url
   hydra_admin_url: "http://hydra-admin:4445"
   # Hydra's own database, through a dedicated PostgreSQL role, for deleting all
-  # refresh grants of a client. Without it the backend warns at start, refuses to
+  # refresh grants of a client and for listing who holds its grants. The role needs
+  # SELECT on hydra_client and hydra_oauth2_flow, and SELECT and DELETE on
+  # hydra_oauth2_refresh. Without the database the backend warns at start, refuses to
   # revoke everything of a client or to enable a disabled one (503), and reports
-  # disabling one as incomplete.
+  # disabling one as incomplete. Without SELECT on hydra_oauth2_flow it asks Hydra
+  # about every local user instead, which may not finish on a large installation.
   hydra_grant_store_url: "" # env HYDRA_GRANT_STORE_URL
   hydra_client_id: ""
   hydra_client_secret: ""
@@ -178,7 +182,10 @@ backend:
   # ${path}) are preserved as-is UNLESS an environment variable of the same name
   # is set, in which case it would be substituted and corrupt the log format.
   # Do not set lowercase env vars that collide with these tag names.
-  access_log: "[${time}] ${status} - ${latency} ${method} ${path}\n"
+  # ${requestID} is the ID the backend gave the request: the X-Request-ID of the
+  # answer, also in the system log and the upload log. ${clientRequestID} is the
+  # X-Request-ID the client sent, cleaned and cut to 64 characters, or "-".
+  access_log: "[${time}] ${status} - ${latency} ${method} ${path} request_id=${requestID} client_request_id=${clientRequestID}\n"
   access_log_path: "access.log"
   # Keep disabled until the backend is placed behind a known edge proxy. Behind a
   # proxy but disabled, all clients share one address and with it every
@@ -189,13 +196,19 @@ backend:
   enable_trust_proxy: false
   trusted_proxies: []
   proxy_header: "X-Forwarded-For"
-  # Opt-in performance instrumentation. When true, the backend periodically logs
-  # PostgreSQL pool (including the game-data pool) / Go GC stats,
+  # The backend logs connection pool, upload, background task and Go GC stats
+  # every five minutes. Opt-in performance instrumentation: when true, it logs
+  # them every profiling_interval_seconds instead,
   # and logs a per-stage autopsy for box reads slower than 500ms. Off by default;
   # safe to enable during an incident to diagnose resource saturation. Env overrides:
   # BACKEND_PROFILING_ENABLED, BACKEND_PROFILING_INTERVAL_SECONDS.
   profiling_enabled: false
   profiling_interval_seconds: 15
+  # Port of the diagnostics listener (pprof and /debug/vars, without a login). It
+  # listens on 127.0.0.1 only and is closed unless the runtime setting
+  # diagnosticsEnabled is on. It must differ from port. Without a value it is 6060,
+  # or 6061 if port is 6060. Env override: BACKEND_DIAGNOSTICS_PORT.
+  diagnostics_port: 6060
   # HTTP server timeouts. read covers one request's headers and body (uploads
   # are up to ~25 MB, so keep room for slow links); write starts after the
   # handler returns, so long handlers such as inherit are not affected; idle
@@ -332,6 +345,11 @@ haruki_bot:
 bot_security:
   ingest_token_sha256: "" # env BOT_SECURITY_INGEST_TOKEN_SHA256; 64 hex characters; empty = ingest disabled
 
+# Event Tracker asks with a token of its own whether a user has bound a game
+# account; the token opens nothing else. Store only its SHA-256 here.
+event_tracker:
+  binding_check_token_sha256: "" # env EVENT_TRACKER_BINDING_CHECK_TOKEN_SHA256; 64 hex characters; empty = check disabled
+
 internal_upload:
   token_sha256_file: "" # env INTERNAL_UPLOAD_TOKEN_SHA256_FILE; file with the 64-hex SHA-256 of the service token; empty = endpoint disabled
 
@@ -345,6 +363,16 @@ upload_limits:
   max_restored_rows: 1000000   # env UPLOAD_MAX_RESTORED_ROWS; positional rows of regions with a structure file
   max_compact_columns: 1024    # env UPLOAD_MAX_COMPACT_COLUMNS; columns of one compact value, on upload and on read
   large_documents_mib: 512     # env UPLOAD_LARGE_DOCUMENTS_MIB; estimated memory of all large uploads in progress, the rest waits
+
+# Days that log rows are kept in the database. A daily background job deletes
+# older ones in small batches; they are gone for good, also from the activity
+# pages and the admin statistics. 0 keeps the rows forever. Leaving a key out
+# keeps the default.
+log_retention:
+  upload_logs_days: 180       # env LOG_RETENTION_UPLOAD_LOGS_DAYS
+  system_logs_upload_days: 90 # env LOG_RETENTION_SYSTEM_LOGS_UPLOAD_DAYS; system_logs rows of uploads (action user.upload.*)
+  system_logs_days: 365       # env LOG_RETENTION_SYSTEM_LOGS_DAYS; all other system_logs rows
+  risk_events_days: 365       # env LOG_RETENTION_RISK_EVENTS_DAYS; open and resolved ones
 
 story:
   enabled: false # env STORY_ENABLED; registers /api/misc/story/*

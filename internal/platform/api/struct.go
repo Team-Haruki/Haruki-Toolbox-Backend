@@ -33,36 +33,6 @@ const (
 	SocialPlatformTelegram SocialPlatform = "telegram"
 )
 
-type RegisterPayload struct {
-	Name            string `json:"name"`
-	Email           string `json:"email"`
-	Password        string `json:"password"`
-	OneTimePassword string `json:"oneTimePassword"`
-	ChallengeToken  string `json:"challengeToken"`
-}
-
-type LoginPayload struct {
-	Email          string `json:"email"`
-	Password       string `json:"password"`
-	ChallengeToken string `json:"challengeToken"`
-}
-
-type SendResetPasswordPayload struct {
-	Email          string `json:"email"`
-	ChallengeToken string `json:"challengeToken"`
-}
-
-type ResetPasswordPayload struct {
-	Email         string `json:"email"`
-	OneTimeSecret string `json:"oneTimeSecret"`
-	Password      string `json:"password"`
-}
-
-type ChangePasswordPayload struct {
-	OldPassword string `json:"oldPassword"`
-	NewPassword string `json:"newPassword"`
-}
-
 type SendEmailPayload struct {
 	Email          string `json:"email"`
 	ChallengeToken string `json:"challengeToken"`
@@ -139,15 +109,11 @@ func (s SubmittedSwitches[T]) Over(stored *T) *T {
 type CreateGameAccountBindingPayload struct {
 	Suite   SubmittedSwitches[schema.SuiteDataPrivacySettings]   `json:"suite"`
 	MySekai SubmittedSwitches[schema.MysekaiDataPrivacySettings] `json:"mysekai"`
-	// Optional: when set, marks (true) or unmarks (false) this binding as the
-	// user's global default account. Omitted -> unchanged.
+	// Only the user's PATCH reads it: when set, it marks (true) or unmarks
+	// (false) this binding as the user's global default account. Both PUT routes
+	// ignore it; an account they add or verify becomes the default when the user
+	// has none.
 	IsDefault *bool `json:"isDefault"`
-}
-
-type RegisterOrLoginSuccessResponse struct {
-	Status   int                   `json:"status"`
-	Message  string                `json:"message"`
-	UserData HarukiToolboxUserData `json:"userData"`
 }
 
 type HarukiToolboxUserData struct {
@@ -161,7 +127,6 @@ type HarukiToolboxUserData struct {
 	SocialPlatformInfo          *SocialPlatformInfo            `json:"socialPlatformInfo,omitzero"`
 	AuthorizeSocialPlatformInfo *[]AuthorizeSocialPlatformInfo `json:"authorizeSocialPlatformInfo,omitzero"`
 	GameAccountBindings         *[]GameAccountBinding          `json:"gameAccountBindings,omitzero"`
-	SessionToken                *string                        `json:"sessionToken,omitzero"`
 }
 
 type EmailInfo struct {

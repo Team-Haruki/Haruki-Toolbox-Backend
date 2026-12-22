@@ -83,8 +83,7 @@ func handleGetOwnedGameAccountData(apiHelper *harukiAPIHelper.HarukiToolboxRoute
 		gameUserIDStr := strconv.FormatInt(gameUserID, 10)
 		access, err := apiHelper.DBManager.DB.CanAccessGameAccountData(ctx, authUserID, string(server), gameUserIDStr, string(dataType), time.Now().UTC())
 		if err != nil {
-			harukiLogger.Errorf("Failed to verify game account data access: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to verify game account data access")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to verify game account data access")
 		}
 		if access == nil || !access.Allowed {
 			return harukiAPIHelper.ErrorNotFound(c, "binding not found")
@@ -172,7 +171,7 @@ func (r profileViewResult) cacheable() bool {
 // the account and holds successful responses only.
 func sendOwnedGameAccountProfile(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, gameUserIDStr string, server harukiUtils.SupportedDataUploadServer) error {
 	if apiHelper == nil || apiHelper.SekaiAPIClient == nil {
-		return harukiAPIHelper.ErrorInternal(c, "profile service unavailable")
+		return harukiAPIHelper.ErrorInternal(c, errors.New("the Sekai API client is not configured"), "profile service unavailable")
 	}
 	client := apiHelper.SekaiAPIClient
 	cacheKey := harukiRedis.BuildSekaiAPIProfileCacheKey(string(server), gameUserIDStr)

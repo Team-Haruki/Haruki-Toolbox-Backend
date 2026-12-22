@@ -31,7 +31,7 @@ func handleGetUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fi
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorNotFound(c, "user not found")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to query user role")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query user role")
 		}
 
 		// A plain admin must not read a higher-privilege user's role/ban status.
@@ -78,7 +78,7 @@ func handleUpdateUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers)
 
 		release, err := apiHelper.DBManager.DB.LockUserMutations(c.Context(), targetUserID)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve user role update")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve user role update")
 		}
 		defer release()
 		targetUser, err := visibleAdminTargetUsers(apiHelper.DBManager.DB.User.Query(), actorRole).
@@ -91,7 +91,7 @@ func handleUpdateUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers)
 				return harukiAPIHelper.ErrorNotFound(c, "user not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserRoleUpdate, adminAuditTargetTypeUser, targetUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query user")
 		}
 
 		if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, targetUser.ID, string(targetUser.Role)); err != nil {
@@ -110,7 +110,7 @@ func handleUpdateUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers)
 		).Save(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserRoleUpdate, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateRoleFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to update user role")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update user role")
 		}
 		if affected == 0 {
 			missErr := resolveManagedTargetUserUpdateMiss(c, apiHelper, actorUserID, actorRole, targetUser.ID)
@@ -130,7 +130,7 @@ func handleUpdateUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers)
 				return harukiAPIHelper.ErrorNotFound(c, "user not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserRoleUpdate, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query user")
 		}
 
 		resp := userRoleResponse{

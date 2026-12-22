@@ -11,7 +11,6 @@ import (
 	harukiCloudflare "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -84,9 +83,8 @@ func handleVerifyQQMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) f
 				reason = "verify_email_otp_failed"
 				return respondQQVerificationError(c, err)
 			}
-			harukiLogger.Errorf("Failed to verify social platform info: %v", err)
 			reason = "verify_social_platform_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to update social platform info")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update social platform info")
 		}
 
 		ud := harukiAPIHelper.HarukiToolboxUserData{
@@ -158,7 +156,7 @@ func validQQMailID(id string) bool {
 func respondQQVerificationError(c fiber.Ctx, err error) error {
 	var requestErr *fiber.Error
 	if errors.As(err, &requestErr) {
-		return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, requestErr.Code, requestErr.Message, nil)
+		return harukiAPIHelper.RespondError(c, requestErr)
 	}
-	return harukiAPIHelper.ErrorInternal(c, "verification service unavailable")
+	return harukiAPIHelper.ErrorInternal(c, err, "verification service unavailable")
 }

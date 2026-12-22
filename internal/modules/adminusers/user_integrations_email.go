@@ -1,6 +1,7 @@
 package adminusers
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -60,7 +61,7 @@ func handleUpdateUserEmail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			Exist(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryUserConflictFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to check email conflict")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to check email conflict")
 		}
 		if userConflict {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonEmailConflict, nil))
@@ -87,12 +88,12 @@ func handleUpdateUserEmail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 					adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonIdentityProviderUnavailable, map[string]any{
 						"provider": "kratos",
 					}))
-					return harukiAPIHelper.ErrorInternal(c, "identity provider unavailable")
+					return harukiAPIHelper.ErrorInternal(c, err, "identity provider unavailable")
 				default:
 					adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateUserEmailFailed, map[string]any{
 						"provider": "kratos",
 					}))
-					return harukiAPIHelper.ErrorInternal(c, "failed to update user email")
+					return harukiAPIHelper.ErrorInternal(c, err, "failed to update user email")
 				}
 			}
 			kratosUpdated = true
@@ -114,10 +115,11 @@ func handleUpdateUserEmail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		if err != nil {
 			if !kratosUpdated {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateUserEmailFailed, nil))
-				return harukiAPIHelper.ErrorInternal(c, "failed to update user email")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to update user email")
 			}
 			localMirrorFailed = true
 			localMirrorFailReason = "update_user_email_failed"
+			harukiAPIHelper.SetErrorCause(c, err)
 		}
 		if err == nil && affected == 0 {
 			if !kratosUpdated {
@@ -129,6 +131,7 @@ func handleUpdateUserEmail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			}
 			localMirrorFailed = true
 			localMirrorFailReason = "guarded_update_miss"
+			harukiAPIHelper.SetErrorCause(c, errors.New("the user is gone or has another role since the request started"))
 		}
 
 		resp := adminUserEmailResponse{
@@ -136,7 +139,7 @@ func handleUpdateUserEmail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			Email:    payload.Email,
 			Verified: false,
 		}
-		sessionClearFailed := clearManagedUserSessions(c.Context(), apiHelper, targetUser.ID, targetUser.KratosIdentityID)
+		sessionClearFailed := clearManagedUserSessions(c.Context(), apiHelper, targetUser.KratosIdentityID)
 
 		// The address decides who can recover the account, so its previous
 		// holder hears about the change even when a later step failed.

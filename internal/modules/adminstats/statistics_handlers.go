@@ -15,7 +15,7 @@ func handleGetDashboardStatistics(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 
 		stats, err := buildDashboardStatistics(c, apiHelper, windowHours)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query dashboard statistics")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query dashboard statistics")
 		}
 
 		return harukiAPIHelper.Responses.SuccessResponse(c, "success", stats)
@@ -41,7 +41,7 @@ func handleGetStatisticsTimeseries(apiHelper *harukiAPIHelper.HarukiToolboxRoute
 
 		resp, err := buildStatisticsTimeseries(c, apiHelper, from, to, bucket, tz, loc)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to build statistics timeseries")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to build statistics timeseries")
 		}
 		return harukiAPIHelper.Responses.SuccessResponse(c, "success", resp)
 	}

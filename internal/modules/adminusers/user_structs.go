@@ -56,12 +56,11 @@ type updateUserBanPayload struct {
 }
 
 type userBanStatusResponse struct {
-	UserID             string  `json:"userId"`
-	Role               string  `json:"role"`
-	Banned             bool    `json:"banned"`
-	BanReason          *string `json:"banReason,omitzero"`
-	ClearedSessions    *bool   `json:"clearedSessions,omitzero"`
-	RevokedOAuthTokens *bool   `json:"revokedOAuthTokens,omitzero"`
+	UserID          string  `json:"userId"`
+	Role            string  `json:"role"`
+	Banned          bool    `json:"banned"`
+	BanReason       *string `json:"banReason,omitzero"`
+	ClearedSessions *bool   `json:"clearedSessions,omitzero"`
 }
 
 type batchUserOperationPayload struct {

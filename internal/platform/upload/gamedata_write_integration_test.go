@@ -2,7 +2,6 @@ package upload
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 
@@ -10,14 +9,11 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata/catalog"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgtest"
 )
 
-// Use a disposable database: this test creates and writes game-data tables.
 func TestAuthoritativeUploadPersistsFullDataAndReturnsWriteFailure(t *testing.T) {
-	dsn := os.Getenv("GAMEDATA_HANDLER_TEST_PG")
-	if dsn == "" {
-		t.Skip("set GAMEDATA_HANDLER_TEST_PG to a disposable database")
-	}
+	dsn := pgtest.Schema(t, "GAMEDATA_HANDLER_TEST_PG")
 	ctx := context.Background()
 	p, err := gamedata.NewPool(ctx, gamedata.PoolConfig{URL: dsn, MaxConns: 2})
 	if err != nil {

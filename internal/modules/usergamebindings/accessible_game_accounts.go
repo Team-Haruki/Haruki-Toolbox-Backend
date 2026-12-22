@@ -8,7 +8,6 @@ import (
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -82,8 +81,7 @@ func handleListAccessibleGameAccounts(apiHelper *harukiAPIHelper.HarukiToolboxRo
 		now := gameAccountGrantNowUTC()
 		accessible, err := apiHelper.DBManager.DB.ListAccessibleGameAccounts(ctx, userID, now, action)
 		if err != nil {
-			harukiLogger.Errorf("Failed to list accessible game accounts: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to list accessible game accounts")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to list accessible game accounts")
 		}
 
 		accounts := buildAccessibleGameAccountItems(accessible)

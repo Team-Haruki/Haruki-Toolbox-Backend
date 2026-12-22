@@ -17,6 +17,8 @@ type apiProblem struct {
 	Status  int
 	Code    string
 	Message string
+	// cause is why an internal_error happened, for the log only.
+	cause error
 }
 
 func (p *apiProblem) Error() string { return p.Code }
@@ -29,7 +31,16 @@ type problemBody struct {
 }
 
 func respondProblem(c fiber.Ctx, p *apiProblem) error {
+	harukiAPIHelper.SetErrorCause(c, p.cause)
 	return harukiAPIHelper.Responses.UpdatedDataResponse(c, p.Status, p.Message, &problemBody{Code: p.Code})
+}
+
+// internalProblem is internal_error. It is not a variable like the problems
+// below, so that it cannot be used without its cause.
+func internalProblem(cause error) *apiProblem {
+	p := problem(http.StatusInternalServerError, codeInternal, "服务器内部错误")
+	p.cause = cause
+	return p
 }
 
 // respondJobAlreadyRunning answers job_already_running with the owner's
@@ -67,7 +78,6 @@ var (
 	errUnauthenticated      = problem(http.StatusUnauthorized, "unauthenticated", "请先登录")
 	errStoreUnavailable     = problem(http.StatusServiceUnavailable, "store_unavailable", "服务暂时不可用，请稍后再试")
 	errWSTicketInvalid      = problem(http.StatusUnauthorized, "ws_ticket_invalid", "连接凭证无效或已过期")
-	errInternal             = problem(http.StatusInternalServerError, "internal_error", "服务器内部错误")
 )
 
 // Unlock (step-up) errors.

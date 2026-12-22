@@ -13,6 +13,8 @@ import (
 	"time"
 
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
+	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -96,6 +98,35 @@ func TestServerReadTimeoutDropsStalledBody(t *testing.T) {
 	}
 	if strings.Contains(string(reply), "204") {
 		t.Fatalf("stalled request reached the handler: %q", reply)
+	}
+}
+
+func TestRequestsHaveADeadline(t *testing.T) {
+	app, closeLog, err := newFiberApp(harukiConfig.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeLog()
+	var left time.Duration
+	app.Use(func(c fiber.Ctx) error {
+		err := c.Next()
+		deadline, _ := c.Context().Deadline()
+		left = time.Until(deadline)
+		return err
+	})
+	helper := &harukiAPIHelper.HarukiToolboxRouterHelpers{Router: app, SessionHandler: harukiAPIHelper.NewSessionHandler(nil, "")}
+	admincore.AdminRootGroup(helper).Get("/logs/export", func(c fiber.Ctx) error { return c.SendStatus(204) })
+	app.Get("/api/user", func(c fiber.Ctx) error { return c.SendStatus(204) })
+
+	for path, want := range map[string]time.Duration{"/api/user": 30 * time.Second, "/api/admin/logs/export": time.Minute} {
+		resp, err := app.Test(httptest.NewRequest(fiber.MethodGet, path, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if left > want || left < want-5*time.Second {
+			t.Errorf("%s has %v left, want about %v", path, left, want)
+		}
 	}
 }
 

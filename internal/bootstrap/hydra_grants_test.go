@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -42,6 +43,13 @@ func TestHydraGrantStoreWiring(t *testing.T) {
 			t.Fatalf("reserve a grant through lock pool: %v", err)
 		}
 		release()
+		// The canceled context keeps the fixture store from being contacted.
+		canceled, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err = client.ListGrantSubjects(canceled, "client")
+		if configured := !errors.Is(err, oauth2.ErrGrantStoreNotConfigured); err == nil || configured != (tc.dsn != "") {
+			t.Fatalf("grant subjects with store %q: %v", tc.dsn, err)
+		}
 		for _, closer := range app.resourceClosers {
 			if err := closer.close(); err != nil {
 				t.Fatal(err)

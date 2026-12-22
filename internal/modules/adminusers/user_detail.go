@@ -126,7 +126,7 @@ func handleGetUserDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorNotFound(c, "user not found")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to query user detail")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query user detail")
 		}
 
 		// The detail response includes the iOS upload code (a session-less bearer
@@ -142,7 +142,7 @@ func handleGetUserDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 
 		activitySummary, err := queryAdminUserDetailActivitySummary(c, apiHelper, targetUserID, actorRole, adminNow())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query user activity summary")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query user activity summary")
 		}
 
 		var createdAt *time.Time
@@ -152,7 +152,7 @@ func handleGetUserDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 		}
 
 		resp := adminUserDetailResponse{
-			UserData:        userDataBuilder.BuildFromDBUser(dbUser, nil),
+			UserData:        userDataBuilder.BuildFromDBUser(dbUser),
 			Banned:          dbUser.Banned,
 			AllowCNMysekai:  dbUser.AllowCnMysekai,
 			BanReason:       dbUser.BanReason,
@@ -191,7 +191,7 @@ func handleForceLogoutUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 				return harukiAPIHelper.ErrorNotFound(c, "user not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserForceLogout, adminAuditTargetTypeUser, targetUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query target user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query target user")
 		}
 
 		if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, targetUser.ID, string(targetUser.Role)); err != nil {
@@ -202,25 +202,7 @@ func handleForceLogoutUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			return adminCoreModule.RespondFiberOrForbidden(c, err, "insufficient permissions")
 		}
 
-		if apiHelper.DBManager == nil || apiHelper.DBManager.Redis == nil || apiHelper.DBManager.Redis.Redis == nil {
-			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserForceLogout, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonSessionStoreUnavailable, nil))
-			return harukiAPIHelper.ErrorInternal(c, "session store unavailable")
-		}
-
-		sessionClearFailed := false
-		kratosIdentityID := ""
-		if targetUser.KratosIdentityID != nil {
-			kratosIdentityID = strings.TrimSpace(*targetUser.KratosIdentityID)
-		}
-		if apiHelper != nil && apiHelper.SessionHandler != nil && apiHelper.SessionHandler.UsesKratosProvider() && kratosIdentityID != "" {
-			if err := apiHelper.SessionHandler.RevokeKratosSessionsByIdentityID(c.Context(), kratosIdentityID); err != nil {
-				sessionClearFailed = true
-			}
-		}
-		if err := harukiAPIHelper.ClearUserSessions(apiHelper.RedisClient(), targetUser.ID); err != nil {
-			sessionClearFailed = true
-		}
-
+		sessionClearFailed := clearManagedUserSessions(c.Context(), apiHelper, targetUser.KratosIdentityID)
 		resp := adminForceLogoutResponse{
 			UserID:          targetUser.ID,
 			ClearedSessions: !sessionClearFailed,

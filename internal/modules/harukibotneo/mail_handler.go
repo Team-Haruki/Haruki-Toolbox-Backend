@@ -29,8 +29,7 @@ func sendMailHandler(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, send
 			return harukiAPIHelper.ErrorForbidden(c, "registration is currently disabled")
 		}
 		if apiHelper.DBManager.BotDB == nil {
-			harukiLogger.Errorf("bot database is not configured")
-			return harukiAPIHelper.ErrorInternal(c, "registration service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, errBotDatabaseNotConfigured, "registration service unavailable")
 		}
 
 		var payload sendMailPayload
@@ -52,7 +51,7 @@ func sendMailHandler(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, send
 		limitKeys := sendMailRateLimitKeys(apiHelper, c.IP(), qqStr, actorID)
 		limited, limitKey, limitMsg, rlErr := checkSendMailRateLimit(c, apiHelper, limitKeys)
 		if rlErr != nil {
-			return harukiAPIHelper.ErrorInternal(c, "registration service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, rlErr, "registration service unavailable")
 		}
 		if limited {
 			return respondRateLimited(c, limitKey, limitMsg, apiHelper, sendMailRateLimitWindow)
@@ -61,16 +60,14 @@ func sendMailHandler(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, send
 		// Generate and store code
 		code, err := generateCode()
 		if err != nil {
-			harukiLogger.Errorf("Failed to generate verification code: %v", err)
 			releaseSendMailRateLimit(c, apiHelper, limitKeys)
-			return harukiAPIHelper.ErrorInternal(c, "failed to generate verification code")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to generate verification code")
 		}
 		redisKey := apiHelper.DBManager.Redis.KeyBuilder().BuildBotVerifyCodeKey(actorID, qqStr)
 		challenge := uuid.NewString() + "." + code
 		if err := apiHelper.DBManager.Redis.SetCache(ctx, redisKey, challenge, verifyCodeTTL); err != nil {
-			harukiLogger.Errorf("Failed to store verification code: %v", err)
 			releaseSendMailRateLimit(c, apiHelper, limitKeys)
-			return harukiAPIHelper.ErrorInternal(c, "failed to save verification code")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to save verification code")
 		}
 		// Send email
 		email := fmt.Sprintf("%s@qq.com", qqStr)
@@ -84,13 +81,14 @@ func sendMailHandler(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, send
 			// Without a reply from the mail server the message may have gone
 			// out. Its code then stays valid and the mail counts.
 			if notSent {
-				if _, delErr := apiHelper.DBManager.Redis.DeleteCacheIfValueMatches(ctx, redisKey, challenge); delErr != nil {
+				cleanupCtx, cancel := harukiAPIHelper.CleanupContext(ctx)
+				defer cancel()
+				if _, delErr := apiHelper.DBManager.Redis.DeleteCacheIfValueMatches(cleanupCtx, redisKey, challenge); delErr != nil {
 					harukiLogger.Warnf("Failed to rollback verification code for QQ %s: %v", qqStr, delErr)
 				}
 				releaseSendMailRateLimit(c, apiHelper, limitKeys)
 			}
-			harukiLogger.Errorf("Failed to send email to %s: %v", email, err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to send verification email")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to send verification email")
 		}
 
 		return harukiAPIHelper.Responses.SuccessResponse[string](c, "verification code sent", nil)

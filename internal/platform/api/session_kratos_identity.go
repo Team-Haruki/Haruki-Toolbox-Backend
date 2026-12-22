@@ -100,11 +100,6 @@ func extractEmailFromTraitValue(value any) string {
 	return ""
 }
 
-func (s *SessionHandler) resolveKratosIdentity(ctx context.Context, identityID string, email string, emailVerified bool) (string, error) {
-	userID, _, err := s.resolveKratosIdentityWithProfile(ctx, identityID, email, emailVerified)
-	return userID, err
-}
-
 // The profile is request-local and contains only the fields used for profile
 // synchronization, never role or authorization state. Existing identity matches
 // can reuse it; linking, provisioning and custom resolvers retain a fresh read.

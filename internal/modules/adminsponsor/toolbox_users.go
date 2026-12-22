@@ -3,6 +3,7 @@ package adminsponsor
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
@@ -63,7 +64,7 @@ func handleAdminListToolboxSponsors(helper *api.HarukiToolboxRouterHelpers) fibe
 			return api.ErrorBadRequest(c, "page exceeds max allowed value")
 		}
 		keyword, scope := strings.TrimSpace(c.Query("q")), c.Query("scope", "certified")
-		if len(keyword) > 128 || (scope != "certified" && scope != "all") || (scope == "all" && keyword == "") {
+		if utf8.RuneCountInString(keyword) > 128 || (scope != "certified" && scope != "all") || (scope == "all" && keyword == "") {
 			return api.ErrorBadRequest(c, "invalid search; all-user searches require a keyword")
 		}
 		db := helper.DBManager.DB
@@ -82,11 +83,11 @@ func handleAdminListToolboxSponsors(helper *api.HarukiToolboxRouterHelpers) fibe
 		}
 		total, err := query.Clone().Count(c.Context())
 		if err != nil {
-			return api.ErrorInternal(c, "failed to count sponsor users")
+			return api.ErrorInternal(c, err, "failed to count sponsor users")
 		}
 		users, err := query.Order(user.ByID()).Offset((page - 1) * size).Limit(size).All(c.Context())
 		if err != nil {
-			return api.ErrorInternal(c, "failed to query sponsor users")
+			return api.ErrorInternal(c, err, "failed to query sponsor users")
 		}
 		ids := make([]string, 0, len(users))
 		for _, u := range users {
@@ -98,7 +99,7 @@ func handleAdminListToolboxSponsors(helper *api.HarukiToolboxRouterHelpers) fibe
 		if len(ids) > 0 {
 			rows, err = db.Sponsor.Query().Where(sponsorSchema.AfdianUserIDIn(ids...)).All(c.Context())
 			if err != nil {
-				return api.ErrorInternal(c, "failed to query sponsorships")
+				return api.ErrorInternal(c, err, "failed to query sponsorships")
 			}
 		}
 		result := toolboxSponsorList{Items: make([]toolboxSponsorItem, 0, len(users)), Total: total, Page: page, PageSize: size}
@@ -132,9 +133,9 @@ func handleAdminUpdateToolboxSponsor(helper *api.HarukiToolboxRouterHelpers) fib
 			return api.ErrorBadRequest(c, "invalid request payload")
 		}
 		payload.Note = strings.TrimSpace(payload.Note)
-		if (payload.Access != "granted" && payload.Access != "blocked" && payload.Access != "automatic") || payload.Note == "" || len(payload.Note) > 1000 {
+		if (payload.Access != "granted" && payload.Access != "blocked" && payload.Access != "automatic") || payload.Note == "" || utf8.RuneCountInString(payload.Note) > 1000 {
 			fail("invalid_access_or_note")
-			return api.ErrorBadRequest(c, "valid access and a note of at most 1000 bytes are required")
+			return api.ErrorBadRequest(c, "valid access and a note of at most 1000 characters are required")
 		}
 		db := helper.DBManager.DB
 		u, err := db.User.Get(c.Context(), id)
@@ -144,7 +145,7 @@ func handleAdminUpdateToolboxSponsor(helper *api.HarukiToolboxRouterHelpers) fib
 		}
 		if err != nil {
 			fail("query_failed")
-			return api.ErrorInternal(c, "failed to load user")
+			return api.ErrorInternal(c, err, "failed to load user")
 		}
 		if err := ensureCanManageToolboxSponsor(actorID, role, u.ID, string(u.Role)); err != nil {
 			fail("target_not_manageable")
@@ -173,7 +174,7 @@ func handleAdminUpdateToolboxSponsor(helper *api.HarukiToolboxRouterHelpers) fib
 		n, err := update.Save(c.Context())
 		if err != nil {
 			fail("save_failed")
-			return api.ErrorInternal(c, "failed to save sponsor access")
+			return api.ErrorInternal(c, err, "failed to save sponsor access")
 		}
 		if n != 1 {
 			fail("target_changed")

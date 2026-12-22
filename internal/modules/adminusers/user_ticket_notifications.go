@@ -66,7 +66,7 @@ func queryAdminTicketNotificationTargetUser(c fiber.Ctx, apiHelper *harukiAPIHel
 			return nil, fiber.NewError(fiber.StatusNotFound, "user not found")
 		}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, nil))
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "failed to query target user")
+		return nil, harukiAPIHelper.InternalError(c, err, "failed to query target user")
 	}
 
 	if !isAdminTicketNotificationRecipientRole(string(targetUser.Role)) {
@@ -118,7 +118,7 @@ func handleListAdminTicketNotificationRecipients(apiHelper *harukiAPIHelper.Haru
 			All(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, "", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTicketNotificationRecipientsFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket notification recipients")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket notification recipients")
 		}
 
 		resp := adminTicketNotificationRecipientsResponse{
@@ -156,7 +156,7 @@ func handleUpdateUserTicketNotificationPreference(apiHelper *harukiAPIHelper.Har
 			Save(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateTicketNotificationFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to update ticket notification preference")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update ticket notification preference")
 		}
 		if affected == 0 {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonInvalidTicketNotificationTarget, map[string]any{
@@ -182,7 +182,7 @@ func handleUpdateUserTicketNotificationPreference(apiHelper *harukiAPIHelper.Har
 				return harukiAPIHelper.ErrorNotFound(c, "user not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query target user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query target user")
 		}
 
 		resp := adminTicketNotificationRecipientItem{

@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	json "encoding/json/v2"
 
@@ -10,7 +11,6 @@ import (
 
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	harukiGameData "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
 
 // The PostgreSQL read path.
@@ -19,6 +19,14 @@ import (
 // 14.5-47x read win comes entirely from not re-encoding, so a value handed back
 // here and marshalled by the caller would give all of it back. Callers that get
 // a non-nil body serve it directly.
+
+// readFailed is the answer to a read that failed, together with why. The two
+// travel in one error, because one read can serve several requests and has the
+// context of none: a handler answers with the *fiber.Error in it and passes the
+// whole to harukiAPIHelper.ErrorInternal.
+func readFailed(message string, cause error) error {
+	return fmt.Errorf("%w: %w", fiber.NewError(fiber.StatusInternalServerError, message), cause)
+}
 
 // suiteBodyFromPostgres renders a suite response from PostgreSQL.
 func suiteBodyFromPostgres(
@@ -34,8 +42,7 @@ func suiteBodyFromPostgres(
 		if errors.Is(err, harukiGameData.ErrNoRow) {
 			return nil, fiber.NewError(fiber.StatusNotFound, "Player data not found.")
 		}
-		harukiLogger.Errorf("Failed to fetch game data: %v", err)
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "failed to get user data")
+		return nil, readFailed("failed to get user data", fmt.Errorf("fetch: %w", err))
 	}
 	// MongoDB's inclusion projection returned an EMPTY document when none of the
 	// requested keys existed, and the handler turned that into a 404. In
@@ -49,8 +56,7 @@ func suiteBodyFromPostgres(
 		return nil, fiber.NewError(fiber.StatusUnprocessableEntity, harukiGameData.ErrPublishedResponseTooLarge.Error())
 	}
 	if err != nil {
-		harukiLogger.Errorf("Failed to render suite body: %v", err)
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "failed to get user data")
+		return nil, readFailed("failed to get user data", fmt.Errorf("render suite body: %w", err))
 	}
 	return body, nil
 }
@@ -68,8 +74,7 @@ func mysekaiBodyFromPostgres(
 		if errors.Is(err, harukiGameData.ErrNoRow) {
 			return nil, fiber.NewError(fiber.StatusNotFound, "Player data not found.")
 		}
-		harukiLogger.Errorf("Failed to fetch game data: %v", err)
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "failed to get user data")
+		return nil, readFailed("failed to get user data", fmt.Errorf("fetch: %w", err))
 	}
 	if len(keys) > 0 && !row.HasAny(keys) {
 		return nil, fiber.NewError(fiber.StatusNotFound, "Player data not found.")
@@ -79,8 +84,7 @@ func mysekaiBodyFromPostgres(
 		return nil, fiber.NewError(fiber.StatusUnprocessableEntity, harukiGameData.ErrPublishedResponseTooLarge.Error())
 	}
 	if err != nil {
-		harukiLogger.Errorf("Failed to render mysekai body: %v", err)
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "failed to get user data")
+		return nil, readFailed("failed to get user data", fmt.Errorf("render mysekai body: %w", err))
 	}
 	return body, nil
 }
@@ -109,13 +113,11 @@ func PrivateBodyFromPostgres(
 		if errors.Is(err, harukiGameData.ErrNoRow) {
 			return nil, fiber.NewError(fiber.StatusNotFound, "Player data not found.")
 		}
-		harukiLogger.Errorf("Failed to fetch game data: %v", err)
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "failed to get user data")
+		return nil, readFailed("failed to get user data", fmt.Errorf("fetch: %w", err))
 	}
 	body, err := row.PrivateBody(renderKeys)
 	if err != nil {
-		harukiLogger.Errorf("Failed to render private body: %v", err)
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "failed to get user data")
+		return nil, readFailed("failed to get user data", fmt.Errorf("render private body: %w", err))
 	}
 	return body, nil
 }
@@ -135,13 +137,11 @@ func PrivateProfileBodyFromPostgres(
 		if errors.Is(err, harukiGameData.ErrNoRow) {
 			return nil, fiber.NewError(fiber.StatusNotFound, "Player data not found.")
 		}
-		harukiLogger.Errorf("Failed to fetch game data: %v", err)
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "failed to get user data")
+		return nil, readFailed("failed to get user data", fmt.Errorf("fetch: %w", err))
 	}
 	body, err := row.PrivateBodyWithout(omit)
 	if err != nil {
-		harukiLogger.Errorf("Failed to render private profile body: %v", err)
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "failed to get user data")
+		return nil, readFailed("failed to get user data", fmt.Errorf("render private profile body: %w", err))
 	}
 	return body, nil
 }

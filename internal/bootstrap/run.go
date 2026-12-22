@@ -23,6 +23,7 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/avatar"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/logretention"
 	harukiHandler "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	harukiCloudflare "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
@@ -65,7 +66,14 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	if err := validateBotSecurityConfig(cfg); err != nil {
 		return nil, err
 	}
+	bindingCheckToken, err := eventTrackerBindingCheckToken(cfg)
+	if err != nil {
+		return nil, err
+	}
 	if err := validateInheritWAFSolverConfig(cfg); err != nil {
+		return nil, err
+	}
+	if err := validateLogRetentionConfig(cfg); err != nil {
 		return nil, err
 	}
 
@@ -98,6 +106,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	// Ory session wiring remains in the composition root so every HTTP module
 	// shares the same trusted-header and Kratos integration.
 	sessionHandler := newSessionHandler(cfg, resources.redisClient.Redis, resources.toolboxClient)
+	warnAboutPreviousAuthProxySecret(cfg, resources.logger)
 
 	if err := resources.acquireHTTPResources(cfg, application); err != nil {
 		return nil, err
@@ -192,6 +201,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 			RememberSession:   cfg.OAuth2.RememberLoginSession,
 		},
 		BotSecurityIngest:   newBotSecurityIngestConfig(cfg),
+		BindingCheckToken:   bindingCheckToken,
 		InternalUpload:      newInternalUploadConfig(cfg, harukiLogger.NewLoggerFromGlobal("InternalUpload")),
 		OAuth2AvatarBaseURL: cfg.UserSystem.AvatarURL,
 		UploadHTTPClient:    harukiHttp.NewClient(strings.TrimSpace(cfg.Proxy), 15*time.Second),
@@ -247,19 +257,14 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	})
 	waitInheritVaultReaper := inheritvault.StartReaper(schedulerCtx, inheritVault, inheritvault.ReaperInterval, inheritVaultLogger)
 	waitAvatarCleanup := avatar.StartCleanup(schedulerCtx, resources.databaseManager.DB, userProfileConfig.AvatarSaveDir(), resources.logger)
+	waitLogRetention := logretention.Start(schedulerCtx, resources.toolboxClient, cfg.LogRetention, resources.logger)
 	waitStory := func() {}
 	if storyService != nil {
 		waitStory = storyService.Start(schedulerCtx)
 	}
-	waitStatsSampler := func() {}
-	if cfg.Backend.ProfilingEnabled {
-		sqlPools := []sqlPoolSource{{name: "toolbox", db: resources.toolboxSQLDB}}
-		if resources.botSQLDB != nil {
-			sqlPools = append(sqlPools, sqlPoolSource{name: "bot", db: resources.botSQLDB})
-		}
-		samplerInterval := time.Duration(cfg.Backend.ProfilingIntervalSeconds) * time.Second
-		waitStatsSampler = startStatsSampler(schedulerCtx, samplerInterval, sqlPools, resources.gameDataPool, uploadFanout, resources.logger)
-	}
+	figures := newStatsSources(resources, uploadFanout, application.backgroundTasks)
+	waitStatsSampler := startStatsSampler(schedulerCtx, samplerInterval(cfg.Backend.ProfilingEnabled, cfg.Backend.ProfilingIntervalSeconds), figures, resources.logger)
+	waitDiagnostics := newDiagnostics(cfg.Backend.DiagnosticsPort, runtimeConfig, figures, resources.logger).start(schedulerCtx)
 	// Workers are owned by Application so Serve/Close always cancel and drain them
 	// before any database resource is released.
 	application.stopWorkers = func() {
@@ -268,8 +273,10 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		waitDeviceFlowReaper()
 		waitInheritVaultReaper()
 		waitAvatarCleanup()
+		waitLogRetention()
 		waitStory()
 		waitStatsSampler()
+		waitDiagnostics()
 	}
 
 	loadedRegions, failedRegions := suiteRestoreService.LoadStatus()
@@ -376,9 +383,19 @@ func newSessionHandler(cfg harukiConfig.Config, redisClient *redis.Client, toolb
 		cfg.UserSystem.AuthProxyEmailVerifiedHeader,
 		cfg.UserSystem.AuthProxyUserIDHeader,
 	)
+	sessionHandler.ConfigureAuthProxyPreviousTrustedValue(cfg.UserSystem.AuthProxyPreviousTrustedValue)
 	sessionHandler.ConfigureAuthProxySessionHeader(cfg.UserSystem.AuthProxySessionHeader)
 	sessionHandler.ConfigureTrustedBrowserOrigins(trustedBrowserOrigins(cfg)...)
 	return sessionHandler
+}
+
+// warnAboutPreviousAuthProxySecret keeps a change of the proxy secret from
+// stopping halfway: until the previous secret is gone from the configuration,
+// whoever knows it can still act as any user.
+func warnAboutPreviousAuthProxySecret(cfg harukiConfig.Config, logger *harukiLogger.Logger) {
+	if cfg.UserSystem.AuthProxyEnabled && strings.TrimSpace(cfg.UserSystem.AuthProxyPreviousTrustedValue) != "" {
+		logger.Warnf("The previous auth proxy secret is still accepted; clear user_system.auth_proxy_previous_trusted_value and its environment variable, AUTH_PROXY_PREVIOUS_TRUSTED_VALUE or OATHKEEPER_PREVIOUS_SHARED_SECRET, once the proxy sends the new one")
+	}
 }
 
 // trustedBrowserOrigins lists the pages that may change state with the browser

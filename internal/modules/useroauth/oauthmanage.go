@@ -55,8 +55,7 @@ func handleListOAuthAuthorizations(apiHelper *harukiAPIHelper.HarukiToolboxRoute
 		}
 		sessions, err := oauth2Module.ListHydraConsentSessionsForSubjects(ctx, hydraConfig, hydraSubjects)
 		if err != nil {
-			harukiLogger.Errorf("Failed to query hydra oauth consent sessions: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to query authorizations")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query authorizations")
 		}
 		resp := make([]oauthAuthorizationResponse, 0, len(sessions))
 		for _, session := range sessions {
@@ -103,9 +102,8 @@ func handleRevokeOAuthAuthorization(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		// Hydra's consent list omits some valid grants. Revoking directly is
 		// safe because both candidate subjects come from the current session.
 		if _, _, err := oauth2Module.RevokeHydraConsentSessionsForSubjects(ctx, hydraConfig, clientID, hydraSubjects); err != nil {
-			harukiLogger.Errorf("Failed to revoke hydra oauth consent sessions: %v", err)
 			reason = "revoke_authorization_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to revoke authorization")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to revoke authorization")
 		}
 		result = harukiAPIHelper.SystemLogResultSuccess
 		reason = "ok"

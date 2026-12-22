@@ -13,7 +13,9 @@ import (
 	botSecurityModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/botsecurity"
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	uploadModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/upload"
+	userGameBindingsModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usergamebindings"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	platformAuthHeader "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/authheader"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 
@@ -58,6 +60,18 @@ func testInternalUploadConfig(t *testing.T) uploadModule.InternalUploadConfig {
 		t.Fatalf("ParseInternalUploadTokenSHA256: %v", err)
 	}
 	return cfg
+}
+
+const testBindingCheckTokenValue = "binding-check-route-test-token"
+
+func testBindingCheckToken(t *testing.T) platformAuthHeader.TokenHash {
+	t.Helper()
+	sum := sha256.Sum256([]byte(testBindingCheckTokenValue))
+	token, err := platformAuthHeader.ParseTokenHash("test", hex.EncodeToString(sum[:]))
+	if err != nil {
+		t.Fatalf("ParseTokenHash: %v", err)
+	}
+	return token
 }
 
 func newRoutesApp(t *testing.T, internalAPI oauth2Module.InternalAPIConfig) *fiber.App {
@@ -211,6 +225,41 @@ func TestInternalUploadRouteRegistration(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("status %d, want 404 while the internal upload is not configured", resp.StatusCode)
+	}
+}
+
+// The binding check answers with its own 401 (no private API guard, no
+// Oathkeeper session) and is absent without its token hash.
+func TestBindingCheckRouteRegistration(t *testing.T) {
+	post := func(token platformAuthHeader.TokenHash, authorization string) (int, string) {
+		app := fiber.New()
+		RegisterRoutes(&harukiAPIHelper.HarukiToolboxRouterHelpers{
+			Router:         app,
+			DBManager:      &database.HarukiToolboxDBManager{},
+			SessionHandler: harukiAPIHelper.NewSessionHandler(nil, ""),
+		}, Dependencies{
+			HydraConfig:       harukiOAuth2.NewHydraConfig(harukiOAuth2.HydraConfigOptions{}),
+			BindingCheckToken: token,
+		})
+		req := httptest.NewRequest(http.MethodPost, userGameBindingsModule.BindingCheckPath, strings.NewReader(`{}`))
+		req.Header.Set("Authorization", authorization)
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("app.Test: %v", err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, strings.TrimSpace(string(body))
+	}
+	configured := testBindingCheckToken(t)
+	if status, body := post(configured, "Bearer another-token"); status != http.StatusUnauthorized || body != `{"error":"unauthorized"}` {
+		t.Fatalf("status %d body %s, want 401 from the route itself", status, body)
+	}
+	if status, body := post(configured, "Bearer "+testBindingCheckTokenValue); status != http.StatusBadRequest || body != `{"error":"invalid_request"}` {
+		t.Fatalf("status %d body %s, want 400 for an empty question", status, body)
+	}
+	if status, _ := post(platformAuthHeader.TokenHash{}, "Bearer "+testBindingCheckTokenValue); status != http.StatusNotFound {
+		t.Fatalf("status %d, want 404 while the binding check is not configured", status)
 	}
 }
 

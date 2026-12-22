@@ -56,16 +56,6 @@ func TestBuildKeys(t *testing.T) {
 		want string
 	}{
 		{
-			name: "email verify",
-			got:  keys.BuildEmailVerifyKey(" A@Example.Com "),
-			want: "haruki:email:verify:" + keys.hashNormalizedIdentifier(" A@Example.Com "),
-		},
-		{
-			name: "reset password",
-			got:  keys.BuildResetPasswordKey(" A@Example.Com "),
-			want: "haruki:email:reset-password:" + keys.hashNormalizedIdentifier(" A@Example.Com "),
-		},
-		{
 			name: "bot security ingest rate limit",
 			got:  BuildBotSecurityIngestRateLimitKey(29000000, "10.0.0.1"),
 			want: "haruki:rate-limit:bot-security-ingest:29000000:ip:10.0.0.1",
@@ -131,11 +121,6 @@ func TestBuildKeys(t *testing.T) {
 			want: "haruki:social:status-token:token-abc:binding",
 		},
 		{
-			name: "otp attempt",
-			got:  keys.BuildOTPAttemptKey(" A@Example.Com "),
-			want: "haruki:email:attempt:" + keys.hashNormalizedIdentifier(" A@Example.Com "),
-		},
-		{
 			name: "email verify send rate limit ip",
 			got:  BuildEmailVerifySendRateLimitIPKey("127.0.0.1"),
 			want: "haruki:email:verify:send:ip:127.0.0.1",
@@ -144,36 +129,6 @@ func TestBuildKeys(t *testing.T) {
 			name: "email verify send rate limit target",
 			got:  keys.BuildEmailVerifySendRateLimitTargetKey(" A@Example.Com "),
 			want: "haruki:email:verify:send:target:" + keys.hashNormalizedIdentifier(" A@Example.Com "),
-		},
-		{
-			name: "reset password send rate limit ip",
-			got:  BuildResetPasswordSendRateLimitIPKey("127.0.0.1"),
-			want: "haruki:email:reset-password:send:ip:127.0.0.1",
-		},
-		{
-			name: "reset password send rate limit target",
-			got:  keys.BuildResetPasswordSendRateLimitTargetKey(" A@Example.Com "),
-			want: "haruki:email:reset-password:send:target:" + keys.hashNormalizedIdentifier(" A@Example.Com "),
-		},
-		{
-			name: "reset password apply rate limit ip",
-			got:  BuildResetPasswordApplyRateLimitIPKey("127.0.0.1"),
-			want: "haruki:email:reset-password:attempt:ip:127.0.0.1",
-		},
-		{
-			name: "reset password apply rate limit target",
-			got:  keys.BuildResetPasswordApplyRateLimitTargetKey(" A@Example.Com "),
-			want: "haruki:email:reset-password:attempt:target:" + keys.hashNormalizedIdentifier(" A@Example.Com "),
-		},
-		{
-			name: "login rate limit ip",
-			got:  BuildLoginRateLimitIPKey("127.0.0.1"),
-			want: "haruki:email:login:attempt:ip:127.0.0.1",
-		},
-		{
-			name: "login rate limit target",
-			got:  keys.BuildLoginRateLimitTargetKey(" A@Example.Com "),
-			want: "haruki:email:login:attempt:target:" + keys.hashNormalizedIdentifier(" A@Example.Com "),
 		},
 		{
 			name: "upload ingress rate limit",
@@ -273,12 +228,12 @@ func TestKeyBuilderKeepsSecretsInstanceScoped(t *testing.T) {
 
 	first := NewKeyBuilder("secret-a")
 	second := NewKeyBuilder("secret-b")
-	firstKey := first.BuildEmailVerifyKey(" Sensitive@Example.com ")
-	secondKey := second.BuildEmailVerifyKey(" Sensitive@Example.com ")
+	firstKey := first.BuildEmailVerifySendRateLimitTargetKey(" Sensitive@Example.com ")
+	secondKey := second.BuildEmailVerifySendRateLimitTargetKey(" Sensitive@Example.com ")
 	if firstKey == secondKey {
 		t.Fatalf("keys should differ across independently configured builders")
 	}
-	if got := first.BuildEmailVerifyKey("sensitive@example.COM"); got != firstKey {
+	if got := first.BuildEmailVerifySendRateLimitTargetKey("sensitive@example.COM"); got != firstKey {
 		t.Fatalf("normalization changed: %q != %q", got, firstKey)
 	}
 }

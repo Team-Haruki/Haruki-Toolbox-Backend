@@ -301,6 +301,7 @@ func (env *inheritTestEnv) openVaultDB() *postgresql.Client {
 
 type apiResult struct {
 	Status int
+	Header http.Header
 	Body   map[string]any
 	Raw    string
 }
@@ -333,7 +334,7 @@ func (env *inheritTestEnv) call(user, method, path string, body any) apiResult {
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(res.Body)
-	out := apiResult{Status: res.StatusCode, Raw: string(raw)}
+	out := apiResult{Status: res.StatusCode, Header: res.Header, Raw: string(raw)}
 	_ = json.Unmarshal(raw, &out.Body)
 	return out
 }
@@ -585,6 +586,9 @@ func TestJobRunsToSuccessAndHandsBackTheAccount(t *testing.T) {
 		row := env.db.SystemLog.Query().Where(systemlog.ActionEQ("inherit.vault.reveal")).OnlyX(context.Background())
 		if strings.Contains(fmt.Sprint(row.Metadata), testIssuedID) || strings.Contains(fmt.Sprint(row.Metadata), strconv.FormatInt(testGameUID, 10)) {
 			t.Fatalf("audit metadata leaks: %v", row.Metadata)
+		}
+		if id := reveal.Header.Get("X-Request-ID"); id == "" || row.RequestID == nil || *row.RequestID != id {
+			t.Errorf("audit row has request ID %v, the answer %q", row.RequestID, id)
 		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -27,7 +28,7 @@ func sanitizeBanReason(raw *string) (*string, error) {
 	if trimmed == "" {
 		return nil, nil
 	}
-	if len(trimmed) > maxBanReasonLength {
+	if utf8.RuneCountInString(trimmed) > maxBanReasonLength {
 		return nil, fiber.NewError(fiber.StatusBadRequest, "ban reason exceeds max length")
 	}
 
@@ -98,7 +99,7 @@ func resolveManagedTargetUserUpdateMiss(c fiber.Ctx, apiHelper *harukiAPIHelper.
 		if postgresql.IsNotFound(err) {
 			return fiber.NewError(fiber.StatusNotFound, "user not found")
 		}
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to query target user")
+		return harukiAPIHelper.InternalError(c, err, "failed to query target user")
 	}
 	if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, target.ID, string(target.Role)); err != nil {
 		return err

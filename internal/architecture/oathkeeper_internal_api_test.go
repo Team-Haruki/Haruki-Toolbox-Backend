@@ -12,10 +12,11 @@ import (
 
 // TestInternalAPINotRoutedByOathkeeper keeps /internal/ off the public
 // gateway: POST /internal/oauth2/introspect, POST
-// /internal/bot-security/alerts, POST /internal/upload/... and the
-// birthday-monitor mirror are reachable only on the backend port (private network / compose network,
-// never via the public proxy), so no Oathkeeper access rule anywhere in the
-// repository may match an /internal/ URL, for any method, scheme or host.
+// /internal/bot-security/alerts, POST /internal/event-tracker/binding-check,
+// POST /internal/upload/... and the birthday-monitor mirror are reachable only
+// on the backend port (private network / compose network, never via the public
+// proxy), so no Oathkeeper access rule anywhere in the repository may match an
+// /internal/ URL, for any method, scheme or host.
 func TestInternalAPINotRoutedByOathkeeper(t *testing.T) {
 	root := repositoryRoot(t)
 	var files []string
@@ -86,6 +87,8 @@ func internalAPIProbeURLs() []string {
 		"/internal/mysekai-birthday-events/e1/ack",
 		"/internal/bot-security/alerts",
 		"/internal/bot-security/alerts/",
+		"/internal/event-tracker/binding-check",
+		"/internal/event-tracker/binding-check/",
 		"/internal/upload/jp/123/suite",
 		"/internal/upload/cn/123/mysekai",
 		"/internal/upload/en/123/suite",

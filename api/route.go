@@ -42,6 +42,7 @@ import (
 	userTicketsModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usertickets"
 	webhookModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/webhook"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	platformAuthHeader "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/authheader"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	harukiHandler "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
@@ -81,6 +82,8 @@ type Dependencies struct {
 	OAuth2Login       oauth2Module.LoginPolicy
 	// BotSecurityIngest gates POST /internal/bot-security/alerts.
 	BotSecurityIngest botSecurityModule.IngestConfig
+	// BindingCheckToken gates the binding check of Event Tracker.
+	BindingCheckToken platformAuthHeader.TokenHash
 	// InternalUpload gates the internal upload endpoint.
 	InternalUpload           uploadModule.InternalUploadConfig
 	IOSEndpoints             iosModule.EndpointConfig
@@ -156,6 +159,10 @@ func RegisterRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, depen
 	botSecurityModule.RegisterIngestRoutes(apiHelper, botSecurityModule.IngestRouteOptions{
 		Config: dependencies.BotSecurityIngest,
 	})
+	// Registered only when event_tracker.binding_check_token_sha256 is set.
+	userGameBindingsModule.RegisterBindingCheckRoute(apiHelper, userGameBindingsModule.BindingCheckRouteOptions{
+		Token: dependencies.BindingCheckToken,
+	})
 }
 
 // IdentityRoutePrefix is the path of the routes that only the identity services
@@ -209,8 +216,8 @@ func registerUserRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, d
 	userModule.RegisterUserRoutes(apiHelper)
 	userInfoModule.RegisterUserInfoRoutes(apiHelper, dependencies.UserDataBuilder)
 	userPrivateAPIModule.RegisterUserPrivateAPIRoutes(apiHelper)
-	userAuthModule.RegisterUserAuthRoutes(apiHelper, dependencies.TurnstileVerifier, dependencies.UserDataBuilder)
-	userPasswordResetModule.RegisterUserResetPasswordRoutes(apiHelper, dependencies.TurnstileVerifier)
+	userAuthModule.RegisterUserAuthRoutes(apiHelper)
+	userPasswordResetModule.RegisterUserResetPasswordRoutes(apiHelper)
 	userProfileModule.RegisterUserProfileRoutes(apiHelper, dependencies.UserProfileConfig)
 	userOAuthModule.RegisterUserOAuthAuthorizationRoutes(apiHelper, dependencies.HydraConfig)
 	userAuthorizeSocialModule.RegisterUserAuthorizeSocialRoutes(apiHelper)

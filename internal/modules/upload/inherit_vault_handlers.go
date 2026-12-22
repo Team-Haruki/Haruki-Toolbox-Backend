@@ -17,7 +17,12 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-const reissueTimeout = 60 * time.Second
+const (
+	reissueTimeout = 60 * time.Second
+	// resetAttemptPrefix counts the passwords tried for a vault reset, with
+	// the limit and window of the unlock attempts.
+	resetAttemptPrefix = "inherit:vault:reset-attempt:"
+)
 
 type vaultKeyView struct {
 	Initialized         bool       `json:"initialized"`
@@ -126,12 +131,16 @@ func (s *inheritService) handleVaultReset(c fiber.Ctx) error {
 		return respondProblem(c, p)
 	}
 	if kind == inheritvault.SecretKindPassword {
-		count, err := s.api.DBManager.Redis.IncrementWithTTL(ctx, unlockAttemptPrefix+meta.UserID, unlockAttemptWindow)
-		if err != nil {
-			return respondProblem(c, errStoreUnavailable)
-		}
-		if count > unlockAttemptLimit {
-			return respondProblem(c, errUnlockRateLimited)
+		// The password is an unlock attempt and also has a count of its own,
+		// which an unlock does not clear.
+		for _, prefix := range []string{unlockAttemptPrefix, resetAttemptPrefix} {
+			count, err := s.api.DBManager.Redis.IncrementWithTTL(ctx, prefix+meta.UserID, unlockAttemptWindow)
+			if err != nil {
+				return respondProblem(c, errStoreUnavailable)
+			}
+			if count > unlockAttemptLimit {
+				return respondProblem(c, errUnlockRateLimited)
+			}
 		}
 		if _, p := s.checkSecret(ctx, meta, kind, unlockInput{Password: req.Password}); p != nil {
 			return respondProblem(c, p)
@@ -224,7 +233,7 @@ func (s *inheritService) handleVaultReveal(c fiber.Ctx) error {
 	inheritID, password, err := unlocked.OpenCode(entry)
 	if err != nil {
 		s.writeAudit(meta, "inherit.vault.reveal", "failure", entryID, map[string]any{"reason": "decrypt_failed"})
-		return respondProblem(c, errInternal)
+		return respondProblem(c, internalProblem(err))
 	}
 	s.writeAudit(meta, "inherit.vault.reveal", "success", entryID, s.entryAuditMeta(entry))
 	s.notify(meta, mailtemplate.InheritCodeRevealed, entry)
@@ -269,7 +278,7 @@ func (s *inheritService) handleVaultReissue(c fiber.Ctx) error {
 	credential, err := unlocked.OpenCredential(entry)
 	if err != nil {
 		unlocked.Close()
-		return fail(errInternal)
+		return fail(internalProblem(err))
 	}
 	defer clear(credential)
 	newPassword := randomInheritPassword()
@@ -324,7 +333,7 @@ func (s *inheritService) handleVaultReissue(c fiber.Ctx) error {
 func (s *inheritService) reissue(ctx context.Context, server harukiUtils.SupportedInheritUploadServer, gameUserID int64, credential, password string) (string, *apiProblem, error) {
 	game, err := s.newGame(server, nil)
 	if err != nil {
-		return "", errInternal, nil
+		return "", internalProblem(err), nil
 	}
 	if err := game.Bootstrap(ctx); err != nil {
 		return "", errReissueFailed, err

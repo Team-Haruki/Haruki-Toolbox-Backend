@@ -12,9 +12,6 @@ import (
 )
 
 const (
-	sessionRedisOperationTimeout = 2 * time.Second
-	clearUserSessionsTimeout     = 10 * time.Second
-
 	sessionProviderKratos = "kratos"
 
 	defaultAuthProxyTrustedHeader       = "X-Auth-Proxy-Secret"
@@ -132,12 +129,14 @@ func (s *SessionHandler) ConfigureAuthProxySessionHeader(sessionHeader string) {
 	s.AuthProxySessionHeader = strings.TrimSpace(sessionHeader)
 }
 
-func (s *SessionHandler) UsesAuthProxy() bool {
-	return s != nil && s.AuthProxyEnabled && strings.TrimSpace(s.AuthProxyTrustedHeader) != "" && strings.TrimSpace(s.AuthProxyTrustedValue) != ""
+// ConfigureAuthProxyPreviousTrustedValue sets the secret that is accepted
+// besides the current one while the secret is being changed.
+func (s *SessionHandler) ConfigureAuthProxyPreviousTrustedValue(previousValue string) {
+	s.AuthProxyPreviousTrustedValue = strings.TrimSpace(previousValue)
 }
 
-func (s *SessionHandler) UsesManagedBrowserAuth() bool {
-	return s != nil && (s.UsesKratosProvider() || s.UsesAuthProxy())
+func (s *SessionHandler) UsesAuthProxy() bool {
+	return s != nil && s.AuthProxyEnabled && strings.TrimSpace(s.AuthProxyTrustedHeader) != "" && strings.TrimSpace(s.AuthProxyTrustedValue) != ""
 }
 
 func (s *SessionHandler) hasKratosProviderConfigured() bool {

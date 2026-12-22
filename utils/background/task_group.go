@@ -210,6 +210,16 @@ func (g *TaskGroup) EnterCritical() (leave func(), ok bool) {
 	}), true
 }
 
+// Active returns how many tasks are running.
+func (g *TaskGroup) Active() int {
+	if g == nil {
+		return 0
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.active
+}
+
 // CriticalSections returns how many critical sections are open.
 func (g *TaskGroup) CriticalSections() int {
 	if g == nil {
