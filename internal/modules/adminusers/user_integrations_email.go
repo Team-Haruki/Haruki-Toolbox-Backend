@@ -6,10 +6,14 @@ import (
 
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 
 	"github.com/gofiber/fiber/v3"
 )
+
+// Seam for tests.
+var mailAffectedUser = adminCoreModule.MailAffectedUser
 
 const (
 	adminLocalMirrorRetryAttempts = 3
@@ -134,9 +138,16 @@ func handleUpdateUserEmail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		}
 		sessionClearFailed := clearManagedUserSessions(c.Context(), apiHelper, targetUser.ID, targetUser.KratosIdentityID)
 
+		// The address decides who can recover the account, so its previous
+		// holder hears about the change even when a later step failed.
+		if !strings.EqualFold(strings.TrimSpace(targetUser.Email), payload.Email) {
+			mailAffectedUser(apiHelper, targetUser.ID, targetUser.Email, mailtemplate.AccountEmailChangedByAdmin(adminNow()))
+		}
+
 		metadata := map[string]any{
 			"email":              payload.Email,
-			"verified":           true,
+			"previousEmail":      targetUser.Email,
+			"verified":           resp.Verified,
 			"localMirrorFailed":  localMirrorFailed,
 			"sessionClearFailed": sessionClearFailed,
 		}

@@ -23,6 +23,8 @@ func sampleEmails() []sampleEmail {
 		{"email-verification-code", "邮箱验证码（绑定 QQ 时发送）", EmailVerificationCode("483920", 5*time.Minute), []string{"483920", "5 分钟内有效"}},
 		{"bot-verification-code", "HarukiBot NEO 注册 / 重置凭据验证码", BotVerificationCode("615204", 10*time.Minute), []string{"615204", "10 分钟内有效", "HarukiBot NEO"}},
 		{"game-account-transferred", "游戏账号绑定已转移（通知原绑定者）", GameAccountTransferred("jp", "7105938261048204", sampleTime), []string{"JP", "7105938261048204", "2026-10-31 14:05:09（北京时间）"}},
+		{"game-account-moved-by-admin", "游戏账号绑定已由管理员转移（通知原绑定者）", GameAccountMovedByAdmin("jp", "7105938261048204", sampleTime), []string{"管理员", "JP", "7105938261048204", "2026-10-31 14:05:09（北京时间）"}},
+		{"account-email-changed-by-admin", "账号邮箱已由管理员更改（发到原邮箱）", AccountEmailChangedByAdmin(sampleTime), []string{"管理员", "2026-10-31 14:05:09（北京时间）"}},
 		{"inherit-code-revealed", "引继码保险库：引继码已被查看", InheritCodeRevealed(activity), []string{"查看引继码", "Haruki 工具箱引继码保险库", "71****8204", "203.0.113.9", "2026-10-31 14:05:09（北京时间）", "修改 Haruki 工具箱密码"}},
 		{"inherit-code-reissued", "引继码保险库：引继码已重新签发", InheritCodeReissued(activity), []string{"重新签发引继码", "Haruki 工具箱引继码保险库", "71****8204", "原引继码已失效"}},
 		{"ticket-created", "工单：新工单（发给管理员）", TicketNotification(Ticket{

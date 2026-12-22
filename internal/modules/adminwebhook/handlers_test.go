@@ -15,6 +15,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsoncodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
+	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 
 	"github.com/gofiber/fiber/v3"
 	_ "github.com/mattn/go-sqlite3"
@@ -241,6 +242,79 @@ func TestAdminWebhookCRUDHandlers(t *testing.T) {
 	}
 }
 
+func TestAdminWebhookAnswersKeepSecretsBack(t *testing.T) {
+	helper := newAdminWebhookTestHelper(t)
+	helper.DBManager.DB.User.Create().SetID("admin-1").SetName("admin-1").SetEmail("admin-1@example.test").SetRole(userSchema.RoleSuperAdmin).ExecX(t.Context())
+	app := newAdminWebhookTestApp()
+	reauth := http.StatusOK
+	RegisterAdminWebhookRoutes(helper, app, func(c fiber.Ctx) error {
+		if reauth != http.StatusOK {
+			return c.SendStatus(reauth)
+		}
+		return c.Next()
+	})
+	const credential, bearer = "0123456789abcdef0123456789abcdef", "partner-bearer"
+	send := func(method, path, body string, want int) (string, adminWebhookMutationResponse) {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil || resp.StatusCode != want {
+			t.Fatalf("%s %s returned %d, want %d: %s (%v)", method, body, resp.StatusCode, want, raw, err)
+		}
+		var decoded struct {
+			UpdatedData adminWebhookMutationResponse `json:"updatedData"`
+		}
+		if want == http.StatusOK {
+			if err := json.Unmarshal(raw, &decoded); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if strings.Contains(string(raw), credential) || strings.Contains(string(raw), bearer) {
+			t.Fatalf("%s %s exposes a secret: %s", method, path, raw)
+		}
+		return string(raw), decoded.UpdatedData
+	}
+
+	const create = `{"id":"partner","callbackUrl":"https://93.184.216.34/callback","credential":"` + credential + `","bearer":"` + bearer + `"}`
+	reauth = http.StatusTeapot
+	send(http.MethodPost, "/webhooks", create, http.StatusTeapot)
+	send(http.MethodPut, "/webhooks/partner", `{"enabled":false}`, http.StatusTeapot)
+	reauth = http.StatusOK
+
+	_, created := send(http.MethodPost, "/webhooks", create, http.StatusOK)
+	if created.Token == "" || !created.Webhook.BearerSet {
+		t.Fatalf("create answer = %+v", created)
+	}
+	masked := created.Webhook.Credential
+	if list, _ := send(http.MethodGet, "/webhooks", "", http.StatusOK); masked == "" || !strings.Contains(list, masked) || !strings.Contains(list, `"bearerSet":true`) {
+		t.Fatalf("list = %s", list)
+	}
+
+	// What the form sends when only the callback URL was edited.
+	_, updated := send(http.MethodPut, "/webhooks/partner", `{"callbackUrl":"https://93.184.216.34/new","credential":"`+masked+`","bearer":"","enabled":true,"clearBearer":false}`, http.StatusOK)
+	row := helper.DBManager.DB.WebhookEndpoint.GetX(t.Context(), "partner")
+	if row.Credential != credential || row.Bearer == nil || *row.Bearer != bearer || row.CallbackURL != "https://93.184.216.34/new" {
+		t.Fatalf("stored endpoint = %+v", row)
+	}
+	if updated.Token != "" {
+		t.Fatal("a save that kept the credential issued another token")
+	}
+
+	send(http.MethodPut, "/webhooks/partner", `{"credential":"abcd••••••••"}`, http.StatusBadRequest)
+	if _, rotated := send(http.MethodPut, "/webhooks/partner", `{"credential":"new-credential"}`, http.StatusOK); rotated.Token == "" {
+		t.Fatal("a new credential came without its token")
+	}
+	if _, cleared := send(http.MethodPut, "/webhooks/partner", `{"clearBearer":true}`, http.StatusOK); cleared.Webhook.BearerSet {
+		t.Fatal("clearBearer kept the bearer")
+	}
+}
+
 func TestAdminWebhookCRUDHandlersPreserveCallbackPlaceholders(t *testing.T) {
 	helper := newAdminWebhookTestHelper(t)
 	app := newAdminWebhookTestApp()
@@ -281,5 +355,47 @@ func TestAdminWebhookCRUDHandlersPreserveCallbackPlaceholders(t *testing.T) {
 	}
 	if row.CallbackURL != "https://93.184.216.34/updated/{server}/{data_type}/{user_id}" {
 		t.Fatalf("callback url = %q, want placeholders to be preserved after update", row.CallbackURL)
+	}
+}
+
+// The stored bearer is never shown. Moving the endpoint to another origin with
+// it would hand it to whoever runs the new address.
+func TestAdminWebhookOriginChangeNeedsTheBearer(t *testing.T) {
+	helper := newAdminWebhookTestHelper(t)
+	app := newAdminWebhookTestApp()
+	app.Put("/webhooks/:webhook_id", handleUpdateAdminWebhook(helper))
+	db := helper.DBManager.DB
+	for _, tc := range []struct {
+		body   string
+		status int
+		bearer string
+	}{
+		{`{"callbackUrl":"https://8.8.8.8/callback"}`, 400, "stored"},
+		{`{"callbackUrl":"https://8.8.8.8/callback","bearer":" "}`, 400, "stored"},
+		{`{"callbackUrl":"https://93.184.216.34/other"}`, 200, "stored"},
+		{`{"callbackUrl":"https://8.8.8.8/callback","bearer":"fresh"}`, 200, "fresh"},
+		{`{"callbackUrl":"https://8.8.8.8/callback","clearBearer":true}`, 200, ""},
+	} {
+		db.WebhookEndpoint.Delete().ExecX(t.Context())
+		db.WebhookEndpoint.Create().SetID("1").SetCredential("fixture").SetCallbackURL("https://93.184.216.34/callback").SetBearer("stored").SetEnabled(true).ExecX(t.Context())
+		req := httptest.NewRequest(http.MethodPut, "/webhooks/1", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		row := db.WebhookEndpoint.GetX(t.Context(), "1")
+		bearer := ""
+		if row.Bearer != nil {
+			bearer = *row.Bearer
+		}
+		if resp.StatusCode != tc.status || bearer != tc.bearer {
+			t.Errorf("%s: %d with bearer %q, want %d with %q", tc.body, resp.StatusCode, bearer, tc.status, tc.bearer)
+		}
+		if tc.status == 400 && (!strings.Contains(string(raw), "bearer must be entered again when the callback origin changes") || row.CallbackURL != "https://93.184.216.34/callback") {
+			t.Errorf("%s: %s, callback %s", tc.body, raw, row.CallbackURL)
+		}
 	}
 }

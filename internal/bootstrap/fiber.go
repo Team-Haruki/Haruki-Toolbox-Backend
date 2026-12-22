@@ -5,12 +5,15 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincontent"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/sponsor"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/upload"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userauthorizesocial"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userprofile"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -49,13 +52,27 @@ const (
 // compressing them burns CPU and makes them slightly larger.
 var uncompressedPathPrefixes = []string{"/ios/proxy/", "/api/ios/proxy/"}
 
+// Answers under these paths are the same for every visitor. They keep whatever
+// cache policy their handler sets, or none.
+var publicPathPrefixes = []string{
+	"/public/",
+	"/api/public/",
+	"/api/misc/",
+	"/api/sponsor/",
+	"/api/health",
+	"/api/haruki-bot-neo/status",
+	"/ios/script/proxy-notify.js",
+	"/api/ios/script/proxy-notify.js",
+}
+
 func newFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
 	app := fiber.New(fiberConfig(cfg))
-	app.Server().HeaderReceived = requestBodyLimit
+	app.Server().HeaderReceived = requestBodyLimits(uploadBodyLimit(cfg))
 
 	app.Use(recoverPanics)
 	app.Use(compress.New(compress.Config{Level: compress.LevelBestSpeed, Next: skipCompression}))
 	app.Use(cspMiddleware(cfg))
+	app.Use(privateByDefault)
 
 	closeAccessLogFile, err := configureAccessLog(app, cfg)
 	if err != nil {
@@ -80,42 +97,68 @@ func refuseEncodedBody(c fiber.Ctx) error {
 	return c.Next()
 }
 
-// Apply request-specific limits before fasthttp reads either fixed-length or
-// chunked bodies. Match Fiber's case-insensitive, trailing-slash-tolerant
+// defaultRequestBodyLimit covers every method and every path, known or not,
+// without a limit of its own. Those routes take small JSON or form bodies, or a
+// game request that is passed on; the largest are a few KiB. fasthttp allocates
+// the whole Content-Length when it has read the headers, before routing, any
+// login check and the first byte of the body, so a route that needs more is
+// named in requestBodyLimit.
+const defaultRequestBodyLimit = 1 << 20
+
+// uploadBodyLimit is what a route that takes a game document accepts.
+func uploadBodyLimit(cfg harukiConfig.Config) int {
+	return cfg.UploadLimits.OrDefault().MaxBodyMiB << 20
+}
+
+// requestBodyLimits applies request-specific limits before fasthttp reads
+// either fixed-length or chunked bodies.
+func requestBodyLimits(uploadLimit int) func(*fasthttp.RequestHeader) fasthttp.RequestConfig {
+	return func(header *fasthttp.RequestHeader) fasthttp.RequestConfig {
+		return fasthttp.RequestConfig{MaxRequestBodySize: requestBodyLimit(header, uploadLimit)}
+	}
+}
+
+// requestBodyLimit matches Fiber's case-insensitive, trailing-slash-tolerant
 // routing against the same original URI path Fiber uses.
-func requestBodyLimit(header *fasthttp.RequestHeader) fasthttp.RequestConfig {
+func requestBodyLimit(header *fasthttp.RequestHeader, uploadLimit int) int {
 	if !header.IsPost() && !header.IsPut() {
-		return fasthttp.RequestConfig{}
+		return defaultRequestBodyLimit
 	}
 	var uri fasthttp.URI
 	if uri.Parse(header.Host(), header.RequestURI()) != nil {
-		return fasthttp.RequestConfig{}
+		return defaultRequestBodyLimit
 	}
 	path := strings.ToLower(strings.TrimRight(string(uri.PathOriginal()), "/"))
 	if id, hasID := strings.CutPrefix(path, admincontent.FriendLinkAdminPath+"/"); (header.IsPost() && path == admincontent.FriendLinkAdminPath) || (header.IsPut() && hasID && !strings.Contains(id, "/")) {
-		return fasthttp.RequestConfig{MaxRequestBodySize: admincontent.FriendLinkBodyLimit}
+		return admincontent.FriendLinkBodyLimit
 	}
 	if header.IsPost() {
+		if limit, ok := upload.GameDataBodyLimit(path, uploadLimit); ok {
+			return limit
+		}
+		if path == oauth2.LogoutPath+"/accept" || path == oauth2.LogoutPath+"/reject" {
+			return oauth2.LogoutRequestBodyLimit
+		}
 		if secret, ok := strings.CutPrefix(path, sponsor.AfdianCallbackPath+"/"); path == sponsor.AfdianCallbackPath || (ok && !strings.Contains(secret, "/")) {
-			return fasthttp.RequestConfig{MaxRequestBodySize: sponsor.AfdianCallbackBodyLimit}
+			return sponsor.AfdianCallbackBodyLimit
 		}
 	}
 	if rest, ok := strings.CutPrefix(path, "/api/user/"); ok {
 		userID, route, _ := strings.Cut(rest, "/")
 		if userID != "" && route == userprofile.ProfileRouteSegment && header.IsPut() {
-			return fasthttp.RequestConfig{MaxRequestBodySize: userprofile.ProfileRequestBodyLimit}
+			return userprofile.ProfileRequestBodyLimit
 		}
 		action, id, hasID := strings.Cut(route, "/")
 		if userID != "" && action == userauthorizesocial.RouteSegment && ((!hasID && header.IsPost()) || (id != "" && !strings.Contains(id, "/"))) {
-			return fasthttp.RequestConfig{MaxRequestBodySize: userauthorizesocial.RequestBodyLimit}
+			return userauthorizesocial.RequestBodyLimit
 		}
 	}
-	return fasthttp.RequestConfig{}
+	return defaultRequestBodyLimit
 }
 
 func fiberConfig(cfg harukiConfig.Config) fiber.Config {
 	return fiber.Config{
-		BodyLimit:      100 * 1024 * 1024,
+		BodyLimit:      uploadBodyLimit(cfg),
 		ReadBufferSize: requestHeaderBufferSize,
 		ReadTimeout:    secondsOrDefault(cfg.Backend.ReadTimeoutSeconds, defaultServerReadTimeout),
 		WriteTimeout:   secondsOrDefault(cfg.Backend.WriteTimeoutSeconds, defaultServerWriteTimeout),
@@ -143,13 +186,22 @@ func secondsOrDefault(seconds int, fallback time.Duration) time.Duration {
 }
 
 func skipCompression(c fiber.Ctx) bool {
-	path := c.Path()
-	for _, prefix := range uncompressedPathPrefixes {
-		if strings.HasPrefix(path, prefix) {
-			return true
-		}
+	return hasAnyPrefix(c.Path(), uncompressedPathPrefixes)
+}
+
+// privateByDefault keeps every answer out of shared and on-disk caches unless
+// its path is public or its handler sets another policy. Many of these answers
+// belong to one user under a URL that is the same for all of them
+// (/api/user/me), and a CDN does not key on the session cookie.
+func privateByDefault(c fiber.Ctx) error {
+	if !hasAnyPrefix(c.Path(), publicPathPrefixes) {
+		c.Set(fiber.HeaderCacheControl, "private, no-store")
 	}
-	return false
+	return c.Next()
+}
+
+func hasAnyPrefix(path string, prefixes []string) bool {
+	return slices.ContainsFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(path, prefix) })
 }
 
 func cspMiddleware(cfg harukiConfig.Config) fiber.Handler {

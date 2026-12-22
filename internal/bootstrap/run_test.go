@@ -30,7 +30,7 @@ import (
 )
 
 func TestRequestBodyLimitsBeforeFiberRouting(t *testing.T) {
-	app, cleanup, err := newFiberApp(harukiConfig.Config{})
+	app, cleanup, err := newFiberApp(harukiConfig.Config{UploadLimits: harukiConfig.UploadLimitsConfig{MaxBodyMiB: 14}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestRequestBodyLimitsBeforeFiberRouting(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	client := &http.Client{Timeout: 3 * time.Second}
+	client := &http.Client{Timeout: 30 * time.Second}
 	defer client.CloseIdleConnections()
 	baseURL := "http://" + listener.Addr().String()
 
@@ -66,6 +66,19 @@ func TestRequestBodyLimitsBeforeFiberRouting(t *testing.T) {
 		{http.MethodPut, "/API/User/test-user/ProFile/?view=avatar", 3 << 20},
 		{http.MethodPost, "/api/admin/content/friend-links", 16 << 10},
 		{http.MethodPut, "/api/admin/content/friend-links/1", 16 << 10},
+		{http.MethodPost, "/api/oauth2/logout/accept", 8 << 10},
+		{http.MethodPost, "/api/oauth2/logout/reject/?x=1", 8 << 10},
+		{http.MethodPost, "/api/tickets", 1 << 20},
+		{http.MethodDelete, "/api/manual/jp/1/suite/upload", 1 << 20},
+		{http.MethodPatch, "/api/user/test-user/authorize-social-platform/1", 1 << 20},
+		{http.MethodPost, "/API/Manual/jp/1/suite/upload/", 14 << 20},
+		{http.MethodPost, "/ios/script/upload", 12 << 20},
+		{http.MethodPost, "/ios/proxy/jp/user/1/mysekai", 1 << 20},
+		{http.MethodPost, "/unknown", 1 << 20},
+		{http.MethodPatch, "/api/manual/jp/1/suite/upload/more", 1 << 20},
+		// Clients of the retired version still send whole documents, and the
+		// answer they need to see is the 410 of the route.
+		{http.MethodPost, "/api/harukiproxy/jp/1/suite/upload", 14 << 20},
 	} {
 		for _, chunked := range []bool{false, true} {
 			req, err := http.NewRequestWithContext(t.Context(), endpoint.method, baseURL+endpoint.path, strings.NewReader(strings.Repeat(" ", endpoint.limit)))
@@ -108,12 +121,12 @@ func TestRequestBodyLimitsBeforeFiberRouting(t *testing.T) {
 // cumulative limit. Wait for the rejection before sending the excess byte.
 func oversizedRequestStatus(t *testing.T, address, method, path string, size int, chunked bool) int {
 	t.Helper()
-	conn, err := net.DialTimeout("tcp4", address, 3*time.Second)
+	conn, err := net.DialTimeout("tcp4", address, 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+	if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	framing := fmt.Sprintf("Content-Length: %d", size)
@@ -272,6 +285,7 @@ func TestPrepareToolboxDatabaseValidatesAndCleansUpManualSchema(t *testing.T) {
 	mock.ExpectQuery("SELECT count\\(\\*\\) FROM information_schema.columns").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
 	mock.ExpectQuery(regexp.QuoteMeta(uploadLogColumnsSQL)).WillReturnRows(uploadRows)
 	mock.ExpectQuery(regexp.QuoteMeta(checkSponsorDurationSchemaSQL)).WillReturnRows(sqlmock.NewRows([]string{"ok"}).AddRow(true))
+	expectSchemaExistsQuery(mock, checkFriendGroupLinkColumnSQL, true)
 	mock.ExpectQuery("SELECT EXISTS .*pg_constraint").WithArgs(canonicalBindingConstraint).WillReturnRows(sqlmock.NewRows([]string{"installed"}).AddRow(true))
 	mock.ExpectExec("DELETE FROM").WithArgs(sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 2))
 
@@ -452,6 +466,17 @@ func TestValidateUserSystemRequiresTrustedAdminFrontendOrigin(t *testing.T) {
 	cfg.UserSystem.FrontendURL = "https://frontend.example.test:443/settings"
 	if err := validateUserSystemConfig(cfg); err != nil {
 		t.Fatalf("frontend URL with path returned %v", err)
+	}
+
+	cfg.UserSystem.TrustedBrowserOrigins = []string{"https://dev.example.test", "http://localhost:5173"}
+	if err := validateUserSystemConfig(cfg); err != nil {
+		t.Fatalf("extra browser origins returned %v", err)
+	}
+	for _, origin := range []string{"dev.example.test", "https://dev.example.test/app", "https://*.example.test?x=1", "null"} {
+		cfg.UserSystem.TrustedBrowserOrigins = []string{origin}
+		if err := validateUserSystemConfig(cfg); err == nil || !strings.Contains(err.Error(), "trusted_browser_origins") {
+			t.Fatalf("browser origin %q returned %v", origin, err)
+		}
 	}
 }
 

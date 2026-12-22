@@ -92,6 +92,12 @@ func CurrentUserVerifiedEmail(c fiber.Ctx) string {
 	if !IsCurrentUserEmailVerified(c) {
 		return ""
 	}
+	return CurrentUserSessionEmail(c)
+}
+
+// CurrentUserSessionEmail is the address of the Kratos session, verified or
+// not, or "" when the session does not say.
+func CurrentUserSessionEmail(c fiber.Ctx) string {
 	email, _ := c.Locals("kratosSessionEmail").(string)
 	return strings.TrimSpace(email)
 }

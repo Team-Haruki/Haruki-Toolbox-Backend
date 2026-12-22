@@ -82,5 +82,9 @@ type DataHandler struct {
 	BirthdaySubscription    BirthdaySubscriptionConfig
 	SuiteRestoreService     *SuiteRestoreService
 	ServerCryptor           harukiSekai.ServerCryptor
-	WebhookAllowed          func(context.Context) bool
+	// DocumentBudget is shared by the whole process; nil means the default one.
+	DocumentBudget *DocumentBudget
+	// Fanout is shared by the whole process; nil means the default one.
+	Fanout         *Fanout
+	WebhookAllowed func(context.Context) bool
 }

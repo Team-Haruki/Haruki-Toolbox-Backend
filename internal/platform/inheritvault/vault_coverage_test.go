@@ -212,7 +212,7 @@ func TestWrappingNeedsAMasterKeyAndAKnownScheme(t *testing.T) {
 	}
 	truncated := *k
 	truncated.WrappedPrivate = k.WrappedPrivate[:nonceSize]
-	if _, err := UnwrapPrivateKey(master, &truncated, []byte("secret-1")); !errors.Is(err, ErrDecrypt) {
+	if _, err := UnwrapPrivateKey(master, &truncated, []byte("secret-1")); !errors.Is(err, ErrMasterKey) {
 		t.Fatalf("truncated wrapped key: %v", err)
 	}
 }

@@ -94,9 +94,13 @@ func NewHydraConfig(options HydraConfigOptions) *HydraConfig {
 	}
 }
 
+// ErrGrantStoreNotConfigured means that Hydra's refresh grants of a client
+// cannot be deleted because oauth2.hydra_grant_store_url is not set.
+var ErrGrantStoreNotConfigured = errors.New("refresh grant store is not configured for Hydra")
+
 func (c *HydraConfig) PurgeRefreshGrants(ctx context.Context, clientID string) error {
 	if c == nil || c.purgeRefreshGrants == nil {
-		return errors.New("refresh grant store is not configured for Hydra")
+		return ErrGrantStoreNotConfigured
 	}
 	return c.purgeRefreshGrants(ctx, clientID)
 }

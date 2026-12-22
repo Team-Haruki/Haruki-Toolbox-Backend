@@ -51,6 +51,14 @@ func (c *Client) GetOAuth2WebhookOwnerForGameAccount(ctx context.Context, userID
 	}, nil
 }
 
+// HasOAuth2ClientWebhooks reports whether any client has an enabled callback.
+func (c *Client) HasOAuth2ClientWebhooks(ctx context.Context) (bool, error) {
+	if c == nil {
+		return false, fmt.Errorf("postgresql client is nil")
+	}
+	return c.OAuth2ClientWebhookEndpoint.Query().Where(oauth2clientwebhookendpoint.EnabledEQ(true)).Exist(ctx)
+}
+
 func (c *Client) GetOAuth2ClientWebhookCallbacks(ctx context.Context, clientIDs []string) ([]OAuth2ClientWebhookCallback, error) {
 	if c == nil {
 		return nil, fmt.Errorf("postgresql client is nil")

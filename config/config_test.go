@@ -425,6 +425,55 @@ func TestUnknownReadSourceIsRejected(t *testing.T) {
 	}
 }
 
+func TestUploadLimitsKeepTheirDefaultsUntilSet(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cfg.yaml")
+	if err := os.WriteFile(path, []byte("upload_limits:\n  max_body_mib: 0\n  max_decoded_maps: 7\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := DefaultUploadLimits()
+	want.MaxDecodedMaps = 7
+	if cfg.UploadLimits != want {
+		t.Fatalf("upload limits = %+v, want %+v", cfg.UploadLimits, want)
+	}
+	t.Setenv("UPLOAD_MAX_BODY_MIB", "80")
+	t.Setenv("UPLOAD_MAX_DECODED_VALUES", "8")
+	t.Setenv("UPLOAD_MAX_DECODED_MAPS", "-1")
+	t.Setenv("UPLOAD_MAX_RESTORED_ROWS", "9")
+	t.Setenv("UPLOAD_MAX_COMPACT_COLUMNS", "10")
+	t.Setenv("UPLOAD_LARGE_DOCUMENTS_MIB", "11")
+	if cfg, err = Load(path); err != nil {
+		t.Fatal(err)
+	}
+	want.MaxBodyMiB, want.MaxDecodedValues, want.MaxDecodedMaps, want.MaxRestoredRows, want.MaxCompactColumns = 80, 8, DefaultUploadLimits().MaxDecodedMaps, 9, 10
+	want.LargeDocumentsMiB = 11
+	if cfg.UploadLimits != want {
+		t.Fatalf("upload limits = %+v, want %+v", cfg.UploadLimits, want)
+	}
+	t.Setenv("UPLOAD_MAX_DECODED_MAPS", "many")
+	if _, err = Load(path); err == nil {
+		t.Fatal("a limit that is not a number was accepted")
+	}
+}
+
+func TestOAuth2LoginPolicyIsOffUntilSwitchedOn(t *testing.T) {
+	cfg := defaultConfig()
+	if cfg.OAuth2.EnforceFreshLogin || cfg.OAuth2.RememberLoginSession {
+		t.Fatal("the live frontend needs both switches off by default")
+	}
+	t.Setenv("OAUTH2_ENFORCE_FRESH_LOGIN", "true")
+	t.Setenv("OAUTH2_REMEMBER_LOGIN_SESSION", "true")
+	if err := applyEnvOverrides(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.OAuth2.EnforceFreshLogin || !cfg.OAuth2.RememberLoginSession {
+		t.Fatalf("oauth2 = %+v", cfg.OAuth2)
+	}
+}
+
 func TestOAuth2DeviceFlowDefaultsAndEnv(t *testing.T) {
 	tmp := t.TempDir()
 	cfgPath := filepath.Join(tmp, "cfg.yaml")
@@ -468,5 +517,24 @@ func TestOAuth2DeviceFlowDefaultsAndEnv(t *testing.T) {
 	t.Setenv("OAUTH2_DEVICE_FLOW_USER_CODE_LENGTH", "eight")
 	if _, err := Load(cfgPath); err == nil {
 		t.Fatal("a non-integer OAUTH2_DEVICE_FLOW_USER_CODE_LENGTH must fail")
+	}
+}
+
+func TestTrustedBrowserOriginsFromEnvironment(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "cfg.yaml")
+	if err := os.WriteFile(cfgPath, []byte("user_system:\n  trusted_browser_origins: [\"https://yaml.example.com\"]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(cfgPath)
+	if err != nil || len(cfg.UserSystem.TrustedBrowserOrigins) != 1 {
+		t.Fatalf("yaml origins = %v, %v", cfg.UserSystem.TrustedBrowserOrigins, err)
+	}
+	t.Setenv("TRUSTED_BROWSER_ORIGINS", "https://a.example.com, https://b.example.com,")
+	cfg, err = Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.UserSystem.TrustedBrowserOrigins; len(got) != 2 || got[1] != "https://b.example.com" {
+		t.Fatalf("environment origins = %v", got)
 	}
 }

@@ -14,8 +14,8 @@ func RegisterAdminWebhookRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 	webhooks.Get("/settings", handleGetAdminWebhookSettings(apiHelper))
 	webhooks.Get("/:webhook_id/subscribers", handleListAdminWebhookSubscribers(apiHelper))
 
-	webhooks.Post("", adminCoreModule.RequireSuperAdmin(apiHelper), handleCreateAdminWebhook(apiHelper))
+	webhooks.Post("", adminCoreModule.RequireSuperAdmin(apiHelper), requireReauth, handleCreateAdminWebhook(apiHelper))
 	webhooks.Put("/settings", adminCoreModule.RequireSuperAdmin(apiHelper), requireReauth, handleUpdateAdminWebhookSettings(apiHelper))
-	webhooks.Put("/:webhook_id", adminCoreModule.RequireSuperAdmin(apiHelper), handleUpdateAdminWebhook(apiHelper))
+	webhooks.Put("/:webhook_id", adminCoreModule.RequireSuperAdmin(apiHelper), requireReauth, handleUpdateAdminWebhook(apiHelper))
 	webhooks.Delete("/:webhook_id", adminCoreModule.RequireSuperAdmin(apiHelper), handleDeleteAdminWebhook(apiHelper))
 }

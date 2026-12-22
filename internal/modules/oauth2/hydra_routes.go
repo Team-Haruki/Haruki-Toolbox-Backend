@@ -8,7 +8,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-func registerHydraOAuth2Routes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, deviceFlow DeviceFlowConfig) {
+func registerHydraOAuth2Routes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, deviceFlow DeviceFlowConfig, login LoginPolicy) {
 	authenticatedUser := func(handler fiber.Handler) (any, []any) {
 		routeHandler, routeRest := userCoreModule.RouteHandlerParts(userCoreModule.RequireAuthenticatedUser(apiHelper), handler)
 		return routeHandler, routeRest
@@ -24,26 +24,31 @@ func registerHydraOAuth2Routes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 	apiHelper.Router.Post("/oauth2/token", tokenHandler)
 	apiHelper.Router.Post("/api/oauth2/revoke", handleHydraPublicProxy(hydraConfig, "/oauth2/revoke"))
 	// Browser device decisions: signed-in users only, behind the same session
-	// guard as consent; the handlers never answer 401 themselves.
+	// guard as consent, after the endpoints' own request rules; the handlers
+	// never answer 401 themselves.
 	deviceBrowser := newDeviceBrowserHandlers(apiHelper, hydraConfig, deviceFlow, deviceFlowStore)
-	deviceLookupHandler, deviceLookupRest := authenticatedUser(deviceBrowser.handleDeviceLookup)
-	apiHelper.Router.Post("/api/oauth2/device/lookup", deviceLookupHandler, deviceLookupRest...)
-	deviceApproveHandler, deviceApproveRest := authenticatedUser(deviceBrowser.handleDeviceApprove)
-	apiHelper.Router.Post("/api/oauth2/device/approve", deviceApproveHandler, deviceApproveRest...)
-	deviceDenyHandler, deviceDenyRest := authenticatedUser(deviceBrowser.handleDeviceDeny)
-	apiHelper.Router.Post("/api/oauth2/device/deny", deviceDenyHandler, deviceDenyRest...)
+	for path, handler := range map[string]fiber.Handler{
+		"/api/oauth2/device/lookup":  deviceBrowser.handleDeviceLookup,
+		"/api/oauth2/device/approve": deviceBrowser.handleDeviceApprove,
+		"/api/oauth2/device/deny":    deviceBrowser.handleDeviceDeny,
+	} {
+		first, rest := authenticatedUser(handler)
+		apiHelper.Router.Post(path, deviceBrowser.checkRequest, append([]any{first}, rest...)...)
+	}
 
-	apiHelper.Router.Get("/api/oauth2/login", handleHydraGetLoginRequest(hydraConfig))
-	loginAcceptHandler, loginAcceptRest := authenticatedUser(handleHydraAcceptLogin(hydraConfig))
+	freshness := loginFreshness{apiHelper: apiHelper, enforce: login.EnforceFreshLogin}
+	apiHelper.Router.Get("/api/oauth2/login", handleHydraGetLoginRequest(hydraConfig, freshness))
+	loginAcceptHandler, loginAcceptRest := authenticatedUser(handleHydraAcceptLogin(hydraConfig, freshness, login.RememberSession))
 	apiHelper.Router.Post("/api/oauth2/login/accept", loginAcceptHandler, loginAcceptRest...)
 	loginRejectHandler, loginRejectRest := authenticatedUser(handleHydraRejectLogin(hydraConfig))
 	apiHelper.Router.Post("/api/oauth2/login/reject", loginRejectHandler, loginRejectRest...)
 
 	// Anonymous, unlike consent: see the comment on handleHydraGetLogoutRequest.
 	// A user arriving here is on their way out and may no longer have a session.
-	apiHelper.Router.Get("/api/oauth2/logout", handleHydraGetLogoutRequest(hydraConfig))
-	apiHelper.Router.Post("/api/oauth2/logout/accept", handleHydraAcceptLogout(hydraConfig))
-	apiHelper.Router.Post("/api/oauth2/logout/reject", handleHydraRejectLogout(hydraConfig))
+	logoutLimit := limitLogoutRequests(apiHelper)
+	apiHelper.Router.Get(LogoutPath, logoutLimit, handleHydraGetLogoutRequest(hydraConfig))
+	apiHelper.Router.Post(LogoutPath+"/accept", logoutLimit, handleHydraAcceptLogout(hydraConfig))
+	apiHelper.Router.Post(LogoutPath+"/reject", logoutLimit, handleHydraRejectLogout(hydraConfig))
 
 	consentHandler, consentRest := authenticatedUser(handleHydraGetConsentRequest(hydraConfig))
 	apiHelper.Router.Get("/api/oauth2/consent", consentHandler, consentRest...)

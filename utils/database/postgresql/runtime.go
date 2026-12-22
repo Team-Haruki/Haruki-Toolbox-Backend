@@ -256,8 +256,12 @@ func init() {
 	grouplistDescDetail := grouplistFields[5].Descriptor()
 	// grouplist.DetailValidator is a validator for the "detail" field. It is called by the builders before save.
 	grouplist.DetailValidator = grouplistDescDetail.Validators[0].(func(string) error)
+	// grouplistDescURL is the schema descriptor for url field.
+	grouplistDescURL := grouplistFields[6].Descriptor()
+	// grouplist.URLValidator is a validator for the "url" field. It is called by the builders before save.
+	grouplist.URLValidator = grouplistDescURL.Validators[0].(func(string) error)
 	// grouplistDescSortOrder is the schema descriptor for sort_order field.
-	grouplistDescSortOrder := grouplistFields[6].Descriptor()
+	grouplistDescSortOrder := grouplistFields[7].Descriptor()
 	// grouplist.DefaultSortOrder holds the default value on creation for the sort_order field.
 	grouplist.DefaultSortOrder = grouplistDescSortOrder.Default.(int)
 	iosscriptcodeFields := schema.IOSScriptCode{}.Fields()

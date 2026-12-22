@@ -17,6 +17,14 @@ func (s *SessionHandler) VerifySessionToken(c fiber.Ctx) error {
 	kratosHeaderToken := strings.TrimSpace(c.Get(s.KratosSessionHeader))
 	cookieHeader := strings.TrimSpace(c.Get("Cookie"))
 
+	// Behind the auth proxy every session comes from the cookie. Without it a
+	// token header, which no other site's page can set, may carry the session.
+	if s.UsesAuthProxy() || (cookieHeader != "" && !hasBearerToken && kratosHeaderToken == "") {
+		if problem := s.checkBrowserMutation(c); problem != nil {
+			return Responses.UpdatedDataResponse[string](c, problem.Code, problem.Message, nil)
+		}
+	}
+
 	applyResolvedUserIdentity := func(userID string, identityID string, displayName *string, emailVerified *bool) error {
 		userID = strings.TrimSpace(userID)
 		if userID == "" {

@@ -50,7 +50,7 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | `internal/modules/upload/inherit_job*.go` | 任务模型与 Redis 记录、步骤编排（`runPhases`）、HTTP 与 WebSocket 接口、一次性 WebSocket 票据 |
 | `internal/modules/upload/inherit_unlock.go` | 二次验证：Kratos 密码或保险库 PIN，首次使用时创建密钥，改密码后用旧密码迁移 |
 | `internal/modules/upload/inherit_vault_handlers.go` | 保险库列表、查看、重新签发、销毁与重置，邮件提醒 |
-| `internal/platform/inheritvault` | 加密格式、存储、Redis 暂存与回收器；主密钥由 `inherit_vault.master_key_file` 指定，缺失时只关闭本功能 |
+| `internal/platform/inheritvault` | 加密格式、存储、Redis 暂存与回收器；主密钥由 `inherit_vault.master_key_file` 指定，缺失或打不开已存密钥时只关闭本功能 |
 
 ### OAuth2 设备授权的代码落点
 
@@ -199,6 +199,61 @@ suite 上传的 upsert 对每列执行 `COALESCE(EXCLUDED.c, t.c)`，值未变�
 `super_admin` 作为 actor、owner、creator 或 target 的用户级对象；写操作同样先调用
 `admincore.EnsureAdminCanManageTargetUser`。新增管理员全局视图时，应同时覆盖正常列表与
 alternate route（统计、审计、风险、OAuth、工单等），并为普通管理员不可见超级管理员数据补回归测试。
+
+### 上传限额
+
+上传内容用公开的游戏客户端密钥加密，任何能上传的人都能决定解密后的内容；解码后占用的内存可能远大于请求体，而内存耗尽无法 recover。因此在解码**之前**用不分配内存的遍历统计规模，超出就拒绝。限额在 `upload_limits`（环境变量见示例配置），缺省值对真实文档留有很大余量：
+
+| 配置 | 缺省值 | 作用 |
+| --- | --- | --- |
+| `max_body_mib` | 64 | 单次上传请求体，与 iOS 分块上传的总量相同 |
+| `max_decoded_values` | 10,000,000 | 文档里的全部值，map 的键、`nil`、空容器都计入 |
+| `max_decoded_maps` | 1,000,000 | map 数量，单个 map 的开销最大 |
+| `max_restored_rows` | 1,000,000 | 配置了结构文件的区服：由位置数组还原成 map 的行数，含嵌套行；还原前先计数 |
+| `max_compact_columns` | 1024 | 单个 compact 列式值的列数；写入和读取都检查，游戏里最宽的 10 列 |
+| `large_documents_mib` | 512 | 所有正在处理的大文档合计占用的内存，按内容估算 |
+
+- 超限返回 413，`error_code` 仍是 `invalid_upload_payload`，不可重试。日志与上传审计只记录规模（字节数、值数、map 数、待还原行数、列数）和限额，不记录内容；真实文档被误拒时按日志里的规模调高限额
+- 读取已存的 compact 值时，展开耗时与输入输出成正比，并随请求的 context 结束；公开接口遇到超限的值返回 422
+- 单个文档的限额挡不住同时上传的多个文档，所以解码前还要估算它解码并还原后占用的内存（`msgpackcodec.Size`；有结构文件的区服把数组也按还原后的 map 计入）。估算不超过 64 MiB 的是普通文档，从不为此等待，数量由上传并发数（10）限制；更大的共享 `large_documents_mib`，数据写入后立即归还，单个超过总额时独占处理（`internal/platform/upload/decode_admission.go`）。普通上传不会被大文档挡住：大文档等待时让出上传并发名额
+- 大文档的请求最多等 30 秒，之后返回 503（`temporarily_unavailable`，可重试；浏览器和 OAuth2 上传接口附 `Retry-After`）；引继任务和 iOS 脚本上传有自己的期限，等到期限为止
+- 估算的是存活内存，按默认 GC 设置进程可能占到两倍左右。数据同步在后台另行解码，最多同时 2 份，不计入这个总额
+- 请求体在进入 handler 和登录检查之前就已读入内存，而且 fasthttp 读完请求头就按 `Content-Length` 一次分配，不等请求体到达。所以大请求体只对接收整份游戏数据的路由开放，iOS 脚本的分块路由为 12 MiB（分块最大 10 MiB），名单在 `upload.GameDataBodyLimit`，按完整路径匹配；其他路由、未知路径和其他方法一律 1 MiB 或更小，见 `internal/bootstrap/fiber.go` 的 `requestBodyLimit`。新路由默认取小限额，需要更大时在那里显式声明
+
+### 公开读取的并发
+
+public API 与 OAuth2 的数据读取（`internal/platform/api/data/published.go`）同时最多渲染 4 个文档，这是内存上限；为不接受 gzip 的客户端解压 4 MiB 以上的缓存也算渲染。名额由 `utils/fairslots` 按份额分配：每类接口最多 3 个，单个 OAuth2 客户端 2 个、其中单个用户 1 个，public API 单个来源地址 2 个；超出的排队，最多 2 秒，之后返回 503。原样发送的缓存只占一份压缩后的内容，另有 16 个名额，单个调用方最多 8 个。
+
+`fairslots` 用两条规则防止有人靠大量请求挤掉别人（令牌接口也用它，见 `internal/modules/oauth2/hydra_admission.go`）：
+
+- 空出的名额按调用方轮流分配（先轮接口类别，再轮客户端，最后轮用户或地址），不按请求到达的先后。一个调用方最多等其他调用方各一轮；等到超时仍没轮到的，下次来时保留原来的次序
+- 队列满时，排队最多的调用方让出它最后的一个位置给排队更少的调用方
+
+因此排队数量只对单个用户或地址设上限，不对客户端或接口类别设：否则少数几个调用方就能占满整组的排队位置。`client_id` 是公开的，任何用户都能取得某个客户端的令牌，它不能单独作为份额。来源地址用 `fairslots.AddressName` 命名，同一 /64 的 IPv6 地址算作一个。
+
+### 上传后的推送
+
+数据保存后上传立即返回，随后的推送由 `internal/platform/upload/fanout.go` 的三条队列在后台执行：第三方数据同步（同时 4 个，持有的数据合计 64 MiB）、生日订阅（同时 4 个，64 MiB）、Webhook（同时 16 个，不持有上传内容）。
+
+- 没有任何接收方的上传不进入队列：数据同步看开关与配置，Webhook 先查本地数据库里有没有启用的订阅或回调，都没有就不询问 Hydra
+- 等待中的推送只持有上传原文的副本（生日订阅持有解码后的文档），解码后的文档在排队前释放。各队列等待的数量和字节数都有上限（256 / 64 / 512 个，前两者各 64 MiB），超出时**丢弃等待最久、尚未开始的推送**；某个用户占用超过四分之一时，先丢弃他自己等待最久的推送，避免一个用户的大量或超大上传挤掉其他人的。已经开始的推送不会被打断。所以「数据已保存」不保证「已推送」
+- 每次丢弃都有一行日志（区服、数据类型、等待时间和字节数，不含用户标识）并计数，性能采样日志的 `fanout` 字段给出每条队列的运行数、等待数、字节数、完成数和丢弃数
+- iOS 脚本上传和引继任务只等数据和审计记录写完，不等推送。它们结束后留下的推送仍会被已封口的任务组接收（`background.GoFollowUp`），条件是组里还有任务在运行
+- 停机时排队的推送在第 4 步的时限内继续执行，时限到了仍未开始的计数后丢弃，停机不会因此变长
+
+### 缓存策略
+
+`internal/bootstrap/fiber.go` 的 `privateByDefault` 给所有响应（含错误响应）默认加上
+`Cache-Control: private, no-store`：浏览器会话接口的地址对所有用户相同（如 `/api/user/me`），而 CDN
+不按 cookie 区分缓存。对所有访问者内容一致的接口列在 `publicPathPrefixes` 里，由 handler 自己决定
+策略；其他 handler 也可以用 `c.Set` 改写默认值（剧情翻译、赞助边框预览即如此）。新增公开接口时两处都要改：
+`publicPathPrefixes` 与 `cache_policy_test.go` 的公开路由表。
+
+iOS 代理接口转发游戏服务器的响应头，但丢弃其中的缓存头并固定为 `private, no-store`；会话 token 与
+cookie 照常转发，游戏客户端靠它们继续会话。
+
+iOS 上传脚本（1.1.3 起）向 `POST /ios/script/upload` 提交，上传码放在 `X-Upload-Code` 请求头，
+不进入 URL，也就不会留在 CDN 日志里。`/ios/script/{upload_code}/upload` 为已安装的旧模块保留。
 
 `api/testdata/routes.golden` 固定完整路由清单。任何预期的 API 变化都应单独评审，并同步 Oathkeeper 规则和对接文档。
 

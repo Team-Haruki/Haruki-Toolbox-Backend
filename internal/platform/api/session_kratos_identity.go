@@ -11,6 +11,7 @@ import (
 	platformIdentity "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/identity"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
 
 func extractKratosIdentityName(identity kratosIdentityRecord) string {
@@ -179,6 +180,14 @@ func (s *SessionHandler) resolveKratosIdentityWithProfile(ctx context.Context, i
 			return targetUser.ID, nil, nil
 		}
 		if boundIdentityID != "" {
+			// Both identities cannot have the address: look at who gave it up.
+			released, err := s.ReleaseReassignedEmail(ctx, email)
+			if err != nil {
+				harukiLogger.Warnf("Failed to check who has the address of identity %s: %v", identityID, err)
+			}
+			if released {
+				return s.resolveKratosIdentityWithProfile(ctx, identityID, email, emailVerified)
+			}
 			return "", nil, fmt.Errorf("%w: email already linked to another identity", errKratosIdentityUnmapped)
 		}
 	}

@@ -12,6 +12,9 @@ import (
 
 var uploadSemaphore = make(chan struct{}, 10)
 
+// persistUpload is replaced in tests that run without a game database.
+var persistUpload = (*platform.DataHandler).PersistUploadData
+
 const (
 	uploadStageBuildContext     = "build_context"
 	uploadStageAccountPolicy    = "account_policy"
@@ -78,11 +81,25 @@ func HandleUpload(
 		return result, err
 	}
 
-	select {
-	case uploadSemaphore <- struct{}{}:
-		defer func() { <-uploadSemaphore }()
-	case <-ctx.Done():
-		return fail(uploadStageAccountPolicy, nil, ctx.Err())
+	placeHeld := false
+	takePlace := func() error {
+		select {
+		case uploadSemaphore <- struct{}{}:
+			placeHeld = true
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	leavePlace := func() {
+		if placeHeld {
+			placeHeld = false
+			<-uploadSemaphore
+		}
+	}
+	defer leavePlace()
+	if err := takePlace(); err != nil {
+		return fail(uploadStageAccountPolicy, nil, err)
 	}
 
 	authorize := func() error {
@@ -140,7 +157,17 @@ func HandleUpload(
 		return fail(uploadStageAccountPolicy, nil, err)
 	}
 
-	unpackedMap, result, err := handler.DecodeUploadData(data, uploadCtx.Server)
+	// A large document waits for room without its place, so that ordinary
+	// uploads get past it. Whoever holds a place never waits for room, so the
+	// place comes back.
+	unpackedMap, releaseDocument, result, err := handler.DecodeUploadData(ctx, data, uploadCtx.Server, func(wait func() error) error {
+		leavePlace()
+		if err := wait(); err != nil {
+			return err
+		}
+		return takePlace()
+	})
+	defer func() { releaseDocument() }()
 	if err != nil {
 		return fail(uploadStageDecodePayload, result, err)
 	}
@@ -191,11 +218,19 @@ func HandleUpload(
 			return fail(uploadStageAccountPolicy, nil, err)
 		}
 	}
-	if err := handler.PersistUploadData(ctx, processedData, uploadCtx.Server, uploadCtx.DataType, &uploadCtx.ExpectedGameUserID); err != nil {
+	if err := persistUpload(handler, ctx, processedData, uploadCtx.Server, uploadCtx.DataType, &uploadCtx.ExpectedGameUserID); err != nil {
 		return fail(uploadStagePersist, nil, err)
 	}
 	if release != nil {
 		release()
+	}
+	// The data is saved. What is left needs neither the document nor a place
+	// among the running uploads, except that a birthday party document is also
+	// matched against a subscription.
+	if uploadCtx.DataType != harukiUtils.UploadDataTypeMysekaiBirthdayParty {
+		processedData = nil
+		releaseDocument()
+		leavePlace()
 	}
 	result = &harukiUtils.HandleDataResult{UserID: &uploadCtx.ExpectedGameUserID}
 	if err := validateUploadResult(result); err != nil {
@@ -205,6 +240,8 @@ func HandleUpload(
 	if err = helper.DBManager.Redis.ClearUploadedGameDataCaches(ctx, string(uploadCtx.DataType), string(uploadCtx.Server), uploadCtx.ExpectedGameUserID); err != nil {
 		handler.Logger.Warnf("Failed to clear redis cache: %v", err)
 	}
-	handler.RunUploadFanout(data, processedData, uploadCtx.Server, uploadCtx.DataType, &uploadCtx.ExpectedGameUserID, uploadCtx.Settings, uploadCtx.AllowPublicAPI)
+	document := releaseDocument
+	releaseDocument = func() {}
+	handler.RunUploadFanout(data, processedData, uploadCtx.Server, uploadCtx.DataType, &uploadCtx.ExpectedGameUserID, uploadCtx.Settings, uploadCtx.AllowPublicAPI, document)
 	return result, nil
 }

@@ -10,7 +10,7 @@ import (
 //
 // These exist because removing MongoDB removes the only upper bound the system
 // had on attacker-influenced growth. Mongo refuses a document over 16 MB;
-// PostgreSQL accepts 1 GB in a single field and Fiber's BodyLimit is 100 MB, so
+// PostgreSQL accepts 1 GB in a single field and an upload may be 64 MiB, so
 // without explicit caps a single upload could store two orders of magnitude more
 // than anything the game produces.
 //
@@ -30,6 +30,10 @@ type Limits struct {
 	MaxExtraKeys int
 	// MaxExtraBytes caps the encoded size of the whole `extra` column.
 	MaxExtraBytes int
+	// MaxCompactColumns caps the columns of one compact value. The game's
+	// widest has ten. Unlike the others, a value that is not positive
+	// means the default: expanding is never unbounded.
+	MaxCompactColumns int
 }
 
 // DefaultLimits are sized from the measured production distribution with room
@@ -40,8 +44,22 @@ func DefaultLimits() Limits {
 		MaxRowBytes:   192 << 20, // 192 MiB: ~8x the largest observed document
 		MaxExtraKeys:  128,
 		MaxExtraBytes: 32 << 20,
+
+		MaxCompactColumns: 1024,
 	}
 }
+
+// ColumnLimitError refuses to expand a compact value with too many columns. It
+// holds counts only. To a reader it is one more response over the size limit.
+type ColumnLimitError struct {
+	Columns, Limit int
+}
+
+func (e *ColumnLimitError) Error() string {
+	return fmt.Sprintf("gamedata: compact value has %d columns, over the limit of %d", e.Columns, e.Limit)
+}
+
+func (*ColumnLimitError) Unwrap() error { return ErrPublishedResponseTooLarge }
 
 // ValidateUploadFieldNames rejects field names an upload must never carry.
 //

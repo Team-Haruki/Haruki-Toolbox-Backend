@@ -103,6 +103,17 @@ func TestRegisteredWebhookBoundsSubscriptionWritesAndPages(t *testing.T) {
 		t.Fatalf("rejected subscription requests wrote %d rows", count)
 	}
 	request(http.MethodPut, "/api/webhook/jp/suite/14", http.StatusOK)
+
+	db.WebhookEndpoint.UpdateOneID(endpoint).SetEnabled(false).ExecX(ctx)
+	before := db.WebhookSubscription.Query().CountX(ctx)
+	request(http.MethodGet, "/api/webhook/subscribers", http.StatusForbidden)
+	request(http.MethodPut, "/webhook/jp/suite/15", http.StatusForbidden)
+	request(http.MethodDelete, "/api/webhook/jp/suite/14", http.StatusForbidden)
+	if after := db.WebhookSubscription.Query().CountX(ctx); after != before {
+		t.Fatalf("a disabled endpoint changed its subscriptions: %d, then %d", before, after)
+	}
+	db.WebhookEndpoint.UpdateOneID(endpoint).SetEnabled(true).ExecX(ctx)
+	request(http.MethodDelete, "/api/webhook/jp/suite/14", http.StatusOK)
 }
 
 func TestValidateWebhookUser(t *testing.T) {

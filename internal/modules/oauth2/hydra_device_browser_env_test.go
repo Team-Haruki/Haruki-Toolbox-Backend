@@ -338,9 +338,9 @@ func newDeviceBrowserEnv(t *testing.T, options ...deviceTestEnvOption) *deviceBr
 		}
 		return c.Next()
 	}
-	env.app.Post("/api/oauth2/device/lookup", session, env.handlers.handleDeviceLookup)
-	env.app.Post("/api/oauth2/device/approve", session, env.handlers.handleDeviceApprove)
-	env.app.Post("/api/oauth2/device/deny", session, env.handlers.handleDeviceDeny)
+	env.app.Post("/api/oauth2/device/lookup", env.handlers.checkRequest, session, env.handlers.handleDeviceLookup)
+	env.app.Post("/api/oauth2/device/approve", env.handlers.checkRequest, session, env.handlers.handleDeviceApprove)
+	env.app.Post("/api/oauth2/device/deny", env.handlers.checkRequest, session, env.handlers.handleDeviceDeny)
 	return env
 }
 

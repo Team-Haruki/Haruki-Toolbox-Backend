@@ -5116,6 +5116,7 @@ type GroupListMutation struct {
 	bg            *string
 	group_info    *string
 	detail        *string
+	url           *string
 	sort_order    *int
 	addsort_order *int
 	clearedFields map[string]struct{}
@@ -5436,6 +5437,55 @@ func (m *GroupListMutation) ResetDetail() {
 	m.detail = nil
 }
 
+// SetURL sets the "url" field.
+func (m *GroupListMutation) SetURL(s string) {
+	m.url = &s
+}
+
+// URL returns the value of the "url" field in the mutation.
+func (m *GroupListMutation) URL() (r string, exists bool) {
+	v := m.url
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldURL returns the old "url" field's value of the GroupList entity.
+// If the GroupList object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupListMutation) OldURL(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldURL is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldURL requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldURL: %w", err)
+	}
+	return oldValue.URL, nil
+}
+
+// ClearURL clears the value of the "url" field.
+func (m *GroupListMutation) ClearURL() {
+	m.url = nil
+	m.clearedFields[grouplist.FieldURL] = struct{}{}
+}
+
+// URLCleared returns if the "url" field was cleared in this mutation.
+func (m *GroupListMutation) URLCleared() bool {
+	_, ok := m.clearedFields[grouplist.FieldURL]
+	return ok
+}
+
+// ResetURL resets all changes to the "url" field.
+func (m *GroupListMutation) ResetURL() {
+	m.url = nil
+	delete(m.clearedFields, grouplist.FieldURL)
+}
+
 // SetSortOrder sets the "sort_order" field.
 func (m *GroupListMutation) SetSortOrder(i int) {
 	m.sort_order = &i
@@ -5565,7 +5615,7 @@ func (m *GroupListMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupListMutation) Fields() []string {
-	fields := make([]string, 0, 6)
+	fields := make([]string, 0, 7)
 	if m.name != nil {
 		fields = append(fields, grouplist.FieldName)
 	}
@@ -5580,6 +5630,9 @@ func (m *GroupListMutation) Fields() []string {
 	}
 	if m.detail != nil {
 		fields = append(fields, grouplist.FieldDetail)
+	}
+	if m.url != nil {
+		fields = append(fields, grouplist.FieldURL)
 	}
 	if m.sort_order != nil {
 		fields = append(fields, grouplist.FieldSortOrder)
@@ -5602,6 +5655,8 @@ func (m *GroupListMutation) Field(name string) (ent.Value, bool) {
 		return m.GroupInfo()
 	case grouplist.FieldDetail:
 		return m.Detail()
+	case grouplist.FieldURL:
+		return m.URL()
 	case grouplist.FieldSortOrder:
 		return m.SortOrder()
 	}
@@ -5623,6 +5678,8 @@ func (m *GroupListMutation) OldField(ctx context.Context, name string) (ent.Valu
 		return m.OldGroupInfo(ctx)
 	case grouplist.FieldDetail:
 		return m.OldDetail(ctx)
+	case grouplist.FieldURL:
+		return m.OldURL(ctx)
 	case grouplist.FieldSortOrder:
 		return m.OldSortOrder(ctx)
 	}
@@ -5668,6 +5725,13 @@ func (m *GroupListMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetDetail(v)
+		return nil
+	case grouplist.FieldURL:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetURL(v)
 		return nil
 	case grouplist.FieldSortOrder:
 		v, ok := value.(int)
@@ -5727,6 +5791,9 @@ func (m *GroupListMutation) ClearedFields() []string {
 	if m.FieldCleared(grouplist.FieldBg) {
 		fields = append(fields, grouplist.FieldBg)
 	}
+	if m.FieldCleared(grouplist.FieldURL) {
+		fields = append(fields, grouplist.FieldURL)
+	}
 	return fields
 }
 
@@ -5746,6 +5813,9 @@ func (m *GroupListMutation) ClearField(name string) error {
 		return nil
 	case grouplist.FieldBg:
 		m.ClearBg()
+		return nil
+	case grouplist.FieldURL:
+		m.ClearURL()
 		return nil
 	}
 	return fmt.Errorf("unknown GroupList nullable field %s", name)
@@ -5769,6 +5839,9 @@ func (m *GroupListMutation) ResetField(name string) error {
 		return nil
 	case grouplist.FieldDetail:
 		m.ResetDetail()
+		return nil
+	case grouplist.FieldURL:
+		m.ResetURL()
 		return nil
 	case grouplist.FieldSortOrder:
 		m.ResetSortOrder()

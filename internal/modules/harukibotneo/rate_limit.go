@@ -11,43 +11,48 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-func checkSendMailRateLimit(c fiber.Ctx, helper *harukiAPIHelper.HarukiToolboxRouterHelpers, clientIP, qq string) (limited bool, key string, message string, err error) {
-	ctx := c.Context()
-	ipKey := harukiRedis.BuildBotSendMailRateLimitIPKey(clientIP)
-	targetKey := helper.DBManager.Redis.KeyBuilder().BuildBotSendMailRateLimitTargetKey(qq)
-	values, err := helper.DBManager.Redis.Redis.Eval(
-		ctx,
+// sendMailRateLimitKeys names the counters of one code mail, in the order of
+// the rateLimitLimitedBy markers: sender address, recipient, signed-in user.
+func sendMailRateLimitKeys(helper *harukiAPIHelper.HarukiToolboxRouterHelpers, clientIP, qq, actorID string) []string {
+	keys := helper.DBManager.Redis.KeyBuilder()
+	return []string{
+		harukiRedis.BuildBotSendMailRateLimitIPKey(clientIP),
+		keys.BuildBotSendMailRateLimitTargetKey(qq),
+		keys.BuildBotSendMailRateLimitActorKey(actorID),
+	}
+}
+
+func checkSendMailRateLimit(c fiber.Ctx, helper *harukiAPIHelper.HarukiToolboxRouterHelpers, keys []string) (limited bool, key string, message string, err error) {
+	marker, err := helper.DBManager.Redis.Redis.Eval(
+		c.Context(),
 		sendMailRateLimitScript,
-		[]string{ipKey, targetKey},
+		keys,
 		sendMailIPLimit,
 		sendMailTargetLimit,
+		sendMailActorLimit,
 		sendMailRateLimitWindow.Milliseconds(),
-	).Int64Slice()
+	).Int64()
 	if err != nil {
 		harukiLogger.Errorf("Failed to check send mail rate limit: %v", err)
 		return false, "", "", err
 	}
-	if len(values) != 3 {
-		return false, "", "", fmt.Errorf("unexpected rate limit script result length: %d", len(values))
-	}
 
-	switch values[0] {
+	switch marker {
 	case rateLimitLimitedByIP:
-		return true, ipKey, "too many requests from this IP", nil
+		return true, keys[0], "too many requests from this IP", nil
 	case rateLimitLimitedByTarget:
-		return true, targetKey, "too many verification emails sent to this QQ", nil
+		return true, keys[1], "too many verification emails sent to this QQ", nil
+	case rateLimitLimitedByActor:
+		return true, keys[2], "too many verification emails sent by this user", nil
 	case rateLimitLimitedByNone:
 		return false, "", "", nil
 	default:
-		return false, "", "", fmt.Errorf("unexpected rate limit marker: %d", values[0])
+		return false, "", "", fmt.Errorf("unexpected rate limit marker: %d", marker)
 	}
 }
 
-func releaseSendMailRateLimit(c fiber.Ctx, helper *harukiAPIHelper.HarukiToolboxRouterHelpers, clientIP, qq string) {
-	ctx := c.Context()
-	ipKey := harukiRedis.BuildBotSendMailRateLimitIPKey(clientIP)
-	targetKey := helper.DBManager.Redis.KeyBuilder().BuildBotSendMailRateLimitTargetKey(qq)
-	_, err := helper.DBManager.Redis.Redis.Eval(ctx, sendMailRateLimitReleaseScript, []string{ipKey, targetKey}).Result()
+func releaseSendMailRateLimit(c fiber.Ctx, helper *harukiAPIHelper.HarukiToolboxRouterHelpers, keys []string) {
+	_, err := helper.DBManager.Redis.Redis.Eval(c.Context(), sendMailRateLimitReleaseScript, keys).Result()
 	if err != nil {
 		harukiLogger.Warnf("Failed to release send mail rate limit reservation: %v", err)
 	}

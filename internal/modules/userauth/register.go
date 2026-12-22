@@ -89,7 +89,7 @@ func handleRegister(
 		}
 		if err := checkEmailAvailability(c, apiHelper, req.Email); err != nil {
 			logRegister(harukiAPIHelper.SystemLogResultFailure, "", registerReasonEmailUnavailable)
-			return err
+			return harukiAPIHelper.RespondError(c, err)
 		}
 		if userModule.IsPasswordTooShort(req.Password) {
 			logRegister(harukiAPIHelper.SystemLogResultFailure, "", registerReasonPasswordTooShort)
@@ -145,16 +145,29 @@ func verifyEmailOTP(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterH
 	return true, nil
 }
 
-func checkEmailAvailability(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, email string) error {
+// checkEmailAvailability refuses the email of an account that already has a
+// Kratos identity. An account without one is from before Kratos: its owner, who
+// has just proved the mailbox, registers to get an identity linked to it
+// (kratos_auto_link_by_email).
+func checkEmailAvailability(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, email string) *fiber.Error {
 	ctx := harukiAPIHelper.WithHTTPRequestMetadata(c.Context(), c.Get("User-Agent"), c.IP())
 	normalizedEmail := platformIdentity.NormalizeEmail(email)
-	userExists, err := apiHelper.DBManager.DB.User.Query().Where(userSchema.EmailEqualFold(normalizedEmail)).Exist(ctx)
+	userExists, err := apiHelper.DBManager.DB.User.Query().
+		Where(userSchema.EmailEqualFold(normalizedEmail), userSchema.KratosIdentityIDNotNil(), userSchema.KratosIdentityIDNEQ("")).
+		Exist(ctx)
 	if err != nil {
 		harukiLogger.Errorf("Failed to query user: %v", err)
-		return harukiAPIHelper.ErrorInternal(c, "database error")
+		return fiber.NewError(fiber.StatusInternalServerError, "database error")
 	}
 	if userExists {
-		return harukiAPIHelper.ErrorBadRequest(c, "email already in use")
+		released, err := apiHelper.SessionHandler.ReleaseReassignedEmail(ctx, normalizedEmail)
+		if err != nil {
+			harukiLogger.Warnf("Failed to check who has a registered address: %v", err)
+		}
+		if released {
+			return nil
+		}
+		return fiber.NewError(fiber.StatusBadRequest, "email already in use")
 	}
 	return nil
 }
