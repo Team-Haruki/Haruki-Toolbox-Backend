@@ -608,3 +608,51 @@ func TestDeviceRoutesRequireSession(t *testing.T) {
 	}
 	env.assertNoSecretLeaks()
 }
+
+// The session guard refuses foreign pages and form bodies too, but its answers
+// carry no code. The /device page switches on the code, so the routes must
+// answer first.
+func TestDeviceRoutesKeepTheirErrorCodesBehindTheSessionGuard(t *testing.T) {
+	const second = "https://second.example.com"
+	env := newDeviceBrowserEnv(t, func(options *DeviceFlowConfigOptions) {
+		options.AllowedOrigins = []string{testFrontendURL, second}
+	})
+	sessions := harukiAPIHelper.NewSessionHandler(nil, "")
+	sessions.ConfigureAuthProxy(true, "X-Auth-Proxy-Secret", "test-fixture", "X-Kratos-Identity-Id", "", "", "", "")
+	sessions.KratosIdentityResolver = func(context.Context, string, string) (string, error) { return testUserID, nil }
+	sessions.ConfigureTrustedBrowserOrigins(testFrontendURL, second)
+	app := fiber.New()
+	registerHydraOAuth2Routes(&harukiAPIHelper.HarukiToolboxRouterHelpers{Router: app, DBManager: env.db, SessionHandler: sessions}, env.hydraConfig, env.cfg, LoginPolicy{})
+	for _, path := range []string{"/api/oauth2/device/lookup", "/api/oauth2/device/approve", "/api/oauth2/device/deny"} {
+		for _, tc := range []struct {
+			origin, contentType string
+			status              int
+			code                string
+		}{
+			{"https://evil.example.com", "application/json", http.StatusForbidden, deviceCodeOriginRejected},
+			{"", "application/json", http.StatusForbidden, deviceCodeOriginRejected},
+			{testFrontendURL, "text/plain", http.StatusUnsupportedMediaType, deviceCodeUnsupportedMediaType},
+			{testFrontendURL, formURLEncodedMediaType, http.StatusUnsupportedMediaType, deviceCodeUnsupportedMediaType},
+			// The handler itself answers: not a JSON object.
+			{testFrontendURL, "application/json", http.StatusBadRequest, deviceCodeInvalidRequest},
+			{second, "application/json", http.StatusBadRequest, deviceCodeInvalidRequest},
+		} {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("[]"))
+			req.Header.Set("X-Auth-Proxy-Secret", "test-fixture")
+			req.Header.Set("X-Kratos-Identity-Id", "kratos-"+testUserID)
+			req.Header.Set("Content-Type", tc.contentType)
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != tc.status || !strings.Contains(string(raw), `"code":"`+tc.code+`"`) {
+				t.Errorf("%s from %q as %s: %d %s, want %d %s", path, tc.origin, tc.contentType, resp.StatusCode, raw, tc.status, tc.code)
+			}
+		}
+	}
+}

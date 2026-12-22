@@ -27,11 +27,13 @@ import (
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	harukiCloudflare "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
+	dbManager "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	harukiSekai "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
 	harukiHttp "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/http"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/redis/go-redis/v9"
 )
 
 // Build validates cfg and assembles the server, workers, and external resources.
@@ -95,30 +97,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 
 	// Ory session wiring remains in the composition root so every HTTP module
 	// shares the same trusted-header and Kratos integration.
-	sessionHandler := harukiAPIHelper.NewSessionHandler(resources.redisClient.Redis, cfg.UserSystem.SessionSignToken)
-	sessionHandler.ConfigureIdentityProvider(
-		cfg.UserSystem.AuthProvider,
-		cfg.UserSystem.KratosPublicURL,
-		cfg.UserSystem.KratosAdminURL,
-		cfg.UserSystem.KratosSessionHeader,
-		cfg.UserSystem.KratosSessionCookie,
-		cfg.UserSystem.KratosAutoLinkByEmail,
-		cfg.UserSystem.KratosAutoProvisionUser,
-		time.Duration(cfg.UserSystem.KratosRequestTimeout)*time.Second,
-		resources.toolboxClient,
-	)
-	sessionHandler.ConfigureAuthProxy(
-		cfg.UserSystem.AuthProxyEnabled,
-		cfg.UserSystem.AuthProxyTrustedHeader,
-		cfg.UserSystem.AuthProxyTrustedValue,
-		cfg.UserSystem.AuthProxySubjectHeader,
-		cfg.UserSystem.AuthProxyNameHeader,
-		cfg.UserSystem.AuthProxyEmailHeader,
-		cfg.UserSystem.AuthProxyEmailVerifiedHeader,
-		cfg.UserSystem.AuthProxyUserIDHeader,
-	)
-	sessionHandler.ConfigureAuthProxySessionHeader(cfg.UserSystem.AuthProxySessionHeader)
-	sessionHandler.ConfigureTrustedBrowserOrigins(append([]string{cfg.UserSystem.FrontendURL}, cfg.UserSystem.TrustedBrowserOrigins...)...)
+	sessionHandler := newSessionHandler(cfg, resources.redisClient.Redis, resources.toolboxClient)
 
 	if err := resources.acquireHTTPResources(cfg, application); err != nil {
 		return nil, err
@@ -359,6 +338,46 @@ func newInternalUploadConfig(cfg harukiConfig.Config, logger *harukiLogger.Logge
 	}
 	logger.Infof("Internal upload enabled")
 	return internalUpload
+}
+
+// newSessionHandler wires the session checks that every HTTP module shares.
+func newSessionHandler(cfg harukiConfig.Config, redisClient *redis.Client, toolboxClient *dbManager.Client) *harukiAPIHelper.SessionHandler {
+	sessionHandler := harukiAPIHelper.NewSessionHandler(redisClient, cfg.UserSystem.SessionSignToken)
+	sessionHandler.ConfigureIdentityProvider(
+		cfg.UserSystem.AuthProvider,
+		cfg.UserSystem.KratosPublicURL,
+		cfg.UserSystem.KratosAdminURL,
+		cfg.UserSystem.KratosSessionHeader,
+		cfg.UserSystem.KratosSessionCookie,
+		cfg.UserSystem.KratosAutoLinkByEmail,
+		cfg.UserSystem.KratosAutoProvisionUser,
+		time.Duration(cfg.UserSystem.KratosRequestTimeout)*time.Second,
+		toolboxClient,
+	)
+	sessionHandler.ConfigureAuthProxy(
+		cfg.UserSystem.AuthProxyEnabled,
+		cfg.UserSystem.AuthProxyTrustedHeader,
+		cfg.UserSystem.AuthProxyTrustedValue,
+		cfg.UserSystem.AuthProxySubjectHeader,
+		cfg.UserSystem.AuthProxyNameHeader,
+		cfg.UserSystem.AuthProxyEmailHeader,
+		cfg.UserSystem.AuthProxyEmailVerifiedHeader,
+		cfg.UserSystem.AuthProxyUserIDHeader,
+	)
+	sessionHandler.ConfigureAuthProxySessionHeader(cfg.UserSystem.AuthProxySessionHeader)
+	sessionHandler.ConfigureTrustedBrowserOrigins(trustedBrowserOrigins(cfg)...)
+	return sessionHandler
+}
+
+// trustedBrowserOrigins lists the pages that may change state with the browser
+// session. A page that may decide device authorizations has to get past the
+// same check, so the origins of the device flow belong to them.
+func trustedBrowserOrigins(cfg harukiConfig.Config) []string {
+	origins := append([]string{cfg.UserSystem.FrontendURL}, cfg.UserSystem.TrustedBrowserOrigins...)
+	if cfg.OAuth2.DeviceFlow.Enabled {
+		origins = append(origins, cfg.OAuth2.DeviceFlow.AllowedOrigins...)
+	}
+	return origins
 }
 
 // newOAuth2DeviceFlowConfig turns oauth2.device_flow into the module's

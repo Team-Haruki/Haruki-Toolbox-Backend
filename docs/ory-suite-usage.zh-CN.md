@@ -219,15 +219,17 @@ Kratos 的会话校验要求达到身份已配置的最高认证等级。已启�
 Kratos 会话 cookie 是 `SameSite=Lax`，挡不住同一注册域名下的其他子域。`VerifySessionToken` 因此在
 `GET`、`HEAD`、`OPTIONS` 之外的请求上先检查来源，再解析会话；WebSocket 升级虽是 `GET`，也按同样规则检查来源：
 
-- 带 `Origin` 时必须恰好一个，且属于 `user_system.frontend_url` 或 `user_system.trusted_browser_origins`，
-  否则 403 `untrusted request origin`；列表为空时只认前端自己
+- 带 `Origin` 时必须恰好一个，且属于 `user_system.frontend_url`、`user_system.trusted_browser_origins`
+  或启用中的 `oauth2.device_flow.allowed_origins`，否则 403 `untrusted request origin`；都未配置时只认前端自己
 - 没有 `Origin` 时放行：浏览器发这类请求必带 `Origin`，缺少它的是其他客户端
 - 请求体为 `application/x-www-form-urlencoded`、`multipart/form-data` 或 `text/plain` 时 415：
   这三种是跨站页面不经预检就能发出的类型，浏览器会话接口都不读取它们
 
 Auth Proxy 模式下所有请求都检查；直接 Kratos 模式下只检查由 cookie 携带会话的请求，
-`Authorization: Bearer` 与 `X-Session-Token` 客户端不受影响。OAuth2、公开 API、iOS、webhook 与
-内部接口不经过 `VerifySessionToken`，也不受影响。
+`Authorization: Bearer` 与 `X-Session-Token` 客户端不受影响。OAuth2 中由登录用户操作的端点
+（登录、同意与设备授权的决定）同样经过它；令牌、设备码申请、撤销和登出端点，以及公开 API、iOS、
+webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授权的 lookup / approve / deny 先按
+自己的规则检查，这两种拒绝因此带 `updatedData.code`（见 §10.5.5）。
 
 `trusted_browser_origins`（环境变量 `TRUSTED_BROWSER_ORIGINS`，CSV）写成 `scheme://host[:port]`，
 不带路径，格式不对时 backend 拒绝启动。Oathkeeper 的 CORS 列表里如有需要用浏览器会话写数据的来源，
@@ -442,7 +444,7 @@ Auth Proxy 模式下所有请求都检查；直接 Kratos 模式下只检查由 
 
 `/api/oauth2/device/lookup`、`approve`、`deny` 是 `/device` 页面调用的浏览器端点（`hydra_device_browser.go`、`hydra_device_verification.go`），与 consent 一样经会话守卫：
 
-- 开头依次检查功能开关（关闭 403 `feature_disabled`）、`Content-Type: application/json`（否则 415）、`Origin` 在 `oauth2.device_flow.allowed_origins` 中（否则 403）、请求体 ≤ 1 KiB；错误一律放在 `updatedData.code`，`message` 是固定英文短句，从不转发 Hydra 的文本，处理函数自己从不返回 401
+- 会话守卫之前依次检查功能开关（关闭 403 `feature_disabled`）、`Content-Type: application/json`（否则 415）、`Origin` 在 `oauth2.device_flow.allowed_origins` 中（否则 403）、请求体 ≤ 1 KiB；错误一律放在 `updatedData.code`，`message` 是固定英文短句，从不转发 Hydra 的文本，处理函数自己从不返回 401
 - lookup 用 Redis Lua 认领用户码并返回审核卡与流程句柄；未知、过期、已被他人认领的码统一 400 `invalid_code` 并计入失败预算，格式错误的 `malformed_code` 不计
 - approve 先做认领者、会话、句柄与尝试次数的 CAS，再由后端在同一请求内用不跟随重定向、不保持连接的 `HydraConfig.DoWithoutRedirect` 和每次批准新建的内存 Cookie 容器走完 Hydra 的 verify → device accept → login accept → consent accept → 最后一跳（只校验不访问）；每一跳都校验流程标记 `haruki_dfl` 与 `client_id`，login `skip` 直接失败，login / consent 都以 `remember=false` 接受。consent accept 的请求体由 `buildHydraConsentAcceptBody` 构造，浏览器同意页共用它
 - deny 只写 Redis，不调用 Hydra 的 reject；流程已记录 `consent_request_id` 时随后按它撤销
@@ -924,7 +926,7 @@ Redis 不可用时一律失败关闭（503）。仓库 compose 未设 `maxmemory
 
 | 分组 | 键（默认值；env） |
 | --- | --- |
-| 开关与地址 | `enabled`（`false`；`OAUTH2_DEVICE_FLOW_ENABLED`）、`client_allowlist`（`[]` = 所有持有设备授权许可的客户端；`OAUTH2_DEVICE_FLOW_CLIENT_ALLOWLIST`，CSV）、`verification_url`（空 ⇒ `{user_system.frontend_url}/device`；`OAUTH2_DEVICE_FLOW_VERIFICATION_URL`）、`hydra_issuer_url`（空 ⇒ `oauth2.hydra_browser_url`；`OAUTH2_DEVICE_FLOW_HYDRA_ISSUER_URL`）、`allowed_origins`（空 ⇒ `[origin(user_system.frontend_url)]`；`OAUTH2_DEVICE_FLOW_ALLOWED_ORIGINS`，CSV） |
+| 开关与地址 | `enabled`（`false`；`OAUTH2_DEVICE_FLOW_ENABLED`）、`client_allowlist`（`[]` = 所有持有设备授权许可的客户端；`OAUTH2_DEVICE_FLOW_CLIENT_ALLOWLIST`，CSV）、`verification_url`（空 ⇒ `{user_system.frontend_url}/device`；`OAUTH2_DEVICE_FLOW_VERIFICATION_URL`）、`hydra_issuer_url`（空 ⇒ `oauth2.hydra_browser_url`；`OAUTH2_DEVICE_FLOW_HYDRA_ISSUER_URL`）、`allowed_origins`（空 ⇒ `[origin(user_system.frontend_url)]`；`OAUTH2_DEVICE_FLOW_ALLOWED_ORIGINS`，CSV；启用时这些来源同时是会话守卫的受信任页面，见 §6.3） |
 | 用户码 | `user_code_charset`（`BCDFGHJKLMNPQRSTVWXZ`）、`user_code_length`（`8`）、`user_code_ttl`（`"10m"`，Go duration）；env `OAUTH2_DEVICE_FLOW_USER_CODE_*`，与 Hydra 同源（§12.9） |
 | 时序（无 env） | `min_poll_interval_seconds: 5`、`claim_ttl_seconds: 300`、`approve_lease_seconds: 30`、`approval_timeout_seconds: 15`、`min_remaining_seconds_to_approve: 30`、`max_approve_attempts: 3`、`record_grace_seconds: 1800`、`reaper_interval_seconds: 60`、`reaper_grace_seconds: 60` |
 | `limits`（无 env） | `auth_attempt_unknown_client_warn_per_10m: 6000`、`auth_attempt_client_warn_multiplier: 10`、`auth_issued_global_per_10m: 1200`、`auth_issued_public_per_10m: 600`、`auth_issued_confidential_per_10m: 600`、`auth_issued_client_default_per_10m: 60`、`lookup_user_per_10m: 30`、`lookup_fail_user_per_10m: 5`、`lookup_fail_user_per_day: 20`、`lookup_fail_global_per_10m: 150`、`decision_user_per_day: 20`、`max_slow_down: 30`、`max_interval_seconds: 60` |

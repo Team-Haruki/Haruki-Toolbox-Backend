@@ -111,6 +111,8 @@ oauth2:
     client_allowlist: [] # env OAUTH2_DEVICE_FLOW_CLIENT_ALLOWLIST (CSV); empty = every client holding the device grant
     verification_url: "" # env OAUTH2_DEVICE_FLOW_VERIFICATION_URL; empty = {user_system.frontend_url}/device
     hydra_issuer_url: "" # env OAUTH2_DEVICE_FLOW_HYDRA_ISSUER_URL; empty = oauth2.hydra_browser_url
+    # Origins of the /device page; while the flow is enabled their pages may also
+    # send the other state-changing requests of a browser session.
     allowed_origins: [] # env OAUTH2_DEVICE_FLOW_ALLOWED_ORIGINS (CSV); empty = [origin of user_system.frontend_url]
     # The next three must equal Hydra's OAUTH2_DEVICE_AUTHORIZATION_USER_CODE_*
     # and TTL_DEVICE_USER_CODE (compose feeds both from DEVICE_FLOW_USER_CODE_*).

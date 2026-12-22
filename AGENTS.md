@@ -113,7 +113,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 
 当前实现对 `auth_proxy_session_header` 有启动期强校验，不能省略。
 
-浏览器会话的来源检查只在 `SessionHandler.VerifySessionToken` 里做一次（`browser_request.go`）：改状态的请求须来自 `user_system.frontend_url` 或 `user_system.trusted_browser_origins`，且不能是表单类请求体。新的会话路由都要经过它，不要另写一套；管理端另有只认 `frontend_url` 的 `RequireTrustedBrowserOrigin`。
+浏览器会话的来源检查只在 `SessionHandler.VerifySessionToken` 里做一次（`browser_request.go`）：改状态的请求（包括 WebSocket 升级）须来自 `user_system.frontend_url`、`user_system.trusted_browser_origins` 或启用中的 `oauth2.device_flow.allowed_origins`，且不能是表单类请求体。新的会话路由都要经过它，不要另写一套；管理端另有只认 `frontend_url` 的 `RequireTrustedBrowserOrigin`，设备授权的浏览器端点在它之前先按自己的错误码检查（`checkRequest`）。
 
 ### 4. Hydra Subject 规则
 

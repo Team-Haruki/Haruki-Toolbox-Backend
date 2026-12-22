@@ -24,14 +24,17 @@ func registerHydraOAuth2Routes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 	apiHelper.Router.Post("/oauth2/token", tokenHandler)
 	apiHelper.Router.Post("/api/oauth2/revoke", handleHydraPublicProxy(hydraConfig, "/oauth2/revoke"))
 	// Browser device decisions: signed-in users only, behind the same session
-	// guard as consent; the handlers never answer 401 themselves.
+	// guard as consent, after the endpoints' own request rules; the handlers
+	// never answer 401 themselves.
 	deviceBrowser := newDeviceBrowserHandlers(apiHelper, hydraConfig, deviceFlow, deviceFlowStore)
-	deviceLookupHandler, deviceLookupRest := authenticatedUser(deviceBrowser.handleDeviceLookup)
-	apiHelper.Router.Post("/api/oauth2/device/lookup", deviceLookupHandler, deviceLookupRest...)
-	deviceApproveHandler, deviceApproveRest := authenticatedUser(deviceBrowser.handleDeviceApprove)
-	apiHelper.Router.Post("/api/oauth2/device/approve", deviceApproveHandler, deviceApproveRest...)
-	deviceDenyHandler, deviceDenyRest := authenticatedUser(deviceBrowser.handleDeviceDeny)
-	apiHelper.Router.Post("/api/oauth2/device/deny", deviceDenyHandler, deviceDenyRest...)
+	for path, handler := range map[string]fiber.Handler{
+		"/api/oauth2/device/lookup":  deviceBrowser.handleDeviceLookup,
+		"/api/oauth2/device/approve": deviceBrowser.handleDeviceApprove,
+		"/api/oauth2/device/deny":    deviceBrowser.handleDeviceDeny,
+	} {
+		first, rest := authenticatedUser(handler)
+		apiHelper.Router.Post(path, deviceBrowser.checkRequest, append([]any{first}, rest...)...)
+	}
 
 	freshness := loginFreshness{apiHelper: apiHelper, enforce: login.EnforceFreshLogin}
 	apiHelper.Router.Get("/api/oauth2/login", handleHydraGetLoginRequest(hydraConfig, freshness))
