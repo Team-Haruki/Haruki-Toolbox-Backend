@@ -203,8 +203,10 @@ func (s *SessionHandler) fetchKratosWhoami(ctx context.Context, sessionToken str
 			return nil, fmt.Errorf("%w: decode whoami payload: %v", errIdentityProviderUnavailable, err)
 		}
 		return &parsed, nil
-	case http.StatusUnauthorized, http.StatusForbidden:
+	case http.StatusUnauthorized:
 		return nil, fmt.Errorf("%w: status %d", errSessionUnauthorized, resp.StatusCode)
+	case http.StatusForbidden:
+		return nil, fmt.Errorf("%w: %w", errSessionUnauthorized, errSessionLacksSecondFactor)
 	case http.StatusNotFound:
 		return nil, fmt.Errorf("%w: whoami endpoint returned 404", errIdentityProviderUnavailable)
 	default:

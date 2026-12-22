@@ -1,6 +1,7 @@
 package oauth2
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -31,6 +32,16 @@ func newLinkedLogoutEnv(t *testing.T) *loginTransactionEnv {
 	}
 	env.session = "here"
 	return env
+}
+
+func (env *loginTransactionEnv) openLogout() loginTransactionAnswer {
+	return env.call(http.MethodGet, "/logout?logout_challenge=c", "")
+}
+
+// signOutAtKratos is what the logout page may do itself, before it accepts.
+func (env *loginTransactionEnv) signOutAtKratos() {
+	delete(env.sessions, env.session)
+	env.session = ""
 }
 
 func (env *loginTransactionEnv) logout() loginTransactionAnswer {
@@ -73,7 +84,7 @@ func TestALogoutIsOnlyConfirmedForAnOwnClientAndTheSameSession(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			env := newLinkedLogoutEnv(t)
 			test.change(env)
-			page := env.call(http.MethodGet, "/logout?logout_challenge=c", "")
+			page := env.openLogout()
 			if page.status != fiber.StatusOK || page.Data.Skip == nil || *page.Data.Skip != test.skip || page.Data.Challenge != "c" || page.cache != "no-store" {
 				t.Errorf("logout request = %+v, want skip %t", page, test.skip)
 			}
@@ -82,7 +93,7 @@ func TestALogoutIsOnlyConfirmedForAnOwnClientAndTheSameSession(t *testing.T) {
 	}
 	env := newLinkedLogoutEnv(t)
 	env.hydra.failing = map[string]int{hydraLogoutRequestCall: http.StatusBadGateway}
-	if page := env.call(http.MethodGet, "/logout?logout_challenge=c", ""); page.status < 400 || page.Data.Skip != nil {
+	if page := env.openLogout(); page.status < 400 || page.Data.Skip != nil {
 		t.Errorf("without Hydra: %+v", page)
 	}
 }
@@ -115,7 +126,8 @@ func TestALogoutWithoutTheSecondFactor(t *testing.T) {
 		sessions   []string
 	}{
 		"the session of the login": {func(*loginTransactionEnv) {}, false, []string{"sid-here-2", "sid-here-3"}, []string{"here"}},
-		// What came from bob's session stays: which one that was, nobody says.
+		// What came from bob's session stays: which one that was, nobody says. Of
+		// alice's, only what an ended session left behind goes.
 		"somebody else's login": {
 			func(env *loginTransactionEnv) { env.session, env.sessions["bobs"].secondFactorSet = "bobs", true }, true, nil, []string{"bobs"},
 		},
@@ -123,7 +135,7 @@ func TestALogoutWithoutTheSecondFactor(t *testing.T) {
 			func(env *loginTransactionEnv) {
 				env.session, env.sessions["bobs"].secondFactorSet = "bobs", true
 				delete(env.sessions, "here")
-			}, true, nil, []string{"here", "bobs"},
+			}, true, []string{"sid-here-2", "sid-here-3"}, []string{"here", "bobs"},
 		},
 		"a login of unknown origin": {
 			func(env *loginTransactionEnv) {
@@ -134,20 +146,33 @@ func TestALogoutWithoutTheSecondFactor(t *testing.T) {
 		"no answer to sessions": {func(env *loginTransactionEnv) { env.kratosDown = "/admin/sessions/" }, true, nil, []string{"here"}},
 		"no answer to a logout": {func(env *loginTransactionEnv) { env.kratosDown = "/self-service/logout" }, true, nil, nil},
 	} {
-		t.Run(name, func(t *testing.T) {
-			env := newLinkedLogoutEnv(t)
-			env.sessions["here"].secondFactorSet = true
-			test.change(env)
-			if answer := env.logout(); answer.status != fiber.StatusOK || answer.Data.RedirectTo == "" || answer.Data.Incomplete != test.incomplete {
-				t.Fatalf("logout = %+v, want incomplete %t", answer, test.incomplete)
-			}
-			env.wantSignedOut(name, test.sids, test.sessions)
-		})
+		for _, pageFirst := range []bool{false, true} {
+			t.Run(name+map[bool]string{true: ", the page signs out first"}[pageFirst], func(t *testing.T) {
+				env := newLinkedLogoutEnv(t)
+				env.sessions["here"].secondFactorSet = true
+				test.change(env)
+				env.openLogout()
+				if pageFirst {
+					if test.sessions == nil {
+						t.Skip("Kratos does not let the page sign out either")
+					}
+					env.signOutAtKratos()
+				}
+				// What was not found out the first time is not taken for done later.
+				for _, attempt := range []string{"the first attempt", "the second attempt"} {
+					if answer := env.logout(); answer.status != fiber.StatusOK || answer.Data.RedirectTo == "" || answer.Data.Incomplete != test.incomplete {
+						t.Fatalf("%s = %+v, want incomplete %t", attempt, answer, test.incomplete)
+					}
+					env.wantSignedOut(attempt, test.sids, test.sessions)
+				}
+			})
+		}
 	}
 }
 
-// Today's page signs out at Kratos itself, and only then accepts the logout. The
-// answer of Kratos removes the cookie, but another tab may still send it.
+// The page signs out at Kratos itself before it accepts, and nothing was noted
+// when it was opened: the login of the request leads to the session. The answer
+// of Kratos removes the cookie, but another tab may still send it.
 func TestALogoutAfterThePageSignedOut(t *testing.T) {
 	for _, cookie := range []string{"", "here"} {
 		env := newLinkedLogoutEnv(t)
@@ -179,11 +204,65 @@ func TestARepeatedLogoutEndsWhatIsLeft(t *testing.T) {
 	env.wantSignedOut("the last attempt", []string{"sid-here-2", "sid-here-3"}, []string{"here"})
 }
 
+// An application keeps its ID token for longer than the account session lives, and
+// a new sign-in with a social account replaces a session that stays active. Either
+// way the token is of an earlier session of the user than the browser has now.
+func TestALogoutWithTheTokenOfAnEarlierSession(t *testing.T) {
+	for _, expired := range []bool{true, false} {
+		for _, pageFirst := range []bool{false, true} {
+			t.Run(fmt.Sprintf("expired %t, the page signs out first %t", expired, pageFirst), func(t *testing.T) {
+				env := newLinkedLogoutEnv(t)
+				now := idp.Account{IdentityID: "alice", SessionID: "now"}
+				env.sessions["now"] = &kratosTestSession{identity: "alice", level: idp.FirstFactor, issued: time.Now(), signIn: time.Now()}
+				if err := env.store.LinkHydraSession(t.Context(), "sid-now", now); err != nil {
+					t.Fatal(err)
+				}
+				if expired {
+					delete(env.sessions, "here")
+				}
+				env.session = "now"
+				if page := env.openLogout(); page.Data.Skip == nil || *page.Data.Skip {
+					t.Errorf("logout request = %+v, want a question", page)
+				}
+				if pageFirst {
+					env.signOutAtKratos()
+					env.openLogout() // Reloaded: nobody is signed in any more.
+				}
+				if noted, err := env.store.LogoutSession(t.Context(), idp.Hash("c")); err != nil || noted != (idp.LogoutSession{Account: now}) {
+					t.Fatalf("noted: %+v, %v", noted, err)
+				}
+				for _, attempt := range []string{"the first attempt", "the second attempt"} {
+					if answer := env.logout(); answer.status != fiber.StatusOK || answer.Data.Incomplete {
+						t.Fatalf("%s = %+v", attempt, answer)
+					}
+					env.wantSignedOut(attempt, []string{"sid-here-2", "sid-here-3", "sid-now"}, []string{"here"})
+				}
+				if env.sessions["now"] != nil {
+					t.Error("the session of the browser is still active")
+				}
+			})
+		}
+	}
+}
+
+// The request comes without the cookie, but the session that the page was opened
+// with is not over: whoever sends it does not end that one.
+func TestALogoutFromElsewhereEndsNoSession(t *testing.T) {
+	env := newLinkedLogoutEnv(t)
+	env.openLogout()
+	env.session = ""
+	if answer := env.logout(); answer.status != fiber.StatusOK || !answer.Data.Incomplete {
+		t.Fatalf("logout = %+v, want it to be incomplete", answer)
+	}
+	env.wantSignedOut("without the cookie", nil, nil)
+}
+
 // Nobody is signed in here, and the ID token is of a session that is not over.
+// Whether it was one of this browser, nobody knows.
 func TestALogoutWithoutASessionEndsNoOther(t *testing.T) {
 	env := newLinkedLogoutEnv(t)
 	env.session = ""
-	if answer := env.logout(); answer.status != fiber.StatusOK || answer.Data.Incomplete {
+	if answer := env.logout(); answer.status != fiber.StatusOK || !answer.Data.Incomplete {
 		t.Fatalf("logout = %+v", answer)
 	}
 	env.wantSignedOut("without a session", nil, nil)

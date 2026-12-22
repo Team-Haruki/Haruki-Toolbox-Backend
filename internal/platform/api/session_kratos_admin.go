@@ -172,25 +172,32 @@ func (s *SessionHandler) KratosSessionOver(ctx context.Context, identityID, sess
 	return false, err
 }
 
-// BrowserKratosSession returns who is signed in with a Kratos session cookie
-// and in which session, or empty strings when nobody is. A session in which the
-// user's second factor is still missing counts as nobody: Kratos does not say
-// whose it is. It is for routes that also serve browsers without a session; it
-// does not authenticate a request.
-func (s *SessionHandler) BrowserKratosSession(ctx context.Context, sessionCookie string) (identityID, sessionID string, err error) {
+// BrowserSession is what Kratos says of a session cookie. The zero value is
+// nobody.
+type BrowserSession struct {
+	IdentityID, SessionID string
+	// Unnamed says that there is a session in which the user's second factor is
+	// still missing. Kratos does not say whose it is or which one.
+	Unnamed bool
+}
+
+// BrowserKratosSession returns who is signed in with a Kratos session cookie. It
+// is for routes that also serve browsers without a session; it does not
+// authenticate a request.
+func (s *SessionHandler) BrowserKratosSession(ctx context.Context, sessionCookie string) (BrowserSession, error) {
 	if sessionCookie == "" {
-		return "", "", nil
+		return BrowserSession{}, nil
 	}
 	session, err := s.fetchKratosWhoami(ctx, "", (&http.Cookie{Name: s.KratosSessionCookie, Value: sessionCookie}).String())
 	switch {
 	case errors.Is(err, errSessionUnauthorized):
-		return "", "", nil
+		return BrowserSession{Unnamed: errors.Is(err, errSessionLacksSecondFactor)}, nil
 	case err != nil:
-		return "", "", err
+		return BrowserSession{}, err
 	case !session.Active || session.ID == "" || session.Identity.ID == "":
-		return "", "", nil
+		return BrowserSession{}, nil
 	}
-	return session.Identity.ID, session.ID, nil
+	return BrowserSession{IdentityID: session.Identity.ID, SessionID: session.ID}, nil
 }
 
 // fetchActiveKratosSession reads one session from the admin API and refuses

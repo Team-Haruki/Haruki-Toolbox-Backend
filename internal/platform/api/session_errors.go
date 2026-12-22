@@ -4,6 +4,7 @@ import "errors"
 
 var (
 	errSessionUnauthorized         = errors.New("session unauthorized")
+	errSessionLacksSecondFactor    = errors.New("the second factor is missing")
 	errSessionStoreUnavailable     = errors.New("session store unavailable")
 	errIdentityProviderUnavailable = errors.New("identity provider unavailable")
 	errUserStoreUnavailable        = errors.New("user store unavailable")

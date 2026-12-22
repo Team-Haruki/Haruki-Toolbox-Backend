@@ -10,33 +10,30 @@ import (
 	json "encoding/json/v2"
 )
 
-// EndBrowserKratosSession ends the session of a Kratos session cookie and tells
-// whether there was one. It uses the logout flow of Kratos: unlike whoami, that
-// also takes a session in which the user's second factor is still missing.
-func (s *SessionHandler) EndBrowserKratosSession(ctx context.Context, sessionCookie string) (bool, error) {
-	if sessionCookie == "" {
-		return false, nil
-	}
+// EndBrowserKratosSession ends the session of a Kratos session cookie, if it has
+// one. It uses the logout flow of Kratos: unlike whoami, that also takes a
+// session in which the user's second factor is still missing.
+func (s *SessionHandler) EndBrowserKratosSession(ctx context.Context, sessionCookie string) error {
 	var flow struct {
 		LogoutToken string `json:"logout_token"`
 	}
 	status, err := s.callKratosLogout(ctx, "/self-service/logout/browser", nil, sessionCookie, &flow)
 	switch {
 	case err != nil:
-		return false, err
+		return err
 	case status == http.StatusUnauthorized:
-		return false, nil
+		return nil
 	case status != http.StatusOK || flow.LogoutToken == "":
-		return false, fmt.Errorf("%w: starting the logout failed status=%d", errIdentityProviderUnavailable, status)
+		return fmt.Errorf("%w: starting the logout failed status=%d", errIdentityProviderUnavailable, status)
 	}
 	status, err = s.callKratosLogout(ctx, "/self-service/logout", url.Values{"token": {flow.LogoutToken}}, sessionCookie, nil)
 	switch {
 	case err != nil:
-		return false, err
+		return err
 	case status == http.StatusNoContent, status == http.StatusUnauthorized: // the latter: it has ended meanwhile
-		return true, nil
+		return nil
 	}
-	return false, fmt.Errorf("%w: logout failed status=%d", errIdentityProviderUnavailable, status)
+	return fmt.Errorf("%w: logout failed status=%d", errIdentityProviderUnavailable, status)
 }
 
 // callKratosLogout sends one request of the logout flow and decodes a 200 into

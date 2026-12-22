@@ -71,13 +71,14 @@ func TestBrowserKratosSession(t *testing.T) {
 			w.WriteHeader(http.StatusInternalServerError)
 		}
 	})
-	for cookie, want := range map[string][2]string{"active": {"identity-1", "session-1"}, "inactive": {}, "one-factor-missing": {}, "over": {}, "": {}} {
-		identityID, sessionID, err := handler.BrowserKratosSession(t.Context(), cookie)
-		if err != nil || [2]string{identityID, sessionID} != want {
-			t.Errorf("%q: %q %q %v, want %q", cookie, identityID, sessionID, err, want)
+	for cookie, want := range map[string]BrowserSession{
+		"active": {IdentityID: "identity-1", SessionID: "session-1"}, "inactive": {}, "one-factor-missing": {Unnamed: true}, "over": {}, "": {},
+	} {
+		if got, err := handler.BrowserKratosSession(t.Context(), cookie); err != nil || got != want {
+			t.Errorf("%q: %+v %v, want %+v", cookie, got, err, want)
 		}
 	}
-	if _, _, err := handler.BrowserKratosSession(t.Context(), "kratos-is-down"); !IsIdentityProviderUnavailableError(err) {
+	if _, err := handler.BrowserKratosSession(t.Context(), "kratos-is-down"); !IsIdentityProviderUnavailableError(err) {
 		t.Errorf("Kratos is down: %v", err)
 	}
 }
@@ -138,14 +139,14 @@ func TestEndBrowserKratosSession(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 		}
 	})
-	for session, want := range map[string]bool{"active": true, "ends-meanwhile": true, "over": false, "": false} {
-		if found, err := handler.EndBrowserKratosSession(t.Context(), session); err != nil || found != want {
-			t.Errorf("%q: %t, %v, want %t", session, found, err, want)
+	for _, session := range []string{"active", "ends-meanwhile", "over"} {
+		if err := handler.EndBrowserKratosSession(t.Context(), session); err != nil {
+			t.Errorf("%q: %v", session, err)
 		}
 	}
 	for _, session := range []string{"kratos-is-down", "goes-down-meanwhile", "no-token"} {
-		if found, err := handler.EndBrowserKratosSession(t.Context(), session); found || !IsIdentityProviderUnavailableError(err) {
-			t.Errorf("%q: %t, %v, want an error", session, found, err)
+		if err := handler.EndBrowserKratosSession(t.Context(), session); !IsIdentityProviderUnavailableError(err) {
+			t.Errorf("%q: %v, want an error", session, err)
 		}
 	}
 	if !slices.Equal(ended, []string{"active"}) {
