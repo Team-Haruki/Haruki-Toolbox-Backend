@@ -17,6 +17,11 @@ import (
 //     the next upload brings them again once the schema knows them.
 //   - A shorter row: the game is older than the schema. What it has is restored.
 //
+// The lists that gamemerge accumulates are stricter: a row of another length
+// does not fit them either. An upload adds to them and replaces nothing, so a
+// row under wrong names would stay for good. The merge takes records only, so
+// rows that are left as arrays never reach the saved history.
+//
 // A different length may also hide a move between columns of the same type, and
 // nothing in the row tells. So a mismatch of either kind is always reported.
 
@@ -25,7 +30,7 @@ import (
 type SuiteFieldMismatch struct {
 	Field   string `json:"field"`             // path of the list, such as "userCards.episodes"
 	Rows    int    `json:"rows"`              // entries that are not records yet
-	Misfits int    `json:"misfits,omitempty"` // rows with values that cannot belong to their columns; the list stays as it was sent
+	Misfits int    `json:"misfits,omitempty"` // rows that cannot be the record of the schema; the list stays as it was sent
 	Longer  int    `json:"longer,omitempty"`  // rows with values after the last known column, which are dropped
 	Shorter int    `json:"shorter,omitempty"` // rows that end before the last known column
 }
@@ -123,7 +128,7 @@ func (s survey) restorable() int {
 
 // fits reports whether every value of a row can belong to the column it is at.
 func (rec *recordDef) fits(row []any) bool {
-	if !rec.positional {
+	if !rec.positional || rec.exact && len(row) != len(rec.fields) {
 		return false
 	}
 	for i, value := range row[:min(len(row), len(rec.fields))] {

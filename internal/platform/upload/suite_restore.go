@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata/gamemerge"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/nuverserestore"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
@@ -39,7 +40,8 @@ const maxLoggedMismatches = 20
 
 // warnAboutMismatches logs what the schema of the region does not cover, in one
 // line without any content. A line for every upload means that the game changed
-// and the schema file is due for an update.
+// and the schema file is due for an update. That is urgent if the line names a
+// history: its rows are not stored, and the game may stop sending them.
 func (r SuiteRestoreReport) warnAboutMismatches(logger *harukiLogger.Logger) {
 	if len(r.Mismatches) == 0 {
 		return
@@ -51,9 +53,25 @@ func (r SuiteRestoreReport) warnAboutMismatches(logger *harukiLogger.Logger) {
 	if more := len(r.Mismatches) - len(listed); more > 0 {
 		listed = append(listed, fmt.Sprintf("%d more", more))
 	}
+	consequence := "lists with rows that do not fit are stored as sent"
+	if histories := r.histories(); len(histories) > 0 {
+		consequence += fmt.Sprintf(", except that the rows of %s are not added to the saved history", strings.Join(histories, ", "))
+	}
 	cmp.Or(logger, harukiLogger.DefaultLogger).Warnf(
-		"Suite upload does not match the schema: server=%s fields=%d [%s]; lists with rows that do not fit are stored as sent, values after the last known column are dropped",
-		r.Region, len(r.Mismatches), strings.Join(listed, ", "))
+		"Suite upload does not match the schema: server=%s fields=%d [%s]; %s; values after the last known column are dropped",
+		r.Region, len(r.Mismatches), strings.Join(listed, ", "), consequence)
+}
+
+// histories names the lists left as arrays that the database accumulates. The
+// merge takes records only, so it ignores their rows.
+func (r SuiteRestoreReport) histories() []string {
+	var names []string
+	for _, field := range r.FailedFields {
+		if gamemerge.IsMergedKey(field) {
+			names = append(names, field)
+		}
+	}
+	return names
 }
 
 // SuiteRestoreServiceOptions contains the immutable startup configuration for

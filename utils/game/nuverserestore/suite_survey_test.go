@@ -121,6 +121,40 @@ func TestRestoreReportsAMoveBetweenColumnsOfOneType(t *testing.T) {
 	}
 }
 
+// Nothing replaces a wrong record in the lists that uploads add to, so there and
+// in their nested lists a different length is enough to leave the rows alone.
+func TestRestoreRequiresTheExactLengthForHistories(t *testing.T) {
+	columns := `{"name":"eventId","type":"int","msgpack_key":0},{"name":"rewards","msgpack_key":1,"type":` + recordsOf("Reward", `{"name":"id","type":"int","msgpack_key":0}`) + `}`
+	r := suiteOf(t, map[string]string{"userEvents": columns, "events": columns})
+	for name, test := range map[string]struct {
+		row  func() []any
+		want string
+	}{
+		"exact":          {func() []any { return []any{int64(1), []any{[]any{int64(2)}}} }, "[]"},
+		"longer":         {func() []any { return []any{int64(1), nil, int64(3)} }, "[events (1 longer of 1 rows) userEvents (1 not fitting of 1 rows)]"},
+		"shorter":        {func() []any { return []any{int64(1)} }, "[events (1 shorter of 1 rows) userEvents (1 not fitting of 1 rows)]"},
+		"longer reward":  {func() []any { return []any{int64(1), []any{[]any{int64(2), int64(3)}}} }, "[events.rewards (1 longer of 1 rows) userEvents.rewards (1 not fitting of 1 rows)]"},
+		"shorter reward": {func() []any { return []any{int64(1), []any{[]any{}}} }, "[events.rewards (1 shorter of 1 rows) userEvents.rewards (1 not fitting of 1 rows)]"},
+	} {
+		data := map[string]any{"userEvents": []any{test.row()}, "events": []any{test.row()}}
+		_, report := r.RestoreFieldsWithReport(data)
+		if got := fmt.Sprint(report.Mismatches); got != test.want {
+			t.Errorf("%s: mismatches %s, want %s", name, got, test.want)
+		}
+		sent := test.row()
+		var want any = sent
+		switch name {
+		case "exact":
+			want = map[string]any{"eventId": int64(1), "rewards": []any{map[string]any{"id": int64(2)}}}
+		case "longer reward", "shorter reward":
+			want = map[string]any{"eventId": int64(1), "rewards": sent[1]}
+		}
+		if got := data["userEvents"].([]any)[0]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: restored %v, want %v", name, got, want)
+		}
+	}
+}
+
 func cardSuite(t *testing.T) *SuiteRestorer {
 	t.Helper()
 	return suiteOf(t, map[string]string{"cards": `{"name":"cardId","type":"int","msgpack_key":0},

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata/gamemerge"
 )
 
 // fieldDef describes one column of a record.
@@ -21,7 +23,9 @@ type recordDef struct {
 	// positional is false when the schema gives the columns no positions. The
 	// game sends such records as maps; there is no telling what an array means.
 	positional bool
-	fields     []fieldDef
+	// exact refuses rows of another length. See the top of suite_survey.go.
+	exact  bool
+	fields []fieldDef
 }
 
 // SuiteRestorer holds parsed field definitions and exposes RestoreFields.
@@ -59,18 +63,18 @@ func newSuiteRestorer(lists map[string]*recordDef, broken []string) *SuiteRestor
 	r := &SuiteRestorer{broken: broken}
 	for _, name := range slices.Sorted(maps.Keys(lists)) {
 		r.lists = append(r.lists, lists[name])
-		r.register(lists[name], name)
+		r.register(lists[name], name, gamemerge.IsMergedKey(name))
 	}
 	return r
 }
 
-func (r *SuiteRestorer) register(rec *recordDef, path string) {
-	rec.path, rec.id = path, len(r.records)
+func (r *SuiteRestorer) register(rec *recordDef, path string, exact bool) {
+	rec.path, rec.id, rec.exact = path, len(r.records), exact
 	r.records = append(r.records, rec)
 	for _, def := range rec.fields {
 		if def.Children != nil {
 			rec.nested = true
-			r.register(def.Children, path+"."+def.Key)
+			r.register(def.Children, path+"."+def.Key, exact)
 		}
 	}
 }

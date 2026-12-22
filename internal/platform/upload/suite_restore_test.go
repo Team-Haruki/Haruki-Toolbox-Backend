@@ -11,6 +11,7 @@ import (
 
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata/gamemerge"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
 
@@ -314,6 +315,103 @@ func TestSuiteUploadWarnsOnceAboutASchemaThatIsBehind(t *testing.T) {
 	}
 	if want := []any{[]any{int64(51), int64(52), "secret-status"}}; !reflect.DeepEqual(data["userActionSets"], want) {
 		t.Errorf("userActionSets = %v, want %v", data["userActionSets"], want)
+	}
+}
+
+// The histories keep what was merged into them, so a row under wrong names would
+// stay after the schema is updated. The released schema has no positions for
+// these records; the second one numbers them.
+func TestUploadThatDoesNotMatchTheSchemaLeavesTheHistoriesAlone(t *testing.T) {
+	numbered := filepath.Join(t.TempDir(), "numbered.avsc")
+	record := func(list string, columns ...string) string {
+		for i, column := range columns {
+			columns[i] = fmt.Sprintf(`{"name":%q,"type":"long","msgpack_key":%d}`, column, i)
+		}
+		return fmt.Sprintf(`{"name":%q,"msgpack_key":%q,"type":{"type":"array","items":{"type":"record","name":"%sRecord","fields":[%s]}}}`, list, list, list, strings.Join(columns, ","))
+	}
+	if err := os.WriteFile(numbered, []byte(`{"type":"record","name":"SuiteUser","fields":[`+strings.Join([]string{
+		record("userEvents", "eventId", "eventPoint", "rank"),
+		record("userWorldBlooms", "eventId", "gameCharacterId", "worldBloomChapterPoint"),
+		record("userGachas", "count", "gachaBehaviorId", "gachaId", "lastSpinAt"),
+		record("userStamps", "stampId", "obtainedAt"),
+	}, ",")+`]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	event := map[string]any{"eventId": int64(149), "eventPoint": int64(5)}
+	bloom := map[string]any{"eventId": int64(149), "gameCharacterId": int64(2), "worldBloomChapterPoint": int64(5)}
+	gacha := map[string]any{"count": int64(1), "gachaBehaviorId": int64(77), "gachaId": int64(900), "lastSpinAt": int64(5)}
+	const all = "userEvents, userGachas, userWorldBlooms"
+	for name, test := range map[string]struct {
+		schema                 string
+		events, blooms, gachas []any
+		skipped                string // the histories the warning names
+		merged                 [3]int // the records in each history after the merge
+	}{
+		"columns without positions": {
+			"../../../data/suite_user.avsc",
+			[]any{[]any{int64(150), int64(12000), int64(500), int64(0)}},
+			[]any{[]any{int64(150), int64(3), int64(1), int64(9), int64(0)}},
+			[]any{[]any{int64(1), int64(77), int64(901), int64(6), int64(42)}},
+			all, [3]int{1, 1, 1},
+		},
+		"a column was inserted": {
+			numbered,
+			[]any{[]any{int64(9), int64(150), int64(12000), int64(500)}},
+			[]any{[]any{int64(150), int64(9), int64(3), int64(1)}},
+			[]any{[]any{int64(1), int64(9), int64(77), int64(901), int64(6)}},
+			all, [3]int{1, 1, 1},
+		},
+		"a column was removed": {
+			numbered,
+			[]any{[]any{int64(12000), int64(500)}},
+			[]any{[]any{int64(150), int64(1)}},
+			[]any{[]any{int64(77), int64(901), int64(6)}},
+			all, [3]int{1, 1, 1},
+		},
+		"only one history has such a row": {
+			numbered,
+			[]any{[]any{int64(150), int64(12000), int64(500)}, map[string]any{"eventId": int64(151)}},
+			[]any{[]any{int64(150), int64(3), int64(1)}},
+			[]any{[]any{int64(1), int64(77), int64(901), int64(6)}, []any{int64(1), int64(9), int64(77), int64(901), int64(6)}, map[string]any{"gachaId": int64(902), "gachaBehaviorId": int64(77)}},
+			"userGachas", [3]int{3, 2, 2},
+		},
+		"every row fits": {
+			numbered,
+			[]any{[]any{int64(150), int64(12000), nil}},
+			[]any{[]any{int64(150), int64(3), int64(1)}},
+			[]any{[]any{int64(1), int64(77), int64(901), int64(6)}},
+			"", [3]int{2, 2, 2},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			service := NewSuiteRestoreService(SuiteRestoreServiceOptions{StructuresFile: map[string]string{"tw": test.schema}})
+			data, logs := preHandleSuite(t, service, map[string]any{
+				"userEvents": test.events, "userWorldBlooms": test.blooms, "userGachas": test.gachas,
+				"userStamps": []any{[]any{int64(31), int64(1700000000), "new"}},
+			})
+			// The stamps are reported in every case, and restored as far as known.
+			if len(logs) != 1 || !strings.Contains(logs[0], "userStamps (1 longer of 1 rows)") {
+				t.Fatalf("logs %v", logs)
+			}
+			if want := []any{map[string]any{"stampId": int64(31), "obtainedAt": int64(1700000000)}}; !reflect.DeepEqual(data["userStamps"], want) {
+				t.Errorf("userStamps = %v, want %v", data["userStamps"], want)
+			}
+			_, named, _ := strings.Cut(logs[0], ", except that the rows of ")
+			named, _, _ = strings.Cut(named, " are not added to the saved history")
+			if named != test.skipped {
+				t.Errorf("the warning names %q, want %q: %s", named, test.skipped, logs[0])
+			}
+			merge := gamemerge.JSONNormalizer{}
+			events := gamemerge.Events(merge, []any{event}, data["userEvents"])
+			blooms := gamemerge.WorldBlooms(merge, []any{bloom}, data["userWorldBlooms"])
+			gachas := gamemerge.Gachas(merge, []any{gacha}, data["userGachas"])
+			if got := [3]int{len(events), len(blooms), len(gachas)}; got != test.merged {
+				t.Errorf("merged %v, want %v records: %v %v %v", got, test.merged, events, blooms, gachas)
+			}
+			if !reflect.DeepEqual([]any{events[0], blooms[0], gachas[0]}, []any{event, bloom, gacha}) {
+				t.Errorf("the saved history changed: %v %v %v", events[0], blooms[0], gachas[0])
+			}
+		})
 	}
 }
 
