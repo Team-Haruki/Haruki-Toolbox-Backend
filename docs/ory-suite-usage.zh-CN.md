@@ -983,6 +983,8 @@ compose 总会设置 7 个 backend `OAUTH2_DEVICE_FLOW_*` 变量（空串也算�
 - `KRATOS_AUTO_LINK_BY_EMAIL`
 - `KRATOS_AUTO_PROVISION_USER`
 
+改密码（`selfservice.flows.settings.after.password.hooks`）和找回账号（`selfservice.flows.recovery.after.hooks`）都带 `revoke_active_sessions`：完成后该账号在其他设备上的 Kratos session 全部失效，当前会话保留。找回账号在验证码通过时就会执行，早于设置新密码。这只影响浏览器和直接使用 Kratos session 的客户端；已授权的 OAuth2 客户端仍用各自的令牌，要断开需在授权管理里撤销。这两段是 Kratos 自己的配置，更新后端不会改变已部署的 `kratos.yml`。
+
 #### 11.1.1 Sign in with Apple
 
 Kratos 的 Apple provider 配置位于 `external/kratos/kratos.yml`，claim mapper 位于
