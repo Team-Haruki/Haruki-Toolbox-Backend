@@ -102,13 +102,7 @@ func handleGetGameBindings(apiHelper *harukiApiHelper.HarukiToolboxRouterHelpers
 		}
 		seen := make(map[bindingKey]struct{})
 		var result []bindingEntry
-		processUserBindings := func(u *postgresql.User) error {
-			if u == nil {
-				return nil
-			}
-			if u.Banned {
-				return harukiApiHelper.ErrorForbidden(c, "forbidden: account owner is banned")
-			}
+		addBindings := func(u *postgresql.User) {
 			for _, b := range u.Edges.GameAccountBindings {
 				key := bindingKey{Server: b.Server, GameUserID: b.GameUserID}
 				if _, exists := seen[key]; exists {
@@ -121,18 +115,19 @@ func handleGetGameBindings(apiHelper *harukiApiHelper.HarukiToolboxRouterHelpers
 					IsDefault:  b.IsDefault,
 				})
 			}
-			return nil
 		}
 
 		if directUser != nil {
-			if err := processUserBindings(directUser); err != nil {
-				return err
+			if directUser.Banned {
+				return harukiApiHelper.ErrorForbidden(c, "forbidden: account owner is banned")
 			}
+			addBindings(directUser)
 		}
-
+		// Anyone can grant access to any QQ number, so a banned grantor only
+		// takes their own accounts out of the answer, not the whole lookup.
 		for _, entry := range authEntries {
-			if err := processUserBindings(entry.Edges.User); err != nil {
-				return err
+			if grantor := entry.Edges.User; grantor != nil && !grantor.Banned {
+				addBindings(grantor)
 			}
 		}
 
