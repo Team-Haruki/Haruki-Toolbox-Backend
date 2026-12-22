@@ -33,6 +33,7 @@ type CompareReport struct {
 	TypeChanged             []FieldChange `json:"fieldTypeChanged,omitempty"`
 	RowCountChanged         []FieldChange `json:"rowCountChanged,omitempty"`
 	RestoreFailed           []FieldError  `json:"fieldRestoreFailed,omitempty"`
+	BrokenRecords           []string      `json:"brokenRecords,omitempty"` // records of the schema whose integer keys are not 0, 1, 2 and so on
 	GeneratedStructureCount int           `json:"generatedStructureCount"`
 	BaselineStructureCount  int           `json:"baselineStructureCount,omitzero"`
 }
@@ -61,18 +62,9 @@ func CompareSuiteRestore(options CompareOptions) (*CompareReport, error) {
 		return nil, fmt.Errorf("schema path is required")
 	}
 
-	schemaBytes, err := os.ReadFile(options.SchemaPath)
+	generatedRestorer, err := loadComparedSchema(options.SchemaPath)
 	if err != nil {
-		return nil, fmt.Errorf("read schema: %w", err)
-	}
-	generatedStructures, err := GenerateSuiteStructures(schemaBytes)
-	if err != nil {
-		return nil, fmt.Errorf("generate structures: %w", err)
-	}
-
-	generatedRestorer, err := NewSuiteFromDefinitions(generatedStructures)
-	if err != nil {
-		return nil, fmt.Errorf("load generated structures: %w", err)
+		return nil, err
 	}
 	sampleBytes, err := decodeSampleMsgpack(options)
 	if err != nil {
@@ -84,42 +76,42 @@ func CompareSuiteRestore(options CompareOptions) (*CompareReport, error) {
 	}
 
 	generatedData := orderedMapToPlainMap(decoded)
-	generatedRestorer.RestoreFields(generatedData)
+	_, restored := generatedRestorer.RestoreFieldsWithReport(generatedData)
 
 	report := &CompareReport{
 		SchemaPath:              options.SchemaPath,
 		SampleMsgpackPath:       options.SampleMsgpackPath,
-		GeneratedStructureCount: len(generatedStructures),
+		BrokenRecords:           generatedRestorer.BrokenRecords(),
+		GeneratedStructureCount: len(generatedRestorer.lists),
+	}
+	for _, mismatch := range restored.Mismatches {
+		report.RestoreFailed = append(report.RestoreFailed, FieldError{Field: mismatch.Field, Error: mismatch.counts()})
 	}
 	report.ComparedTopLevelFields = len(generatedData)
 	if options.BaselineSchemaPath != "" {
-		baselineStructures, err := loadGeneratedStructures(options.BaselineSchemaPath)
+		baselineRestorer, err := loadComparedSchema(options.BaselineSchemaPath)
 		if err != nil {
 			return nil, fmt.Errorf("load baseline schema: %w", err)
-		}
-		baselineRestorer, err := NewSuiteFromDefinitions(baselineStructures)
-		if err != nil {
-			return nil, fmt.Errorf("load baseline structures: %w", err)
 		}
 		baselineData := orderedMapToPlainMap(decoded)
 		baselineRestorer.RestoreFields(baselineData)
 		report.BaselineSchemaPath = options.BaselineSchemaPath
-		report.BaselineStructureCount = len(baselineStructures)
+		report.BaselineStructureCount = len(baselineRestorer.lists)
 		report.compare(baselineData, generatedData)
 	}
 	return report, nil
 }
 
-func loadGeneratedStructures(schemaPath string) (map[string][]any, error) {
+func loadComparedSchema(schemaPath string) (*SuiteRestorer, error) {
 	schemaBytes, err := os.ReadFile(schemaPath)
 	if err != nil {
 		return nil, fmt.Errorf("read schema: %w", err)
 	}
-	generatedStructures, err := GenerateSuiteStructures(schemaBytes)
+	restorer, err := newSuiteFromSchema(schemaBytes)
 	if err != nil {
 		return nil, fmt.Errorf("generate structures: %w", err)
 	}
-	return generatedStructures, nil
+	return restorer, nil
 }
 
 func decodeSampleMsgpack(options CompareOptions) ([]byte, error) {

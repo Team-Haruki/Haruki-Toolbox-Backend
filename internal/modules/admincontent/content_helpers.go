@@ -89,10 +89,10 @@ func parseAdminFriendLinkPayload(c fiber.Ctx) (*adminFriendLinkPayload, error) {
 	if utf8.RuneCountInString(payload.Description) > 300 {
 		return nil, fiber.NewError(fiber.StatusBadRequest, "description exceeds max length")
 	}
-	if len(payload.Avatar) > 500 {
+	if utf8.RuneCountInString(payload.Avatar) > 500 {
 		return nil, fiber.NewError(fiber.StatusBadRequest, "avatar exceeds max length")
 	}
-	if len(payload.URL) > 500 {
+	if utf8.RuneCountInString(payload.URL) > 500 {
 		return nil, fiber.NewError(fiber.StatusBadRequest, "url exceeds max length")
 	}
 	return &payload, nil
@@ -136,7 +136,7 @@ func normalizeAdminOptionalString(raw *string, maxLen int, fieldName string) (*s
 		return nil, nil
 	}
 	trimmed := strings.TrimSpace(*raw)
-	if len(trimmed) > maxLen {
+	if utf8.RuneCountInString(trimmed) > maxLen {
 		return nil, fiber.NewError(fiber.StatusBadRequest, fieldName+" exceeds max length")
 	}
 	out := trimmed

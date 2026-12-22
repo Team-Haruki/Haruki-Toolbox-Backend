@@ -27,7 +27,7 @@ func (SponsorManualDuration) Fields() []ent.Field {
 		// Earliest start: the entry begins at the later of starts_at and the
 		// end of everything before it.
 		field.Time("starts_at"),
-		field.String("note").MaxLen(500).NotEmpty(),
+		field.String("note").MaxRuneLen(500).NotEmpty(),
 		// admin: entered in the admin UI; migration: split from the legacy
 		// single expiry when the two sources were introduced.
 		field.Enum("origin").Values("admin", "migration").Default("admin"),

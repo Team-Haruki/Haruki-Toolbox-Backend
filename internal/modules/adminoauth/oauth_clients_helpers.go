@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
@@ -89,7 +90,7 @@ func sanitizeAdminOAuthClientName(raw string) (string, error) {
 	if name == "" {
 		return "", fiber.NewError(fiber.StatusBadRequest, "name is required")
 	}
-	if len(name) > adminOAuthClientNameMax {
+	if utf8.RuneCountInString(name) > adminOAuthClientNameMax {
 		return "", fiber.NewError(fiber.StatusBadRequest, "name exceeds max length")
 	}
 	return name, nil

@@ -560,13 +560,22 @@ func liveDisabledClientBlocked(t *testing.T, h *liveHydra) {
 	claimed, _ := b.deviceAuth(client, "offline_access user:read", "")
 	lookup := b.lookup(b.alice, claimed.userCode)
 	expectStatus(t, lookup, http.StatusOK)
+	// The backend falls back to its local users when this query fails, so only a
+	// direct call shows that it still fits Hydra's schema.
+	if subjects, err := h.config.ListGrantSubjects(t.Context(), client.id); err != nil || !slices.Equal(subjects, []string{b.alice.identityID}) {
+		t.Fatalf("§10.4: grant subjects before the disable = %v, %v, want only %s", subjects, err, b.alice.identityID)
+	}
 
 	disable := b.adminRequest(http.MethodPut, "/api/admin/oauth-clients/"+url.PathEscape(client.id)+"/active", map[string]any{"active": false})
 	expectStatus(t, disable, http.StatusOK)
 	disabledAt := time.Now()
 	result := disable.updatedData(t)
-	if result["active"] != false || result["revocationComplete"] != true || intField(result, "revokedSubjects") < 1 {
+	// The fallback would count both subjects of every local user.
+	if result["active"] != false || result["revocationComplete"] != true || intField(result, "revokedSubjects") != 1 {
 		t.Fatalf("disable answer = %v", result)
+	}
+	if subjects, err := h.config.ListGrantSubjects(t.Context(), client.id); err != nil || len(subjects) != 0 {
+		t.Errorf("§10.4: grant subjects after the disable = %v, %v, want none", subjects, err)
 	}
 
 	// Disabling really revokes (ory-suite-usage §10.4): the access token is
@@ -1049,6 +1058,7 @@ func connectLiveHydra(t *testing.T) *liveHydra {
 		PublicURL: h.publicURL, BrowserURL: h.issuerURL, AdminURL: h.adminURL, RequestTimeout: 10 * time.Second,
 		LockClientGrants:   harukiOAuth2.NewHydraClientGrantLocker(grantDB),
 		PurgeRefreshGrants: harukiOAuth2.NewHydraRefreshGrantPurger(grantDB),
+		GrantSubjects:      harukiOAuth2.NewHydraGrantSubjectLister(grantDB),
 	})
 	return h
 }

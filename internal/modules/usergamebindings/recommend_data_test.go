@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http/httptest"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,6 +14,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata/catalog"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgtest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
 
@@ -157,10 +157,7 @@ func TestDeckRecommendMysekaiModeNeedsOnlySuiteAccess(t *testing.T) {
 // upload answers 200 in mysekai mode, with the gate, canvas and fixture-bonus
 // tables taken from suite.
 func TestDeckRecommendMysekaiModeReturnsSuiteMysekaiTables(t *testing.T) {
-	dsn := os.Getenv("GAMEDATA_RECOMMEND_TEST_PG")
-	if dsn == "" {
-		t.Skip("set GAMEDATA_RECOMMEND_TEST_PG to a disposable database")
-	}
+	dsn := pgtest.Schema(t, "GAMEDATA_RECOMMEND_TEST_PG")
 	ctx := t.Context()
 	p, err := gamedata.NewPool(ctx, gamedata.PoolConfig{URL: dsn, MaxConns: 2})
 	if err != nil {

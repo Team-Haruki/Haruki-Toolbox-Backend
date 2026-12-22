@@ -122,12 +122,10 @@ func permanentlyDeleteUser(ctx context.Context, apiHelper *harukiAPIHelper.Haruk
 	// Foreign keys remove owned/authorized social accounts, game bindings,
 	// incoming/outgoing data grants, upload codes, encrypted vault records
 	// and playlists.
-	// Audit and upload history remain available to administrators.
+	// Audit and upload history remain available to administrators for the
+	// periods in log_retention.
 	if err := tx.User.DeleteOneID(targetID).Exec(ctx); err != nil {
 		return nil, err
-	}
-	if err := harukiAPIHelper.ClearUserSessionsWithContext(ctx, apiHelper.RedisClient(), targetID); err != nil {
-		return nil, fiber.NewError(fiber.StatusServiceUnavailable, "session cleanup unavailable; retry deletion")
 	}
 	if oauth2Module.HydraOAuthManagementEnabled(hydraConfig) {
 		if revokeManagedUserOAuthTokens(ctx, apiHelper, hydraConfig, targetID, target.KratosIdentityID) {

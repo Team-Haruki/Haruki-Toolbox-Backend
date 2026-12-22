@@ -245,20 +245,28 @@ func keyMasterAD(userID string, keyVersion, masterVersion int) []byte {
 // GenerateKey creates a key pair for userID and wraps its private key with
 // secret and master.
 func GenerateKey(master *MasterKey, userID string, keyVersion int, secret []byte) (*WrappedKey, error) {
-	return generateKeyContext(context.Background(), master, userID, keyVersion, secret)
+	k, raw, err := generateKeyContext(context.Background(), master, userID, keyVersion, secret)
+	clear(raw)
+	return k, err
 }
 
-func generateKeyContext(ctx context.Context, master *MasterKey, userID string, keyVersion int, secret []byte) (*WrappedKey, error) {
+// generateKeyContext also returns the raw private key, which the caller must
+// clear.
+func generateKeyContext(ctx context.Context, master *MasterKey, userID string, keyVersion int, secret []byte) (*WrappedKey, []byte, error) {
 	priv, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	raw := priv.Bytes()
-	defer clear(raw)
 	params := DefaultKDFParams
 	params.Salt = make([]byte, saltSize)
 	_, _ = rand.Read(params.Salt)
-	return wrapPrivateKeyContext(ctx, master, userID, keyVersion, raw, priv.PublicKey().Bytes(), secret, params)
+	k, err := wrapPrivateKeyContext(ctx, master, userID, keyVersion, raw, priv.PublicKey().Bytes(), secret, params)
+	if err != nil {
+		clear(raw)
+		return nil, nil, err
+	}
+	return k, raw, nil
 }
 
 func wrapPrivateKey(master *MasterKey, userID string, keyVersion int, raw, public, secret []byte, params KDFParams) (*WrappedKey, error) {
