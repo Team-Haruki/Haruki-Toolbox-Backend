@@ -565,13 +565,13 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 
 - Hydra v25.4.0 的授权会话撤销接口（`DELETE /admin/oauth2/auth/sessions/consent`）只接受三种参数组合：只带 `consent_request_id`；`subject`+`client`；`subject`+`all=true`。按客户端整体撤销（`client=X&all=true`，或只带 `client`）返回 400，所以撤销一个客户端的授权要对每个 subject 各调用一次 `subject`+`client`
 - 清理刷新授权、查出哪些 subject 持有某个客户端的授权，都要直接访问 Hydra 的数据库（下称授权库），由 `oauth2.hydra_grant_store_url` 指定，角色只需读 `hydra_client`、`hydra_oauth2_flow` 并删除 `hydra_oauth2_refresh`。未设置时后端启动会警告；撤销全部授权、启用或恢复已停用的客户端返回 503 `oauth grant store is not configured`，停用则返回 200 且 `revocationComplete` 为 false
-- 停用或撤销全部授权时，先清掉该客户端在 Hydra 中的全部刷新授权和 access token（各一次调用，访问随即停止），再撤销授权会话。要撤销的 subject 从授权库的 `hydra_oauth2_flow` 查出，条件与 Hydra 自己撤销时相同，所以包括授权列表不显示的授权和没有本地账号的 subject；没有授权的用户不会被问到。未配置授权库、角色没有读 `hydra_oauth2_flow` 的权限或查询失败时，退回到对每个本地用户的两个兼容 subject（`kratos_identity_id` 和 `users.id`）各撤销一次，这时覆盖不到没有本地账号的 subject，用户多时也可能在时限内做不完
-- 撤销以 8 个并发进行。停用和撤销全程持有该客户端的独占锁，所以整个操作（从拿到锁算起）最多 30 秒；Hydra 连续 8 个请求没有应答时提前结束。没来得及处理的 subject 与撤销失败的一样计入 `failedSubjects`
+- 停用或撤销全部授权时，先清掉该客户端在 Hydra 中的全部刷新授权和 access token（各一次调用，访问随即停止），再撤销授权会话。要撤销的 subject 从授权库的 `hydra_oauth2_flow` 查出，条件与 Hydra 自己撤销时相同，所以包括授权列表不显示的授权和没有本地账号的 subject；没有授权的用户不会被问到。未配置授权库、角色没有读 `hydra_oauth2_flow` 的权限、授权库里没有这个客户端或查询失败时，退回到对每个本地用户的两个兼容 subject（`kratos_identity_id` 和 `users.id`）各撤销一次，这时覆盖不到没有本地账号的 subject，用户多时也可能在时限内做不完。每次退回扫描都从随机的用户开始，重复执行能逐步覆盖所有人，但只要一次做不完，`revocationComplete` 就一直是 false；解决办法是让授权库可读
+- 撤销以 8 个并发进行。停用和撤销全程持有该客户端的独占锁，所以整个操作（从拿到锁算起）最多 30 秒；Hydra 连续 8 个请求没有应答时提前结束。授权库没有应答时也按时结束：停用时清刷新授权、查出 subject 两步各最多占时限的三分之一，不影响其余由 Hydra 完成的步骤。没来得及处理的 subject 与撤销失败的一样计入 `failedSubjects`
 - 指定用户撤销按该用户的 subject 直接操作，不先查授权列表：`POST /api/admin/users/:target_user_id/revoke-oauth` 带 `clientId` 时，列表里没有该客户端也照常撤销并返回 200（`revokedAuthorizations` 是撤销前列表里的数量，`revokedAuthorizationsExact` 恒为 false），只有 Hydra 不认识该客户端时才返回 404。
 - 查询串用 `url.Values` 构造，subject 中的 `+` 编码为 `%2B`。未编码的 `+` 会被 Hydra 解成空格，返回 204 但什么都没删
 - 撤销授权会话会级联删除该会话签发的 access token 和 refresh token，这才是真正的撤销。`DELETE /admin/oauth2/tokens?client_id=` 只删 access token，refresh token 仍能换出新的 access token，只作补充清理
 - 停用（`PUT /api/admin/oauth-clients/:client_id/active`，`active=false`）：先改 metadata，再清刷新授权和 access token，最后逐 subject 撤销。metadata 改完后一律返回 200，响应带 `revokedSubjects`（Hydra 接受撤销的 subject 数：从授权库查出时就是实际持有授权的 subject 数；退回到逐个尝试本地用户时，还包含没有任何授权的 subject）、`failedSubjects`（没有确认撤销的 subject：Hydra 拒绝、没有应答或时限内没轮到。只列当前管理员有权管理的用户的 subject 和管理员本人的 subject；没有本地用户的 subject 只列给超级管理员。这几个路由只有超级管理员能访问，所以目前不会过滤掉任何 subject；按角色层级过滤是纵深防御，防止将来放宽路由守卫后普通管理员看到超级管理员的 subject）和 `revocationComplete`（任何一步失败或没做完即为 false，此时 `failedSubjects` 可能为空，例如时限在查出 subject 之前就已用完）。停用之后界面上只剩「启用」，没撤销完的授权用「撤销全部授权」补救
-- 撤销全部授权（`POST /api/admin/oauth-clients/:client_id/revoke`，不指定用户）同样先清刷新授权和 access token，再逐 subject 撤销。读取本地用户失败，或者已知授权全部无法确认撤销时，返回 500，这时刷新授权和 access token 已经清理过。`revokedAuthorizations` 是撤销前从 Hydra 授权列表数出的、已确认撤销的本地用户授权数，尽力而为：列表读取失败或超过总时限的三分之一时为 0，不影响撤销。`revokedSubjects` 的含义与停用相同。部分撤销成功时返回 200 和上述字段。逐 subject 撤销是幂等操作，可重试失败的请求
+- 撤销全部授权（`POST /api/admin/oauth-clients/:client_id/revoke`，不指定用户）同样先清刷新授权和 access token，再逐 subject 撤销。读取本地用户失败，或者没有任何授权能确认撤销时，返回 500 `failed to revoke oauth authorizations`。这时刷新授权已经清掉；access token 只在 `revokeTokens` 为 true 时清理，而且这一步本身也可能失败（审计日志带 `revokeTokensFailed`），所以客户端仍启用时要重试到成功为止。`revokedAuthorizations` 是撤销前从 Hydra 授权列表数出的、已确认撤销的本地用户授权数，尽力而为：列表读取失败或超过总时限的三分之一时为 0，不影响撤销。退回到逐个尝试本地用户时，先撤销列表里查到的持有者。`revokedSubjects` 的含义与停用相同。部分撤销成功时返回 200 和上述字段。逐 subject 撤销是幂等操作，可重试失败的请求
 - 删除客户端时，Hydra 通过外键级联删除它的授权会话和 token，后端不再先调用撤销接口；`deletedAuthorizations` 仍按枚举到的授权数计
 
 实现主要在：
@@ -1262,7 +1262,9 @@ done
 - 响应的 `revocationComplete` 为 false：Hydra 拒绝、没有应答，或 30 秒内没有做完。用「撤销全部授权」
   继续；subject 从授权库查出时，已撤销的不会再处理一遍
 - 没有配置授权库，或它的角色不能读 `hydra_oauth2_flow`：subject 只能从本地用户推出，没有本地用户的
-  subject 的授权会话撤不到。见 §10.4
+  subject 的授权会话撤不到。用户多时一次做不完，重复「撤销全部授权」每次从随机的用户开始，能多撤掉
+  一些，但 `revocationComplete` 会一直是 false；给该角色 `hydra_oauth2_flow` 的 SELECT 权限后再撤销
+  一次即可。见 §10.4
 
 ### 12.9 Hydra 与 backend 的用户码配置不一致
 

@@ -87,9 +87,12 @@ oauth2:
   hydra_browser_url: "" # optional browser-facing public entrypoint; defaults to hydra_public_url
   hydra_admin_url: "http://hydra-admin:4445"
   # Hydra's own database, through a dedicated PostgreSQL role, for deleting all
-  # refresh grants of a client. Without it the backend warns at start, refuses to
+  # refresh grants of a client and for listing who holds its grants. The role needs
+  # SELECT on hydra_client and hydra_oauth2_flow, and SELECT and DELETE on
+  # hydra_oauth2_refresh. Without the database the backend warns at start, refuses to
   # revoke everything of a client or to enable a disabled one (503), and reports
-  # disabling one as incomplete.
+  # disabling one as incomplete. Without SELECT on hydra_oauth2_flow it asks Hydra
+  # about every local user instead, which may not finish on a large installation.
   hydra_grant_store_url: "" # env HYDRA_GRANT_STORE_URL
   hydra_client_id: ""
   hydra_client_secret: ""
