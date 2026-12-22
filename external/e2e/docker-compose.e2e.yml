@@ -1,0 +1,93 @@
+# Turns the repository's docker-compose.yml into a disposable identity stack for the end to
+# end test in internal/e2e. Start it with stack.sh next to this file, not directly.
+#
+# The images, commands, environment and the mounted Kratos, Hydra and Oathkeeper files are
+# those of docker-compose.yml; this file only
+#   - drops the outbound proxy, so that nothing waits for it or uses it,
+#   - starts with empty databases (postgres-init.sh) in volumes that `down -v` removes,
+#   - builds the backend from this tree and gives it the example configuration,
+#   - adds a mailbox for the verification codes,
+#   - publishes the few ports the test needs, on 127.0.0.1.
+# kratos-admin and hydra-device-janitor are not started. `!override` and `!reset` need
+# Docker Compose 2.24.4 or later. Paths are relative to the repository root.
+services:
+  postgres:
+    depends_on: !reset {}
+    ports: !reset []
+    volumes: !override
+      - ./external/e2e/postgres-init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    # Over TCP: the temporary server that runs the script above answers on its socket only,
+    # and the migrations must not start before it is gone.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]
+      interval: 1s
+      retries: 60
+
+  redis:
+    depends_on: !reset {}
+    ports: !reset []
+    volumes: !reset []
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    networks:
+      - haruki-net
+    ports:
+      - "127.0.0.1:${MAILPIT_WEB_PORT}:8025"
+
+  kratos-migrate:
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+
+  kratos:
+    depends_on: !override
+      kratos-migrate:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_started
+    ports: !override
+      - "127.0.0.1:${KRATOS_PUBLIC_PORT}:4433"
+    environment:
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      SESSION_COOKIE_DOMAIN: ${E2E_COOKIE_DOMAIN}
+      # The only request a registration would send to the internet.
+      SELFSERVICE_METHODS_PASSWORD_CONFIG_HAVEIBEENPWNED_ENABLED: "false"
+
+  hydra-migrate:
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+
+  hydra:
+    depends_on: !override
+      hydra-migrate:
+        condition: service_completed_successfully
+    ports: # not published by docker-compose.yml; the test registers its clients here
+      - "127.0.0.1:${E2E_HYDRA_ADMIN_PORT}:4445"
+
+  backend:
+    build: .
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kratos:
+        condition: service_started
+      hydra:
+        condition: service_started
+    ports: !override
+      - "127.0.0.1:${BACKEND_PORT}:16666"
+    volumes: !override
+      - ./haruki-toolbox-configs.example.yaml:/app/config/haruki-toolbox-configs.yaml:ro
+
+  oathkeeper:
+    depends_on: !override
+      kratos:
+        condition: service_started
+      backend:
+        condition: service_healthy
+    ports: !override
+      - "127.0.0.1:${OATHKEEPER_PROXY_PORT}:4455"
