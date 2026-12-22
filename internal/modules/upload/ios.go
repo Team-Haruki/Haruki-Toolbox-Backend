@@ -376,8 +376,9 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 				return uploadSkippedResponse(c, reason)
 			}
 			if err != nil {
+				// No Retry-After: the stored chunks are gone, so sending the last
+				// one again would only start an upload that never completes.
 				status, code := uploadFailure(attempt)
-				setUploadRetryAfter(c, status)
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, status, code, nil)
 			}
 			return harukiAPIHelper.Responses.SuccessResponse[string](c, "Successfully uploaded data.", nil)

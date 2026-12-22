@@ -3,15 +3,19 @@ package upload
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	config "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
+	platform "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/uploadlog"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
@@ -19,17 +23,20 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-// occupyUploadPlaces makes every place among the running uploads taken.
-func occupyUploadPlaces(t *testing.T) {
+// occupyUploadPlaces makes every place among the running uploads taken, until free
+// is called or the test ends.
+func occupyUploadPlaces(t *testing.T) (free func()) {
 	t.Helper()
 	for range cap(uploadSemaphore) {
 		uploadSemaphore <- struct{}{}
 	}
-	t.Cleanup(func() {
+	free = sync.OnceFunc(func() {
 		for range cap(uploadSemaphore) {
 			<-uploadSemaphore
 		}
 	})
+	t.Cleanup(free)
+	return free
 }
 
 func setUploadPlaceWait(t *testing.T, wait time.Duration) {
@@ -44,10 +51,13 @@ type uploadRoute struct {
 	method  string
 	path    string
 	headers map[string]string
+	// relays is the game's own answer, on a route that passes it on.
+	relays []byte
 }
 
 // newUploadRoutes mounts the handler of every upload route behind a signed-in
-// owner of the account.
+// owner of the account. The iOS script route is mounted but not listed: it answers
+// in its own way, see newScriptUpload.
 func newUploadRoutes(t *testing.T) (*birthdayPartyPipeline, *fiber.App, []uploadRoute) {
 	t.Helper()
 	p := newBirthdayPartyPipeline(t, nil)
@@ -75,10 +85,7 @@ func newUploadRoutes(t *testing.T) (*birthdayPartyPipeline, *fiber.App, []upload
 		{name: "manual", method: http.MethodPost, path: "/manual/jp/" + id + "/suite"},
 		{name: "oauth2", method: http.MethodPost, path: "/oauth2/jp/suite/" + id},
 		{name: "harukiproxy", method: http.MethodPost, path: "/harukiproxy/jp/" + id + "/suite"},
-		{name: "ios proxy", method: http.MethodGet, path: "/ios/proxy/jp/" + id},
-		{name: "ios script", method: http.MethodPost, path: "/ios/script/owner-code", headers: map[string]string{
-			"X-Chunk-Index": "0", "X-Total-Chunks": "1", "X-Upload-Id": "busy", "X-Original-Url": "https://jp.example.test/api/suite/user/" + id,
-		}},
+		{name: "ios proxy", method: http.MethodGet, path: "/ios/proxy/jp/" + id, relays: document},
 		{name: "internal", method: http.MethodPost, path: strings.NewReplacer(":server", "jp", ":user_id", id, ":data_type", "suite").Replace(InternalUploadPath),
 			headers: map[string]string{"Authorization": "Bearer " + testInternalUploadToken, "Content-Type": "application/octet-stream"}},
 	}
@@ -96,6 +103,16 @@ func (route uploadRoute) expectUnavailable(t *testing.T, app *fiber.App, payload
 	}
 	raw, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
+	if route.relays != nil {
+		// The game server has done its part, so the game gets its answer.
+		if resp.StatusCode != http.StatusOK || !bytes.Equal(raw, route.relays) || resp.Header.Get(fiber.HeaderRetryAfter) != "" {
+			t.Fatalf("status %d, Retry-After %q, %d of %d bytes", resp.StatusCode, resp.Header.Get(fiber.HeaderRetryAfter), len(raw), len(route.relays))
+		}
+		if result := resp.Header.Get(proxyUploadResultHeader); result != proxyUploadFailed {
+			t.Errorf("the upload is reported as %q", result)
+		}
+		return resp.Header.Get(proxyUploadErrorHeader)
+	}
 	if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get(fiber.HeaderRetryAfter) != uploadBusyRetryAfter {
 		t.Fatalf("status %d, Retry-After %q: %s", resp.StatusCode, resp.Header.Get(fiber.HeaderRetryAfter), raw)
 	}
@@ -103,7 +120,7 @@ func (route uploadRoute) expectUnavailable(t *testing.T, app *fiber.App, payload
 }
 
 // ★ An upload that gets no place in time is refused in a way that tells every
-// client to send it again.
+// client to send it again, except where that would repeat a request to the game.
 func TestUploadsThatFindNoPlaceAreRefused(t *testing.T) {
 	for name, tc := range map[string]struct {
 		wait    time.Duration
@@ -144,10 +161,66 @@ func TestUploadsAnswer503WhenTheUserStoreFails(t *testing.T) {
 	payload := p.pack(t, map[string]any{"userProfile": map[string]any{"userId": birthdayPartyTestGameUserID}})
 	_ = p.db.Close()
 	for _, route := range routes {
-		if route.name == "ios script" {
-			continue // Refused before the upload: its code cannot be looked up.
-		}
 		t.Run(route.name, func(t *testing.T) { route.expectUnavailable(t, app, payload) })
+	}
+}
+
+// newScriptUpload returns a function that sends one of the two chunks of a script
+// upload.
+func newScriptUpload(t *testing.T) (send func(chunk int) *http.Response) {
+	t.Helper()
+	p, app, _ := newUploadRoutes(t)
+	payload := p.pack(t, map[string]any{"userProfile": map[string]any{"userId": birthdayPartyTestGameUserID}})
+	half := len(payload) / 2
+	return func(chunk int) *http.Response {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/ios/script/owner-code", bytes.NewReader([][]byte{payload[:half], payload[half:]}[chunk]))
+		req.Header.Set("X-Chunk-Index", strconv.Itoa(chunk))
+		req.Header.Set("X-Total-Chunks", "2")
+		req.Header.Set("X-Upload-Id", "test-upload")
+		req.Header.Set("X-Original-Url", "https://jp.example.test/api/suite/user/"+strconv.FormatInt(birthdayPartyTestGameUserID, 10))
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 20 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp
+	}
+}
+
+// ★ The stored chunks are gone when a script upload asks for a place, so it does not
+// give up its turn: nobody could send them again.
+func TestScriptUploadsKeepWaitingForAPlace(t *testing.T) {
+	send := newScriptUpload(t)
+	var stored atomic.Int32
+	previous := persistUpload
+	persistUpload = func(*platform.DataHandler, context.Context, map[string]any, harukiUtils.SupportedDataUploadServer, harukiUtils.UploadDataType, *int64) error {
+		stored.Add(1)
+		return nil
+	}
+	t.Cleanup(func() { persistUpload = previous })
+	free := occupyUploadPlaces(t)
+	setUploadPlaceWait(t, time.Millisecond)
+	uploadWaiters.Add(maxUploadWaiters)
+	defer uploadWaiters.Add(-maxUploadWaiters)
+
+	if resp := send(0); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the first chunk is answered with %d", resp.StatusCode)
+	}
+	time.AfterFunc(100*time.Millisecond, free)
+	if resp := send(1); resp.StatusCode != http.StatusOK || stored.Load() != 1 {
+		t.Fatalf("the last chunk is answered with %d, %d uploads are stored", resp.StatusCode, stored.Load())
+	}
+}
+
+// A failed script upload cannot be repeated by sending its last chunk again, which
+// is what a Retry-After would ask for.
+func TestFailedScriptUploadsDoNotAskForARetry(t *testing.T) {
+	send := newScriptUpload(t)
+	stubRunUpload(t, failingUpload(uploadStageAccountPolicy, errors.New("the user store does not answer")))
+	send(0)
+	if resp := send(1); resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get(fiber.HeaderRetryAfter) != "" {
+		t.Fatalf("status %d, Retry-After %q", resp.StatusCode, resp.Header.Get(fiber.HeaderRetryAfter))
 	}
 }
 
@@ -158,9 +231,7 @@ func TestTransferUploadsKeepWaitingForAPlace(t *testing.T) {
 	setUploadPlaceWait(t, time.Millisecond)
 	uploadWaiters.Add(maxUploadWaiters)
 	defer uploadWaiters.Add(-maxUploadWaiters)
-	for range cap(uploadSemaphore) {
-		uploadSemaphore <- struct{}{}
-	}
+	free := occupyUploadPlaces(t)
 	attempt := newAttempt(harukiUtils.UploadMethodInherit, 0)
 	done := make(chan struct{})
 	go func() {
@@ -173,9 +244,7 @@ func TestTransferUploadsKeepWaitingForAPlace(t *testing.T) {
 		t.Errorf("gave up at %s", attempt.FailureStage)
 	case <-time.After(100 * time.Millisecond):
 	}
-	for range cap(uploadSemaphore) {
-		<-uploadSemaphore
-	}
+	free()
 	<-done
 	if attempt.FailureStage != uploadStageDecodePayload {
 		t.Errorf("ended at %s", attempt.FailureStage)

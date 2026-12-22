@@ -143,8 +143,11 @@ func HandleUpload(
 
 	placeHeld := false
 	takePlace := func() error {
-		// What a transfer job uploads exists nowhere else.
-		if err := takeUploadPlace(ctx, uploadMethod == harukiUtils.UploadMethodInherit); err != nil {
+		// What a transfer job uploads exists nowhere else. Neither does a script
+		// upload: its stored chunks are gone by now, and iosUploadAssemblySlots
+		// limits how many of these wait.
+		patient := uploadMethod == harukiUtils.UploadMethodInherit || uploadMethod == harukiUtils.UploadMethodIOSScript
+		if err := takeUploadPlace(ctx, patient); err != nil {
 			return err
 		}
 		placeHeld = true
