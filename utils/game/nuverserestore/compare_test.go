@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -119,6 +120,57 @@ func TestCompareSuiteRestoreWithBaselineSchemaReportsChanges(t *testing.T) {
 	}
 	if !containsString(report.AddedFields, "userCards[].episodes") {
 		t.Fatalf("expected generated nested field to be reported as added, got %#v", report.AddedFields)
+	}
+}
+
+func TestCompareSuiteRestoreReportsRowsThatDoNotMatchTheSchema(t *testing.T) {
+	samplePath := filepath.Join(t.TempDir(), "sample.msgpack")
+	msgpackBytes, err := msgpackcodec.Marshal(map[string]any{
+		"userCards":  []any{[]any{int64(100), "moved", []any{}}, []any{int64(101), int64(30), []any{}}},
+		"userHonors": []any{[]any{int64(1), int64(5), "new"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(samplePath, msgpackBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, err := CompareSuiteRestore(CompareOptions{SampleMsgpackPath: samplePath, SchemaPath: "testdata/suite_schema.avro.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []FieldError{{"userCards", "1 not fitting of 2 rows"}, {"userHonors", "1 longer of 1 rows"}}
+	if !slices.Equal(report.RestoreFailed, want) {
+		t.Fatalf("restore failed = %v, want %v", report.RestoreFailed, want)
+	}
+}
+
+// The sample does not hold the list, so only the schema can show the problem.
+func TestCompareSuiteRestoreReportsRecordsWithUnusableKeys(t *testing.T) {
+	dir := t.TempDir()
+	schemaPath, samplePath := filepath.Join(dir, "gap.avsc"), filepath.Join(dir, "sample.msgpack")
+	schema := `{"type":"record","name":"SuiteUser","fields":[
+		{"name":"userGaps","msgpack_key":"userGaps","type":` + recordsOf("UserGap", `{"name":"a","type":"int","msgpack_key":0},{"name":"b","type":"int","msgpack_key":2}`) + `},
+		{"name":"userStamps","msgpack_key":"userStamps","type":` + recordsOf("UserStamp", `{"name":"stampId","type":"int","msgpack_key":0}`) + `}]}`
+	sample, err := msgpackcodec.Marshal(map[string]any{"userStamps": []any{[]any{int64(1)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string][]byte{schemaPath: []byte(schema), samplePath: sample} {
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, err := CompareSuiteRestore(CompareOptions{SampleMsgpackPath: samplePath, SchemaPath: schemaPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(report.BrokenRecords, []string{"UserGap"}) || len(report.RestoreFailed) != 0 {
+		t.Fatalf("broken records %v, restore failed %v", report.BrokenRecords, report.RestoreFailed)
+	}
+	out, err := report.MarshalJSONDeterministic()
+	if err != nil || !strings.Contains(string(out), `"brokenRecords": [`) {
+		t.Fatalf("report %s, err %v", out, err)
 	}
 }
 
