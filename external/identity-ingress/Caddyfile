@@ -79,8 +79,18 @@
 	}
 }
 
-# IDENTITY_INGRESS_ORIGIN_CHECK picks one of these two by name; any other
-# value makes the configuration invalid.
+# IDENTITY_INGRESS_ORIGIN_CHECK picks one route and one snippet by name; any
+# other value makes the configuration invalid. The routes are there for that:
+# import takes * and ? for wildcards and only warns when nothing matches, which
+# would leave a mistyped mode without a check. invoke knows no wildcards.
+&(origin_check_mode_log) {
+	vars origin_check_mode log
+}
+
+&(origin_check_mode_enforce) {
+	vars origin_check_mode enforce
+}
+
 (origin_check_log) {
 	log_append origin_check would_refuse
 }
@@ -132,6 +142,7 @@
 			log_append path {log_path}
 			log_append origin {log_origin}
 			log_append user_agent {log_user_agent}
+			invoke "origin_check_mode_{$IDENTITY_INGRESS_ORIGIN_CHECK:log}"
 			import "origin_check_{$IDENTITY_INGRESS_ORIGIN_CHECK:log}"
 		}
 		handle {

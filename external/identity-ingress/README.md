@@ -47,7 +47,7 @@
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `IDENTITY_INGRESS_ALLOWED_ORIGINS` | 无，必填 | 允许的来源，用空格分隔，如 `https://toolbox.example.com`。全小写，不带路径和末尾的斜杠 |
-| `IDENTITY_INGRESS_ORIGIN_CHECK` | `log` | `log` 或 `enforce`，其他值（包括空值）使配置无效 |
+| `IDENTITY_INGRESS_ORIGIN_CHECK` | `log` | `log` 或 `enforce`，其他值（包括空值）使配置无效。启动时使用；重新加载时由 `reload.sh` 的参数决定 |
 | `IDENTITY_INGRESS_KRATOS_UPSTREAM` | `kratos:4433` | |
 | `IDENTITY_INGRESS_OATHKEEPER_UPSTREAM` | `oathkeeper:4455` | |
 | `IDENTITY_INGRESS_KRATOS_PORT`、`IDENTITY_INGRESS_OATHKEEPER_PORT` | `4433`、`4455` | 监听端口 |
@@ -58,13 +58,19 @@
 
 [`reload.sh`](reload.sh) 先校验再加载，无效的配置不会影响运行中的实例。进行中的请求有 2 分钟完成，已建立的 WebSocket 保留 1 小时；切换瞬间刚到达的个别连接可能被重置。
 
-变量取自执行 `reload.sh` 的环境，不是运行中的实例，所以切换模式不需要重启：
+每次都要写明来源检查的模式，切换模式不需要重启：
 
 ```bash
-docker compose exec -e IDENTITY_INGRESS_ORIGIN_CHECK=enforce <服务名> sh /etc/caddy/reload.sh
+docker compose exec <服务名> sh /etc/caddy/reload.sh enforce
 ```
 
-同时修改部署用的环境变量，否则容器重建后恢复原值。`/etc/caddy` 要挂载整个目录，不要只挂载单个文件：替换文件后，单文件挂载仍指向旧内容。
+模式只认参数 `log` 或 `enforce`，不写就拒绝执行；成功后最后一行输出 `origin check: <模式>`。不要直接运行 `caddy reload`：容器的环境变量在创建时就固定了，它会按旧值加载，把已经切到 `enforce` 的检查悄悄改回 `log`。
+
+重新加载只影响运行中的进程，容器重启后按创建时的环境变量启动。要让 `enforce` 一直有效，还要修改部署用的环境变量并重建容器：只改变量，对已有的容器不起作用。
+
+其他变量取自执行 `reload.sh` 的环境，默认就是容器创建时的值；用 `docker compose exec -e` 临时改过的，重建容器之前每次重新加载都要再带上。
+
+`/etc/caddy` 要挂载整个目录，不要只挂载单个文件：替换文件后，单文件挂载仍指向旧内容。
 
 ## 测试
 

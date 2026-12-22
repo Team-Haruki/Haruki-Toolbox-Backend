@@ -1021,6 +1021,10 @@ func TestIdentityIngressRejectsInvalidConfiguration(t *testing.T) {
 		"IDENTITY_INGRESS_ORIGIN_CHECK=off",
 		"IDENTITY_INGRESS_ORIGIN_CHECK=Enforce",
 		"IDENTITY_INGRESS_ORIGIN_CHECK=log enforce",
+		"IDENTITY_INGRESS_ORIGIN_CHECK=*",
+		"IDENTITY_INGRESS_ORIGIN_CHECK=log*",
+		"IDENTITY_INGRESS_ORIGIN_CHECK=enforc?",
+		"IDENTITY_INGRESS_ORIGIN_CHECK=[le]*",
 	} {
 		if output, err := validate(variable); err == nil {
 			t.Errorf("%s is accepted:\n%s", variable, output)
@@ -1044,8 +1048,8 @@ func TestIdentityIngressReload(t *testing.T) {
 	t.Parallel()
 	stub, echo := startIngressUploadStub(t), startIngressEcho(t)
 	p := startIngress(t, ingressOptions{kratos: stub.address, oathkeeper: echo})
-	reload := func(extra ...string) (string, error) {
-		output, err := p.command("sh", []string{filepath.Join(p.directory, "reload.sh")}, extra...).CombinedOutput()
+	reload := func(arguments ...string) (string, error) {
+		output, err := p.command("sh", append([]string{filepath.Join(p.directory, "reload.sh")}, arguments...)).CombinedOutput()
 		return string(output), err
 	}
 	status := func() int {
@@ -1059,14 +1063,29 @@ func TestIdentityIngressReload(t *testing.T) {
 
 	// Switch to enforce in the middle of an upload.
 	stub.upload(t, p.kratos, 8<<20, false, func() {
-		if output, err := reload("IDENTITY_INGRESS_ORIGIN_CHECK=enforce"); err != nil {
+		output, err := reload("enforce")
+		if err != nil {
 			t.Fatalf("reload: %v\n%s", err, output)
+		}
+		if !strings.HasSuffix(output, "\norigin check: enforce\n") {
+			t.Errorf("reload.sh does not state the mode:\n%s", output)
 		}
 		if got := status(); got != http.StatusForbidden {
 			t.Errorf("status %d after the reload", got)
 		}
 	})
 	echoIngressWebSocket(t, conn, websocket.TextMessage, []byte("across the reload"))
+
+	// The environment of the container still says log, or nothing. A reload
+	// that does not name the mode must not go back to that.
+	for _, arguments := range [][]string{nil, {""}, {"off"}, {"enforc?"}, {"*"}, {"log enforce"}, {"log", "enforce"}} {
+		if output, err := reload(arguments...); err == nil {
+			t.Errorf("reload.sh accepts the arguments %q:\n%s", arguments, output)
+		}
+		if got := status(); got != http.StatusForbidden {
+			t.Fatalf("status %d after reload.sh with the arguments %q", got, arguments)
+		}
+	}
 
 	// A broken file changes nothing.
 	path := filepath.Join(p.directory, "Caddyfile")
@@ -1077,11 +1096,27 @@ func TestIdentityIngressReload(t *testing.T) {
 	if err := os.WriteFile(path, append(source, []byte("\n:1 {\n\tno_such_directive\n}\n")...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := reload(); err == nil {
+	if output, err := reload("log"); err == nil {
 		t.Errorf("a broken configuration was loaded:\n%s", output)
 	}
 	if got := status(); got != http.StatusForbidden {
 		t.Errorf("status %d after a refused reload", got)
 	}
 	echoIngressWebSocket(t, conn, websocket.TextMessage, []byte("after a refused reload"))
+
+	// Repaired, it loads again: a change with the mode kept, then the way back.
+	if err := os.WriteFile(path, append(source, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		mode   string
+		status int
+	}{{"enforce", http.StatusForbidden}, {"log", http.StatusOK}} {
+		if output, err := reload(step.mode); err != nil {
+			t.Fatalf("reload.sh %s: %v\n%s", step.mode, err, output)
+		}
+		if got := status(); got != step.status {
+			t.Errorf("status %d after reload.sh %s", got, step.mode)
+		}
+	}
 }
