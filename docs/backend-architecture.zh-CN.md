@@ -122,6 +122,8 @@ main -> bootstrap -> api -> modules -> platform
 
 只有以上各步都成功，才按资源获取的逆序释放连接；任一阶段超时都保留 PostgreSQL、Redis 等仍可能被使用的资源。`internal/platform/mailnotify` 当前仍使用自身的有界派发器，不属于任务组，后续应单独迁移。不要在业务模块中自行管理进程信号或长期资源的关闭顺序。
 
+**panic 边界**：HTTP handler 的 panic 由 `internal/bootstrap/recover.go` 捕获，记录堆栈并返回常规 JSON 格式的 500。recover 只对自己所在的 goroutine 有效，中间件救不了 handler 启动的 goroutine、WebSocket 的 hijack goroutine 和 `errgroup`，任何一个漏网都会结束整个进程，连同其中正在进行的上传与引继任务。因此新启动的 goroutine 一律经 `utils/background` 的 `Guard` / `GuardErr` / `RecoverErr` 或任务组运行。内存或栈耗尽无法 recover，只能靠输入限额预防。
+
 ## 4. 配置所有权
 
 配置分为两个明确平面：

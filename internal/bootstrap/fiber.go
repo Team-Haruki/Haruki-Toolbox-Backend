@@ -67,6 +67,7 @@ func newFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
 	app := fiber.New(fiberConfig(cfg))
 	app.Server().HeaderReceived = requestBodyLimit
 
+	app.Use(recoverPanics)
 	app.Use(compress.New(compress.Config{Level: compress.LevelBestSpeed, Next: skipCompression}))
 	app.Use(cspMiddleware(cfg))
 	app.Use(privateByDefault)
@@ -75,7 +76,9 @@ func newFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	// After the access log, so that a refusal is logged like any answer.
+	// After the access log, so that a panic or a refusal is logged like any
+	// answer.
+	app.Use(recoverPanics)
 	app.Use(refuseEncodedBody)
 	return app, closeAccessLogFile, nil
 }

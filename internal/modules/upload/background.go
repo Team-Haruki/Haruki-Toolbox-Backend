@@ -14,7 +14,7 @@ func startBackgroundTask(runner harukiBackground.Runner, logger *harukiLogger.Lo
 		return false
 	}
 	if runner == nil {
-		go task()
+		go harukiBackground.Guard("background task "+name, task)
 		return true
 	}
 	if runner.Go(name, task) {

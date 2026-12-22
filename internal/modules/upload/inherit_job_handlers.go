@@ -210,9 +210,9 @@ func (s *inheritService) handleCreateJob(c fiber.Ctx) error {
 		"server": req.Server, "upload_type": req.UploadType, "new_password_mode": req.NewPasswordMode,
 	})
 	rt.mu.Lock()
-	view := s.view(rt.job.clone())
+	snap := rt.job.clone()
 	rt.mu.Unlock()
-	return harukiAPIHelper.Responses.UpdatedDataResponse(c, fiber.StatusAccepted, "job created", &createJobResponse{JobID: job.ID, Job: view})
+	return harukiAPIHelper.Responses.UpdatedDataResponse(c, fiber.StatusAccepted, "job created", &createJobResponse{JobID: job.ID, Job: s.view(snap)})
 }
 
 // claimActive takes the owner's one-active-job lease. Any replica may recover
@@ -392,10 +392,10 @@ func (s *inheritService) confirm(ctx context.Context, meta requestMeta, jobID st
 	if res.created {
 		rt.job.Unlock = &jobUnlock{Kind: rt.job.Unlock.Kind, Initialized: true}
 	}
-	view := s.view(rt.job.clone())
+	snap := rt.job.clone()
 	rt.mu.Unlock()
 	s.writeAudit(meta, "inherit.job.confirm", "success", jobID, map[string]any{"key_created": res.created, "key_rewrapped": res.rewrapped})
-	return view, nil
+	return s.view(snap), nil
 }
 
 func (s *inheritService) awaiting(rt *jobRuntime) bool {
@@ -428,13 +428,13 @@ func (s *inheritService) cancel(ctx context.Context, meta requestMeta, jobID str
 	case rt.cancelCh <- struct{}{}:
 	default:
 	}
-	view := s.view(rt.job.clone())
+	snap := rt.job.clone()
 	rt.mu.Unlock()
 	if stop != nil {
 		stop()
 	}
 	s.writeAudit(meta, "inherit.job.cancel", "success", jobID, nil)
-	return view, nil
+	return s.view(snap), nil
 }
 
 func (s *inheritService) handleConfirm(c fiber.Ctx) error {

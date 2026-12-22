@@ -3,7 +3,6 @@ package upload
 import (
 	"context"
 	"errors"
-	"runtime/debug"
 	"time"
 
 	json "encoding/json/v2"
@@ -65,7 +64,7 @@ func (s *inheritService) runRecovered(rt *jobRuntime, server harukiUtils.Support
 			rt.mu.Lock()
 			step := rt.job.CurrentStep
 			rt.mu.Unlock()
-			s.logger.Errorf("inherit job panicked job=%s step=%s: %v\n%s", rt.job.ID, step, recovered, debug.Stack())
+			harukiBackground.LogPanic("inherit job "+rt.job.ID+" at step "+step, recovered)
 			outcome = s.end(rt, step, jobStatusFailed, codeInternal)
 		}
 	}()
