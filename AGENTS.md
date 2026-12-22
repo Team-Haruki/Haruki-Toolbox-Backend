@@ -196,10 +196,10 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
   - `go test ./internal/modules/userauth ./internal/platform/api`
 - 涉及 Ory 会话、OAuth2、Auth Proxy 的跨模块改动时：
   - `go test ./...`
+- 改登录、会话、OAuth2 或 `external/` 下的 Ory 配置时，跑身份服务的端到端测试（`internal/e2e`，build tag `identity_e2e`）：真实的 PostgreSQL、Redis、Kratos、Hydra、Oathkeeper 加当前代码构建的 backend，没有真实前端和浏览器。步骤见 `docs/ory-suite-usage.zh-CN.md` §11.3，CI 见下文 `Identity end to end`
 - 涉及 Ent schema 时：
   - Toolbox: `go generate ./ent/toolbox`
   - Bot: `go generate ./ent/bot`
-- 改登录、会话、OAuth2 或 `external/` 下的 Ory 配置时，跑身份服务的端到端测试（`internal/e2e`，build tag `identity_e2e`）：真实的 PostgreSQL、Redis、Kratos、Hydra、Oathkeeper 加当前代码构建的 backend，没有真实前端和浏览器。步骤见 `docs/ory-suite-usage.zh-CN.md` §11.3，CI 见下文 `Identity end to end`
 - 真实 Hydra 的设备授权测试（`internal/modules/oauth2/hydra_device_live_test.go`，build tag `hydra_live`）不在 `go test ./...` 里，需要真实 Hydra：本地步骤见 `docs/ory-suite-usage.zh-CN.md` §11.3，CI 见下文 `Device flow live`
 
 Ory 相关改动尤其建议关注：
