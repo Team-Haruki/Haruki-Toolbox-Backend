@@ -227,7 +227,7 @@ func doGameDataRequest(t *testing.T, app *fiber.App, target, acceptEncoding stri
 	if acceptEncoding != "" {
 		req.Header.Set(fiber.HeaderAcceptEncoding, acceptEncoding)
 	}
-	resp, err := app.Test(req)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}

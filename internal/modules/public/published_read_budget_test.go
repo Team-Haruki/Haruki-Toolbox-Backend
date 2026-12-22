@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync"
 	"testing"
+	"time"
 
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	harukiSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
@@ -48,7 +50,36 @@ func newPublicReadTest(t *testing.T) (*fiber.App, *harukiAPIHelper.HarukiToolbox
 	return app, helper, cache
 }
 
-func TestPublicReadAdmitsAuthorizedRequestsBeforeServingVersionedCache(t *testing.T) {
+// holdRenders takes every place for rendering a published document until the
+// returned function runs.
+func holdRenders(t *testing.T) func() {
+	t.Helper()
+	held, release := make(chan struct{}, 4), make(chan struct{})
+	app := fiber.New()
+	app.Get("/:caller", func(c fiber.Ctx) error {
+		reader := data.PublishedReader{Surface: "holder" + c.Params("caller"), Caller: "x"}
+		return data.ServePublishedGameData(t.Context(), c, nil, reader, "", func() (string, error) {
+			held <- struct{}{}
+			<-release
+			return "{}", nil
+		})
+	})
+	var wg sync.WaitGroup
+	for i := range cap(held) {
+		wg.Go(func() {
+			resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/"+strconv.Itoa(i), nil), fiber.TestConfig{Timeout: time.Minute})
+			if err != nil || resp.StatusCode != http.StatusOK {
+				t.Errorf("holder %d: %v, %v", i, resp, err)
+			}
+		})
+	}
+	for range cap(held) {
+		<-held
+	}
+	return func() { close(release); wg.Wait() }
+}
+
+func TestPublicReadServesTheCurrentCacheEntryOnly(t *testing.T) {
 	app, helper, cache := newPublicReadTest(t)
 	cache.Set(harukiRedis.BuildGameDataStampMemoKey("jp", "mysekai", 123), "100")
 	key := harukiRedis.BuildVersionedGameDataCacheKey("public", "jp", "mysekai", 123, "", 100, helper.DBManager.GameData.HarvestSchemaFingerprint("jp"))
@@ -66,7 +97,7 @@ func TestPublicReadAdmitsAuthorizedRequestsBeforeServingVersionedCache(t *testin
 		if etag != "" {
 			req.Header.Set(fiber.HeaderIfNoneMatch, etag)
 		}
-		resp, err := app.Test(req)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -84,14 +115,10 @@ func TestPublicReadAdmitsAuthorizedRequestsBeforeServingVersionedCache(t *testin
 	}
 	check("?key=sample,sample", "", http.StatusBadRequest)
 	func() {
-		for range 4 {
-			release, ok := data.ReservePublishedGameDataRead()
-			if !ok {
-				t.Fatal("could not reserve published read budget")
-			}
-			defer release()
-		}
-		check("", "", http.StatusServiceUnavailable)
+		defer holdRenders(t)()
+		// An entry is sent as it is stored without a place for rendering.
+		check("", "", http.StatusOK)
+		check("?key=updatedResources", "", http.StatusServiceUnavailable)
 	}()
 	etag := check("", "", http.StatusOK)
 	if etag == "" {

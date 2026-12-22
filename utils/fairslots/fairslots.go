@@ -90,6 +90,13 @@ func (g *Gate) Running() int {
 	return g.active
 }
 
+// Waiting reports the operations in line.
+func (g *Gate) Waiting() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.queue)
+}
+
 func (g *Gate) releaser(shares []Share) func() {
 	return sync.OnceFunc(func() {
 		g.mu.Lock()

@@ -220,6 +220,12 @@ alternate route（统计、审计、风险、OAuth、工单等），并为普通
 - 估算的是存活内存，按默认 GC 设置进程可能占到两倍左右。数据同步在后台另行解码，最多同时 2 份，不计入这个总额
 - 请求体在进入 handler 和登录检查之前就已读入内存，而且 fasthttp 读完请求头就按 `Content-Length` 一次分配，不等请求体到达。所以大请求体只对接收整份游戏数据的路由开放，iOS 脚本的分块路由为 12 MiB（分块最大 10 MiB），名单在 `upload.GameDataBodyLimit`，按完整路径匹配；其他路由、未知路径和其他方法一律 1 MiB 或更小，见 `internal/bootstrap/fiber.go` 的 `requestBodyLimit`。新路由默认取小限额，需要更大时在那里显式声明
 
+### 公开读取的并发
+
+public API 与 OAuth2 的数据读取（`internal/platform/api/data/published.go`）同时最多渲染 4 个文档，这是内存上限；为不接受 gzip 的客户端解压 4 MiB 以上的缓存也算渲染。名额由 `utils/fairslots` 按份额分配：每类接口最多 3 个，单个 OAuth2 客户端 2 个、其中单个用户 1 个，public API 单个来源地址 2 个；超出的排队，最多 2 秒，之后返回 503。原样发送的缓存只占一份压缩后的内容，另有 16 个名额，单个调用方最多 8 个。
+
+份额的名称只能取调用方自己才能用尽的标识。`client_id` 是公开的，任何用户都能取得某个客户端的令牌，所以客户端份额之内还要按用户限量，令牌接口则按来源地址分配（`internal/modules/oauth2/hydra_admission.go`）。
+
 ### 上传后的推送
 
 数据保存后上传立即返回，随后的推送由 `internal/platform/upload/fanout.go` 的三条队列在后台执行：第三方数据同步（同时 4 个，持有的数据合计 64 MiB）、生日订阅（同时 4 个，64 MiB）、Webhook（同时 16 个，不持有上传内容）。
