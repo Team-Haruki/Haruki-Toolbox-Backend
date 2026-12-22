@@ -13,6 +13,7 @@ import (
 	botSecurityModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/botsecurity"
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	platformAuthHeader "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/authheader"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 )
 
@@ -359,4 +360,10 @@ func internalAPISettings(cfg harukiConfig.Config) oauth2Module.InternalAPISettin
 func validateBotSecurityConfig(cfg harukiConfig.Config) error {
 	_, err := botSecurityModule.ParseIngestConfig(cfg.BotSecurity.IngestTokenSHA256)
 	return err
+}
+
+// eventTrackerBindingCheckToken parses event_tracker.binding_check_token_sha256:
+// empty disables the binding check; otherwise it must be 64 hex characters.
+func eventTrackerBindingCheckToken(cfg harukiConfig.Config) (platformAuthHeader.TokenHash, error) {
+	return platformAuthHeader.ParseTokenHash("event_tracker.binding_check_token_sha256", cfg.EventTracker.BindingCheckTokenSHA256)
 }

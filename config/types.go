@@ -191,6 +191,15 @@ type BotSecurityConfig struct {
 	IngestTokenSHA256 string `yaml:"ingest_token_sha256"`
 }
 
+// EventTrackerConfig configures what Event Tracker may ask this backend.
+type EventTrackerConfig struct {
+	// BindingCheckTokenSHA256 is the hex SHA-256 (64 characters) of the bearer
+	// token Event Tracker sends when it asks whether a user has bound a game
+	// account; the token itself never goes into backend config. Empty leaves
+	// the route unregistered.
+	BindingCheckTokenSHA256 string `yaml:"binding_check_token_sha256"`
+}
+
 // StoryConfig drives the story player support: the AI translation of JP
 // stories that have no official Chinese text.
 type StoryConfig struct {
@@ -454,6 +463,7 @@ type Config struct {
 	HarukiBot              HarukiBotConfig              `yaml:"haruki_bot"`
 	Subscription           SubscriptionConfig           `yaml:"subscription"`
 	BotSecurity            BotSecurityConfig            `yaml:"bot_security"`
+	EventTracker           EventTrackerConfig           `yaml:"event_tracker"`
 	Story                  StoryConfig                  `yaml:"story"`
 	InheritVault           InheritVaultConfig           `yaml:"inherit_vault"`
 	InternalUpload         InternalUploadConfig         `yaml:"internal_upload"`

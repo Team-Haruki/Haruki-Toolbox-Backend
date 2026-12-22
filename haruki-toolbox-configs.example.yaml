@@ -329,6 +329,11 @@ haruki_bot:
 bot_security:
   ingest_token_sha256: "" # env BOT_SECURITY_INGEST_TOKEN_SHA256; 64 hex characters; empty = ingest disabled
 
+# Event Tracker asks with a token of its own whether a user has bound a game
+# account; the token opens nothing else. Store only its SHA-256 here.
+event_tracker:
+  binding_check_token_sha256: "" # env EVENT_TRACKER_BINDING_CHECK_TOKEN_SHA256; 64 hex characters; empty = check disabled
+
 internal_upload:
   token_sha256_file: "" # env INTERNAL_UPLOAD_TOKEN_SHA256_FILE; file with the 64-hex SHA-256 of the service token; empty = endpoint disabled
 

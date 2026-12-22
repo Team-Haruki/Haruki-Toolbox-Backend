@@ -100,6 +100,8 @@ func TestRouteManifest(t *testing.T) {
 		BotSecurityIngest: testBotSecurityIngestConfig(t),
 		// And the internal upload.
 		InternalUpload: testInternalUploadConfig(t),
+		// And the binding check of Event Tracker.
+		BindingCheckToken: testBindingCheckToken(t),
 	})
 
 	actual := routeManifest(app)

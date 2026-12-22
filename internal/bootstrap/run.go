@@ -65,6 +65,10 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	if err := validateBotSecurityConfig(cfg); err != nil {
 		return nil, err
 	}
+	bindingCheckToken, err := eventTrackerBindingCheckToken(cfg)
+	if err != nil {
+		return nil, err
+	}
 	if err := validateInheritWAFSolverConfig(cfg); err != nil {
 		return nil, err
 	}
@@ -192,6 +196,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 			RememberSession:   cfg.OAuth2.RememberLoginSession,
 		},
 		BotSecurityIngest:   newBotSecurityIngestConfig(cfg),
+		BindingCheckToken:   bindingCheckToken,
 		InternalUpload:      newInternalUploadConfig(cfg, harukiLogger.NewLoggerFromGlobal("InternalUpload")),
 		OAuth2AvatarBaseURL: cfg.UserSystem.AvatarURL,
 		UploadHTTPClient:    harukiHttp.NewClient(strings.TrimSpace(cfg.Proxy), 15*time.Second),
