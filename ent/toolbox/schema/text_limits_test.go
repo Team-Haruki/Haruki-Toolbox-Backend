@@ -20,7 +20,15 @@ func TestTypedTextLimitsCountCharacters(t *testing.T) {
 		{TicketMessage{}, "message", 4000},
 		{FriendLink{}, "name", 100},
 		{FriendLink{}, "description", 300},
+		{FriendLink{}, "avatar", 500},
+		{FriendLink{}, "url", 500},
 		{Group{}, "group", 64},
+		{GroupList{}, "name", 64},
+		{GroupList{}, "avatar", 500},
+		{GroupList{}, "bg", 500},
+		{GroupList{}, "group_info", 100},
+		{GroupList{}, "detail", 300},
+		{GroupList{}, "url", 500},
 	} {
 		accepts := func(value string) bool {
 			for _, f := range tc.def.Fields() {

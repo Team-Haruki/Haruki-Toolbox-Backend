@@ -19,9 +19,9 @@ func (FriendLink) Fields() []ent.Field {
 		field.String("description").
 			MaxRuneLen(300),
 		field.String("avatar").
-			MaxLen(500),
+			MaxRuneLen(500),
 		field.String("url").
-			MaxLen(500),
+			MaxRuneLen(500),
 		field.JSON("tags", []string{}).
 			Optional(),
 		field.Int("sort_order").
