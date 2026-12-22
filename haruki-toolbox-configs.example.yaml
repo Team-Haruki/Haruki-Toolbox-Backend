@@ -326,7 +326,9 @@ inherit_vault:
   master_key_version: 1 # env INHERIT_VAULT_MASTER_KEY_VERSION; recorded with every wrapped key
 
 
-# What the identity provider remembers about logins: a database of its own.
+# What the identity provider remembers about logins: a database of its own. With
+# backend.auto_migrate the backend creates its tables. Without it they have to
+# exist before login_hook_token is set, or the backend does not start.
 idp:
   db_url: "" # env IDP_DB_URL
   # Sent by Kratos with every sign-in it reports; letters, digits, - and _, at

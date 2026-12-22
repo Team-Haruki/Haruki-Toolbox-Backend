@@ -283,7 +283,9 @@ func (r *applicationResources) acquireBotDatabase(cfg harukiConfig.Config, owner
 
 // acquireIdentityStore opens the identity state database when configured. Only
 // sign-ins need it, so the backend also starts while it does not answer; the
-// maintenance worker then creates the tables.
+// maintenance worker then prepares the tables. A database that answers and still
+// cannot be prepared stays that way until somebody repairs it. If Kratos reports
+// sign-ins, all of them would fail until then, so the backend refuses to start.
 func (r *applicationResources) acquireIdentityStore(cfg harukiConfig.Config, owner *Application) error {
 	dbURL := strings.TrimSpace(cfg.IDP.DBURL)
 	if dbURL == "" {
@@ -300,6 +302,9 @@ func (r *applicationResources) acquireIdentityStore(cfg harukiConfig.Config, own
 	ctx, cancel := startupContext()
 	defer cancel()
 	if err := r.identityStore.Migrate(ctx); err != nil {
+		if cfg.IDP.LoginHookToken != "" && db.PingContext(ctx) == nil {
+			return fmt.Errorf("prepare the tables of ent/idp in idp.db_url (backend.auto_migrate=%t): %w", cfg.Backend.AutoMigrate, err)
+		}
 		r.logger.Errorf("Sign-ins will not be recorded until this works: %v", err)
 	}
 	return nil

@@ -2,11 +2,14 @@ package bootstrap
 
 import (
 	"io"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
+
+	_ "github.com/mattn/go-sqlite3"
 )
 
 func loginTransactionConfig() harukiConfig.Config {
@@ -77,5 +80,37 @@ func TestIdentityStoreMayBeDownAtTheStart(t *testing.T) {
 	}
 	if policy := newOAuth2LoginPolicy(harukiConfig.Config{}, nil); policy.Transactions != nil {
 		t.Errorf("login policy by default = %+v", policy)
+	}
+}
+
+// A database that answers but has no tables would have Kratos refuse every
+// sign-in, so the backend does not start. Before Kratos reports sign-ins, it only
+// logs the fault.
+func TestIdentityStoreWithoutTables(t *testing.T) {
+	cfg := loginTransactionConfig()
+	cfg.UserSystem.DBType = "sqlite3"
+	cfg.IDP.DBURL = "file:" + filepath.Join(t.TempDir(), "idp.db") + "?_fk=1"
+	acquire := func(autoMigrate bool, token string) (string, error) {
+		t.Helper()
+		cfg.Backend.AutoMigrate, cfg.IDP.LoginHookToken = autoMigrate, token
+		var log strings.Builder
+		resources, owner := &applicationResources{logger: harukiLogger.NewLogger("test", "INFO", &log)}, &Application{}
+		err := resources.acquireIdentityStore(cfg, owner)
+		if closeErr := owner.closeResources(); closeErr != nil {
+			t.Error(closeErr)
+		}
+		return log.String(), err
+	}
+	token := cfg.IDP.LoginHookToken
+	if _, err := acquire(false, token); err == nil || !strings.Contains(err.Error(), "backend.auto_migrate=false") || !strings.Contains(err.Error(), "login_transactions") {
+		t.Errorf("with a hook token: %v, want an error that names the setting and the table", err)
+	}
+	if log, err := acquire(false, ""); err != nil || !strings.Contains(log, "Sign-ins will not be recorded") {
+		t.Errorf("without a hook token: %v, log %q", err, log)
+	}
+	for _, autoMigrate := range []bool{true, false} {
+		if log, err := acquire(autoMigrate, token); err != nil || log != "" {
+			t.Errorf("auto_migrate=%t: %v, log %q", autoMigrate, err, log)
+		}
 	}
 }

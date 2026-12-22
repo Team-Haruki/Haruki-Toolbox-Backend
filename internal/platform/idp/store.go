@@ -102,21 +102,38 @@ type Store struct {
 }
 
 // NewStore returns a store on client. With autoMigrate, Migrate creates and
-// updates the tables; otherwise they are expected to exist.
+// updates the tables; otherwise somebody else has to, and Migrate only checks.
 func NewStore(client *idppg.Client, autoMigrate bool) *Store {
 	return &Store{client: client, autoMigrate: autoMigrate}
 }
 
-// Migrate brings the tables up to date once.
+// Migrate brings the tables up to date, or fails when it may not and they
+// cannot be read. After it succeeded once it does nothing.
 func (s *Store) Migrate(ctx context.Context) error {
-	if !s.autoMigrate || s.migrated.Load() {
+	if s.migrated.Load() {
 		return nil
 	}
-	if err := s.client.Schema.Create(ctx); err != nil {
-		return unavailable("migrate", err)
+	if s.autoMigrate {
+		if err := s.client.Schema.Create(ctx); err != nil {
+			return unavailable("migrate", err)
+		}
+	} else if err := s.readTables(ctx); err != nil {
+		return unavailable("read the tables, which are not created automatically", err)
 	}
 	s.migrated.Store(true)
 	return nil
+}
+
+// readTables fails when a table or one of its columns is missing.
+func (s *Store) readTables(ctx context.Context) error {
+	if _, err := s.client.LoginTransaction.Query().Limit(1).All(ctx); err != nil {
+		return err
+	}
+	if _, err := s.client.LoginRecord.Query().Limit(1).All(ctx); err != nil {
+		return err
+	}
+	_, err := s.client.HydraSession.Query().Limit(1).All(ctx)
+	return err
 }
 
 // Begin stores a transaction unless its request has one already, and returns

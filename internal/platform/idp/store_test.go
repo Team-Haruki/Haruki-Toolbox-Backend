@@ -242,13 +242,35 @@ func TestMaintenanceCreatesTheTables(t *testing.T) {
 	StartMaintenance(t.Context(), nil, nil)() // no store: nothing to do
 }
 
-func TestTablesAreLeftAloneWithoutAutoMigrate(t *testing.T) {
-	store := newTestStore(t)
-	store.autoMigrate = false
-	if err := store.Migrate(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := store.Transaction(t.Context(), "t"); !errors.Is(err, ErrUnavailable) {
-		t.Errorf("the tables were created: %v", err)
+// Without autoMigrate the tables are somebody else's job, and Migrate tells when
+// it was not done.
+func TestTablesAreOnlyCheckedWithoutAutoMigrate(t *testing.T) {
+	for _, statement := range []string{
+		"DROP TABLE login_transactions", "DROP TABLE login_records", "DROP TABLE hydra_sessions",
+		"ALTER TABLE login_transactions DROP COLUMN answered_at",
+	} {
+		t.Run(statement, func(t *testing.T) {
+			driver, err := entsql.Open(dialect.SQLite, "file:"+filepath.Join(t.TempDir(), "idp.db")+"?_fk=1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			client := idppg.NewClient(idppg.Driver(driver))
+			t.Cleanup(func() { _ = client.Close() })
+			if err := client.Schema.Create(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if err := NewStore(client, false).Migrate(t.Context()); err != nil {
+				t.Fatalf("with all tables: %v", err)
+			}
+			if _, err := driver.ExecContext(t.Context(), statement); err != nil {
+				t.Fatal(err)
+			}
+			store := NewStore(client, false)
+			for range 2 {
+				if err := store.Migrate(t.Context()); !errors.Is(err, ErrUnavailable) {
+					t.Errorf("migrate = %v, want ErrUnavailable and nothing created", err)
+				}
+			}
+		})
 	}
 }
