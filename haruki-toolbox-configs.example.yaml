@@ -175,7 +175,10 @@ backend:
   # ${path}) are preserved as-is UNLESS an environment variable of the same name
   # is set, in which case it would be substituted and corrupt the log format.
   # Do not set lowercase env vars that collide with these tag names.
-  access_log: "[${time}] ${status} - ${latency} ${method} ${path}\n"
+  # ${requestID} is the ID the backend gave the request: the X-Request-ID of the
+  # answer, also in the system log and the upload log. ${clientRequestID} is the
+  # X-Request-ID the client sent, cleaned and cut to 64 characters, or "-".
+  access_log: "[${time}] ${status} - ${latency} ${method} ${path} request_id=${requestID} client_request_id=${clientRequestID}\n"
   access_log_path: "access.log"
   # Keep disabled until the backend is placed behind a known edge proxy. Behind a
   # proxy but disabled, all clients share one address and with it every

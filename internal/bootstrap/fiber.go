@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
@@ -70,6 +71,7 @@ func newFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
 	app.Server().HeaderReceived = requestBodyLimits(uploadBodyLimit(cfg))
 
 	app.Use(recoverPanics)
+	app.Use(harukiAPIHelper.AssignRequestID)
 	app.Use(compress.New(compress.Config{Level: compress.LevelBestSpeed, Next: skipCompression}))
 	app.Use(cspMiddleware(cfg))
 	app.Use(privateByDefault)
@@ -234,6 +236,10 @@ func cspMiddleware(cfg harukiConfig.Config) fiber.Handler {
 	}
 }
 
+// accessLogRequestIDTag is ${requestID} in backend.access_log: the ID the answer
+// carries. ${clientRequestID} is what the client sent, "-" without one.
+const accessLogRequestIDTag = "requestID"
+
 func configureAccessLog(app *fiber.App, cfg harukiConfig.Config) (func() error, error) {
 	if cfg.Backend.AccessLog == "" {
 		return func() error { return nil }, nil
@@ -246,6 +252,12 @@ func configureAccessLog(app *fiber.App, cfg harukiConfig.Config) (func() error, 
 		CustomTags: map[string]logger.LogFunc{
 			"bytesSent": func(output logger.Buffer, c fiber.Ctx, data *logger.Data, extra string) (int, error) {
 				return output.WriteString(fmt.Sprintf("%d", len(c.Response().Body())))
+			},
+			accessLogRequestIDTag: func(output logger.Buffer, c fiber.Ctx, _ *logger.Data, _ string) (int, error) {
+				return output.WriteString(harukiAPIHelper.RequestID(c))
+			},
+			"clientRequestID": func(output logger.Buffer, c fiber.Ctx, _ *logger.Data, _ string) (int, error) {
+				return output.WriteString(cmp.Or(harukiAPIHelper.ClientRequestID(c), "-"))
 			},
 		},
 	}

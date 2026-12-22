@@ -66,7 +66,8 @@ func HandleUpload(
 		classifyAttemptFailure(attempt, stage, err)
 		if err != nil && handler.Logger != nil {
 			handler.Logger.Warnf(
-				"Upload failed stage=%s method=%s server=%s dataType=%s expectedGameUserId=%s parsedGameUserId=%s parsedGameUserIdType=%s err=%v",
+				"Upload failed requestId=%s stage=%s method=%s server=%s dataType=%s expectedGameUserId=%s parsedGameUserId=%s parsedGameUserIdType=%s err=%v",
+				attempt.RequestID,
 				stage,
 				uploadCtx.UploadMethod,
 				uploadCtx.Server,

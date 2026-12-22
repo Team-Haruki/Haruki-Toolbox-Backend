@@ -12,6 +12,7 @@ import (
 	utils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
+	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 )
 
@@ -32,6 +33,14 @@ func newAttempt(method utils.UploadMethod, size int) *platform.Attempt {
 	if method == utils.UploadMethodInherit || method == utils.UploadMethodInternal {
 		a.Client.Platform = "not_applicable"
 	}
+	return a
+}
+
+// newRequestAttempt is newAttempt for an upload that one request brings: the
+// attempt is logged under the ID of the request.
+func newRequestAttempt(c fiber.Ctx, method utils.UploadMethod, size int) *platform.Attempt {
+	a := newAttempt(method, size)
+	a.RequestID = api.RequestID(c)
 	return a
 }
 
