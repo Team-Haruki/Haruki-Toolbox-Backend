@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	harukiSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/gamebindings"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
 	platformPagination "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/pagination"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
@@ -344,66 +344,41 @@ func ensureAdminCanManageBindingOwner(actorUserID, actorRole string, row *postgr
 	return adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, row.Edges.User.ID, string(row.Edges.User.Role))
 }
 
-// mutateManagedGameBinding deletes the binding, or moves it to targetID. The
-// data sharing switches record the previous owner's choices, so they do not
-// follow the account: the new owner starts with everything off.
+// mutateManagedGameBinding deletes the binding, or moves it to targetID.
 func mutateManagedGameBinding(c fiber.Ctx, helper *harukiAPIHelper.HarukiToolboxRouterHelpers, row *postgresql.GameAccountBinding, actorID, actorRole, targetID string) error {
 	if row.Edges.User == nil {
 		return fiber.NewError(fiber.StatusConflict, "binding owner changed")
 	}
-	db := helper.DBManager.DB
 	ownerID := row.Edges.User.ID
-	release, err := db.LockGameAccountAndUserMutations(c.Context(), row.Server, row.GameUserID, ownerID, targetID)
+	reservation, err := gamebindings.Reserve(c.Context(), helper.DBManager, row.Server, row.GameUserID, ownerID, targetID)
 	if err != nil {
 		return fiber.NewError(fiber.StatusServiceUnavailable, "binding change in progress")
 	}
-	defer release()
-	current, err := queryGameBindingWithOwner(c, helper, row.Server, row.GameUserID)
-	if postgresql.IsNotFound(err) {
-		return fiber.NewError(fiber.StatusConflict, "binding owner changed")
-	}
+	defer reservation.Release()
+	current, err := reservation.Binding(c.Context())
 	if err != nil {
 		return err
 	}
-	if current.ID != row.ID || current.Edges.User == nil || current.Edges.User.ID != ownerID {
+	if current == nil || current.ID != row.ID || current.Edges.User == nil || current.Edges.User.ID != ownerID {
 		return fiber.NewError(fiber.StatusConflict, "binding owner changed")
 	}
 	if err := ensureAdminCanManageBindingOwner(actorID, actorRole, current); err != nil {
 		return err
 	}
-	owner := gameaccountbinding.HasUserWith(userSchema.IDEQ(ownerID))
-	if targetID != "" {
+	if targetID == "" {
+		err = reservation.Unbind(c.Context(), current)
+	} else {
 		if _, err := queryManageableTargetUserByID(c, helper, actorID, actorRole, targetID); err != nil {
 			return err
 		}
+		err = reservation.Transfer(c.Context(), current, targetID)
 	}
-	err = db.ChangeGameAccountBinding(c.Context(), current.Server, current.GameUserID, true, func(db *postgresql.Client) error {
-		if targetID == "" {
-			return db.GameAccountBinding.DeleteOneID(current.ID).Where(owner).Exec(c.Context())
-		}
-		// As with a self-service transfer, the account becomes the new
-		// owner's default only when they have none.
-		hasDefault, err := db.GameAccountBinding.Query().
-			Where(gameaccountbinding.HasUserWith(userSchema.IDEQ(targetID)), gameaccountbinding.IsDefaultEQ(true)).
-			Exist(c.Context())
-		if err != nil {
-			return err
-		}
-		return db.GameAccountBinding.UpdateOneID(current.ID).Where(owner).
-			SetUserID(targetID).
-			ClearSponsorFrameID().
-			SetSuite(&harukiSchema.SuiteDataPrivacySettings{}).
-			SetMysekai(&harukiSchema.MysekaiDataPrivacySettings{}).
-			SetIsDefault(!hasDefault).
-			Exec(c.Context())
-	})
 	if postgresql.IsNotFound(err) {
 		return fiber.NewError(fiber.StatusConflict, "binding owner changed")
 	}
 	if err != nil {
 		return err
 	}
-	clearGlobalBindingPublicCaches(c.Context(), helper, current.Server, current.GameUserID)
 	if targetID != "" {
 		mailAffectedUser(helper, ownerID, current.Edges.User.Email, mailtemplate.GameAccountMovedByAdmin(current.Server, current.GameUserID, time.Now()))
 	}

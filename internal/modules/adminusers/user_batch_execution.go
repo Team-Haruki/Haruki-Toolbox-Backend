@@ -2,7 +2,6 @@ package adminusers
 
 import (
 	"context"
-	"strings"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
@@ -36,18 +35,8 @@ func executeBatchUnban(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToo
 	).Save(ctx)
 }
 
-func executeBatchForceLogout(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, targetUserID string, kratosIdentityID *string) error {
-	kratosRevokeFailed := false
-	if apiHelper != nil && apiHelper.SessionHandler != nil && apiHelper.SessionHandler.UsesKratosProvider() &&
-		kratosIdentityID != nil && strings.TrimSpace(*kratosIdentityID) != "" {
-		if err := apiHelper.SessionHandler.RevokeKratosSessionsByIdentityID(ctx, strings.TrimSpace(*kratosIdentityID)); err != nil {
-			kratosRevokeFailed = true
-		}
-	}
-	if err := harukiAPIHelper.ClearUserSessions(apiHelper.RedisClient(), targetUserID); err != nil {
-		return err
-	}
-	if kratosRevokeFailed {
+func executeBatchForceLogout(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, kratosIdentityID *string) error {
+	if clearManagedUserSessions(ctx, apiHelper, kratosIdentityID) {
 		return fiber.NewError(fiber.StatusInternalServerError, "failed to revoke kratos sessions")
 	}
 	return nil

@@ -25,7 +25,7 @@ func (User) Fields() []ent.Field {
 		// Manual sponsorship is independent of the verified Afdian identity.
 		// A block takes priority over future order/OAuth verification until restored.
 		field.Enum("sponsor_access_override").Values("granted", "blocked").Optional().Nillable(),
-		field.String("sponsor_access_note").MaxLen(1000).Optional().Nillable(),
+		field.String("sponsor_access_note").MaxRuneLen(1000).Optional().Nillable(),
 		field.String("sponsor_access_updated_by").Optional().Nillable(),
 		field.Time("sponsor_access_updated_at").Optional().Nillable(),
 		field.Bool("allow_cn_mysekai").Default(false),

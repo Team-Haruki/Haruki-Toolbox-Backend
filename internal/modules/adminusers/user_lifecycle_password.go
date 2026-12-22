@@ -134,11 +134,6 @@ func handleResetUserPassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 					sessionClearFailed = true
 				}
 			}
-			if err := harukiAPIHelper.ClearUserSessions(apiHelper.RedisClient(), targetUser.ID); err != nil {
-				clearedSessions = false
-				resp.ClearedSessions = &clearedSessions
-				sessionClearFailed = true
-			}
 		}
 
 		metadata := map[string]any{

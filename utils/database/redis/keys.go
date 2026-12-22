@@ -13,8 +13,6 @@ const (
 
 	KeyModuleEmail   = "email"
 	KeyActionVerify  = "verify"
-	KeyActionResetPW = "reset-password"
-	KeyActionLogin   = "login"
 	KeyActionAttempt = "attempt"
 	KeyActionSend    = "send"
 	KeyDimensionIP   = "ip"
@@ -119,20 +117,12 @@ func (b KeyBuilder) BuildOAuth2LoginSeenKey(loginChallenge string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleOAuth2Login, "seen", b.hashExactIdentifier("login-challenge", loginChallenge))
 }
 
-func (b KeyBuilder) BuildEmailVerifyKey(email string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionVerify, b.hashNormalizedIdentifier(email))
-}
-
 func (b KeyBuilder) BuildOwnedEmailVerifyKey(ownerID, email string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionVerify, b.hashExactIdentifier("email-verify-owner", ownerID), b.hashNormalizedIdentifier(email))
 }
 
 func (b KeyBuilder) BuildOwnedEmailAttemptKey(generation string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionAttempt, b.hashExactIdentifier("email-verify-generation", generation))
-}
-
-func (b KeyBuilder) BuildResetPasswordKey(email string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionResetPW, b.hashNormalizedIdentifier(email))
 }
 
 func BuildGameAccountVerifyKey(userID, server, gameUserID string) string {
@@ -253,10 +243,6 @@ func BuildStatusTokenBindingKey(token string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleSocial, KeyActionStatusToken, token, KeyActionBinding)
 }
 
-func (b KeyBuilder) BuildOTPAttemptKey(email string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionAttempt, b.hashNormalizedIdentifier(email))
-}
-
 func BuildOTPVerifyAttemptIPKey(clientIP string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionVerify, KeyActionAttempt, KeyDimensionIP, clientIP)
 }
@@ -277,32 +263,8 @@ func BuildEmailVerifySendReservationKey(id string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionVerify, KeyActionSend, "reservation", id)
 }
 
-func BuildResetPasswordSendRateLimitIPKey(clientIP string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionResetPW, KeyActionSend, KeyDimensionIP, clientIP)
-}
-
-func (b KeyBuilder) BuildResetPasswordSendRateLimitTargetKey(email string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionResetPW, KeyActionSend, KeyDimensionUser, b.hashNormalizedIdentifier(email))
-}
-
-func BuildResetPasswordApplyRateLimitIPKey(clientIP string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionResetPW, KeyActionAttempt, KeyDimensionIP, clientIP)
-}
-
-func (b KeyBuilder) BuildResetPasswordApplyRateLimitTargetKey(target string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionResetPW, KeyActionAttempt, KeyDimensionUser, b.hashNormalizedIdentifier(target))
-}
-
-func BuildLoginRateLimitIPKey(clientIP string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionLogin, KeyActionAttempt, KeyDimensionIP, clientIP)
-}
-
 func (b KeyBuilder) BuildAdminAccessDeniedAuditKey(userID, reason string) string {
 	return buildKey(KeyPrefixHaruki, "audit", "admin-denied", reason, b.hashExactIdentifier("admin-denied-actor", userID))
-}
-
-func (b KeyBuilder) BuildLoginRateLimitTargetKey(email string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionLogin, KeyActionAttempt, KeyDimensionUser, b.hashNormalizedIdentifier(email))
 }
 
 func BuildUploadIngressRateLimitKey(windowUnix int64, bucket string) string {

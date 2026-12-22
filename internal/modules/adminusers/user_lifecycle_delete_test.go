@@ -41,7 +41,7 @@ func (h deletionRedisFailure) ProcessHook(next goredis.ProcessHook) goredis.Proc
 }
 
 func TestDeletionServiceFailuresRollBackAndReportFailure(t *testing.T) {
-	for _, scenario := range []string{"no-redis", "redis-lock", "session", "vault", "oauth", "database-update", "database-delete"} {
+	for _, scenario := range []string{"no-redis", "redis-lock", "vault", "oauth", "database-update", "database-delete"} {
 		t.Run(scenario, func(t *testing.T) {
 			helper, manager, ctx := newAdminUserIntegrationSessionHelper(t)
 			helper.DBManager.DB = newAdminUserTicketNotificationTestHelper(t).DBManager.DB
@@ -55,8 +55,6 @@ func TestDeletionServiceFailuresRollBackAndReportFailure(t *testing.T) {
 				helper.DBManager.Redis = nil
 			case "redis-lock":
 				manager.Redis.AddHook(deletionRedisFailure{command: "set"})
-			case "session":
-				manager.Redis.AddHook(deletionRedisFailure{command: "scan"})
 			case "vault":
 				manager.Redis.AddHook(deletionRedisFailure{command: "smembers"})
 			case "oauth":
@@ -184,12 +182,8 @@ func TestPermanentlyDeleteUserCleansBindingsAndIdentity(t *testing.T) {
 			db.InheritVaultEntry.Create().SetID("entry").SetUserID("target").SetServer("jp").SetGameUserID(123).SetKeyVersion(1).SetWrapScheme("test").SetCredentialSealed([]byte("sealed")).SetCredentialExpiresAt(time.Now().Add(time.Hour)).SetCreatedAt(time.Now()).SetUpdatedAt(time.Now()).SaveX(ctx)
 			db.Playlist.Create().SetID("playlist").SetUserID("target").SetName("fixture").SaveX(ctx)
 			db.PlaylistItem.Create().SetPlaylistID("playlist").SetMusicID(1).SetRegion("jp").SetPosition(0).SaveX(ctx)
-			if err := manager.Redis.Set(ctx, "target:session", "session", time.Hour).Err(); err != nil {
-				t.Fatal(err)
-			}
-			if err := manager.Redis.Set(ctx, "other:session", "session", time.Hour).Err(); err != nil {
-				t.Fatal(err)
-			}
+			// Deleting one account must not walk all keys of the shared Redis.
+			manager.Redis.AddHook(deletionRedisFailure{command: "scan"})
 			identityCalls := 0
 			revoked := map[string]bool{}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -229,8 +223,8 @@ func TestPermanentlyDeleteUserCleansBindingsAndIdentity(t *testing.T) {
 					t.Fatalf("account dependencies retained: %v", counts)
 				}
 			}
-			if manager.Redis.Exists(ctx, "target:session", harukiRedis.InheritActiveKeyPrefix+"target").Val() != 0 || manager.Redis.Exists(ctx, "other:session").Val() != 1 {
-				t.Fatal("sessions or deletion lock not cleaned correctly")
+			if manager.Redis.Exists(ctx, harukiRedis.InheritActiveKeyPrefix+"target").Val() != 0 {
+				t.Fatal("deletion lock not cleaned correctly")
 			}
 			// The old QQ can now be attached to another account.
 			db.SocialPlatformInfo.Create().SetPlatform("qq").SetPlatformUserID("123456789").SetUserID("other").SaveX(ctx)

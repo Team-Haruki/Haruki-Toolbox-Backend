@@ -70,7 +70,7 @@ func nestedDocument() map[string]any {
 			[]any{1, []any{[]any{10, []any{[]any{100}, []any{}}}, []any{11}}},                               // 1 + 2 + 2
 			map[string]any{"id": 2, "cards": []any{[]any{12}, map[string]any{"skills": []any{[]any{101}}}}}, // 0 + 1 + 1
 			[]any{3, nil}, // 1
-			"neither",
+			nil,
 		},
 		"plain": []any{[]any{}, map[string]any{"a": []any{[]any{}}}, nil, []any{1, []any{[]any{}}, 3}}, // 2
 		"other": []any{[]any{}, []any{}},

@@ -69,8 +69,9 @@ type adminOAuthClientRevokeResponse struct {
 	RevokedAuthorizations int     `json:"revokedAuthorizations"`
 	RevokedTokens         int     `json:"revokedTokens"`
 	// RevokedSubjects counts the subjects whose consent revocation Hydra accepted.
-	// FailedSubjects lists the failed subjects the admin may see and is never null.
-	// RevocationComplete is false when any subject failed, shown or not.
+	// FailedSubjects lists the subjects without a confirmed revocation that the admin
+	// may see and is never null. RevocationComplete is false when there is any such
+	// subject, shown or not.
 	RevokedSubjects    int      `json:"revokedSubjects"`
 	FailedSubjects     []string `json:"failedSubjects"`
 	RevocationComplete bool     `json:"revocationComplete"`

@@ -5,16 +5,16 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsonvalue"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata/catalog"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgtest"
 )
 
-// The write path against a REAL PostgreSQL.
+// The write path against a REAL PostgreSQL (GAMEDATA_WRITE_TEST_PG).
 //
 // Everything else about the writer is unit-tested on the encode half: the SQL it
 // builds, which columns it names, what it drops. None of that executes the
@@ -24,14 +24,9 @@ import (
 //
 // A read bug serves a wrong response; a write bug corrupts the row and the next
 // upload builds on it.
-//
-//	GAMEDATA_WRITE_TEST_PG=postgres://...   (a database this test may CREATE and DROP tables in)
 func writeTestStore(t *testing.T, cat *catalog.Catalog) (*Store, context.Context) {
 	t.Helper()
-	dsn := os.Getenv("GAMEDATA_WRITE_TEST_PG")
-	if dsn == "" {
-		t.Skip("set GAMEDATA_WRITE_TEST_PG to run the write-path integration tests")
-	}
+	dsn := pgtest.Schema(t, "GAMEDATA_WRITE_TEST_PG")
 	ctx := context.Background()
 	pool, err := NewPool(ctx, PoolConfig{URL: dsn, MaxConns: 4})
 	if err != nil {
@@ -39,9 +34,6 @@ func writeTestStore(t *testing.T, cat *catalog.Catalog) (*Store, context.Context
 	}
 	t.Cleanup(func() { _ = pool.Close() })
 
-	if _, err := pool.Exec(ctx, "DROP TABLE IF EXISTS "+catalog.QuoteIdent(cat.Table)); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := EnsureSchema(ctx, pool, true, cat); err != nil {
 		t.Fatal(err)
 	}

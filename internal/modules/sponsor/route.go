@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsonvalue"
-
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
@@ -137,7 +135,7 @@ func handleAfdianCallback(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers,
 func parseAfdianCallbackBody(body []byte, now time.Time, apiConfigured bool) (parsedAfdianOrder, bool) {
 	if !apiConfigured {
 		var payload map[string]any
-		if err := json.UnmarshalRead(bytes.NewReader(body), &payload, jsonvalue.Numbers); err != nil {
+		if err := json.UnmarshalRead(bytes.NewReader(body), &payload, afdianJSON); err != nil {
 			return parsedAfdianOrder{}, false
 		}
 		return ParseAfdianWebhookPayload(payload, now)
@@ -146,14 +144,14 @@ func parseAfdianCallbackBody(body []byte, now time.Time, apiConfigured bool) (pa
 		Order jsontext.Value `json:"order"`
 		Data  jsontext.Value `json:"data"`
 	}
-	if err := json.Unmarshal(body, &envelope); err != nil {
+	if err := json.Unmarshal(body, &envelope, afdianJSON); err != nil {
 		return parsedAfdianOrder{}, false
 	}
 	var data struct {
 		Order jsontext.Value `json:"order"`
 	}
 	order := envelope.Order
-	if envelope.Data.Kind() == '{' && json.Unmarshal(envelope.Data, &data) == nil && data.Order.Kind() == '{' {
+	if envelope.Data.Kind() == '{' && json.Unmarshal(envelope.Data, &data, afdianJSON) == nil && data.Order.Kind() == '{' {
 		order = data.Order
 	}
 	var fields struct {
@@ -163,14 +161,14 @@ func parseAfdianCallbackBody(body []byte, now time.Time, apiConfigured bool) (pa
 		UserID       jsontext.Value `json:"user_id"`
 		UserIDCamel  jsontext.Value `json:"userId"`
 	}
-	if order.Kind() != '{' || json.Unmarshal(order, &fields) != nil {
+	if order.Kind() != '{' || json.Unmarshal(order, &fields, afdianJSON) != nil {
 		return parsedAfdianOrder{}, false
 	}
 	selected := make(map[string]any, 5)
 	for name, raw := range map[string]jsontext.Value{"status": fields.Status, "out_trade_no": fields.TradeNo, "outTradeNo": fields.TradeNoCamel, "user_id": fields.UserID, "userId": fields.UserIDCamel} {
 		if kind := raw.Kind(); kind == '"' || kind == '0' {
 			var value any
-			if json.Unmarshal(raw, &value, jsonvalue.Numbers) == nil {
+			if json.Unmarshal(raw, &value, afdianJSON) == nil {
 				selected[name] = value
 			}
 		}

@@ -56,7 +56,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `api/`（`api/route.go`）只负责注册路由，不承载业务逻辑。
 - `internal/bootstrap/` 负责启动装配、依赖初始化、配置校验、Fiber 设置。
 - `internal/modules/<name>/` 放业务处理逻辑（handler 与模块内逻辑）。
-- `internal/platform/...` 放跨模块复用但偏业务的平台能力（`api`、`authheader`、`filtering`、`identity`、`mailnotify`、`mailtemplate`、`oauth2`、`pagination`、`runtimeconfig`、`timeutil`、`upload`）。
+- `internal/platform/...` 放跨模块复用但偏业务的平台能力（`api`、`authheader`、`filtering`、`gamebindings`、`identity`、`mailnotify`、`mailtemplate`、`oauth2`、`pagination`、`runtimeconfig`、`timeutil`、`upload`）。
 - `utils/...` 放基础设施、通用 helper、外部系统适配器；`utils/codec/` 放通用编解码，`utils/game/` 放游戏协议和结构复原。
 - `internal/platform/api`、`upload`、`oauth2` 分别承载共享 API/会话能力、上传编排和 OAuth2 集成；`utils` 不得反向依赖平台层（`internal/architecture` 的 `TestUtilsDoNotImportPlatform`）。
 - handler 保持薄，复杂逻辑下沉到模块或 helper。
@@ -76,7 +76,9 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `internal/modules/harukibotneo/` — HarukiBot NEO 注册与凭据重置（状态、发信、注册/重置）
 - `internal/modules/botsecurity/` — Haruki Cloud 推送的 bot 安全告警：内部接收（`bot_security.ingest_token_sha256`，未配置不注册路由）与 `/api/admin/bot-security` 管理端；主人 QQ 从 Bot 库按页批量解析，Bot 库不可用时置空
 - `internal/modules/sponsor/` + `adminsponsor/` — 爱发电赞助墙（公开读取 + webhook；爱发电 webhook 无签名，真实性靠 URL secret 和/或经爱发电 API 回查订单）与管理端。赞助时长分两个来源：爱发电时长由 `sponsor_afdian_orders` 中的订单重算，手动时长是管理员录入的 `sponsor_manual_durations` 条目（带备注、录入人），实际到期 = 爱发电时长之后依次接上手动条目。订单分类（`ClassifyAfdianOrder`）、两源合并（`ComputeAfdianPeriod` / `ComputeEffectiveExpiry`）与「当前 / 曾经」分类（`SponsorCategory`，实际到期在未来即当前，其余一律为曾经）只在 `sponsor/duration.go` 与 `helpers.go` 各有一处，公开接口直接下发 `category`，不要在别处（包括前端）另行推导；`sponsors.plan_expires_at`、`is_active`、`has_duration` 等只是重算出的缓存。手动条目、备注与订单金额只出现在管理端接口
+- `internal/platform/gamebindings/` — 游戏账号绑定规则的唯一实现：绑定、转移、解绑、修改授权开关与选择默认账号都经 `Reserve` 得到的 `Reservation` 执行，它锁住游戏账号，在可能产生新的默认账号时一并锁住相关用户，并统一处理默认标记、赞助框、数据授权与公开缓存。用户端（`usergamebindings`）与管理端（`admingamebindings`、`adminusers`）共用，不要在模块里直接改绑定的属主或 `is_default`
 - `internal/platform/inheritvault/` — 引继码保险库：用户密钥对（私钥先经 Argon2id 由 Toolbox 密码或保险库 PIN 包裹、再经服务端主密钥包裹）、按用户公钥密封的游戏登录凭据与新引继码、PostgreSQL 写入失败时的 Redis 暂存与回填、回收器。引继任务与保险库的接口在 `internal/modules/upload/inherit_*.go`，契约见 `docs/inherit-jobs.md`
+- `internal/platform/logretention/` — `upload_logs`、`system_logs`、`risk_events` 的保留期清理（`log_retention`，按天，0 表示永久保留）。读取这三张表的代码不能把它们当作完整历史；新增会随使用不断增长的日志表时，同时在这里给它保留期
 - `utils/game/sekai/` 的 `InheritSession` — 一次引继会话（HTTP client、请求头、会话 token、按步骤调用；JP/EN 的差异只在 `inheritRegions`）。它不写日志，进度经 `Progress` 回调交给任务层
 - `internal/platform/mailtemplate/` — 所有邮件的统一版式：每封邮件是一个 `mailtemplate.Email`（数据，构造函数在 `emails.go`），`Render` 用同一份数据生成 HTML 与纯文本两部分，经 `smtp.HarukiSMTPClient.SendMessage` 以 multipart/alternative 发出。新邮件只加构造函数和测试样例，不要另写 HTML；邮件里不得出现引继码、密码或任何凭据，时间用 `FormatTime`（北京时间）。Kratos 的邮件模板（`external/kratos/courier-templates/`）也由这里生成，改版式或文案后按 `kratos.go` 顶部说明重新生成
 - `utils/codec/msgpackcodec/` — 面向不可信上传数据的有界 MessagePack 解码与 JSON 转换（`ValidateGenericDecode` 在解码前校验深度与规模，限额见 `docs/backend-architecture.zh-CN.md` 的「上传限额」）；`utils/orderedmap/` 是其 OrderedMap 存储
@@ -93,7 +95,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 
 ### 2. 不要重新引入旧浏览器认证体系
 
-当 `SessionHandler.UsesManagedBrowserAuth()` 成立时，旧浏览器认证入口应保持禁用：
+浏览器登录、注册、找回密码和改密只走 Kratos self-service flow，后端没有自己的实现。以下旧入口无条件返回 `410 Gone`（`userauth.LegacyAuthDisabledHandler`）：
 
 - `/api/user/login`
 - `/api/user/register`
@@ -101,7 +103,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `/api/user/reset-password`
 - `/api/user/:toolbox_user_id/change-password`
 
-这些入口在当前架构里应返回 `410 Gone` 或转为 Ory 驱动的实现，不要再把它们改回本地密码体系。
+保留这些入口（`TestFormerLoginRoutesAnswerGone`），不要再把它们改回本地密码体系。启动校验 `validateUserSystemConfig` 拒绝 `kratos` 以外的 `auth_provider` 和缺失的 Kratos 地址，不要放宽。
 
 ### 3. Auth Proxy 约束
 
@@ -155,7 +157,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 
 以下规则源自历次安全审计，**不得回退**：
 
-- **Auth Proxy 身份只信 Oathkeeper 注入的 subject 头，不信客户端头。** auth-proxy 模式下身份必须经 `resolveKratosIdentity` 从 `X-Kratos-Identity-Id` 解析；**绝不**把客户端自带的 `X-User-Id` 当权威——若存在必须等于解析结果，否则拒绝。后端**只能**经 Oathkeeper 访问（不要把后端端口发布到公网，绑内网/Tailscale 接口可以）。信任密钥是整个身份伪造边界：用 `crypto/subtle.ConstantTimeCompare` 比较；启动时拒绝占位值或 <16 字符；oathkeeper mutator 必须注入全部信任头（含会话 id）并清除 `X-User-Id`。
+- **Auth Proxy 身份只信 Oathkeeper 注入的 subject 头，不信客户端头。** auth-proxy 模式下身份必须经 `resolveKratosIdentityWithProfile` 从 `X-Kratos-Identity-Id` 解析；**绝不**把客户端自带的 `X-User-Id` 当权威——若存在必须等于解析结果，否则拒绝。后端**只能**经 Oathkeeper 访问（不要把后端端口发布到公网，绑内网/Tailscale 接口可以）。信任密钥是整个身份伪造边界：用 `crypto/subtle.ConstantTimeCompare` 比较；启动时拒绝占位值或 <16 字符；oathkeeper mutator 必须注入全部信任头（含会话 id）并清除 `X-User-Id`。
 - **所有密钥常量时间比较。** 共享密钥、token、OTP、验证码一律 `crypto/subtle.ConstantTimeCompare`，禁用 `==`/`!=`。
 - **对象级鉴权（防 IDOR）。** 每个 per-user 对象的读写都要 scope 到已认证本人或由数据解析出的属主，绝不信 body/param 里的 id。管理员对目标用户的**读取和**写入都必须过 `admincore.EnsureAdminCanManageTargetUser`（角色层级）——读取也要（detail/role/activity/system-logs）。绕过 Oathkeeper 的 token 网关端点（`/api/private/*`、harukiproxy、社交验证、`/internal/*`）每请求自鉴权，是最高价值攻击面。
 - **不可信上传解析。** 上传体用**公开**的 Project Sekai 客户端密钥解密，解出的内容即攻击者可控：解码前校验嵌套深度和解码后的规模（`msgpackcodec.ValidateGenericDecode`，配置 `upload_limits`），按剩余长度封顶分配，按位置数组还原前先计数，大文档按估算内存共享一份预算（`internal/platform/upload/decode_admission.go`）；写入游戏数据库前拒绝含 `.`/`$`、NUL 或非法 UTF-8 的字段名（`gamedata.ValidateUploadFieldNames`，MongoDB 退役后仍保留），并按 `gamedata.Limits` 限制单键与整行大小。Go 栈溢出和内存耗尽是 fatal，`recover()` 救不了。请求体在登录检查前就已读入内存，只有接收游戏数据的路由允许大请求体（`internal/bootstrap/fiber.go`）。
@@ -200,6 +202,10 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - 涉及 Ent schema 时：
   - Toolbox: `go generate ./ent/toolbox`
   - Bot: `go generate ./ent/bot`
+- 需要真实 PostgreSQL 的测试用 `pgtest.Schema(t, "<DSN 变量名>")`（`utils/database/pgtest`）取得 DSN，不要自己读环境变量再 `t.Skip`：
+  - 每个测试得到一个独立的空 schema，结束时删除，所以所有变量可以指向同一个库，各包照常并行；测试里的表名不要写 schema 前缀
+  - 本地没有设置变量时跳过；CI 设置了 `HARUKI_TEST_REQUIRE_PG`，缺少变量会直接失败。新增 DSN 变量时，同时加进 `ci.yml` 中 `go` job 的 `env`
+  - 本地运行示例：`GAMEDATA_WRITE_TEST_PG='postgres://user:pass@localhost:5432/test?sslmode=disable' go test ./utils/database/gamedata`
 - 真实 Hydra 的设备授权测试（`internal/modules/oauth2/hydra_device_live_test.go`，build tag `hydra_live`）不在 `go test ./...` 里，需要真实 Hydra：本地步骤见 `docs/ory-suite-usage.zh-CN.md` §11.3，CI 见下文 `Device flow live`
 
 Ory 相关改动尤其建议关注：
@@ -313,8 +319,9 @@ The files in `.github/workflows` are thin callers:
   dispatch:
   - `Go` (`go-ci` template, jobs `Lint` and `Test`): `gofmt`, `go mod tidy -diff`,
     `go build` / `go vet` (`-mod=readonly`), `go tool staticcheck` (the `tool` directive in
-    `go.mod`), then the tests **once**: `go test -race -count=1 ./...` with coverage. Go
-    caches are written only from `main`.
+    `go.mod`), `govulncheck`, then the tests **once**: `go test -race -count=1 ./...` with
+    coverage and a PostgreSQL 18 service container for the tests that need one. Go caches are
+    written only from `main`.
   - `Sonar` scans that coverage (skipped green on Dependabot/fork PRs); `SONAR_TOKEN` is
     only passed to the scan.
   - `Docker` does not wait for the tests. PRs build only, and only when Go sources, `data/`,

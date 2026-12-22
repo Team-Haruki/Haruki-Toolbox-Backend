@@ -32,13 +32,14 @@ var inheritWSUpgrader = websocket.FastHTTPUpgrader{
 	CheckOrigin:     func(*fasthttp.RequestCtx) bool { return true },
 }
 
-// wsClientMessage is a client-to-server frame: {"type":"confirm", password |
-// vault_pin [, previous_password]}, {"type":"cancel"} or {"type":"pong"}.
+// wsClientMessage is a client-to-server frame: {"type":"confirm"} with the
+// fields of unlockInput, {"type":"cancel"} or {"type":"pong"}.
 type wsClientMessage struct {
 	Type             string `json:"type"`
 	Password         string `json:"password"`
 	PreviousPassword string `json:"previous_password"`
 	VaultPIN         string `json:"vault_pin"`
+	CreateKey        bool   `json:"create_key"`
 }
 
 type inheritWSSlots struct {
@@ -288,7 +289,7 @@ func (s *inheritService) handleWSCommand(ws *wsConn, meta requestMeta, jobID str
 	var p *apiProblem
 	switch msg.Type {
 	case "confirm":
-		view, p = s.confirm(ctx, meta, jobID, unlockInput{Password: msg.Password, PreviousPassword: msg.PreviousPassword, VaultPIN: msg.VaultPIN})
+		view, p = s.confirm(ctx, meta, jobID, unlockInput{Password: msg.Password, PreviousPassword: msg.PreviousPassword, VaultPIN: msg.VaultPIN, CreateKey: msg.CreateKey})
 	case "cancel":
 		view, p = s.cancel(ctx, meta, jobID)
 	case "pong", "ping":

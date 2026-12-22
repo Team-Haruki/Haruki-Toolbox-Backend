@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
+	userAuthModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userauth"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
@@ -182,6 +184,31 @@ func TestRouteManifest(t *testing.T) {
 			expected,
 			actual,
 		)
+	}
+}
+
+// The former login, registration and password routes answer 410 whatever the
+// session handler is configured with: there is no local login to fall back to.
+func TestFormerLoginRoutesAnswerGone(t *testing.T) {
+	app := newRoutesApp(t, oauth2Module.InternalAPIConfig{})
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, "/api/user/login"},
+		{http.MethodPost, "/api/user/register"},
+		{http.MethodPost, "/api/user/reset-password/send"},
+		{http.MethodPost, "/api/user/reset-password"},
+		{http.MethodPut, "/api/user/u-1/change-password"},
+	} {
+		req := httptest.NewRequest(route.method, route.path, strings.NewReader("{}"))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", route.method, route.path, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusGone || !strings.Contains(string(body), userAuthModule.ManagedIdentityMessage) {
+			t.Errorf("%s %s = %d %s, want 410 with the pointer to Kratos", route.method, route.path, resp.StatusCode, body)
+		}
 	}
 }
 

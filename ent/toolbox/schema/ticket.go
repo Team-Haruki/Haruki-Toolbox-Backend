@@ -19,8 +19,8 @@ func (Ticket) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("ticket_id").MaxLen(64).Unique(),
 		field.String("creator_user_id").MaxLen(64),
-		field.String("subject").MaxLen(200),
-		field.String("category").MaxLen(64).Optional().Nillable(),
+		field.String("subject").MaxRuneLen(200),
+		field.String("category").MaxRuneLen(64).Optional().Nillable(),
 		field.Enum("priority").Values("low", "normal", "high", "urgent").Default("normal"),
 		field.Enum("status").Values("open", "pending_user", "pending_admin", "resolved", "closed").Default("open"),
 		field.String("assignee_admin_id").MaxLen(64).Optional().Nillable(),

@@ -2,14 +2,18 @@ package oauth2
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
@@ -312,9 +316,8 @@ func RevokeHydraConsentSessionByID(ctx context.Context, hydraConfig *harukiOAuth
 // RevokeHydraConsentSessionsForSubjects revokes consent sessions one subject at a
 // time: subject+client when clientID is set, subject+all=true (every client of the
 // subject) when it is empty. Hydra v25.4.0 rejects client without subject, with or
-// without all=true, so revoking a whole client means calling this with each of its
-// subjects. Revoking a consent session also invalidates the access and refresh
-// tokens issued under it.
+// without all=true; RevokeHydraClientConsentSessions is for a whole client. Revoking
+// a consent session also invalidates the access and refresh tokens issued under it.
 //
 // Every subject is tried. revoked counts the subjects Hydra accepted, failed lists
 // the others, and err is non-nil when any subject failed or none was given.
@@ -339,6 +342,81 @@ func RevokeHydraConsentSessionsForSubjects(ctx context.Context, hydraConfig *har
 		return revoked, failed, fmt.Errorf("failed to revoke hydra consent sessions for %d of %d subjects: %w", len(failed), len(normalizedSubjects), firstErr)
 	}
 	return revoked, nil, nil
+}
+
+const (
+	hydraClientRevokeWorkers = 8
+	// hydraClientRevokeMaxUnanswered is how many revocations in a row may end without
+	// an answer (a timeout, no connection) before the rest is given up.
+	hydraClientRevokeMaxUnanswered = 8
+)
+
+var (
+	errHydraRevocationNotReached = errors.New("revocation ended before this subject")
+	errHydraNotAnswering         = errors.New("hydra does not answer")
+)
+
+// RevokeHydraClientConsentSessions revokes the consent sessions of one client for
+// each of its subjects, which can be thousands, a few at a time.
+//
+// A subject that Hydra refuses does not stop the others. The end of ctx does, and so
+// does a Hydra that leaves several requests in a row unanswered. revoked counts the
+// subjects Hydra accepted, failed lists all the others in the order given, including
+// those never reached, and err is non-nil when there are any.
+func RevokeHydraClientConsentSessions(ctx context.Context, hydraConfig *harukiOAuth2.HydraConfig, clientID string, subjects []string) (revoked int, failed []string, err error) {
+	clientID = strings.TrimSpace(clientID)
+	if clientID == "" {
+		// Without a client Hydra would revoke every client of each subject.
+		return 0, nil, fmt.Errorf("client id is required")
+	}
+	subjects = normalizeHydraSubjects(subjects...)
+
+	ctx, giveUp := context.WithCancelCause(ctx)
+	defer giveUp(nil)
+	results := make([]error, len(subjects))
+	for i := range results {
+		results[i] = errHydraRevocationNotReached
+	}
+	var next, unanswered atomic.Int64
+	var workers sync.WaitGroup
+	for range min(hydraClientRevokeWorkers, len(subjects)) {
+		workers.Go(func() {
+			harukiBackground.Guard("oauth2 client revocation", func() {
+				for ctx.Err() == nil {
+					i := int(next.Add(1)) - 1
+					if i >= len(subjects) {
+						return
+					}
+					results[i] = RevokeHydraConsentSessions(ctx, hydraConfig, subjects[i], clientID)
+					if results[i] == nil || HydraRequestStatusCode(results[i]) != 0 {
+						unanswered.Store(0)
+					} else if unanswered.Add(1) >= hydraClientRevokeMaxUnanswered {
+						giveUp(errHydraNotAnswering)
+					}
+				}
+			})
+		})
+	}
+	workers.Wait()
+
+	var firstErr error
+	for i, subject := range subjects {
+		if results[i] == nil {
+			revoked++
+			continue
+		}
+		failed = append(failed, subject)
+		if firstErr == nil {
+			firstErr = results[i]
+		}
+	}
+	if firstErr == nil {
+		return revoked, nil, nil
+	}
+	if cause := context.Cause(ctx); cause != nil {
+		firstErr = fmt.Errorf("%w (%w)", cause, firstErr)
+	}
+	return revoked, failed, fmt.Errorf("failed to revoke hydra consent sessions for %d of %d subjects: %w", len(failed), len(subjects), firstErr)
 }
 
 // HydraConsentSessionExistsForClient and HydraConsentSessionExistsForSubjects

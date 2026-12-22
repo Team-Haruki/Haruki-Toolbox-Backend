@@ -3,6 +3,7 @@ package adminsponsor
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
@@ -63,7 +64,7 @@ func handleAdminListToolboxSponsors(helper *api.HarukiToolboxRouterHelpers) fibe
 			return api.ErrorBadRequest(c, "page exceeds max allowed value")
 		}
 		keyword, scope := strings.TrimSpace(c.Query("q")), c.Query("scope", "certified")
-		if len(keyword) > 128 || (scope != "certified" && scope != "all") || (scope == "all" && keyword == "") {
+		if utf8.RuneCountInString(keyword) > 128 || (scope != "certified" && scope != "all") || (scope == "all" && keyword == "") {
 			return api.ErrorBadRequest(c, "invalid search; all-user searches require a keyword")
 		}
 		db := helper.DBManager.DB
@@ -132,9 +133,9 @@ func handleAdminUpdateToolboxSponsor(helper *api.HarukiToolboxRouterHelpers) fib
 			return api.ErrorBadRequest(c, "invalid request payload")
 		}
 		payload.Note = strings.TrimSpace(payload.Note)
-		if (payload.Access != "granted" && payload.Access != "blocked" && payload.Access != "automatic") || payload.Note == "" || len(payload.Note) > 1000 {
+		if (payload.Access != "granted" && payload.Access != "blocked" && payload.Access != "automatic") || payload.Note == "" || utf8.RuneCountInString(payload.Note) > 1000 {
 			fail("invalid_access_or_note")
-			return api.ErrorBadRequest(c, "valid access and a note of at most 1000 bytes are required")
+			return api.ErrorBadRequest(c, "valid access and a note of at most 1000 characters are required")
 		}
 		db := helper.DBManager.DB
 		u, err := db.User.Get(c.Context(), id)
