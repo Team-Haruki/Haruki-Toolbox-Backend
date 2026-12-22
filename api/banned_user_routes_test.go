@@ -8,8 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/runtimeconfig"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
@@ -37,19 +39,22 @@ func TestProtectedRoutesRefuseABannedUser(t *testing.T) {
 	sessions.ConfigureAuthProxy(true, "", proxySecret, "", "", "", "", "")
 	sessions.ConfigureTrustedBrowserOrigins(adminOrigin)
 	sessions.DBClient = db
+	deviceFlowOn := true // while it is off, its browser routes refuse everybody before they look at the user
 	app := fiber.New()
 	app.Use(recoverer.New()) // a handler that is reached misses most of its dependencies
 	RegisterRoutes(&harukiAPIHelper.HarukiToolboxRouterHelpers{
 		Router:         app,
 		DBManager:      &database.HarukiToolboxDBManager{DB: db},
 		SessionHandler: sessions,
+		RuntimeConfig:  runtimeconfig.New(runtimeconfig.Snapshot{OAuth2DeviceFlowEnabled: &deviceFlowOn}, nil),
 	}, Dependencies{
 		HydraConfig:      harukiOAuth2.NewHydraConfig(harukiOAuth2.HydraConfigOptions{Provider: harukiOAuth2.ProviderHydra, AdminURL: hydra.URL}),
+		OAuth2DeviceFlow: oauth2Module.NewDeviceFlowConfig(oauth2Module.DeviceFlowConfigOptions{Enabled: true, AllowedOrigins: []string{adminOrigin}}),
 		AdminFrontendURL: adminOrigin,
 	})
 
 	param := regexp.MustCompile(`:[a-z_]+`)
-	sessionRoutes, tokenRoutes := 0, 0
+	sessionRoutes, tokenRoutes := map[string]bool{}, map[string]bool{}
 	for _, route := range app.GetRoutes(true) {
 		if route.Method == http.MethodHead {
 			continue
@@ -74,7 +79,7 @@ func TestProtectedRoutesRefuseABannedUser(t *testing.T) {
 		// The refusal of a request without credentials tells what a route takes.
 		switch _, anonymous := send(nil); {
 		case strings.Contains(anonymous, "missing auth proxy identity"):
-			sessionRoutes++
+			sessionRoutes[route.Method+" "+route.Path] = true
 			status, body := send(map[string]string{
 				"X-Auth-Proxy-Secret":      proxySecret,
 				"X-Kratos-Identity-Id":     "identity-banned",
@@ -84,16 +89,26 @@ func TestProtectedRoutesRefuseABannedUser(t *testing.T) {
 				t.Errorf("%s %s answers the session of a banned user with %d %s", route.Method, route.Path, status, body)
 			}
 		case strings.Contains(anonymous, "missing or invalid authorization header"), strings.Contains(anonymous, "only with an OAuth2 login"):
-			tokenRoutes++
+			tokenRoutes[route.Method+" "+route.Path] = true
 			status, body := send(map[string]string{"Authorization": "Bearer token"})
 			if status != http.StatusUnauthorized || !strings.Contains(body, "token subject is invalid") && !strings.Contains(body, `"invalid_token"`) {
 				t.Errorf("%s %s answers the token of a banned user with %d %s", route.Method, route.Path, status, body)
 			}
 		}
 	}
-	// So that a reworded refusal does not empty this test: 183 and 7 today.
-	if sessionRoutes < 150 || tokenRoutes < 7 {
-		t.Fatalf("covered %d session and %d token routes; the refusal without credentials must have changed", sessionRoutes, tokenRoutes)
+	// So that a reworded refusal does not empty this test: 186 and 7 today.
+	if len(sessionRoutes) < 180 || len(tokenRoutes) < 7 {
+		t.Fatalf("covered %d session and %d token routes; the refusal without credentials must have changed", len(sessionRoutes), len(tokenRoutes))
+	}
+	// Here a signed-in user approves an application. A grant that a banned user
+	// got this way would outlast the ban.
+	for _, route := range []string{
+		"POST /api/oauth2/login/accept", "POST /api/oauth2/consent/accept", "POST /api/oauth2/authorize/consent",
+		"POST /api/oauth2/device/lookup", "POST /api/oauth2/device/approve", "POST /api/oauth2/device/deny",
+	} {
+		if !sessionRoutes[route] {
+			t.Errorf("%s was not recognized as a session route, so nothing checked it", route)
+		}
 	}
 
 	// It is the ban that closes them: the same token works once it is lifted.
