@@ -3,9 +3,11 @@ package oauth2
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -50,6 +52,47 @@ func TestHydraConfigDefaultsProvider(t *testing.T) {
 	config = NewHydraConfig(HydraConfigOptions{Provider: "builtin"})
 	if config.Enabled() {
 		t.Fatal("non-Hydra provider should be disabled")
+	}
+}
+
+func TestHydraConfigReusesConnectionsOfParallelRequests(t *testing.T) {
+	var opened atomic.Int32
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			opened.Add(1)
+		}
+	}
+	server.Start()
+	defer server.Close()
+	config := NewHydraConfig(HydraConfigOptions{AdminURL: server.URL})
+	endpoint, err := config.AdminEndpoint("/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workers sync.WaitGroup
+	for range 8 {
+		workers.Go(func() {
+			for range 200 {
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, endpoint, nil)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				resp, err := config.Do(req)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				_ = resp.Body.Close()
+			}
+		})
+	}
+	workers.Wait()
+	if got := opened.Load(); got > 32 {
+		t.Fatalf("%d connections for 1600 requests by 8 workers", got)
 	}
 }
 

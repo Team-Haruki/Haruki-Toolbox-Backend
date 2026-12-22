@@ -86,7 +86,7 @@ func NewHydraConfig(options HydraConfigOptions) *HydraConfig {
 		lockClientGrants:   options.LockClientGrants,
 		consentSubjects:    options.ConsentSubjects,
 		grantSubjects:      options.GrantSubjects,
-		httpClient:         &http.Client{Timeout: timeout},
+		httpClient:         &http.Client{Timeout: timeout, Transport: newPooledTransport()},
 		noRedirectClient: &http.Client{
 			Timeout:   timeout,
 			Transport: newNoKeepAliveTransport(),
@@ -199,6 +199,19 @@ func (c *HydraConfig) DoWithoutRedirect(req *http.Request) (*http.Response, erro
 		return nil, fmt.Errorf("hydra config is not initialized")
 	}
 	return c.noRedirectClient.Do(req)
+}
+
+// newPooledTransport keeps the connections of parallel requests open. net/http keeps
+// 2 per host by default, so a scan with 8 workers over tens of thousands of subjects
+// would open a new connection for most requests, until no local port is left.
+func newPooledTransport() http.RoundTripper {
+	transport, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return http.DefaultTransport
+	}
+	clone := transport.Clone()
+	clone.MaxIdleConnsPerHost = 16
+	return clone
 }
 
 func newNoKeepAliveTransport() http.RoundTripper {
