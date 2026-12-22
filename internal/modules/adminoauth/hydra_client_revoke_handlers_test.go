@@ -730,6 +730,38 @@ func TestUserScanRevokesKnownHoldersFirst(t *testing.T) {
 	}
 }
 
+// Listing the grants of every local user takes as many requests as revoking them. On a
+// large installation it would use up time without which the scan cannot finish.
+func TestLargeUserScanLeavesOutTheCount(t *testing.T) {
+	hydra := newFakeHydraClients(t, confidentialBotClient)
+	helper := newAdminOAuthTestHelper(t)
+	users := make([]*postgresql.UserCreate, maxAuthorizationScanSubjects+1)
+	for i := range users {
+		id := fmt.Sprintf("u-%04d", i)
+		users[i] = helper.DBManager.DB.User.Create().SetID(id).SetName(id).SetEmail(id + "@example.com")
+	}
+	helper.DBManager.DB.User.CreateBulk(users...).ExecX(t.Context())
+	hydra.addConsent("u-0007", "bot-1", "consent-7")
+	app := newHydraClientHandlerTestAppAs(helper, hydra.config, "super-admin-1", adminCoreModule.RoleSuperAdmin)
+
+	status, envelope := doAdminOAuthClientRequest(t, app, http.MethodPost, "/oauth-clients/bot-1/revoke", "")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, body = %#v", status, envelope)
+	}
+	var resp adminOAuthClientRevokeResponse
+	decodeUpdatedData(t, envelope, &resp)
+	if resp.RevokedSubjects != len(users) || !resp.RevocationComplete || resp.RevokedAuthorizations != 0 {
+		t.Fatalf("revoked %d subjects and %d authorizations, complete %t", resp.RevokedSubjects, resp.RevokedAuthorizations, resp.RevocationComplete)
+	}
+	for _, request := range hydra.takeRequests() {
+		if request.Method == http.MethodGet && request.Path == "/admin/oauth2/auth/sessions/consent" {
+			t.Fatalf("the consent list of %s was read", request.Query.Get("subject"))
+		}
+	}
+	assertConsentClients(t, hydra, map[string][]string{"u-0007": {}})
+	assertLatestAuditMetadata(t, helper, adminAuditActionOAuthClientRevoke, map[string]any{"queryAuthorizationsFailed": true, "revocationComplete": true})
+}
+
 // Every subject the grant store names held a grant, so revoking some of them is a
 // partial success, also when none of them is in Hydra's list of a local user.
 func TestRevokeAllReportsAPartOfTheHolders(t *testing.T) {

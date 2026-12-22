@@ -60,7 +60,8 @@ type hydraClientGrantRevocation struct {
 //
 // A local user lookup failure prevents the sweep. withRecords also collects the
 // consent sessions for the counts; that is best effort, and a failed listing does not
-// prevent the revocations.
+// prevent the revocations. The scan of a large installation goes without: listing takes
+// as many requests as the scan itself, which needs all the time there is.
 func revokeHydraClientGrantsPerSubject(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, clientID string, withRecords bool) (hydraClientGrantRevocation, error) {
 	clientID = strings.TrimSpace(clientID)
 	if clientID == "" {
@@ -87,7 +88,11 @@ func revokeHydraClientGrantsPerSubject(ctx context.Context, apiHelper *harukiAPI
 		}
 	}
 	result := hydraClientGrantRevocation{users: users, holdersOnly: holdersOnly}
-	if withRecords {
+	switch {
+	case !withRecords:
+	case !holdersOnly && len(users) > maxAuthorizationScanSubjects:
+		result.recordsErr = errAuthorizationScanLimited
+	default:
 		countCtx, cancelCount := withHydraRevocationStep(ctx)
 		result.records, result.recordsErr = collectHydraClientAuthorizationRecordsForUsers(countCtx, hydraConfig, clientID, users, 0)
 		cancelCount()
