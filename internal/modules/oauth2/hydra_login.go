@@ -134,7 +134,11 @@ func handleHydraRejectLogin(hydraConfig *harukiOAuth2.HydraConfig, transactions 
 		if payload.LoginChallenge == "" {
 			return harukiAPIHelper.ErrorBadRequest(c, "loginChallenge is required")
 		}
-		if _, err := getGenericHydraLoginRequest(c.Context(), hydraConfig, payload.LoginChallenge); err != nil {
+		if transactions != nil && !isHydraChallenge(payload.LoginChallenge) {
+			return harukiAPIHelper.ErrorBadRequest(c, "loginChallenge is invalid")
+		}
+		loginReq, err := getGenericHydraLoginRequest(c.Context(), hydraConfig, payload.LoginChallenge)
+		if err != nil {
 			return respondHydraError(c, err, "failed to query login request")
 		}
 		if payload.Error == "" {
@@ -147,11 +151,18 @@ func handleHydraRejectLogin(hydraConfig *harukiOAuth2.HydraConfig, transactions 
 			payload.StatusCode = fiber.StatusForbidden
 		}
 
-		redirect, err := rejectHydraLogin(c.Context(), hydraConfig, payload.LoginChallenge, payload.Error, payload.ErrorDescription, payload.StatusCode)
+		send := func(ctx context.Context) (*hydraRedirectResponse, error) {
+			return rejectHydraLogin(ctx, hydraConfig, payload.LoginChallenge, payload.Error, payload.ErrorDescription, payload.StatusCode)
+		}
+		var redirect *hydraRedirectResponse
+		if transactions != nil {
+			redirect, err = transactions.reject(c, loginReq, payload.LoginChallenge, send)
+		} else {
+			redirect, err = send(c.Context())
+		}
 		if err != nil {
 			return respondHydraError(c, err, "failed to reject login request")
 		}
-		transactions.markAnswered(c.Context(), payload.LoginChallenge)
 		return harukiAPIHelper.Responses.SuccessResponse(c, "login rejected", redirect)
 	}
 }

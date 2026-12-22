@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/base64"
+	"errors"
 	"net/url"
 	"strings"
 	"time"
@@ -104,6 +106,21 @@ func newLoginTransactions(hydraConfig *harukiOAuth2.HydraConfig, sessions *haruk
 	}
 }
 
+// isHydraChallenge tells whether a login challenge is spelled as Hydra spells
+// it. Hydra ignores line breaks and stray bits, so that one request has many
+// spellings, and each of them would be a transaction of its own here.
+func isHydraChallenge(challenge string) bool {
+	decoded, err := base64.URLEncoding.DecodeString(challenge)
+	return err == nil && base64.URLEncoding.EncodeToString(decoded) == challenge
+}
+
+// signedInAccount is who sent a request that needs a session.
+func signedInAccount(c fiber.Ctx) (account idp.Account) {
+	account.IdentityID, _ = c.Locals("identityID").(string)
+	account.SessionID, _ = c.Locals("kratosSessionID").(string)
+	return account
+}
+
 // handleGet is GET /api/oauth2/login.
 func (l *loginTransactions) handleGet(c fiber.Ctx) error {
 	const failed = "failed to query login request"
@@ -111,6 +128,9 @@ func (l *loginTransactions) handleGet(c fiber.Ctx) error {
 	challenge := strings.TrimSpace(c.Query("login_challenge"))
 	if challenge == "" {
 		return harukiAPIHelper.ErrorBadRequest(c, "login_challenge is required")
+	}
+	if !isHydraChallenge(challenge) {
+		return harukiAPIHelper.ErrorBadRequest(c, "login_challenge is invalid")
 	}
 	loginReq, err := getGenericHydraLoginRequest(c.Context(), l.hydra, challenge)
 	if err != nil {
@@ -160,15 +180,16 @@ func (l *loginTransactions) handleAccept(c fiber.Ctx) error {
 	if challenge == "" {
 		return harukiAPIHelper.ErrorBadRequest(c, "loginChallenge is required")
 	}
+	if !isHydraChallenge(challenge) {
+		return harukiAPIHelper.ErrorBadRequest(c, "loginChallenge is invalid")
+	}
 	ctx := c.Context()
 	loginReq, err := getGenericHydraLoginRequest(ctx, l.hydra, challenge)
 	if err != nil {
 		return respondHydraError(c, err, "failed to query login request")
 	}
 
-	var account idp.Account
-	account.IdentityID, _ = c.Locals("identityID").(string)
-	account.SessionID, _ = c.Locals("kratosSessionID").(string)
+	account := signedInAccount(c)
 	transaction, err := l.open(c, challenge, func() (idp.Account, error) { return account, nil })
 	if err != nil {
 		return respondHydraError(c, err, failed)
@@ -236,8 +257,8 @@ func (l *loginTransactions) handleAccept(c fiber.Ctx) error {
 }
 
 // open returns the transaction of a challenge. The first call begins it, for the
-// browser that sent it and with the account that original finds signed in.
-func (l *loginTransactions) open(c fiber.Ctx, challenge string, original func() (idp.Account, error)) (idp.Transaction, error) {
+// browser that sent it and with the account that signedIn finds.
+func (l *loginTransactions) open(c fiber.Ctx, challenge string, signedIn func() (idp.Account, error)) (idp.Transaction, error) {
 	browser := c.Cookies(loginTransactionCookie)
 	unknown := browser == ""
 	if unknown {
@@ -249,7 +270,7 @@ func (l *loginTransactions) open(c fiber.Ctx, challenge string, original func() 
 		return idp.Transaction{}, l.unavailable(err)
 	}
 	if !found {
-		account, err := original()
+		account, err := signedIn()
 		if err != nil {
 			return idp.Transaction{}, l.unavailable(err)
 		}
@@ -290,15 +311,18 @@ func (l *loginTransactions) answer(ctx context.Context, loginReq *hydraLoginRequ
 	return redirect, nil
 }
 
-// markAnswered notes an answer that was sent without looking at the
-// transaction. Without the note, an old page can still be accepted.
-func (l *loginTransactions) markAnswered(ctx context.Context, challenge string) {
-	if l == nil {
-		return
+// reject answers a request the user cancelled, under the same rules as an
+// accept. Only the store is not needed for it: when that does not answer, the
+// reject is sent without a look at the transaction.
+func (l *loginTransactions) reject(c fiber.Ctx, loginReq *hydraLoginRequestResponse, challenge string, send func(context.Context) (*hydraRedirectResponse, error)) (redirect *hydraRedirectResponse, err error) {
+	transaction, err := l.open(c, challenge, func() (idp.Account, error) { return signedInAccount(c), nil })
+	if err == nil {
+		redirect, err = l.answer(c.Context(), loginReq, transaction, send)
 	}
-	if _, err := l.store.Answer(ctx, idp.TransactionID(challenge)); err != nil {
-		harukiLogger.Errorf("OAuth2 login: %v", err)
+	if errors.Is(err, errLoginStateUnavailable) {
+		return send(c.Context())
 	}
+	return redirect, err
 }
 
 // missingStep returns what the request demands and the user has not done.

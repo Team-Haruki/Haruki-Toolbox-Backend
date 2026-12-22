@@ -108,7 +108,7 @@ func loginPageURL(frontendURL string) string {
 }
 
 // loginChallengeOf returns the challenge in an address of the login page, and ""
-// for every other address.
+// for every other address and for what is no challenge.
 func loginChallengeOf(address, loginPage string) string {
 	parsed, err := url.Parse(address)
 	if err != nil {
@@ -116,7 +116,7 @@ func loginChallengeOf(address, loginPage string) string {
 	}
 	challenge := strings.TrimSpace(parsed.Query().Get("login_challenge"))
 	parsed.RawQuery, parsed.Fragment = "", ""
-	if len(challenge) > maxChallengeBytes || !strings.EqualFold(strings.TrimRight(parsed.String(), "/"), loginPage) {
+	if len(challenge) > maxChallengeBytes || !isHydraChallenge(challenge) || !strings.EqualFold(strings.TrimRight(parsed.String(), "/"), loginPage) {
 		return ""
 	}
 	return challenge

@@ -29,7 +29,7 @@ const (
 	testKratosBrowserURL = "https://auth.example.com"
 	testLoginFrontendURL = "https://toolbox.example.com"
 	testLoginHookToken   = "a-token-only-kratos-knows"
-	testLoginChallenge   = "lc-secret"
+	testLoginChallenge   = "bGMtc2VjcmV0MQ=="
 )
 
 // kratosTestSession is a session of the fake Kratos. Its cookie value is its ID.
@@ -251,6 +251,10 @@ func (env *loginTransactionEnv) accept() loginTransactionAnswer {
 	return env.call(http.MethodPost, "/accept", `{"loginChallenge":"`+testLoginChallenge+`","acr":"aal2","amr":["totp"]}`)
 }
 
+func (env *loginTransactionEnv) reject() loginTransactionAnswer {
+	return env.call(http.MethodPost, "/reject", `{"loginChallenge":"`+testLoginChallenge+`"}`)
+}
+
 func loginPageOf(challenge string) string {
 	return testLoginFrontendURL + "/oauth2/login?login_challenge=" + url.QueryEscape(challenge)
 }
@@ -327,7 +331,7 @@ func TestPromptLoginNeedsASignInForTheRequest(t *testing.T) {
 		t.Fatalf("login request = %+v", page)
 	}
 	env.wantStep("signed in before", "reauthenticate")
-	env.signIn("session-1", "alice", loginPageOf("another challenge"))
+	env.signIn("session-1", "alice", loginPageOf("YW5vdGhlcg=="))
 	env.wantStep("signed in for another request", "reauthenticate")
 	env.signIn("session-1", "alice", testLoginFrontendURL+"/user?login_challenge="+testLoginChallenge)
 	env.wantStep("signed in on the way to another page", "reauthenticate")
@@ -484,15 +488,58 @@ func TestALoginPageBelongsToOneBrowser(t *testing.T) {
 	env.signIn("session-1", "alice", "")
 	for name, cookie := range map[string]string{"no cookie": "", "another cookie": "another-browser"} {
 		env.cookie = cookie
-		for call, answer := range map[string]loginTransactionAnswer{"login request": env.load(), "accept": env.accept()} {
+		for call, answer := range map[string]loginTransactionAnswer{"login request": env.load(), "accept": env.accept(), "reject": env.reject()} {
 			env.wantRefused(name+", "+call, answer, fiber.StatusForbidden, "login_other_browser")
-			if answer.cookie != nil {
-				t.Errorf("%s, %s: a cookie was set", name, call)
+			if answer.cookie != nil || env.hydra.called(hydraLoginRejectCall) {
+				t.Errorf("%s, %s: a cookie was set, or Hydra got a reject", name, call)
 			}
 		}
 	}
 	env.cookie = first
 	env.wantAccepted("the first browser", "alice", "aal1")
+}
+
+// Hydra takes many spellings of a challenge for the same request. All but its
+// own are refused, or each would be another transaction.
+func TestAChallengeHasOneSpelling(t *testing.T) {
+	respelled := map[string]string{
+		"a line break":  testLoginChallenge[:5] + "\n" + testLoginChallenge[5:],
+		"stray bits":    strings.Replace(testLoginChallenge, "Q==", "R==", 1),
+		"no padding":    strings.TrimRight(testLoginChallenge, "="),
+		"no base64":     "lc-secret!",
+		"other base64":  "bGMtc2VjcmV0+/==",
+		"trailing data": testLoginChallenge + "AAAA",
+	}
+	for name, challenge := range respelled {
+		t.Run(name, func(t *testing.T) {
+			env := newLoginTransactionEnv(t, fakeHydraBrowserURL, LoginPolicy{})
+			env.load()
+			env.signIn("session-1", "alice", "")
+			env.wantAccepted("the challenge itself", "alice", "aal1")
+			env.hydra.bodies[hydraLoginAcceptCall] = nil
+			body, err := json.Marshal(map[string]string{"loginChallenge": challenge})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for call, answer := range map[string]loginTransactionAnswer{
+				"login request":       env.call(http.MethodGet, "/login?login_challenge="+url.QueryEscape(challenge), ""),
+				"accept":              env.call(http.MethodPost, "/accept", string(body)),
+				"accept in the query": env.call(http.MethodPost, "/accept?login_challenge="+url.QueryEscape(challenge), ""),
+				"reject":              env.call(http.MethodPost, "/reject", string(body)),
+			} {
+				if answer.status != fiber.StatusBadRequest || env.hydra.body(hydraLoginAcceptCall) != nil || env.hydra.called(hydraLoginRejectCall) {
+					t.Errorf("%s: %+v, want 400 and nothing sent to Hydra", call, answer)
+				}
+			}
+			env.signIn("session-1", "alice", loginPageOf(challenge))
+			if transactions, records := env.db.LoginTransaction.Query().CountX(t.Context()), env.db.LoginRecord.Query().AllX(t.Context()); transactions != 1 || records[len(records)-1].TransactionID != "" {
+				t.Errorf("%d transactions, sign-ins %v", transactions, records)
+			}
+		})
+	}
+	if !isHydraChallenge(testLoginChallenge) || !isHydraChallenge("0123456789abcdef0123456789abcdef") {
+		t.Error("a challenge of Hydra is refused")
+	}
 }
 
 // Both pages of a browser work, whichever is used first; a used one starts the
@@ -524,10 +571,12 @@ func TestARejectedLoginCannotBeAccepted(t *testing.T) {
 	env := newLoginTransactionEnv(t, fakeHydraBrowserURL, LoginPolicy{})
 	env.signIn("session-1", "alice", "")
 	env.load()
-	reject := func() loginTransactionAnswer {
-		return env.call(http.MethodPost, "/reject", `{"loginChallenge":"`+testLoginChallenge+`"}`)
+	env.hydra.failing = map[string]int{hydraLoginRejectCall: http.StatusServiceUnavailable}
+	if answer := env.reject(); answer.status != fiber.StatusServiceUnavailable {
+		t.Fatalf("reject = %+v", answer)
 	}
-	if answer := reject(); answer.status != fiber.StatusOK || env.hydra.body(hydraLoginRejectCall)["error"] != "access_denied" {
+	env.hydra.failing = nil
+	if answer := env.reject(); answer.status != fiber.StatusOK || answer.Data.RedirectTo != "https://client.example.com/next" || env.hydra.body(hydraLoginRejectCall)["error"] != "access_denied" {
 		t.Fatalf("reject = %+v", answer)
 	}
 	if answer := env.accept(); answer.Data.RedirectTo != env.hydra.requestURL || env.hydra.called(hydraLoginAcceptCall) {
@@ -535,8 +584,20 @@ func TestARejectedLoginCannotBeAccepted(t *testing.T) {
 	}
 	// Cancelling needs no store.
 	_ = env.db.Close()
-	if answer := reject(); answer.status != fiber.StatusOK {
+	if answer := env.reject(); answer.status != fiber.StatusOK || answer.Data.RedirectTo != "https://client.example.com/next" {
 		t.Fatalf("reject without the store = %+v", answer)
+	}
+}
+
+// Cancelling in a second tab must not tell the application that the login of the
+// first one failed.
+func TestAnAcceptedLoginCannotBeRejected(t *testing.T) {
+	env := newLoginTransactionEnv(t, fakeHydraBrowserURL, LoginPolicy{})
+	env.load()
+	env.signIn("session-1", "alice", "")
+	env.wantAccepted("the first tab", "alice", "aal1")
+	if answer := env.reject(); answer.status != fiber.StatusOK || answer.Data.RedirectTo != env.hydra.requestURL || env.hydra.called(hydraLoginRejectCall) {
+		t.Fatalf("reject in the second tab = %+v, want the request to start again", answer)
 	}
 }
 

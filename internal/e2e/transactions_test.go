@@ -290,6 +290,12 @@ func TestLoginPageOpenedTwice(t *testing.T) {
 	if status != http.StatusOK || answer.RedirectTo != second.url() {
 		t.Fatalf("accepting it again: %d %+v, want the request again", status, answer)
 	}
+	if status, answer := b.rejectLogin(secondChallenge); status != http.StatusOK || answer.RedirectTo != second.url() {
+		t.Errorf("cancelling it afterwards: %d %+v, want the request again", status, answer)
+	}
+	if status, answer := b.acceptLogin(secondChallenge[:9] + "\n" + secondChallenge[9:]); status != http.StatusBadRequest {
+		t.Errorf("accepting it in another spelling: %d %+v", status, answer)
+	}
 	b.finish("the request started again", second, b.openPage(answer.RedirectTo, "/oauth2/login", "login_challenge"), user, "aal1")
 
 	other, _ := newUser(t, "Other browser user")
@@ -299,6 +305,9 @@ func TestLoginPageOpenedTwice(t *testing.T) {
 	}
 	if status, answer := other.acceptLogin(firstChallenge); status != http.StatusForbidden || answer.Code != "login_other_browser" {
 		t.Errorf("accepting it in another browser: %d %+v", status, answer)
+	}
+	if status, answer := other.rejectLogin(firstChallenge); status != http.StatusForbidden || answer.Code != "login_other_browser" {
+		t.Errorf("cancelling it in another browser: %d %+v", status, answer)
 	}
 }
 

@@ -148,7 +148,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 
 - 关闭时行为不变；查不到记录一律当作没有登录过，不放行
 - 是否真的登录过、是否用过第二因素只看登录钩子写入的记录；Kratos 的会话记录不是登录日志，不能代替它
-- 每个 `login_challenge` 只向 Hydra 回答一次；challenge 与 `__Host-idp_txn` 的值只存哈希，不进日志
+- 每个 `login_challenge` 只向 Hydra 回答一次，接受与拒绝都算；challenge 先过 `isHydraChallenge` 再使用，Hydra 接受同一个 challenge 的多种写法。challenge 与 `__Host-idp_txn` 的值只存哈希，不进日志
 - 新增 Kratos 登录方式时在 `docker-compose.yml` 里同时加上它的钩子（`TestKratosReportsEverySignInMethod`）
 
 ### 7. OAuth2 设备授权（RFC 8628）由后端中介

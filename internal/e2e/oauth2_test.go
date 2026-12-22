@@ -208,6 +208,12 @@ func (b *browser) acceptLogin(challenge string) (status int, answer decision) {
 	return status, answer
 }
 
+func (b *browser) rejectLogin(challenge string) (status int, answer decision) {
+	b.t.Helper()
+	status = b.call(http.MethodPost, "/api/oauth2/login/reject", map[string]any{"loginChallenge": challenge}, &answer)
+	return status, answer
+}
+
 // consent grants everything asked for on the consent page and returns the callback.
 func (b *browser) consent(address string) (callback *url.URL) {
 	b.t.Helper()
