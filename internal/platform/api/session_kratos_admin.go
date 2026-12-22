@@ -432,6 +432,14 @@ func (s *SessionHandler) RevokeKratosSessionsAfterChange(ctx context.Context, id
 	return s.RevokeKratosSessionsByIdentityID(context.WithoutCancel(ctx), identityID)
 }
 
+// RevokeKratosSessionsAfterBan ends the Kratos sessions of a banned user and
+// nothing else: a ban closes Toolbox, so the logins that other applications got
+// from these sessions stay. Like RevokeKratosSessionsAfterChange it does not end
+// with the request.
+func (s *SessionHandler) RevokeKratosSessionsAfterBan(ctx context.Context, identityID string) error {
+	return s.revokeKratosSessionsByIdentityID(context.WithoutCancel(ctx), identityID)
+}
+
 // RevokeKratosSessionsByIdentityID signs a user out everywhere.
 func (s *SessionHandler) RevokeKratosSessionsByIdentityID(ctx context.Context, identityID string) error {
 	err := s.revokeKratosSessionsByIdentityID(ctx, identityID)

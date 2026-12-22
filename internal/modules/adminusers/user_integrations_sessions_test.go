@@ -155,6 +155,10 @@ func TestBanEndsSessionsAndLeavesOAuthGrantsAlone(t *testing.T) {
 			db := newAdminUserTicketNotificationTestHelper(t).DBManager.DB
 			helper.DBManager.DB = db
 			kratos := newFakeKratos(t, helper)
+			helper.SessionHandler.SessionsRevoked = func(context.Context, string) error {
+				t.Error("the ban reached for the logins of other applications")
+				return nil
+			}
 			var hydraCalls atomic.Int32
 			hydra := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				hydraCalls.Add(1)
