@@ -7,11 +7,12 @@ import (
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
 
-func handleHydraGetLoginRequest(hydraConfig *harukiOAuth2.HydraConfig) fiber.Handler {
+func handleHydraGetLoginRequest(hydraConfig *harukiOAuth2.HydraConfig, freshness loginFreshness) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		challenge := strings.TrimSpace(c.Query("login_challenge"))
 		if challenge == "" {
@@ -21,11 +22,15 @@ func handleHydraGetLoginRequest(hydraConfig *harukiOAuth2.HydraConfig) fiber.Han
 		if err != nil {
 			return respondHydraError(c, err, "failed to query login request")
 		}
-		return harukiAPIHelper.Responses.SuccessResponse(c, "ok", resp)
+		answer, err := freshness.answer(c.Context(), challenge, resp)
+		if err != nil {
+			return respondHydraError(c, err, "failed to query login request")
+		}
+		return harukiAPIHelper.Responses.SuccessResponse(c, "ok", answer)
 	}
 }
 
-func handleHydraAcceptLogin(hydraConfig *harukiOAuth2.HydraConfig) fiber.Handler {
+func handleHydraAcceptLogin(hydraConfig *harukiOAuth2.HydraConfig, freshness loginFreshness, rememberSession bool) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		hydraSubject, err := CurrentHydraSubject(c)
 		if err != nil {
@@ -40,11 +45,31 @@ func handleHydraAcceptLogin(hydraConfig *harukiOAuth2.HydraConfig) fiber.Handler
 		if payload.LoginChallenge == "" {
 			return harukiAPIHelper.ErrorBadRequest(c, "loginChallenge is required")
 		}
-		if _, err := getGenericHydraLoginRequest(c.Context(), hydraConfig, payload.LoginChallenge); err != nil {
+		loginReq, err := getGenericHydraLoginRequest(c.Context(), hydraConfig, payload.LoginChallenge)
+		if err != nil {
 			return respondHydraError(c, err, "failed to query login request")
+		}
+		if loginReq.Skip && loginReq.Subject != "" && loginReq.Subject != hydraSubject && loginReq.SessionID != "" {
+			return restartHydraLogin(c, hydraConfig, loginReq)
+		}
+		if demand := freshness.demandOf(loginReq); demand.fresh() {
+			notBefore, ok, err := freshness.check(c, payload.LoginChallenge, demand)
+			switch {
+			case err != nil:
+				return respondHydraError(c, err, "failed to accept login request")
+			case !ok && demand.none:
+				// The client wants an answer without any page.
+				return rejectHydraLogin(c, hydraConfig, payload.LoginChallenge, "login_required", "the sign-in is older than max_age", fiber.StatusBadRequest, "login required")
+			case !ok:
+				harukiLogger.Infof("OAuth2 login needs a fresh sign-in: client=%s", loginReq.Client.ClientID)
+				return respondFreshLoginRequired(c, notBefore)
+			}
 		}
 		if payload.RememberFor < 0 {
 			payload.RememberFor = 0
+		}
+		if rememberSession {
+			payload.Remember, payload.RememberFor = true, 0
 		}
 
 		// No acr, whatever the browser sent: see hydraLoginAcceptPayload.
@@ -60,6 +85,29 @@ func handleHydraAcceptLogin(hydraConfig *harukiOAuth2.HydraConfig) fiber.Handler
 		}
 		return harukiAPIHelper.Responses.SuccessResponse(c, "login accepted", redirect)
 	}
+}
+
+// restartHydraLogin answers an accept by somebody else than the user Hydra
+// remembers in this browser: it ends that login session and starts the request
+// over, which then carries no user. Left to itself, Hydra would restart it with
+// prompt=login, a demand the client never made.
+func restartHydraLogin(c fiber.Ctx, hydraConfig *harukiOAuth2.HydraConfig, loginReq *hydraLoginRequestResponse) error {
+	if _, err := sendHydraAdminRequest(c.Context(), hydraConfig, http.MethodDelete, "/admin/oauth2/auth/sessions/login", url.Values{"sid": {loginReq.SessionID}}, nil); err != nil {
+		return respondHydraError(c, err, "failed to accept login request")
+	}
+	return harukiAPIHelper.Responses.SuccessResponse(c, "login restarted", &hydraRedirectResponse{RedirectTo: loginReq.RequestURL})
+}
+
+func rejectHydraLogin(c fiber.Ctx, hydraConfig *harukiOAuth2.HydraConfig, challenge, code, description string, status int, message string) error {
+	redirect, err := sendHydraAdminJSON(c.Context(), hydraConfig, http.MethodPut, "/admin/oauth2/auth/requests/login/reject", url.Values{"login_challenge": {challenge}}, map[string]any{
+		"error":             code,
+		"error_description": description,
+		"status_code":       status,
+	})
+	if err != nil {
+		return respondHydraError(c, err, "failed to reject login request")
+	}
+	return harukiAPIHelper.Responses.SuccessResponse(c, message, redirect)
 }
 
 func handleHydraRejectLogin(hydraConfig *harukiOAuth2.HydraConfig) fiber.Handler {
@@ -85,14 +133,6 @@ func handleHydraRejectLogin(hydraConfig *harukiOAuth2.HydraConfig) fiber.Handler
 			payload.StatusCode = fiber.StatusForbidden
 		}
 
-		redirect, err := sendHydraAdminJSON(c.Context(), hydraConfig, http.MethodPut, "/admin/oauth2/auth/requests/login/reject", url.Values{"login_challenge": {payload.LoginChallenge}}, map[string]any{
-			"error":             payload.Error,
-			"error_description": payload.ErrorDescription,
-			"status_code":       payload.StatusCode,
-		})
-		if err != nil {
-			return respondHydraError(c, err, "failed to reject login request")
-		}
-		return harukiAPIHelper.Responses.SuccessResponse(c, "login rejected", redirect)
+		return rejectHydraLogin(c, hydraConfig, payload.LoginChallenge, payload.Error, payload.ErrorDescription, payload.StatusCode, "login rejected")
 	}
 }

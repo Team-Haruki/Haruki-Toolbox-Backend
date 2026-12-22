@@ -88,11 +88,13 @@ type batchUserOperationItemResult struct {
 }
 
 type batchUserOperationResponse struct {
-	Action  string                         `json:"action"`
-	Total   int                            `json:"total"`
-	Success int                            `json:"success"`
-	Failed  int                            `json:"failed"`
-	Results []batchUserOperationItemResult `json:"results"`
+	Action  string `json:"action"`
+	Total   int    `json:"total"`
+	Success int    `json:"success"`
+	Failed  int    `json:"failed"`
+	// Incomplete counts the successes whose code is access_cleanup_failed.
+	Incomplete int                            `json:"incomplete,omitzero"`
+	Results    []batchUserOperationItemResult `json:"results"`
 }
 
 type adminUserActivityFilters struct {

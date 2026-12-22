@@ -22,6 +22,8 @@ const (
 	FieldGroupInfo = "group_info"
 	// FieldDetail holds the string denoting the detail field in the database.
 	FieldDetail = "detail"
+	// FieldURL holds the string denoting the url field in the database.
+	FieldURL = "url"
 	// FieldSortOrder holds the string denoting the sort_order field in the database.
 	FieldSortOrder = "sort_order"
 	// EdgeGroup holds the string denoting the group edge name in mutations.
@@ -45,6 +47,7 @@ var Columns = []string{
 	FieldBg,
 	FieldGroupInfo,
 	FieldDetail,
+	FieldURL,
 	FieldSortOrder,
 }
 
@@ -80,6 +83,8 @@ var (
 	GroupInfoValidator func(string) error
 	// DetailValidator is a validator for the "detail" field. It is called by the builders before save.
 	DetailValidator func(string) error
+	// URLValidator is a validator for the "url" field. It is called by the builders before save.
+	URLValidator func(string) error
 	// DefaultSortOrder holds the default value on creation for the "sort_order" field.
 	DefaultSortOrder int
 )
@@ -115,6 +120,11 @@ func ByGroupInfo(opts ...sql.OrderTermOption) OrderOption {
 // ByDetail orders the results by the detail field.
 func ByDetail(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldDetail, opts...).ToFunc()
+}
+
+// ByURL orders the results by the url field.
+func ByURL(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldURL, opts...).ToFunc()
 }
 
 // BySortOrder orders the results by the sort_order field.

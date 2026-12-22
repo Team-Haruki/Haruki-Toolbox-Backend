@@ -90,13 +90,13 @@ func TestUnwrapNeedsTheSecretAndTheMasterKey(t *testing.T) {
 	// The database row with a different master key (a stolen dump without the
 	// key file) opens nothing, even with the right password.
 	other, _ := NewMasterKey(bytes.Repeat([]byte{2}, 32), 1)
-	if _, err := UnwrapPrivateKey(other, k, []byte("correct horse")); !errors.Is(err, ErrDecrypt) {
+	if _, err := UnwrapPrivateKey(other, k, []byte("correct horse")); !errors.Is(err, ErrMasterKey) || errors.Is(err, ErrDecrypt) {
 		t.Fatalf("other master key: %v", err)
 	}
 	// A key wrapped for another user cannot be swapped in.
 	moved := *k
 	moved.UserID = "u2"
-	if _, err := UnwrapPrivateKey(master, &moved, []byte("correct horse")); !errors.Is(err, ErrDecrypt) {
+	if _, err := UnwrapPrivateKey(master, &moved, []byte("correct horse")); !errors.Is(err, ErrMasterKey) {
 		t.Fatalf("moved key: %v", err)
 	}
 	// Master key version mismatch is reported, not guessed.
@@ -255,6 +255,46 @@ func TestCredentialSurvivesAProcessRestart(t *testing.T) {
 	}
 	if _, err := restarted.Unlock(ctx, "u1", []byte("pw-wrong1")); !errors.Is(err, ErrDecrypt) {
 		t.Fatalf("wrong password unlock: %v", err)
+	}
+}
+
+// Another key file must be noticed at start, before it tells owners that
+// their password is wrong or wraps keys that the right file cannot open.
+func TestCheckMasterKeyNoticesAnotherKeyFile(t *testing.T) {
+	env := newStoreEnv(t)
+	other := NewStore(env.openDB(t), env.store.redis, testMaster(t, 2))
+	for _, s := range []*Store{env.store, other} {
+		if err := s.CheckMasterKey(t.Context()); err != nil {
+			t.Fatalf("without stored keys: %v", err)
+		}
+	}
+	u, err := env.store.CreateKey(t.Context(), "u1", SecretKindPassword, []byte("pw-123456"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Close()
+	if err := env.store.CheckMasterKey(t.Context()); err != nil {
+		t.Fatalf("right key: %v", err)
+	}
+	if err := other.CheckMasterKey(t.Context()); !errors.Is(err, ErrMasterKey) {
+		t.Fatalf("other key: %v", err)
+	}
+	// One key that fits is enough: single damaged rows do not stop the vault.
+	u, err = other.CreateKey(t.Context(), "u2", SecretKindPassword, []byte("pw-123456"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Close()
+	if err := other.CheckMasterKey(t.Context()); err != nil {
+		t.Fatalf("mixed keys: %v", err)
+	}
+	// After a lost key the operator raises the version and goes on.
+	next, _ := NewMasterKey(bytes.Repeat([]byte{3}, 32), 2)
+	if err := NewStore(env.openDB(t), env.store.redis, next).CheckMasterKey(t.Context()); err != nil {
+		t.Fatalf("next version: %v", err)
+	}
+	if err := NewStore(nil, nil, nil).CheckMasterKey(t.Context()); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("no key: %v", err)
 	}
 }
 

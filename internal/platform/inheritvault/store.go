@@ -16,6 +16,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/inheritvaultkey"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/inheritvaulttombstone"
 
+	"entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 )
@@ -79,6 +80,42 @@ func (s *Store) Master() *MasterKey {
 		return nil
 	}
 	return s.master
+}
+
+// masterKeySamples is how many of the oldest and of the newest stored keys
+// CheckMasterKey tries.
+const masterKeySamples = 5
+
+// CheckMasterKey returns ErrMasterKey when the loaded key opens none of the
+// stored keys that were wrapped under its version: another key file must have
+// been put in place. Going on would answer every owner that their password is
+// wrong, and lead them to reset the vault, and would wrap new keys that the
+// right key file cannot open. Without stored keys any key is fine.
+func (s *Store) CheckMasterKey(ctx context.Context) error {
+	if !s.Available() {
+		return ErrUnavailable
+	}
+	tried := 0
+	for _, order := range []inheritvaultkey.OrderOption{inheritvaultkey.ByCreatedAt(), inheritvaultkey.ByCreatedAt(sql.OrderDesc())} {
+		rows, err := s.db.InheritVaultKey.Query().
+			Where(inheritvaultkey.MasterKeyVersionEQ(s.master.version), inheritvaultkey.WrapSchemeEQ(KeyWrapScheme)).
+			Order(order).Limit(masterKeySamples).All(ctx)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			tried++
+			if k, err := wrappedFromRow(row); err == nil {
+				if _, err := s.master.openOuter(k); err == nil {
+					return nil
+				}
+			}
+		}
+	}
+	if tried == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: it opens none of the stored keys of version %d; put the previous key file back, or raise master_key_version if that key is lost", ErrMasterKey, s.master.version)
 }
 
 // KeyInfo is the public part of a user's key.
@@ -203,7 +240,8 @@ func (s *Store) CreateKey(ctx context.Context, userID, kind string, secret []byt
 }
 
 // Unlock unwraps the user's private key with secret. ErrDecrypt means the
-// secret does not open the key (a changed password, or a wrong PIN).
+// secret does not open the key (a changed password, or a wrong PIN), and
+// ErrMasterKey that no secret could.
 func (s *Store) Unlock(ctx context.Context, userID string, secret []byte) (*Unlocked, error) {
 	row, err := s.loadKeyRow(ctx, userID)
 	if err != nil {

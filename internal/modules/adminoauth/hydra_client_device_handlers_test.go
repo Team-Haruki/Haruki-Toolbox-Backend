@@ -510,6 +510,34 @@ func TestListClientsEchoesGrantTypesAndDevicePolicy(t *testing.T) {
 	}
 }
 
+// Hydra answers null for a flag that was never set.
+func TestListClientsShowsSkippedConsents(t *testing.T) {
+	flagged := strings.Replace(publicViewerClient, `"client_name"`, `"skip_consent": true, "skip_logout_consent": true, "client_name"`, 1)
+	unset := strings.Replace(deviceOnlyCLIClient, `"client_name"`, `"skip_consent": false, "skip_logout_consent": null, "client_name"`, 1)
+	hydra := newFakeHydraClients(t, flagged, unset)
+	status, envelope := doAdminOAuthClientRequest(t, newHydraClientHandlerTestApp(t, hydra.config), http.MethodGet, "/oauth-clients", "")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, body = %#v", status, envelope)
+	}
+	var resp struct {
+		Items []struct {
+			ClientID          string `json:"clientId"`
+			SkipConsent       *bool  `json:"skipConsent"`
+			SkipLogoutConsent *bool  `json:"skipLogoutConsent"`
+		} `json:"items"`
+	}
+	decodeUpdatedData(t, envelope, &resp)
+	if len(resp.Items) != 2 {
+		t.Fatalf("items = %#v", resp.Items)
+	}
+	for _, item := range resp.Items {
+		want := item.ClientID == "viewer-1"
+		if item.SkipConsent == nil || *item.SkipConsent != want || item.SkipLogoutConsent == nil || *item.SkipLogoutConsent != want {
+			t.Errorf("%s: skipConsent %v, skipLogoutConsent %v, want %v", item.ClientID, item.SkipConsent, item.SkipLogoutConsent, want)
+		}
+	}
+}
+
 func assertAdminOAuthClientErrorCode(t *testing.T, status int, envelope adminOAuthClientTestEnvelope, code string) {
 	t.Helper()
 	if status != http.StatusBadRequest {

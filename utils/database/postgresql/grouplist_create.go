@@ -66,6 +66,20 @@ func (_c *GroupListCreate) SetDetail(v string) *GroupListCreate {
 	return _c
 }
 
+// SetURL sets the "url" field.
+func (_c *GroupListCreate) SetURL(v string) *GroupListCreate {
+	_c.mutation.SetURL(v)
+	return _c
+}
+
+// SetNillableURL sets the "url" field if the given value is not nil.
+func (_c *GroupListCreate) SetNillableURL(v *string) *GroupListCreate {
+	if v != nil {
+		_c.SetURL(*v)
+	}
+	return _c
+}
+
 // SetSortOrder sets the "sort_order" field.
 func (_c *GroupListCreate) SetSortOrder(v int) *GroupListCreate {
 	_c.mutation.SetSortOrder(v)
@@ -174,6 +188,11 @@ func (_c *GroupListCreate) check() error {
 			return &ValidationError{Name: "detail", err: fmt.Errorf(`postgresql: validator failed for field "GroupList.detail": %w`, err)}
 		}
 	}
+	if v, ok := _c.mutation.URL(); ok {
+		if err := grouplist.URLValidator(v); err != nil {
+			return &ValidationError{Name: "url", err: fmt.Errorf(`postgresql: validator failed for field "GroupList.url": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.SortOrder(); !ok {
 		return &ValidationError{Name: "sort_order", err: errors.New(`postgresql: missing required field "GroupList.sort_order"`)}
 	}
@@ -231,6 +250,10 @@ func (_c *GroupListCreate) createSpec() (*GroupList, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Detail(); ok {
 		_spec.SetField(grouplist.FieldDetail, field.TypeString, value)
 		_node.Detail = value
+	}
+	if value, ok := _c.mutation.URL(); ok {
+		_spec.SetField(grouplist.FieldURL, field.TypeString, value)
+		_node.URL = &value
 	}
 	if value, ok := _c.mutation.SortOrder(); ok {
 		_spec.SetField(grouplist.FieldSortOrder, field.TypeInt, value)

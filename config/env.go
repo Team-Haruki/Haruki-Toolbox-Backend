@@ -39,6 +39,20 @@ func applyEnvOverrides(cfg *Config) error {
 		return err
 	}
 
+	for key, target := range map[string]*int{
+		"UPLOAD_MAX_BODY_MIB":       &cfg.UploadLimits.MaxBodyMiB,
+		"UPLOAD_MAX_DECODED_VALUES": &cfg.UploadLimits.MaxDecodedValues,
+		"UPLOAD_MAX_DECODED_MAPS":   &cfg.UploadLimits.MaxDecodedMaps,
+		"UPLOAD_MAX_RESTORED_ROWS":  &cfg.UploadLimits.MaxRestoredRows,
+
+		"UPLOAD_MAX_COMPACT_COLUMNS": &cfg.UploadLimits.MaxCompactColumns,
+		"UPLOAD_LARGE_DOCUMENTS_MIB": &cfg.UploadLimits.LargeDocumentsMiB,
+	} {
+		if err := overrideInt(target, key); err != nil {
+			return err
+		}
+	}
+
 	overrideString(&cfg.Redis.Host, "REDIS_HOST")
 	if err := overrideInt(&cfg.Redis.Port, "REDIS_PORT"); err != nil {
 		return err
@@ -118,6 +132,9 @@ func applyEnvOverrides(cfg *Config) error {
 	overrideString(&cfg.UserSystem.AvatarSaveDir, "AVATAR_SAVE_DIR", "AVATAR_STORAGE_PATH")
 	overrideString(&cfg.UserSystem.AvatarURL, "AVATAR_URL", "ASSET_PUBLIC_BASE_URL")
 	overrideString(&cfg.UserSystem.FrontendURL, "FRONTEND_URL", "FRONTEND_PUBLIC_URL")
+	if err := overrideCSV(&cfg.UserSystem.TrustedBrowserOrigins, "TRUSTED_BROWSER_ORIGINS"); err != nil {
+		return err
+	}
 	overrideString(&cfg.UserSystem.SocialPlatformVerifyToken, "SOCIAL_PLATFORM_VERIFY_TOKEN")
 
 	overrideString(&cfg.Backend.Host, "BACKEND_HOST")
@@ -169,6 +186,12 @@ func applyEnvOverrides(cfg *Config) error {
 	overrideString(&cfg.OAuth2.HydraClientID, "HYDRA_CLIENT_ID")
 	overrideString(&cfg.OAuth2.HydraClientSecret, "HYDRA_CLIENT_SECRET")
 	if err := overrideInt(&cfg.OAuth2.HydraRequestTimeoutSecond, "HYDRA_REQUEST_TIMEOUT_SECONDS"); err != nil {
+		return err
+	}
+	if err := overrideBool(&cfg.OAuth2.EnforceFreshLogin, "OAUTH2_ENFORCE_FRESH_LOGIN"); err != nil {
+		return err
+	}
+	if err := overrideBool(&cfg.OAuth2.RememberLoginSession, "OAUTH2_REMEMBER_LOGIN_SESSION"); err != nil {
 		return err
 	}
 	if err := overrideBool(&cfg.OAuth2.DeviceFlow.Enabled, "OAUTH2_DEVICE_FLOW_ENABLED"); err != nil {

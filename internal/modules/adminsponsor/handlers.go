@@ -73,20 +73,21 @@ func handleAdminListSponsors(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 	}
 }
 
-// loadSponsorOr404 loads the sponsor named by the route or writes the error.
-func loadSponsorOr404(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, action string) (*postgresql.Sponsor, error) {
+// loadSponsorOr404 loads the sponsor named by the route. The error is the
+// answer to give.
+func loadSponsorOr404(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, action string) (*postgresql.Sponsor, *fiber.Error) {
 	sponsorID := c.Params("sponsor_id")
 	if sponsorID == "" {
-		return nil, harukiAPIHelper.ErrorBadRequest(c, "sponsor_id is required")
+		return nil, fiber.NewError(fiber.StatusBadRequest, "sponsor_id is required")
 	}
 	row, err := apiHelper.DBManager.DB.Sponsor.Query().Where(sponsorSchema.IDEQ(sponsorID)).Only(c.Context())
 	if err != nil {
 		if postgresql.IsNotFound(err) {
 			auditFailure(c, apiHelper, action, sponsorID, "sponsor_not_found", nil)
-			return nil, harukiAPIHelper.ErrorNotFound(c, adminSponsorNotFoundMessage)
+			return nil, fiber.NewError(fiber.StatusNotFound, adminSponsorNotFoundMessage)
 		}
 		auditFailure(c, apiHelper, action, sponsorID, "query_sponsor_failed", nil)
-		return nil, harukiAPIHelper.ErrorInternal(c, adminSponsorQueryFailedMessage)
+		return nil, fiber.NewError(fiber.StatusInternalServerError, adminSponsorQueryFailedMessage)
 	}
 	return row, nil
 }
@@ -121,9 +122,9 @@ func loadAdminSponsorDetail(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolbo
 
 func handleAdminGetSponsor(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
 	return func(c fiber.Ctx) error {
-		row, err := loadSponsorOr404(c, apiHelper, adminSponsorActionDetail)
-		if row == nil {
-			return err
+		row, loadErr := loadSponsorOr404(c, apiHelper, adminSponsorActionDetail)
+		if loadErr != nil {
+			return harukiAPIHelper.RespondError(c, loadErr)
 		}
 		return respondDetail(c, apiHelper, adminSponsorActionDetail, row.ID, "success", nil)
 	}
@@ -176,9 +177,9 @@ func handleAdminUpdateSponsor(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid request payload")
 		}
 
-		row, err := loadSponsorOr404(c, apiHelper, adminSponsorActionUpdate)
-		if row == nil {
-			return err
+		row, loadErr := loadSponsorOr404(c, apiHelper, adminSponsorActionUpdate)
+		if loadErr != nil {
+			return harukiAPIHelper.RespondError(c, loadErr)
 		}
 
 		updater := row.Update()

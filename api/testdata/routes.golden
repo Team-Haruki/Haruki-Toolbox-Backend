@@ -164,6 +164,7 @@ POST /api/inherit/vault/entries/:entry_id/reveal
 POST /api/inherit/vault/key/reset
 POST /api/ios/proxy/:server/user/:user_id/mysekai
 POST /api/ios/script/:upload_code/upload
+POST /api/ios/script/upload
 POST /api/manual/:server/:user_id/:data_type/upload
 POST /api/oauth2/authorize/consent
 POST /api/oauth2/consent/accept
@@ -209,6 +210,7 @@ POST /internal/oauth2/introspect
 POST /internal/upload/:server/:user_id/:data_type
 POST /ios/proxy/:server/user/:user_id/mysekai
 POST /ios/script/:upload_code/upload
+POST /ios/script/upload
 POST /oauth2/token
 PUT /api/admin/config/public-api-keys
 PUT /api/admin/config/runtime

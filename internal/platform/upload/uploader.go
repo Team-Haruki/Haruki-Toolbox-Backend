@@ -57,9 +57,9 @@ func processMsgpackOnce(msgpackBytes []byte) ([]byte, error) {
 	})
 }
 
-func processRestoredMsgpack(msgpackBytes []byte, server utils.SupportedDataUploadServer, service *SuiteRestoreService) ([]byte, error) {
+func processRestoredMsgpack(msgpackBytes []byte, server utils.SupportedDataUploadServer, service *SuiteRestoreService, limits msgpackcodec.Limits) ([]byte, error) {
 	defer perfstats.Track(perfstats.SyncRestored)()
-	unpacked, err := sekai.UnpackMsgpack(msgpackBytes)
+	unpacked, err := sekai.UnpackMsgpack(msgpackBytes, limits)
 	if err != nil {
 		return nil, fmt.Errorf("failed to unpack data: %w", err)
 	}
@@ -202,12 +202,14 @@ func runDataSyncer(
 	suiteRestoreService *SuiteRestoreService,
 	sender syncDataSender,
 ) {
-	runDataSyncerTargets(buildSyncTargets(cfg, dataType, settings), userID, server, dataType, rawData, serverCryptor, suiteRestoreService, sender, nil)
+	runDataSyncerTargets(buildSyncTargets(cfg, dataType, settings), userID, server, dataType, rawData, serverCryptor, suiteRestoreService, sender, nil, nil)
 }
 
 var syncEncodingSlots = make(chan struct{}, 2)
 
-func runDataSyncerTargets(targets []syncTarget, userID int64, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, rawData []byte, serverCryptor sekai.ServerCryptor, suiteRestoreService *SuiteRestoreService, sender syncDataSender, refreshTargets func([]syncTarget) []syncTarget) {
+// runDataSyncerTargets reports the bytes of the encoded copies to encoded, which
+// may be nil, once it holds them.
+func runDataSyncerTargets(targets []syncTarget, userID int64, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, rawData []byte, serverCryptor sekai.ServerCryptor, suiteRestoreService *SuiteRestoreService, sender syncDataSender, refreshTargets func([]syncTarget) []syncTarget, encoded func(bytes int)) {
 	if refreshTargets != nil {
 		targets = refreshTargets(targets)
 	}
@@ -233,7 +235,7 @@ func runDataSyncerTargets(targets []syncTarget, userID int64, server utils.Suppo
 			}
 			if needsProcessed {
 				if suiteRestoreService.MysekaiRestorer().Fingerprint(string(server)) != "" && (dataType == utils.UploadDataTypeMysekai || dataType == utils.UploadDataTypeMysekaiBirthdayParty) {
-					processedData, err = processMysekaiMsgpack(msgpackBytes, string(server), suiteRestoreService.MysekaiRestorer())
+					processedData, err = processMysekaiMsgpack(msgpackBytes, string(server), suiteRestoreService.MysekaiRestorer(), serverCryptor.DecodeLimits())
 				} else {
 					processedData, err = processMsgpackOnce(msgpackBytes)
 				}
@@ -243,7 +245,7 @@ func runDataSyncerTargets(targets []syncTarget, userID int64, server utils.Suppo
 				}
 			}
 			if needsRestored {
-				restoredData, err = processRestoredMsgpack(msgpackBytes, server, suiteRestoreService)
+				restoredData, err = processRestoredMsgpack(msgpackBytes, server, suiteRestoreService, serverCryptor.DecodeLimits())
 				if err != nil {
 					logger.Warnf("Failed to process data with restore: %v", err)
 					needsRestored = false
@@ -252,6 +254,9 @@ func runDataSyncerTargets(targets []syncTarget, userID int64, server utils.Suppo
 		}()
 	}
 
+	if encoded != nil {
+		encoded(len(processedData) + len(restoredData))
+	}
 	if refreshTargets != nil {
 		targets = refreshTargets(targets)
 	}
@@ -303,8 +308,8 @@ func eligibleSyncTargets(targets []syncTarget, userID int64, server utils.Suppor
 }
 
 // Enabled MYSEKAI JSON consumers receive the same shape as database API consumers.
-func processMysekaiMsgpack(payload []byte, server string, restorer *nuverserestore.MysekaiRestorer) ([]byte, error) {
-	unpacked, err := sekai.UnpackMsgpack(payload)
+func processMysekaiMsgpack(payload []byte, server string, restorer *nuverserestore.MysekaiRestorer, limits msgpackcodec.Limits) ([]byte, error) {
+	unpacked, err := sekai.UnpackMsgpack(payload, limits)
 	if err != nil {
 		return nil, err
 	}

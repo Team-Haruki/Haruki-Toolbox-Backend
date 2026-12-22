@@ -70,7 +70,7 @@ func TestValidateGenericDecodeRejectsNestedNonComparableMapKeys(t *testing.T) {
 			if err := ValidateMaxDepth(data, DefaultMaxUploadDepth); err != nil {
 				t.Fatalf("test input is structurally invalid: %v", err)
 			}
-			if err := ValidateGenericDecode(data); err == nil || !strings.Contains(err.Error(), "unsupported generic map key") {
+			if _, err := ValidateGenericDecode(data, Limits{}); err == nil || !strings.Contains(err.Error(), "unsupported generic map key") {
 				t.Fatalf("expected a map key validation error, got %v", err)
 			}
 		})

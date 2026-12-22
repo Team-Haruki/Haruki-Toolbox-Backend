@@ -12,23 +12,6 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-// PublishedGameDataCacheVersion separates entries written before the response
-// size limit from entries known to fit it.
-const PublishedGameDataCacheVersion = ":bounded-v1"
-
-var publishedReadSlots = make(chan struct{}, 4)
-
-// ReservePublishedGameDataRead bounds concurrent reads, cache decoding, and
-// rendering shared by the public and OAuth game-data endpoints.
-func ReservePublishedGameDataRead() (func(), bool) {
-	select {
-	case publishedReadSlots <- struct{}{}:
-		return func() { <-publishedReadSlots }, true
-	default:
-		return nil, false
-	}
-}
-
 // ValidateGameDataKeySelection bounds selection cost before reading or
 // rendering game data. Duplicate fields could expand a small stored row.
 func ValidateGameDataKeySelection(raw string) error {

@@ -5,14 +5,46 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api/data"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/runtimeconfig"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 	"github.com/gofiber/fiber/v3"
 )
+
+// holdRenders takes every place for rendering a published document until the
+// returned function runs.
+func holdRenders(t *testing.T) func() {
+	t.Helper()
+	held, release := make(chan struct{}, 4), make(chan struct{})
+	app := fiber.New()
+	app.Get("/:caller", func(c fiber.Ctx) error {
+		reader := data.PublishedReader{Surface: "holder" + c.Params("caller"), Caller: "x"}
+		return data.ServePublishedGameData(t.Context(), c, nil, reader, "", func() (string, error) {
+			held <- struct{}{}
+			<-release
+			return "{}", nil
+		})
+	})
+	var wg sync.WaitGroup
+	for i := range cap(held) {
+		wg.Go(func() {
+			resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/"+strconv.Itoa(i), nil), fiber.TestConfig{Timeout: time.Minute})
+			if err != nil || resp.StatusCode != http.StatusOK {
+				t.Errorf("holder %d: %v, %v", i, resp, err)
+			}
+		})
+	}
+	for range cap(held) {
+		<-held
+	}
+	return func() { close(release); wg.Wait() }
+}
 
 func TestGameDataOAuthReadChecksSelectionAndUsesBoundedCache(t *testing.T) {
 	env := newDeviceTestEnv(t)
@@ -45,7 +77,7 @@ func TestGameDataOAuthReadChecksSelectionAndUsesBoundedCache(t *testing.T) {
 
 	check := func(query string, want int) {
 		t.Helper()
-		resp, err := env.app.Test(httptest.NewRequest(http.MethodGet, "/game/jp/mysekai/123"+query, nil))
+		resp, err := env.app.Test(httptest.NewRequest(http.MethodGet, "/game/jp/mysekai/123"+query, nil), fiber.TestConfig{Timeout: time.Minute})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,14 +95,10 @@ func TestGameDataOAuthReadChecksSelectionAndUsesBoundedCache(t *testing.T) {
 	check("?key=sample,sample", http.StatusBadRequest)
 	check("?key=updatedResources.items", http.StatusBadRequest)
 	func() {
-		for range 4 {
-			release, ok := data.ReservePublishedGameDataRead()
-			if !ok {
-				t.Fatal("could not reserve published read budget")
-			}
-			defer release()
-		}
-		check("", http.StatusServiceUnavailable)
+		defer holdRenders(t)()
+		// An entry is sent as it is stored without a place for rendering.
+		check("", http.StatusOK)
+		check("?key=updatedResources", http.StatusServiceUnavailable)
 	}()
 	check("", http.StatusOK)
 	env.apiHelper.SetAllowedKeys([]string{"upload_time"})

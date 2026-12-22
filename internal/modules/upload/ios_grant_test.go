@@ -124,15 +124,27 @@ func TestIOSScriptBudgetDoesNotUseTheSharedProxyAddress(t *testing.T) {
 	registerIOSUploadRoutes(helper, testUploadDependencies())
 	for _, tc := range []struct {
 		path string
+		code string // sent as X-Upload-Code
 		want int
 	}{
-		{"/api/ios/script/fixture-alice/upload", fiber.StatusTooManyRequests},
-		{"/ios/script/fixture-alice/upload", fiber.StatusTooManyRequests},
-		{"/api/ios/script/fixture-bob/upload", fiber.StatusBadRequest},
-		{"/api/ios/script/unknown/upload", fiber.StatusUnauthorized},
-		{"/api/ios/script/" + strings.Repeat("q", 129) + "/upload", fiber.StatusBadRequest},
+		{"/api/ios/script/upload", "fixture-alice", fiber.StatusTooManyRequests},
+		{"/ios/script/upload", "fixture-bob", fiber.StatusBadRequest},
+		{"/ios/script/upload", "unknown", fiber.StatusUnauthorized},
+		{"/ios/script/upload", strings.Repeat("q", 129), fiber.StatusBadRequest},
+		{"/ios/script/upload", "", fiber.StatusBadRequest},
+		// The code in the path decides alone where there is one.
+		{"/ios/script/unknown/upload", "fixture-bob", fiber.StatusUnauthorized},
+		{"/api/ios/script/fixture-alice/upload", "", fiber.StatusTooManyRequests},
+		{"/ios/script/fixture-alice/upload", "", fiber.StatusTooManyRequests},
+		{"/api/ios/script/fixture-bob/upload", "", fiber.StatusBadRequest},
+		{"/api/ios/script/unknown/upload", "", fiber.StatusUnauthorized},
+		{"/api/ios/script/" + strings.Repeat("q", 129) + "/upload", "", fiber.StatusBadRequest},
 	} {
-		resp, err := app.Test(httptest.NewRequest(fiber.MethodPost, tc.path, nil))
+		req := httptest.NewRequest(fiber.MethodPost, tc.path, nil)
+		if tc.code != "" {
+			req.Header.Set("X-Upload-Code", tc.code)
+		}
+		resp, err := app.Test(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -189,14 +201,49 @@ func TestIOSScriptAliasesSharePreLookupAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, path := range []string{"/ios/script/first/upload", "/api/ios/script/second/upload"} {
-		resp, err := app.Test(httptest.NewRequest(fiber.MethodPost, path, nil))
+	for _, path := range []string{"/ios/script/first/upload", "/api/ios/script/second/upload", "/ios/script/upload"} {
+		req := httptest.NewRequest(fiber.MethodPost, path, nil)
+		req.Header.Set("X-Upload-Code", "third")
+		resp, err := app.Test(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		_ = resp.Body.Close()
 		if resp.StatusCode != fiber.StatusTooManyRequests || resp.Header.Get(fiber.HeaderRetryAfter) == "" {
 			t.Fatalf("%s returned %d without pre-lookup throttling", path, resp.StatusCode)
+		}
+	}
+}
+
+// The generated modules also intercept the second host of a region, and a
+// region without a host must not take uploads of another one.
+func TestIOSScriptUploadKnowsEveryConfiguredHost(t *testing.T) {
+	previous := config.Cfg.SekaiClient
+	t.Cleanup(func() { config.Cfg.SekaiClient = previous })
+	config.Cfg.SekaiClient = config.SekaiClientConfig{TWServerAPIHost: "tw-a.example.test", TWServerAPIHost2: "tw-b.example.test"}
+	db := enttest.Open(t, "sqlite3", uniqueUploadAuditSQLiteDSN(t, "hosts"))
+	defer db.Close()
+	db.User.Create().SetID("owner").SetName("owner").SetEmail("owner@example.com").SaveX(t.Context())
+	db.GameAccountBinding.Create().SetServer("tw").SetGameUserID("123").SetVerified(true).SetUserID("owner").SaveX(t.Context())
+	db.IOSScriptCode.Create().SetUserID("owner").SetUploadCode("test-user-code").SaveX(t.Context())
+	helper := &api.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{DB: db, Redis: &redisManager.HarukiRedisManager{Redis: newIOSUploadRedisClient(t)}}}
+	d := testUploadDependencies()
+	app := fiber.New()
+	app.Post("/:upload_code", handleIOSScriptUploadWithValidation(helper, d, d.DataHandlerLogger))
+	for host, want := range map[string]int{"tw-a.example.test": 200, "tw-b.example.test": 200, "jp.example.test": 400} {
+		// The first of two chunks is stored without processing anything.
+		req := httptest.NewRequest("POST", "/test-user-code", strings.NewReader("first half"))
+		req.Header.Set("X-Chunk-Index", "0")
+		req.Header.Set("X-Total-Chunks", "2")
+		req.Header.Set("X-Upload-Id", host)
+		req.Header.Set("X-Original-Url", "https://"+host+"/api/suite/user/123")
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s: %d, want %d", host, resp.StatusCode, want)
 		}
 	}
 }

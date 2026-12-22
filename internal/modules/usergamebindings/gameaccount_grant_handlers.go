@@ -16,6 +16,10 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
+// maxGameAccountDataGrantLifetime is one year. The extra day covers leap years
+// and lets a client send "this date next year" from any time zone.
+const maxGameAccountDataGrantLifetime = 366 * 24 * time.Hour
+
 func parseGrantRouteParams(c fiber.Ctx) (harukiUtils.SupportedDataUploadServer, string, string, string, *fiber.Error) {
 	server, err := harukiUtils.ParseSupportedDataUploadServer(c.Params("server"))
 	if err != nil {
@@ -117,6 +121,11 @@ func handleUpsertGameAccountDataGrant(apiHelper *harukiAPIHelper.HarukiToolboxRo
 		previous, err := apiHelper.DBManager.DB.GameAccountDataGrant.Query().Where(gameaccountdatagrant.OwnerUserIDEQ(ownerUserID), gameaccountdatagrant.GranteeUserIDEQ(granteeUserID), gameaccountdatagrant.ServerEQ(string(server)), gameaccountdatagrant.GameUserIDEQ(gameUserID), gameaccountdatagrant.DataTypeEQ(dataType)).Only(c.Context())
 		if err != nil && !postgresql.IsNotFound(err) {
 			return harukiAPIHelper.ErrorInternal(c, "failed to query previous grant")
+		}
+		// A grant saved before the limit existed can still be edited, as long as
+		// it does not get longer.
+		if expiresAt.After(time.Now().Add(maxGameAccountDataGrantLifetime)) && (previous == nil || expiresAt.After(previous.ExpiresAt)) {
+			return harukiAPIHelper.ErrorBadRequest(c, "expiresAt must be within one year")
 		}
 		previousPermissions := []string{}
 		if previous != nil {

@@ -173,6 +173,29 @@ func ValidateWebhookCallbackURL(rawURL string) (string, bool) {
 	return trimmedURL, true
 }
 
+// WebhookBearerNeededMessage refuses to move a stored bearer to another origin.
+const WebhookBearerNeededMessage = "bearer must be entered again when the callback origin changes"
+
+// SameWebhookOrigin reports whether both callback URLs have the same scheme,
+// host and port. A stored bearer may only follow the callback within one
+// origin: nobody can read it back, so an admin who points the endpoint
+// elsewhere must not be able to have it sent there.
+func SameWebhookOrigin(a, b string) bool {
+	origin := func(raw string) string {
+		u, err := urlpkg.Parse(strings.TrimSpace(raw))
+		if err != nil || u.Host == "" {
+			return ""
+		}
+		scheme, port := strings.ToLower(u.Scheme), u.Port()
+		if port == "" {
+			port = map[string]string{"http": "80", "https": "443"}[scheme]
+		}
+		return scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+	}
+	first := origin(a)
+	return first != "" && first == origin(b)
+}
+
 func (h *DataHandler) CallbackWebhookAPI(ctx context.Context, url, bearer string) {
 	headers := map[string]string{
 		"User-Agent": fmt.Sprintf("Haruki-Toolbox-Backend/%s", harukiVersion.Version),
@@ -252,6 +275,31 @@ func applyWebhookPlaceholders(rawURL string, userID int64, server utils.Supporte
 	return url
 }
 
+// webhookLookupTimeout bounds the look at the registered webhooks, which the
+// answer of an upload waits for.
+const webhookLookupTimeout = time.Second
+
+// registeredWebhooks tells from our own database whether an upload may have to be
+// announced: to subscribers of the account, and to OAuth2 clients. Which clients
+// the owner has consented to is for Hydra to say, so that is asked when the push
+// runs. If the database cannot tell, the push is queued and finds out then.
+func (h *DataHandler) registeredWebhooks(userID int64, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, isPublicAPI bool) (public, oauth2 bool) {
+	if h.WebhookAllowed == nil || h.DBManager == nil || h.DBManager.DB == nil {
+		return false, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), webhookLookupTimeout)
+	defer cancel()
+	if isPublicAPI {
+		registered, err := h.DBManager.DB.HasWebhookPushAPI(ctx, userID, string(server), string(dataType))
+		public = registered || err != nil
+	}
+	if h.OAuth2WebhookAuthorizer != nil && h.OAuth2WebhookAuthorizer.Enabled() {
+		registered, err := h.DBManager.DB.HasOAuth2ClientWebhooks(ctx)
+		oauth2 = registered || err != nil
+	}
+	return public, oauth2
+}
+
 func (h *DataHandler) callPublicWebhook(
 	ctx context.Context,
 	userID int64,
@@ -296,6 +344,13 @@ func (h *DataHandler) CallOAuth2Webhook(
 		return
 	}
 	if !h.OAuth2WebhookAuthorizer.Enabled() {
+		return
+	}
+	// Hydra is asked only when some client has a callback to be told at.
+	if registered, err := h.DBManager.DB.HasOAuth2ClientWebhooks(ctx); err != nil || !registered {
+		if err != nil {
+			h.Logger.Warnf("Failed to query OAuth2 webhook callbacks: %v", err)
+		}
 		return
 	}
 
