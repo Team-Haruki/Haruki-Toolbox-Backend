@@ -33,6 +33,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -674,6 +675,81 @@ func TestIdentityIngressChecksEveryRequestOfAConnection(t *testing.T) {
 		if got := readIngressResponse(t, reader, "POST"); got.Status != step.status {
 			t.Errorf("status %d, want %d for\n%s", got.Status, step.status, step.raw)
 		}
+	}
+}
+
+// startIngressEarlyAnswerer answers each request before it has read the body and
+// keeps the connection open. It counts connections and objects to a second
+// request on one.
+func startIngressEarlyAnswerer(t *testing.T, answer string) (string, *atomic.Int32) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	connections := &atomic.Int32{}
+	var running sync.WaitGroup
+	serve := func(conn net.Conn) {
+		defer func() { _ = conn.Close() }()
+		_ = conn.SetDeadline(time.Now().Add(ingressTimeout))
+		reader := bufio.NewReader(conn)
+		request, err := http.ReadRequest(reader)
+		if err != nil {
+			t.Errorf("upstream: %v", err)
+			return
+		}
+		if request.Close {
+			t.Error("the upstream is asked to close the connection")
+		}
+		_, _ = fmt.Fprintf(conn, "HTTP/1.1 401 Unauthorized\r\nContent-Length: %d\r\n\r\n%s", len(answer), answer)
+		_, _ = io.Copy(io.Discard, request.Body)
+		if _, err := http.ReadRequest(reader); err == nil {
+			t.Error("a second request on the same upstream connection")
+		}
+	}
+	running.Go(func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			connections.Add(1)
+			running.Go(func() { serve(conn) })
+		}
+	})
+	t.Cleanup(func() {
+		_ = listener.Close()
+		running.Wait()
+	})
+	return listener.Addr().String(), connections
+}
+
+// A connection to an upstream carries one request, so that no client can get
+// what belongs to another one.
+func TestIdentityIngressDoesNotShareUpstreamConnections(t *testing.T) {
+	t.Parallel()
+	const answer = "sign in first"
+	upstream, connections := startIngressEarlyAnswerer(t, answer)
+	p := startIngress(t, ingressOptions{kratos: upstream, oathkeeper: upstream, mode: "enforce"})
+	requests := int32(0)
+	for _, address := range []string{p.kratos, p.oathkeeper} {
+		for _, raw := range []string{
+			rawIngressRequest("GET", "/", ""),
+			rawIngressRequest("POST", "/", strings.Repeat("x", 1<<10), "Origin: "+ingressOrigin),
+			rawIngressRequest("POST", "/", strings.Repeat("x", 1<<20), "Origin: "+ingressOrigin),
+			rawIngressRequest("GET", "/", ""),
+		} {
+			requests++
+			conn := dialIngress(t, address)
+			go func() { _, _ = io.WriteString(conn, raw) }() // the answer may come first
+			method, _, _ := strings.Cut(raw, " ")
+			if got := readIngressResponse(t, bufio.NewReader(conn), method); got.Status != http.StatusUnauthorized || got.Body != answer {
+				t.Errorf("request %d: status %d, body %q", requests, got.Status, got.Body)
+			}
+		}
+	}
+	if got := connections.Load(); got != requests {
+		t.Errorf("%d upstream connections for %d requests", got, requests)
 	}
 }
 

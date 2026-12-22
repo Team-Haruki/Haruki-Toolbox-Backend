@@ -72,9 +72,10 @@
 			# Do not add Accept-Encoding, and never use HTTP_PROXY.
 			compression off
 			network_proxy none
-			# Shorter than the upstreams' own 2 minutes, so that a request is
-			# never sent on a connection the upstream is closing.
-			keepalive 30s
+			# One upstream connection per request: requests of different clients
+			# never share one. "keepalive off" would do that too, but also send
+			# Connection: close, which the upstreams do not see today.
+			keepalive_idle_conns_per_host -1
 		}
 	}
 }
