@@ -23,32 +23,38 @@ func loginTransactionConfig() harukiConfig.Config {
 	cfg.IDP.DBURL = "postgres://idp:secret@127.0.0.1:1/idp?sslmode=disable&connect_timeout=1"
 	cfg.IDP.LoginHookToken = "0123456789abcdefABCDEF-_"
 	cfg.OAuth2.LoginTransactions = true
+	cfg.OAuth2.RememberLoginSession = true
 	cfg.OAuth2.FirstPartyClients = []string{"app-1"}
+	cfg.OAuth2.LinkedLogout = true
 	return cfg
 }
 
 func TestValidateLoginTransactionConfig(t *testing.T) {
 	withoutTransactions := func(c *harukiConfig.Config) {
-		c.OAuth2.LoginTransactions, c.OAuth2.FirstPartyClients = false, nil
+		c.OAuth2.LoginTransactions, c.OAuth2.LinkedLogout, c.OAuth2.FirstPartyClients = false, false, nil
 	}
 	for name, test := range map[string]struct {
 		change func(*harukiConfig.Config)
 		want   string // in the error; empty: valid
 	}{
-		"everything":                {func(*harukiConfig.Config) {}, ""},
-		"nothing":                   {func(c *harukiConfig.Config) { *c = harukiConfig.Config{} }, ""},
-		"the database alone":        {func(c *harukiConfig.Config) { withoutTransactions(c); c.IDP.LoginHookToken = "" }, ""},
-		"recording alone":           {func(c *harukiConfig.Config) { withoutTransactions(c); c.UserSystem.KratosBrowserURL = "" }, ""},
-		"no database":               {func(c *harukiConfig.Config) { c.IDP.DBURL = " " }, "idp.db_url"},
-		"no internal port":          {func(c *harukiConfig.Config) { c.Backend.InternalPort = 0 }, "backend.internal_port"},
-		"no token":                  {func(c *harukiConfig.Config) { c.IDP.LoginHookToken = "" }, "idp.login_hook_token"},
-		"a short token":             {func(c *harukiConfig.Config) { c.IDP.LoginHookToken = "short" }, "idp.login_hook_token"},
-		"a placeholder":             {func(c *harukiConfig.Config) { c.IDP.LoginHookToken = "change-me-login-hook-token" }, "idp.login_hook_token"},
-		"a quote in the token":      {func(c *harukiConfig.Config) { c.IDP.LoginHookToken = `0123456789"abcdef` }, "idp.login_hook_token"},
-		"no address of Kratos":      {func(c *harukiConfig.Config) { c.UserSystem.KratosBrowserURL = "" }, "user_system.kratos_browser_url"},
-		"plain http across a host":  {func(c *harukiConfig.Config) { c.UserSystem.KratosBrowserURL = "http://auth.example.com" }, "user_system.kratos_browser_url"},
-		"transactions alone":        {func(c *harukiConfig.Config) { c.OAuth2.FirstPartyClients = nil }, ""},
-		"first-party clients alone": {func(c *harukiConfig.Config) { withoutTransactions(c); c.OAuth2.FirstPartyClients = []string{"app-1"} }, "oauth2.first_party_clients"},
+		"everything":               {func(*harukiConfig.Config) {}, ""},
+		"nothing":                  {func(c *harukiConfig.Config) { *c = harukiConfig.Config{} }, ""},
+		"the database alone":       {func(c *harukiConfig.Config) { withoutTransactions(c); c.IDP.LoginHookToken = "" }, ""},
+		"recording alone":          {func(c *harukiConfig.Config) { withoutTransactions(c); c.UserSystem.KratosBrowserURL = "" }, ""},
+		"no database":              {func(c *harukiConfig.Config) { c.IDP.DBURL = " " }, "idp.db_url"},
+		"no internal port":         {func(c *harukiConfig.Config) { c.Backend.InternalPort = 0 }, "backend.internal_port"},
+		"no token":                 {func(c *harukiConfig.Config) { c.IDP.LoginHookToken = "" }, "idp.login_hook_token"},
+		"a short token":            {func(c *harukiConfig.Config) { c.IDP.LoginHookToken = "short" }, "idp.login_hook_token"},
+		"a placeholder":            {func(c *harukiConfig.Config) { c.IDP.LoginHookToken = "change-me-login-hook-token" }, "idp.login_hook_token"},
+		"a quote in the token":     {func(c *harukiConfig.Config) { c.IDP.LoginHookToken = `0123456789"abcdef` }, "idp.login_hook_token"},
+		"no address of Kratos":     {func(c *harukiConfig.Config) { c.UserSystem.KratosBrowserURL = "" }, "user_system.kratos_browser_url"},
+		"plain http across a host": {func(c *harukiConfig.Config) { c.UserSystem.KratosBrowserURL = "http://auth.example.com" }, "user_system.kratos_browser_url"},
+		"transactions alone": {func(c *harukiConfig.Config) {
+			c.OAuth2.LinkedLogout, c.OAuth2.FirstPartyClients, c.OAuth2.RememberLoginSession = false, nil, false
+		}, ""},
+		"first-party clients alone":                {func(c *harukiConfig.Config) { withoutTransactions(c); c.OAuth2.FirstPartyClients = []string{"app-1"} }, "oauth2.first_party_clients"},
+		"linked logout alone":                      {func(c *harukiConfig.Config) { withoutTransactions(c); c.OAuth2.LinkedLogout = true }, "oauth2.linked_logout"},
+		"linked logout without a remembered login": {func(c *harukiConfig.Config) { c.OAuth2.RememberLoginSession = false }, "oauth2.remember_login_session"},
 	} {
 		cfg := loginTransactionConfig()
 		test.change(&cfg)
@@ -78,7 +84,7 @@ func TestIdentityStoreMayBeDownAtTheStart(t *testing.T) {
 		t.Error(err)
 	}
 	if policy := newOAuth2LoginPolicy(cfg, resources.identityStore); policy.Transactions == nil || policy.Transactions.Store != resources.identityStore ||
-		!slices.Equal(policy.Transactions.FirstPartyClients, []string{"app-1"}) {
+		!policy.Transactions.LinkedLogout || !slices.Equal(policy.Transactions.FirstPartyClients, []string{"app-1"}) {
 		t.Errorf("login policy = %+v", policy)
 	}
 

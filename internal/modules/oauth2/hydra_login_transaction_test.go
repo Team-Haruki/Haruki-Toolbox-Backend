@@ -53,6 +53,7 @@ type loginTransactionEnv struct {
 	// The browser: its session and its transaction cookie.
 	session string
 	cookie  string
+	origin  string // of its page; empty: ours
 
 	mu            sync.Mutex
 	sessions      map[string]*kratosTestSession
@@ -83,6 +84,8 @@ func newLoginTransactionEnv(t *testing.T, requestURL string, policy LoginPolicy)
 	sessions := harukiAPIHelper.NewSessionHandler(nil, "")
 	sessions.ConfigureIdentityProvider("kratos", kratos.URL, kratos.URL, "", "", true, true, time.Second, nil)
 
+	sessions.ConfigureTrustedBrowserOrigins(testLoginFrontendURL)
+
 	var options LoginTransactions
 	if policy.Transactions != nil {
 		options = *policy.Transactions
@@ -95,6 +98,8 @@ func newLoginTransactionEnv(t *testing.T, requestURL string, policy LoginPolicy)
 	env.app = fiber.New(fiber.Config{JSONEncoder: jsoncodec.Marshal, JSONDecoder: jsoncodec.Unmarshal})
 	RegisterLoginHookRoute(env.app, LoginHookOptions{Store: env.store, Token: testLoginHookToken, FrontendURL: testLoginFrontendURL + "/"})
 	env.app.Get("/login", transactions.handleGet)
+	env.app.Get("/logout", transactions.handleGetLogout)
+	env.app.Post("/logout/accept", transactions.handleAcceptLogout)
 	env.app.Use(func(c fiber.Ctx) error {
 		env.mu.Lock()
 		session := env.sessions[env.session]
@@ -238,6 +243,8 @@ type loginTransactionAnswer struct {
 		RedirectTo         string     `json:"redirect_to"`
 		FreshLoginRequired bool       `json:"fresh_login_required"`
 		FreshLoginAfter    *time.Time `json:"fresh_login_after"`
+		Skip               *bool      `json:"skip"`
+		Incomplete         bool       `json:"incomplete"`
 	} `json:"updatedData"`
 }
 
@@ -245,6 +252,7 @@ func (env *loginTransactionEnv) call(method, path, body string) loginTransaction
 	env.t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", cmp.Or(env.origin, testLoginFrontendURL))
 	for name, value := range map[string]string{loginTransactionCookie: env.cookie, "ory_kratos_session": env.session, "unrelated": "cookie"} {
 		if value != "" {
 			req.AddCookie(&http.Cookie{Name: name, Value: value})

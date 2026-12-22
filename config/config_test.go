@@ -483,7 +483,7 @@ func TestUploadLimitsKeepTheirDefaultsUntilSet(t *testing.T) {
 
 func TestOAuth2LoginPolicyIsOffUntilSwitchedOn(t *testing.T) {
 	cfg := defaultConfig()
-	if cfg.OAuth2.EnforceFreshLogin || cfg.OAuth2.RememberLoginSession || cfg.OAuth2.LoginTransactions ||
+	if cfg.OAuth2.EnforceFreshLogin || cfg.OAuth2.RememberLoginSession || cfg.OAuth2.LoginTransactions || cfg.OAuth2.LinkedLogout ||
 		len(cfg.OAuth2.FirstPartyClients) != 0 || cfg.IDP != (IDPConfig{}) {
 		t.Fatal("the live frontend needs the switches off by default")
 	}
@@ -491,13 +491,14 @@ func TestOAuth2LoginPolicyIsOffUntilSwitchedOn(t *testing.T) {
 	t.Setenv("OAUTH2_REMEMBER_LOGIN_SESSION", "true")
 	t.Setenv("OAUTH2_LOGIN_TRANSACTIONS", "true")
 	t.Setenv("OAUTH2_FIRST_PARTY_CLIENTS", "app-1, app-2,")
+	t.Setenv("OAUTH2_LINKED_LOGOUT", "true")
 	t.Setenv("KRATOS_BROWSER_URL", "https://auth.example.com")
 	t.Setenv("IDP_DB_URL", "postgres://idp@db.example.test/idp")
 	t.Setenv("IDP_LOGIN_HOOK_TOKEN", "a-token")
 	if err := applyEnvOverrides(&cfg); err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.OAuth2.EnforceFreshLogin || !cfg.OAuth2.RememberLoginSession || !cfg.OAuth2.LoginTransactions ||
+	if !cfg.OAuth2.EnforceFreshLogin || !cfg.OAuth2.RememberLoginSession || !cfg.OAuth2.LoginTransactions || !cfg.OAuth2.LinkedLogout ||
 		!slices.Equal(cfg.OAuth2.FirstPartyClients, []string{"app-1", "app-2"}) {
 		t.Fatalf("oauth2 = %+v", cfg.OAuth2)
 	}

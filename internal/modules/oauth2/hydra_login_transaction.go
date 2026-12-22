@@ -32,6 +32,8 @@ type LoginTransactions struct {
 	FrontendURL string
 	// FirstPartyClients are the IDs of our own applications.
 	FirstPartyClients []string
+	// LinkedLogout ends the account session with a logout by an application.
+	LinkedLogout bool
 }
 
 const (
@@ -147,10 +149,7 @@ func (l *loginTransactions) handleGet(c fiber.Ctx) error {
 	if err != nil {
 		return respondHydraError(c, err, failed)
 	}
-	transaction, err := l.open(c, challenge, func() (idp.Account, error) {
-		identityID, sessionID, err := l.sessions.BrowserKratosSession(c.Context(), c.Cookies(l.sessions.KratosSessionCookie))
-		return idp.Account{IdentityID: identityID, SessionID: sessionID}, err
-	})
+	transaction, err := l.open(c, challenge, func() (idp.Account, error) { return l.browserAccount(c) })
 	if err != nil {
 		return respondHydraError(c, err, failed)
 	}

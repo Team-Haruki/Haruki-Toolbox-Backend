@@ -463,6 +463,7 @@ func newOAuth2LoginPolicy(cfg harukiConfig.Config, store *idp.Store) oauth2Modul
 			KratosBrowserURL:  cfg.UserSystem.KratosBrowserURL,
 			FrontendURL:       cfg.UserSystem.FrontendURL,
 			FirstPartyClients: cfg.OAuth2.FirstPartyClients,
+			LinkedLogout:      cfg.OAuth2.LinkedLogout,
 		}
 	}
 	return policy

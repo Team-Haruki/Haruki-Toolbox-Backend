@@ -29,11 +29,13 @@ const (
 	hydraConsentRejectCall  = "PUT /admin/oauth2/auth/requests/consent/reject"
 	hydraClientLookupCall   = "GET /admin/clients/" + fakeHydraClientID
 	hydraLoginEndCall       = "DELETE /admin/oauth2/auth/sessions/login"
+	hydraLogoutRequestCall  = "GET /admin/oauth2/auth/requests/logout"
+	hydraLogoutAcceptCall   = "PUT /admin/oauth2/auth/requests/logout/accept"
 )
 
 // fakeHydraAdmin is a Hydra admin API serving one login request, one consent
-// request and one client, recording every call so a test can assert which
-// admin writes were (not) issued.
+// request, one logout request and one client, recording every call so a test can
+// assert which admin writes were (not) issued.
 type fakeHydraAdmin struct {
 	// requestURL is the request_url of both the login and the consent request.
 	requestURL string
@@ -47,6 +49,8 @@ type fakeHydraAdmin struct {
 	clientAuthMethod string
 	// consentContext is what the login of the consent request was accepted with.
 	consentContext map[string]any
+	// logoutWithoutClient leaves the client out of the logout request.
+	logoutWithoutClient bool
 	// rememberedSubject, when set, is the user of the login session Hydra
 	// remembers in this browser: the login request has skip=true.
 	rememberedSubject string
@@ -113,7 +117,13 @@ func (f *fakeHydraAdmin) serve(w http.ResponseWriter, r *http.Request) {
 			"client":                          map[string]any{"client_id": fakeHydraClientID},
 			"context":                         f.consentContext,
 		})
-	case hydraLoginAcceptCall, hydraLoginRejectCall, hydraConsentAcceptCall, hydraConsentRejectCall:
+	case hydraLogoutRequestCall:
+		request := map[string]any{"challenge": r.URL.Query().Get("logout_challenge"), "sid": fakeHydraLoginSessionID, "rp_initiated": true}
+		if !f.logoutWithoutClient {
+			request["client"] = map[string]any{"client_id": fakeHydraClientID}
+		}
+		writeFakeHydraJSON(w, http.StatusOK, request)
+	case hydraLoginAcceptCall, hydraLoginRejectCall, hydraConsentAcceptCall, hydraConsentRejectCall, hydraLogoutAcceptCall:
 		writeFakeHydraJSON(w, http.StatusOK, map[string]any{"redirect_to": "https://client.example.com/next"})
 	case hydraLoginEndCall:
 		f.mu.Lock()

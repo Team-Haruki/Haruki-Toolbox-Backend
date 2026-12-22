@@ -323,6 +323,7 @@ services:
       IDP_LOGIN_HOOK_TOKEN: ${IDP_LOGIN_HOOK_TOKEN:-}
       OAUTH2_LOGIN_TRANSACTIONS: "${OAUTH2_LOGIN_TRANSACTIONS:-false}"
       OAUTH2_FIRST_PARTY_CLIENTS: "${OAUTH2_FIRST_PARTY_CLIENTS:-}"
+      OAUTH2_LINKED_LOGOUT: "${OAUTH2_LINKED_LOGOUT:-false}"
       # Device authorization: the user-code charset, length and TTL come from
       # the same DEVICE_FLOW_* variables as Hydra's. Startup validation only
       # checks the backend's own values; drift from Hydra is caught per request

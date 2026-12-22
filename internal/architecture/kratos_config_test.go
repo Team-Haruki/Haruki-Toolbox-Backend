@@ -143,7 +143,8 @@ func TestKratosReportsEverySignInMethod(t *testing.T) {
 		"KRATOS_BROWSER_URL":         "${KRATOS_PUBLIC_BASE_URL}",
 		"OAUTH2_LOGIN_TRANSACTIONS":  "${OAUTH2_LOGIN_TRANSACTIONS:-false}",
 		"OAUTH2_FIRST_PARTY_CLIENTS": "${OAUTH2_FIRST_PARTY_CLIENTS:-}",
+		"OAUTH2_LINKED_LOGOUT":       "${OAUTH2_LINKED_LOGOUT:-false}",
 	})
 	assertFileContainsAll(t, filepath.Join(root, ".env.example"), "\nIDP_DB_URL=\n", "\nIDP_LOGIN_HOOK_TOKEN=\n", "\nOAUTH2_LOGIN_TRANSACTIONS=false\n",
-		"\nOAUTH2_FIRST_PARTY_CLIENTS=\n")
+		"\nOAUTH2_FIRST_PARTY_CLIENTS=\n", "\nOAUTH2_LINKED_LOGOUT=false\n")
 }

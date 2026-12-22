@@ -1,0 +1,192 @@
+package oauth2
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/idp"
+
+	"github.com/gofiber/fiber/v3"
+)
+
+// newLinkedLogoutEnv has alice signed in here and elsewhere, and bob in a third
+// browser. The logout request is for the login of the application here.
+func newLinkedLogoutEnv(t *testing.T) *loginTransactionEnv {
+	t.Helper()
+	env := newLoginTransactionEnv(t, fakeHydraBrowserURL, LoginPolicy{Transactions: &LoginTransactions{FirstPartyClients: []string{fakeHydraClientID}}})
+	env.hydra.clientAuthMethod = testClientWithSecret
+	for session, identity := range map[string]string{"here": "alice", "elsewhere": "alice", "bobs": "bob"} {
+		env.sessions[session] = &kratosTestSession{identity: identity, level: idp.FirstFactor, issued: time.Now(), signIn: time.Now()}
+	}
+	for sid, session := range map[string]string{fakeHydraLoginSessionID: "here", "sid-here-2": "here", "sid-here-3": "here", "sid-elsewhere": "elsewhere", "sid-bob": "bobs"} {
+		if err := env.store.LinkHydraSession(t.Context(), sid, idp.Account{IdentityID: env.sessions[session].identity, SessionID: session}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env.session = "here"
+	return env
+}
+
+func (env *loginTransactionEnv) logout() loginTransactionAnswer {
+	return env.call(http.MethodPost, "/logout/accept", `{"logoutChallenge":"c"}`)
+}
+
+// wantSignedOut expects sessions to be gone at Hydra and at Kratos, no others.
+func (env *loginTransactionEnv) wantSignedOut(what string, sids, sessions []string) {
+	env.t.Helper()
+	ended := env.hydra.endedSessions()
+	slices.Sort(ended)
+	if !slices.Equal(ended, sids) {
+		env.t.Errorf("%s: ended at Hydra %v, want %v", what, ended, sids)
+	}
+	for _, session := range []string{"here", "elsewhere", "bobs"} {
+		if over := env.sessions[session] == nil; over != slices.Contains(sessions, session) {
+			env.t.Errorf("%s: the Kratos session %q is over: %t", what, session, over)
+		}
+	}
+}
+
+func TestALogoutIsOnlyConfirmedForAnOwnClientAndTheSameSession(t *testing.T) {
+	for name, test := range map[string]struct {
+		change func(*loginTransactionEnv)
+		skip   bool
+	}{
+		"our own client":            {func(*loginTransactionEnv) {}, true},
+		"a third-party client":      {func(env *loginTransactionEnv) { env.pages.firstParty.ids = []string{"client-b"} }, false},
+		"a client without a secret": {func(env *loginTransactionEnv) { env.hydra.clientAuthMethod = "none" }, false},
+		"no client":                 {func(env *loginTransactionEnv) { env.hydra.logoutWithoutClient = true }, false},
+		"another session":           {func(env *loginTransactionEnv) { env.session = "elsewhere" }, false},
+		"another user":              {func(env *loginTransactionEnv) { env.session = "bobs" }, false},
+		"nobody is signed in":       {func(env *loginTransactionEnv) { env.session = "" }, false},
+		"a login of unknown origin": {func(env *loginTransactionEnv) { env.db.HydraSession.Delete().ExecX(t.Context()) }, false},
+		"no store":                  {func(env *loginTransactionEnv) { _ = env.db.Close() }, false},
+		"no Kratos":                 {func(env *loginTransactionEnv) { env.kratosDown = "/" }, false},
+		"no answer on the client":   {func(env *loginTransactionEnv) { env.hydra.clientStatus = http.StatusBadGateway }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newLinkedLogoutEnv(t)
+			test.change(env)
+			page := env.call(http.MethodGet, "/logout?logout_challenge=c", "")
+			if page.status != fiber.StatusOK || page.Data.Skip == nil || *page.Data.Skip != test.skip || page.Data.Challenge != "c" || page.cache != "no-store" {
+				t.Errorf("logout request = %+v, want skip %t", page, test.skip)
+			}
+			env.wantSignedOut("before the accept", nil, nil)
+		})
+	}
+	env := newLinkedLogoutEnv(t)
+	env.hydra.failing = map[string]int{hydraLogoutRequestCall: http.StatusBadGateway}
+	if page := env.call(http.MethodGet, "/logout?logout_challenge=c", ""); page.status < 400 || page.Data.Skip != nil {
+		t.Errorf("without Hydra: %+v", page)
+	}
+}
+
+func TestALogoutEndsTheSessionOfTheBrowser(t *testing.T) {
+	env := newLinkedLogoutEnv(t)
+	if answer := env.logout(); answer.status != fiber.StatusOK || answer.Data.RedirectTo != "https://client.example.com/next" || answer.Data.Incomplete {
+		t.Fatalf("logout = %+v", answer)
+	}
+	// Hydra ends the login of the request when the browser gets back to it.
+	env.wantSignedOut("after the logout", []string{"sid-here-2", "sid-here-3"}, []string{"here"})
+	for session, want := range map[string]int{"here": 1, "elsewhere": 1, "bobs": 1} {
+		if sids, err := env.store.HydraSessions(t.Context(), session); err != nil || len(sids) != want {
+			t.Errorf("logins still known of %q: %v, %v", session, sids, err)
+		}
+	}
+	// Signing out twice, or signed out already, is no failure.
+	if answer := env.logout(); answer.status != fiber.StatusOK || answer.Data.RedirectTo == "" || answer.Data.Incomplete {
+		t.Fatalf("the second logout = %+v", answer)
+	}
+}
+
+// Somebody else's ID token leads bob to the logout page. When he confirms, he is
+// signed out, and alice only from the login of that token.
+func TestALogoutForAnotherSessionEndsOnlyTheBrowsersOwn(t *testing.T) {
+	env := newLinkedLogoutEnv(t)
+	env.session = "bobs"
+	if answer := env.logout(); answer.status != fiber.StatusOK || answer.Data.Incomplete {
+		t.Fatalf("logout = %+v", answer)
+	}
+	env.wantSignedOut("after bob's logout", []string{"sid-bob"}, []string{"bobs"})
+}
+
+func TestALogoutWithoutTheOtherServices(t *testing.T) {
+	for name, test := range map[string]struct {
+		change   func(*loginTransactionEnv)
+		sids     []string
+		sessions []string
+	}{
+		"no store":  {func(env *loginTransactionEnv) { _ = env.db.Close() }, nil, []string{"here"}},
+		"no Kratos": {func(env *loginTransactionEnv) { env.kratosDown = "/" }, nil, nil},
+		"Kratos keeps the session": {
+			func(env *loginTransactionEnv) { env.kratosDown = "/admin/sessions/" }, []string{"sid-here-2", "sid-here-3"}, nil,
+		},
+		"Hydra ends no other login": {
+			func(env *loginTransactionEnv) {
+				env.hydra.failing = map[string]int{hydraLoginEndCall: http.StatusBadGateway}
+			}, nil, []string{"here"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newLinkedLogoutEnv(t)
+			test.change(env)
+			if answer := env.logout(); answer.status != fiber.StatusOK || answer.Data.RedirectTo != "https://client.example.com/next" || !answer.Data.Incomplete {
+				t.Fatalf("logout = %+v, want it to go on and say that something is left", answer)
+			}
+			env.wantSignedOut(name, test.sids, test.sessions)
+		})
+	}
+
+	// Without Hydra there is no logout, and then nothing must have changed.
+	for _, call := range []string{hydraLogoutRequestCall, hydraLogoutAcceptCall} {
+		env := newLinkedLogoutEnv(t)
+		env.hydra.failing = map[string]int{call: http.StatusBadGateway}
+		if answer := env.logout(); answer.status < 400 || answer.Data.RedirectTo != "" {
+			t.Fatalf("%s fails: logout = %+v", call, answer)
+		}
+		env.wantSignedOut(call+" fails", nil, nil)
+		env.hydra.failing = nil
+		if answer := env.logout(); answer.status != fiber.StatusOK || answer.Data.Incomplete {
+			t.Fatalf("the next attempt = %+v", answer)
+		}
+		env.wantSignedOut("the next attempt", []string{"sid-here-2", "sid-here-3"}, []string{"here"})
+	}
+}
+
+func TestAnotherSitesPageCannotSignOut(t *testing.T) {
+	env := newLinkedLogoutEnv(t)
+	env.origin = "https://other.example.com"
+	if answer := env.logout(); answer.status != fiber.StatusForbidden || env.hydra.called(hydraLogoutAcceptCall) {
+		t.Fatalf("logout = %+v", answer)
+	}
+	env.wantSignedOut("another site's page", nil, nil)
+}
+
+func TestLinkedLogoutIsOffByDefault(t *testing.T) {
+	for _, linked := range []bool{false, true} {
+		env := newLinkedLogoutEnv(t)
+		app := fiber.New()
+		helper := &harukiAPIHelper.HarukiToolboxRouterHelpers{Router: app, SessionHandler: env.pages.sessions}
+		registerHydraOAuth2Routes(helper, env.pages.hydra, DeviceFlowConfig{}, LoginPolicy{Transactions: &LoginTransactions{Store: env.store, LinkedLogout: linked}})
+		for method, path := range map[string]string{http.MethodGet: LogoutPath, http.MethodPost: LogoutPath + "/accept"} {
+			req := httptest.NewRequest(method, path+"?logout_challenge=c", nil)
+			req.AddCookie(&http.Cookie{Name: "ory_kratos_session", Value: "here"})
+			resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != fiber.StatusOK || strings.Contains(string(body), `"skip"`) != (linked && method == http.MethodGet) {
+				t.Errorf("linked %t: %s %s = %d %s", linked, method, path, resp.StatusCode, body)
+			}
+		}
+		if over := env.sessions["here"] == nil; over != linked {
+			t.Errorf("linked %t: the account session is over: %t", linked, over)
+		}
+	}
+}

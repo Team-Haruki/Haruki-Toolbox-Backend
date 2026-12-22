@@ -110,6 +110,10 @@ oauth2:
   # token has the claim seiunx_auth. Clients without a secret do not count.
   # Requires login_transactions.
   first_party_clients: [] # env OAUTH2_FIRST_PARTY_CLIENTS (comma-separated)
+  # A logout started by an application also ends the account session of the
+  # browser and what else was signed in with it. Requires login_transactions and
+  # remember_login_session.
+  linked_logout: false # env OAUTH2_LINKED_LOGOUT
   # RFC 8628 device authorization (POST /api/oauth2/device/auth and the device
   # branch of POST /api/oauth2/token). Validated at startup only when enabled;
   # enabling it requires user_system.session_sign_token (>= 16 characters),

@@ -94,7 +94,14 @@ func validateLoginTransactionConfig(cfg harukiConfig.Config) error {
 		if len(cfg.OAuth2.FirstPartyClients) > 0 {
 			return fmt.Errorf("oauth2.login_transactions=true is required when oauth2.first_party_clients is set")
 		}
+		if cfg.OAuth2.LinkedLogout {
+			return fmt.Errorf("oauth2.login_transactions=true is required when oauth2.linked_logout=true")
+		}
 		return nil
+	}
+	// Hydra sends the browser to the logout page only for a login it remembers.
+	if cfg.OAuth2.LinkedLogout && !cfg.OAuth2.RememberLoginSession {
+		return fmt.Errorf("oauth2.remember_login_session=true is required when oauth2.linked_logout=true")
 	}
 	if token == "" {
 		return fmt.Errorf("idp.login_hook_token is required when oauth2.login_transactions=true")
