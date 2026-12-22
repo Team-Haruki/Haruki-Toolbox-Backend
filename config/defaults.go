@@ -44,9 +44,20 @@ func (c UploadLimitsConfig) OrDefault() UploadLimitsConfig {
 	return c
 }
 
+// DefaultLogRetention: see LogRetentionConfig.
+func DefaultLogRetention() LogRetentionConfig {
+	return LogRetentionConfig{
+		UploadLogsDays:       180,
+		SystemLogsUploadDays: 90,
+		SystemLogsDays:       365,
+		RiskEventsDays:       365,
+	}
+}
+
 func defaultConfig() Config {
 	return Config{
 		UploadLimits: DefaultUploadLimits(),
+		LogRetention: DefaultLogRetention(),
 		Backend: BackendConfig{
 			AutoMigrate:          false,
 			ShutdownTimeout:      10,

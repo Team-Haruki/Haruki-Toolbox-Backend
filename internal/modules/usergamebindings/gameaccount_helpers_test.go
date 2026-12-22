@@ -13,6 +13,7 @@ import (
 
 	harukiSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/gamebindings"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
@@ -169,7 +170,7 @@ func TestSaveGameAccountBindingTransfersOwnerAndClearsOldGrants(t *testing.T) {
 		DBManager: &database.HarukiToolboxDBManager{DB: client},
 	}
 
-	saveResult, err := saveGameAccountBinding(ctx, helper, existing, "jp", "123456", "new-owner", harukiAPIHelper.CreateGameAccountBindingPayload{
+	saveResult, err := reserveAndSave(t, helper, existing, "jp", "123456", "new-owner", harukiAPIHelper.CreateGameAccountBindingPayload{
 		Suite:   harukiAPIHelper.SubmitSwitches(harukiSchema.SuiteDataPrivacySettings{AllowPublicApi: false}),
 		MySekai: harukiAPIHelper.SubmitSwitches(harukiSchema.MysekaiDataPrivacySettings{AllowPublicApi: false}),
 	})
@@ -266,12 +267,12 @@ func TestSaveGameAccountBindingRejectsTransferFromBannedOwner(t *testing.T) {
 		DBManager: &database.HarukiToolboxDBManager{DB: client},
 	}
 
-	_, err = saveGameAccountBinding(ctx, helper, existing, "jp", "123456", "new-owner", harukiAPIHelper.CreateGameAccountBindingPayload{
+	_, err = reserveAndSave(t, helper, existing, "jp", "123456", "new-owner", harukiAPIHelper.CreateGameAccountBindingPayload{
 		Suite:   harukiAPIHelper.SubmitSwitches(harukiSchema.SuiteDataPrivacySettings{AllowPublicApi: false}),
 		MySekai: harukiAPIHelper.SubmitSwitches(harukiSchema.MysekaiDataPrivacySettings{AllowPublicApi: false}),
 	})
-	if !errors.Is(err, errGameAccountBindingOwnerBanned) {
-		t.Fatalf("saveGameAccountBinding error = %v, want errGameAccountBindingOwnerBanned", err)
+	if !errors.Is(err, gamebindings.ErrOwnerBanned) {
+		t.Fatalf("saveGameAccountBinding error = %v, want ErrOwnerBanned", err)
 	}
 	updated, err := client.GameAccountBinding.Query().
 		Where(gameaccountbinding.IDEQ(binding.ID)).
@@ -531,7 +532,7 @@ func TestBindingTransferReservesNotificationBeforeConsumingCode(t *testing.T) {
 	if found, err := redis.GetCache(t.Context(), codeKey, &retained); err != nil || !found || retained != code {
 		t.Fatalf("unadmitted transfer consumed its challenge: found=%v err=%v", found, err)
 	}
-	binding, err := queryExistingBinding(t.Context(), env.helper, "tw", "123")
+	binding, err := gamebindings.Find(t.Context(), env.helper.DBManager.DB, "tw", "123")
 	if err != nil || bindingOwnerID(binding) != "owner" {
 		t.Fatalf("unadmitted transfer changed the binding: %v", err)
 	}

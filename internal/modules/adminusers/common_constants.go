@@ -110,7 +110,6 @@ const (
 	adminFailureReasonQueryTicketNotificationRecipientsFailed = "query_ticket_notification_recipients_failed"
 	adminFailureReasonRevokeAuthorizationsFailed              = "revoke_authorizations_failed"
 	adminFailureReasonRevokeTokensFailed                      = "revoke_tokens_failed"
-	adminFailureReasonSessionStoreUnavailable                 = "session_store_unavailable"
 	adminFailureReasonSocialPlatformConflict                  = "social_platform_conflict"
 	adminFailureReasonUnbanUserFailed                         = "unban_user_failed"
 	adminFailureReasonUpdateAllowCnMysekaiFailed              = "update_allow_cn_mysekai_failed"

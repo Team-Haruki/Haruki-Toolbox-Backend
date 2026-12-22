@@ -69,6 +69,7 @@ var publicPathPrefixes = []string{
 func newFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
 	app := fiber.New(fiberConfig(cfg))
 	app.Server().HeaderReceived = requestBodyLimits(uploadBodyLimit(cfg))
+	app.Server().ErrorHandler = answerRefusedRequests(app.Server().ErrorHandler)
 
 	app.Use(recoverPanics)
 	app.Use(harukiAPIHelper.AssignRequestID)
@@ -84,6 +85,9 @@ func newFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
 	// answer.
 	app.Use(recoverPanics)
 	app.Use(refuseEncodedBody)
+	// Routes that need more time, or that limit their work themselves, say so
+	// where they are registered.
+	app.Use(harukiAPIHelper.RequestDeadline(harukiAPIHelper.DefaultRequestTimeout))
 	return app, closeAccessLogFile, nil
 }
 
@@ -276,5 +280,6 @@ func configureAccessLog(app *fiber.App, cfg harukiConfig.Config) (func() error, 
 		loggerConfig.Stream = redact.Writer(accessLogFile)
 	}
 	app.Use(logger.New(loggerConfig))
+	app.Use(logRefusedStatus)
 	return closeAccessLogFile, nil
 }

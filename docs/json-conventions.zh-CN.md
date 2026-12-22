@@ -12,7 +12,7 @@
 
 | 场景 | 当前行为 |
 | --- | --- |
-| 重复 JSON 字段、非法 UTF-8 | 使用 v2 默认严格校验，返回错误 |
+| 重复 JSON 字段、非法 UTF-8 | 使用 v2 默认严格校验，返回错误。例外：爱发电 API 响应与回调（`sponsor.afdianJSON`）把非法 UTF-8 与不成对的代理项替换为 U+FFFD，避免一条留言使整页数据被拒 |
 | 结构体字段名 | 按 JSON 标签精确匹配；未知字段一般继续忽略，catalog 显式拒绝 |
 | 顶层尾随 JSON 值 | Unmarshal/UnmarshalRead 拒绝多个值 |
 | HTTP 与通用缓存的 nil map/slice | jsoncodec 显式保留 null；空集合保持空集合 |

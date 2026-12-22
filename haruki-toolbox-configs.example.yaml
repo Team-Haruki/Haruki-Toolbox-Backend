@@ -87,9 +87,12 @@ oauth2:
   hydra_browser_url: "" # optional browser-facing public entrypoint; defaults to hydra_public_url
   hydra_admin_url: "http://hydra-admin:4445"
   # Hydra's own database, through a dedicated PostgreSQL role, for deleting all
-  # refresh grants of a client. Without it the backend warns at start, refuses to
+  # refresh grants of a client and for listing who holds its grants. The role needs
+  # SELECT on hydra_client and hydra_oauth2_flow, and SELECT and DELETE on
+  # hydra_oauth2_refresh. Without the database the backend warns at start, refuses to
   # revoke everything of a client or to enable a disabled one (503), and reports
-  # disabling one as incomplete.
+  # disabling one as incomplete. Without SELECT on hydra_oauth2_flow it asks Hydra
+  # about every local user instead, which may not finish on a large installation.
   hydra_grant_store_url: "" # env HYDRA_GRANT_STORE_URL
   hydra_client_id: ""
   hydra_client_secret: ""
@@ -351,6 +354,16 @@ upload_limits:
   max_restored_rows: 1000000   # env UPLOAD_MAX_RESTORED_ROWS; positional rows of regions with a structure file
   max_compact_columns: 1024    # env UPLOAD_MAX_COMPACT_COLUMNS; columns of one compact value, on upload and on read
   large_documents_mib: 512     # env UPLOAD_LARGE_DOCUMENTS_MIB; estimated memory of all large uploads in progress, the rest waits
+
+# Days that log rows are kept in the database. A daily background job deletes
+# older ones in small batches; they are gone for good, also from the activity
+# pages and the admin statistics. 0 keeps the rows forever. Leaving a key out
+# keeps the default.
+log_retention:
+  upload_logs_days: 180       # env LOG_RETENTION_UPLOAD_LOGS_DAYS
+  system_logs_upload_days: 90 # env LOG_RETENTION_SYSTEM_LOGS_UPLOAD_DAYS; system_logs rows of uploads (action user.upload.*)
+  system_logs_days: 365       # env LOG_RETENTION_SYSTEM_LOGS_DAYS; all other system_logs rows
+  risk_events_days: 365       # env LOG_RETENTION_RISK_EVENTS_DAYS; open and resolved ones
 
 story:
   enabled: false # env STORY_ENABLED; registers /api/misc/story/*

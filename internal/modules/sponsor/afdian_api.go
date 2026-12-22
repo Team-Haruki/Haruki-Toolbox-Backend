@@ -6,6 +6,7 @@ import (
 	"crypto/md5"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -32,6 +33,11 @@ const (
 // ErrAfdianNotConfigured signals that the Afdian API credentials required to
 // reach the open API (e.g. to verify a webhook order) are missing.
 var ErrAfdianNotConfigured = errors.New("afdian user_id or api token is not configured")
+
+// afdianJSON decodes what Afdian sends. Supporters type part of it, and the
+// strict default refuses a whole page or callback for one piece of invalid
+// UTF-8 or half a surrogate pair; here each becomes U+FFFD.
+var afdianJSON = json.JoinOptions(jsonvalue.Numbers, jsontext.AllowInvalidUTF8(true))
 
 func afdianHTTPClient(cfg AfdianConfig) *http.Client {
 	return &http.Client{Timeout: cfg.timeout(), CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -93,7 +99,7 @@ func callAfdianList(ctx context.Context, client *http.Client, cfg AfdianConfig, 
 	}
 
 	var payload map[string]any
-	if err := json.UnmarshalRead(bytes.NewReader(respBody), &payload, jsonvalue.Numbers); err != nil {
+	if err := json.UnmarshalRead(bytes.NewReader(respBody), &payload, afdianJSON); err != nil {
 		return afdianPage{}, err
 	}
 	if ec := readInt(payload, "ec"); ec != 200 {

@@ -23,19 +23,27 @@ func mapUploadProcessingError(err error) *fiber.Error {
 		return fiber.NewError(fiber.StatusRequestEntityTooLarge, "upload is too large")
 	case errors.Is(err, harukiDataHandler.ErrLargeDocumentsBusy):
 		return fiber.NewError(fiber.StatusServiceUnavailable, "too many large uploads are being processed, please try again later")
+	case errors.Is(err, errUploadsBusy):
+		return fiber.NewError(fiber.StatusServiceUnavailable, "too many uploads are being processed, please try again later")
+	case errors.Is(err, errUploadUnavailable):
+		return fiber.NewError(fiber.StatusServiceUnavailable, "upload is temporarily unavailable, please try again later")
 	default:
 		return nil
 	}
 }
 
-// uploadBusyRetryAfter is the Retry-After, in seconds, of an upload refused
-// only because of others: about the time a large one takes.
+// uploadBusyRetryAfter is the Retry-After, in seconds, of every 503 to an upload:
+// about the time a large one takes.
 const uploadBusyRetryAfter = "10"
 
-func uploadProcessingErrorResponse(c fiber.Ctx, mapped *fiber.Error) error {
-	if mapped.Code == fiber.StatusServiceUnavailable {
+func setUploadRetryAfter(c fiber.Ctx, status int) {
+	if status == fiber.StatusServiceUnavailable {
 		c.Set(fiber.HeaderRetryAfter, uploadBusyRetryAfter)
 	}
+}
+
+func uploadProcessingErrorResponse(c fiber.Ctx, mapped *fiber.Error) error {
+	setUploadRetryAfter(c, mapped.Code)
 	return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, mapped.Code, mapped.Message, nil)
 }
 

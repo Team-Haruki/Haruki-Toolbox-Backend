@@ -23,6 +23,7 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/avatar"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/logretention"
 	harukiHandler "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	harukiCloudflare "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
@@ -66,6 +67,9 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		return nil, err
 	}
 	if err := validateInheritWAFSolverConfig(cfg); err != nil {
+		return nil, err
+	}
+	if err := validateLogRetentionConfig(cfg); err != nil {
 		return nil, err
 	}
 
@@ -244,6 +248,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	})
 	waitInheritVaultReaper := inheritvault.StartReaper(schedulerCtx, inheritVault, inheritvault.ReaperInterval, inheritVaultLogger)
 	waitAvatarCleanup := avatar.StartCleanup(schedulerCtx, resources.databaseManager.DB, userProfileConfig.AvatarSaveDir(), resources.logger)
+	waitLogRetention := logretention.Start(schedulerCtx, resources.toolboxClient, cfg.LogRetention, resources.logger)
 	waitStory := func() {}
 	if storyService != nil {
 		waitStory = storyService.Start(schedulerCtx)
@@ -259,6 +264,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		waitDeviceFlowReaper()
 		waitInheritVaultReaper()
 		waitAvatarCleanup()
+		waitLogRetention()
 		waitStory()
 		waitStatsSampler()
 		waitDiagnostics()

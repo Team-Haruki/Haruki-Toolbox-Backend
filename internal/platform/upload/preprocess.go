@@ -43,10 +43,11 @@ func (h *DataHandler) PreHandleData(
 		if err := validateSuiteData(data); err != nil {
 			return nil, err
 		}
-		restored, _, err := h.SuiteRestoreService.Restore(server, data, SuiteRestoreOptions{Purpose: SuiteRestorePurposeDatabase})
+		restored, report, err := h.SuiteRestoreService.Restore(server, data, SuiteRestoreOptions{Purpose: SuiteRestorePurposeDatabase})
 		if err != nil {
 			return nil, err
 		}
+		report.warnAboutMismatches(h.Logger)
 		data = restored
 	}
 	if dataType == utils.UploadDataTypeMysekaiBirthdayParty {

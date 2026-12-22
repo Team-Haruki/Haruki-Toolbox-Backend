@@ -128,16 +128,11 @@ func handleResetUserPassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 			clearedSessions := true
 			resp.ClearedSessions = &clearedSessions
 			if kratosManaged {
-				if err := apiHelper.SessionHandler.RevokeKratosSessionsByIdentityID(harukiAPIHelper.WithHTTPRequestMetadata(c.Context(), c.Get("User-Agent"), c.IP()), kratosIdentityID); err != nil {
+				if err := apiHelper.SessionHandler.RevokeKratosSessionsAfterChange(harukiAPIHelper.WithHTTPRequestMetadata(c.Context(), c.Get("User-Agent"), c.IP()), kratosIdentityID); err != nil {
 					clearedSessions = false
 					resp.ClearedSessions = &clearedSessions
 					sessionClearFailed = true
 				}
-			}
-			if err := harukiAPIHelper.ClearUserSessions(apiHelper.RedisClient(), targetUser.ID); err != nil {
-				clearedSessions = false
-				resp.ClearedSessions = &clearedSessions
-				sessionClearFailed = true
 			}
 		}
 

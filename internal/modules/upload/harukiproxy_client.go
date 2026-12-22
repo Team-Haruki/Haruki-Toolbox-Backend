@@ -113,6 +113,7 @@ func proxyResponse(c fiber.Ctx, status int, code, message string, retryable bool
 	if c.Locals(proxyIngressKey{}) != "accepted" {
 		c.Locals(proxyIngressKey{}, code)
 	}
+	setUploadRetryAfter(c, status)
 	data := proxyResponseData{ErrorCode: code, RequestID: a.RequestID, Retryable: retryable, ClientPolicy: policy}
 	return api.Responses.UpdatedDataResponse(c, status, message, &data)
 }

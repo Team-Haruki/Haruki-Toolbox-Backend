@@ -10,8 +10,9 @@ import (
 func RegisterAdminGlobalGameAccountBindingRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, adminGroup fiber.Router) {
 	gameBindings := adminGroup.Group("/game-account-bindings", adminCoreModule.RequireAdmin(apiHelper))
 	gameBindings.Get("", handleAdminListGlobalGameAccountBindings(apiHelper))
-	gameBindings.Post("/batch-delete", handleAdminBatchDeleteGlobalGameAccountBindings(apiHelper))
-	gameBindings.Post("/batch-reassign", handleAdminBatchReassignGlobalGameAccountBindings(apiHelper))
+	bulk := harukiAPIHelper.RequestDeadline(harukiAPIHelper.AdminBulkTimeout)
+	gameBindings.Post("/batch-delete", bulk, handleAdminBatchDeleteGlobalGameAccountBindings(apiHelper))
+	gameBindings.Post("/batch-reassign", bulk, handleAdminBatchReassignGlobalGameAccountBindings(apiHelper))
 	gameBindings.Put("/:server/:game_user_id/reassign", handleAdminReassignGlobalGameAccountBinding(apiHelper))
 	gameBindings.Delete("/:server/:game_user_id", handleAdminDeleteGlobalGameAccountBinding(apiHelper))
 }

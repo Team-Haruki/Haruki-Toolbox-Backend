@@ -464,6 +464,19 @@ type Config struct {
 	InheritVault           InheritVaultConfig           `yaml:"inherit_vault"`
 	InternalUpload         InternalUploadConfig         `yaml:"internal_upload"`
 	UploadLimits           UploadLimitsConfig           `yaml:"upload_limits"`
+	LogRetention           LogRetentionConfig           `yaml:"log_retention"`
+}
+
+// LogRetentionConfig is how many days the rows of the log tables are kept. A
+// key that is left out keeps its default; 0 keeps the rows forever.
+type LogRetentionConfig struct {
+	UploadLogsDays int `yaml:"upload_logs_days"`
+	// SystemLogsUploadDays is for the system_logs rows of uploads (action
+	// user.upload.*), which mostly repeat a row of upload_logs.
+	SystemLogsUploadDays int `yaml:"system_logs_upload_days"`
+	// SystemLogsDays is for all other system_logs rows.
+	SystemLogsDays int `yaml:"system_logs_days"`
+	RiskEventsDays int `yaml:"risk_events_days"`
 }
 
 // UploadLimitsConfig bounds what one uploaded game document may cost. Uploads

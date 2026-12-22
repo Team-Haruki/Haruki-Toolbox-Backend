@@ -10,6 +10,7 @@ import (
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/avatar"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/gamebindings"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
@@ -54,7 +55,7 @@ func handleDeleteUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hyd
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to delete user; retry the operation")
 		}
 		for _, binding := range bindings {
-			clearManagedBindingPublicCaches(ctx, apiHelper, binding.Server, binding.GameUserID)
+			gamebindings.ClearPublicCaches(ctx, apiHelper.DBManager, binding.Server, binding.GameUserID)
 		}
 		result, reason = harukiAPIHelper.SystemLogResultSuccess, "ok"
 		return harukiAPIHelper.Responses.SuccessResponse(c, "user permanently deleted", &struct {
@@ -121,12 +122,10 @@ func permanentlyDeleteUser(ctx context.Context, apiHelper *harukiAPIHelper.Haruk
 	// Foreign keys remove owned/authorized social accounts, game bindings,
 	// incoming/outgoing data grants, upload codes, encrypted vault records
 	// and playlists.
-	// Audit and upload history remain available to administrators.
+	// Audit and upload history remain available to administrators for the
+	// periods in log_retention.
 	if err := tx.User.DeleteOneID(targetID).Exec(ctx); err != nil {
 		return nil, err
-	}
-	if err := harukiAPIHelper.ClearUserSessionsWithContext(ctx, apiHelper.RedisClient(), targetID); err != nil {
-		return nil, fiber.NewError(fiber.StatusServiceUnavailable, "session cleanup unavailable; retry deletion")
 	}
 	if oauth2Module.HydraOAuthManagementEnabled(hydraConfig) {
 		if revokeManagedUserOAuthTokens(ctx, apiHelper, hydraConfig, targetID, target.KratosIdentityID) {

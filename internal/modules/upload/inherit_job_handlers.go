@@ -381,6 +381,7 @@ func (s *inheritService) confirm(ctx context.Context, meta requestMeta, jobID st
 		return nil, p
 	}
 	conf := confirmation{publicKey: append([]byte(nil), unlocked.PublicKey...), keyVersion: unlocked.KeyVersion}
+	hint := &jobUnlock{Kind: unlocked.SecretKind, Initialized: true}
 	unlocked.Close()
 
 	rt.mu.Lock()
@@ -390,9 +391,7 @@ func (s *inheritService) confirm(ctx context.Context, meta requestMeta, jobID st
 	}
 	rt.confirmed = true
 	rt.confirmCh <- conf
-	if res.created {
-		rt.job.Unlock = &jobUnlock{Kind: rt.job.Unlock.Kind, Initialized: true}
-	}
+	rt.job.Unlock = hint
 	snap := rt.job.clone()
 	rt.mu.Unlock()
 	s.writeAudit(meta, "inherit.job.confirm", "success", jobID, map[string]any{"key_created": res.created, "key_rewrapped": res.rewrapped})

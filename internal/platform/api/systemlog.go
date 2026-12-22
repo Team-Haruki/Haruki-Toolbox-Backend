@@ -45,6 +45,7 @@ func BuildSystemLogEntryFromFiber(c fiber.Ctx, action string, result string, tar
 	}
 }
 
+// WriteSystemLog also writes when the deadline of the request has passed.
 func WriteSystemLog(ctx context.Context, apiHelper *HarukiToolboxRouterHelpers, entry SystemLogEntry) error {
 	if apiHelper == nil || apiHelper.DBManager == nil || apiHelper.DBManager.DB == nil {
 		return nil
@@ -99,6 +100,8 @@ func WriteSystemLog(ctx context.Context, apiHelper *HarukiToolboxRouterHelpers, 
 		builder.SetMetadata(entry.Metadata)
 	}
 
+	ctx, cancel := CleanupContext(ctx)
+	defer cancel()
 	_, err := builder.Save(ctx)
 	return err
 }
