@@ -534,6 +534,11 @@ func TestValidateBackendConfigDiagnosticsPort(t *testing.T) {
 			t.Errorf("diagnostics port %d next to 8080: %v", port, err)
 		}
 	}
+	cfg := harukiConfig.Config{}
+	cfg.Backend.Port, cfg.Backend.InternalPort, cfg.Backend.DiagnosticsPort = 8080, 6060, 6060
+	if err := validateBackendConfig(cfg); err == nil {
+		t.Error("the diagnostics listener may take the port for internal routes")
+	}
 }
 
 func TestValidateBackendConfigRequiresExactTrustedProxyAddresses(t *testing.T) {

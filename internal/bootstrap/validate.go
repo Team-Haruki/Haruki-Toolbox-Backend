@@ -91,8 +91,8 @@ func validateBackendConfig(cfg harukiConfig.Config) error {
 		}
 	}
 	// The diagnostics listener may be open before the server's own.
-	if port := cfg.Backend.DiagnosticsPort; port < 0 || port > math.MaxUint16 || port != 0 && port == cfg.Backend.Port {
-		return fmt.Errorf("backend.diagnostics_port must be a port other than backend.port")
+	if port := cfg.Backend.DiagnosticsPort; port < 0 || port > math.MaxUint16 || port != 0 && (port == cfg.Backend.Port || port == cfg.Backend.InternalPort) {
+		return fmt.Errorf("backend.diagnostics_port must be a port other than backend.port and backend.internal_port")
 	}
 	if cfg.Backend.EnableTrustProxy {
 		if strings.TrimSpace(cfg.Backend.ProxyHeader) == "" {
