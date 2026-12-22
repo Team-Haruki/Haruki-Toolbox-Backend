@@ -2,11 +2,13 @@ package sponsor
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	sponsorSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/sponsor"
 	orderSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/sponsorafdianorder"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
 
 // parsedAfdianOrder is one order from query-order or a webhook.
@@ -61,6 +63,8 @@ type AfdianSyncResult struct {
 	Full      bool `json:"full"`
 	// Split counts rows whose legacy expiry was split in this pass.
 	Split int `json:"split"`
+	// Failed counts orders and supporters that could not be stored.
+	Failed int `json:"failed"`
 }
 
 // parseAfdianOrder reads an order object. Only completed payments (status 2)
@@ -71,8 +75,8 @@ func parseAfdianOrder(order map[string]any, now time.Time) (parsedAfdianOrder, b
 	if status != afdianOrderStatusPaid {
 		return parsedAfdianOrder{}, false
 	}
-	outTradeNo := readString(order, "out_trade_no", "outTradeNo")
-	afdianUserID := readString(order, "user_id", "userId")
+	outTradeNo := trimLimit(readString(order, "out_trade_no", "outTradeNo"), 128)
+	afdianUserID := trimLimit(readString(order, "user_id", "userId"), 128)
 	if outTradeNo == "" || afdianUserID == "" {
 		return parsedAfdianOrder{}, false
 	}
@@ -88,8 +92,8 @@ func parseAfdianOrder(order map[string]any, now time.Time) (parsedAfdianOrder, b
 		productType = readInt(order, "product_type", "productType")
 	}
 	return parsedAfdianOrder{
-		OutTradeNo:   trimLimit(outTradeNo, 128),
-		AfdianUserID: trimLimit(afdianUserID, 128),
+		OutTradeNo:   outTradeNo,
+		AfdianUserID: afdianUserID,
 		UserName:     trimLimit(readString(order, "user_name", "userName"), 128),
 		PlanID:       trimLimit(readString(order, "plan_id", "planId"), 128),
 		PlanTitle:    trimLimit(readString(order, "plan_title", "planTitle"), 128),
@@ -129,6 +133,7 @@ func parseAfdianSponsorItem(item map[string]any) (parsedAfdianSponsor, bool) {
 	if afdianUserID == "" {
 		afdianUserID = readString(item, "user_id", "userId", "id")
 	}
+	afdianUserID = trimLimit(afdianUserID, 128)
 	if afdianUserID == "" {
 		return parsedAfdianSponsor{}, false
 	}
@@ -152,7 +157,7 @@ func parseAfdianSponsorItem(item map[string]any) (parsedAfdianSponsor, bool) {
 
 	return parsedAfdianSponsor{
 		ID:                stableSponsorID(afdianUserID, ""),
-		AfdianUserID:      trimLimit(afdianUserID, 128),
+		AfdianUserID:      afdianUserID,
 		Name:              trimLimit(readString(user, "name", "nickname", "user_name", "userName"), 128),
 		Avatar:            trimLimit(readString(user, "avatar", "avatar_url", "avatarUrl"), 500),
 		PlanID:            trimLimit(readString(plan, "plan_id", "planId"), 128),
@@ -161,7 +166,7 @@ func parseAfdianSponsorItem(item map[string]any) (parsedAfdianSponsor, bool) {
 		LastPaidAt:        lastPaidAt,
 		ReportedExpiresAt: reported,
 		TotalAmount:       trimLimit(totalAmount, 32),
-		Raw:               item,
+		Raw:               cleanRecord(item),
 	}, true
 }
 
@@ -348,12 +353,32 @@ type SyncOptions struct {
 // (query-sponsor), then recomputes every sponsor. After a full order pass the
 // order history is complete, so rows still carrying the legacy single expiry
 // are split (SplitLegacySponsorDurations).
+//
+// An order or supporter that cannot be stored is logged and counted, and the
+// pass goes on; at the end the pass still recomputes and returns an error. The
+// history then has a gap, so nothing is split: the missing Afdian time would
+// be mistaken for manual time.
 func SyncAfdianSponsors(ctx context.Context, db *postgresql.Client, cfg AfdianConfig, now time.Time, opts SyncOptions) (AfdianSyncResult, error) {
 	if !cfg.credentialsConfigured() {
 		return AfdianSyncResult{}, ErrAfdianNotConfigured
 	}
 	client := afdianHTTPClient(cfg)
 	result := AfdianSyncResult{Full: opts.Full}
+	var firstFailure error
+	// skip records an entry that could not be stored. It returns err, which
+	// ends the pass, when the database does not answer at all (or ctx is done):
+	// every later entry would fail as well.
+	skip := func(entry string, err error) error {
+		if _, probeErr := db.Sponsor.Query().Exist(ctx); probeErr != nil {
+			return err
+		}
+		harukiLogger.Warnf("Afdian sync could not store %s: %v", entry, err)
+		result.Failed++
+		if firstFailure == nil {
+			firstFailure = err
+		}
+		return nil
+	}
 
 	for page := 1; page <= afdianMaxPages; page++ {
 		resp, err := callAfdianList(ctx, client, cfg, afdianQueryOrderPath, map[string]any{"page": page})
@@ -368,7 +393,13 @@ func SyncAfdianSponsors(ctx context.Context, db *postgresql.Client, cfg AfdianCo
 			}
 			_, created, err := storeAfdianOrder(ctx, db, order, now)
 			if err != nil {
-				return result, err
+				// The order number is a proof credential and stays out of the
+				// log; the payment time identifies the order for an operator.
+				entry := fmt.Sprintf("the order of %s paid at %s", stableSponsorID(order.AfdianUserID, ""), order.PaidAt.Format(time.RFC3339))
+				if err = skip(entry, err); err != nil {
+					return result, err
+				}
+				continue
 			}
 			result.Orders++
 			if created {
@@ -393,7 +424,10 @@ func SyncAfdianSponsors(ctx context.Context, db *postgresql.Client, cfg AfdianCo
 				continue
 			}
 			if err := UpsertAfdianSponsorProfile(ctx, db, parsed, now); err != nil {
-				return result, err
+				if err = skip("the profile of "+parsed.ID, err); err != nil {
+					return result, err
+				}
+				continue
 			}
 			result.Imported++
 		}
@@ -402,7 +436,7 @@ func SyncAfdianSponsors(ctx context.Context, db *postgresql.Client, cfg AfdianCo
 		}
 	}
 
-	if opts.Full {
+	if opts.Full && result.Failed == 0 {
 		report, err := SplitLegacySponsorDurations(ctx, db, now, SplitOptions{OrdersComplete: true})
 		if err != nil {
 			return result, err
@@ -411,6 +445,9 @@ func SyncAfdianSponsors(ctx context.Context, db *postgresql.Client, cfg AfdianCo
 	}
 	if err := RecomputeAllSponsors(ctx, db, now); err != nil {
 		return result, err
+	}
+	if firstFailure != nil {
+		return result, fmt.Errorf("%d afdian orders or supporters could not be stored, first error: %w", result.Failed, firstFailure)
 	}
 	return result, nil
 }
