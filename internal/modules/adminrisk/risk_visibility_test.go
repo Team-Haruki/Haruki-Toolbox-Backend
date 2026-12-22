@@ -4,6 +4,7 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -241,6 +242,107 @@ func TestRiskEventMutationsEnforceReferencedUserRoleBoundary(t *testing.T) {
 	selfTargetResolve := createAdminRiskTestEvent(t, db, eventTime, "", "admin-1")
 	if status := postAdminRiskHandler(t, app, fmt.Sprintf("/events/%d/resolve", selfTargetResolve.ID), `{}`); status != fiber.StatusBadRequest {
 		t.Fatalf("resolve event targeting current admin status = %d, want %d", status, fiber.StatusBadRequest)
+	}
+}
+
+func requestAdminRiskHandler(t *testing.T, app *fiber.App, method, path string, payload any) (int, string) {
+	t.Helper()
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(method, path, strings.NewReader(string(body)))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	reply, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, string(reply)
+}
+
+func TestRiskEventTextLimitsCountCharacters(t *testing.T) {
+	helper := newAdminRiskTestHelper(t, "admin-risk-event-text")
+	db := helper.DBManager.DB
+	app := newAdminRiskTestApp("admin", "admin")
+	app.Post("/events", handleCreateRiskEvent(helper))
+	limits := map[string]int{"source": 64, "actorUserId": 64, "targetUserId": 64, "ip": 128, "action": 128, "reason": 300}
+	payload := func(long string) map[string]string {
+		out := map[string]string{}
+		for field, limit := range limits {
+			out[field] = strings.Repeat("险", limit)
+		}
+		if long != "" {
+			out[long] += "险"
+		}
+		return out
+	}
+
+	for field := range limits {
+		status, reply := requestAdminRiskHandler(t, app, http.MethodPost, "/events", payload(field))
+		if status != http.StatusBadRequest || !strings.Contains(reply, field+" exceeds max length") {
+			t.Errorf("%s above its limit: %d %s", field, status, reply)
+		}
+	}
+	if got := db.RiskEvent.Query().CountX(t.Context()); got != 0 {
+		t.Fatalf("text above the limit created %d events", got)
+	}
+
+	if status, reply := requestAdminRiskHandler(t, app, http.MethodPost, "/events", payload("")); status != http.StatusOK {
+		t.Fatalf("every field at its limit: %d %s", status, reply)
+	}
+	row := db.RiskEvent.Query().OnlyX(t.Context())
+	for field, stored := range map[string]*string{"source": &row.Source, "actorUserId": row.ActorUserID, "targetUserId": row.TargetUserID, "ip": row.IP, "action": row.Action, "reason": row.Reason} {
+		if stored == nil || *stored != strings.Repeat("险", limits[field]) {
+			t.Errorf("%s was not stored unchanged", field)
+		}
+	}
+}
+
+func TestRiskRuleTextLimitsCountCharacters(t *testing.T) {
+	helper := newAdminRiskTestHelper(t, "admin-risk-rule-text")
+	db := helper.DBManager.DB
+	app := newAdminRiskTestApp("super", "super_admin")
+	app.Put("/rules", handleUpsertRiskRules(helper))
+	key := strings.Repeat("则", 64)
+	put := func(rules ...map[string]any) (int, string) {
+		t.Helper()
+		return requestAdminRiskHandler(t, app, http.MethodPut, "/rules", map[string]any{"rules": rules})
+	}
+
+	// The second rule is refused, so the first one must not be saved either.
+	first := map[string]any{"key": "first"}
+	for _, tc := range []struct {
+		rule map[string]any
+		want string
+	}{
+		{map[string]any{"key": " "}, "rule key is required"},
+		{map[string]any{"key": key + "则"}, "rule key exceeds max length"},
+		{map[string]any{"key": key, "description": strings.Repeat("述", 301)}, "description exceeds max length"},
+	} {
+		status, reply := put(first, tc.rule)
+		if status != http.StatusBadRequest || !strings.Contains(reply, tc.want) {
+			t.Errorf("want %q, got %d %s", tc.want, status, reply)
+		}
+	}
+	if got := db.RiskRule.Query().CountX(t.Context()); got != 0 {
+		t.Fatalf("refused requests saved %d rules", got)
+	}
+
+	// The first round creates the rule, the second one changes it.
+	for _, char := range []string{"述", "改"} {
+		description := strings.Repeat(char, 300)
+		if status, reply := put(map[string]any{"key": key, "description": description}); status != http.StatusOK {
+			t.Fatalf("texts at their limits: %d %s", status, reply)
+		}
+		row := db.RiskRule.Query().OnlyX(t.Context())
+		if row.RuleKey != key || row.Description == nil || *row.Description != description {
+			t.Fatal("rule was not stored unchanged")
+		}
 	}
 }
 

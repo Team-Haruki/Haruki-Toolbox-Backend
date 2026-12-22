@@ -155,12 +155,18 @@ type BackendConfig struct {
 	ProxyHeader          string   `yaml:"proxy_header"`
 	BackendURL           string   `yaml:"backend_url"`
 	BackendCDNURL        string   `yaml:"backend_cdn_url"`
-	// ProfilingEnabled turns on opt-in performance instrumentation: a periodic
-	// PG pool + Go GC stats sampler and slow-request autopsies. Off by default;
-	// safe to flip on during an incident to diagnose resource saturation.
+	// ProfilingEnabled turns on opt-in performance instrumentation: slow-request
+	// autopsies and a shorter interval of the stats sampler, which otherwise logs
+	// every five minutes. Off by default; safe to flip on during an incident to
+	// diagnose resource saturation.
 	ProfilingEnabled bool `yaml:"profiling_enabled"`
-	// ProfilingIntervalSeconds is how often the stats sampler logs (default 15s).
+	// ProfilingIntervalSeconds is how often the stats sampler logs while profiling
+	// is enabled (default 15s).
 	ProfilingIntervalSeconds int `yaml:"profiling_interval_seconds"`
+	// DiagnosticsPort is the port on 127.0.0.1 of the diagnostics listener
+	// (default 6060, or 6061 if Port is 6060). The runtime setting
+	// diagnosticsEnabled opens and closes it.
+	DiagnosticsPort int `yaml:"diagnostics_port"`
 	// ReadTimeoutSeconds bounds reading one request, headers and body (default
 	// 120). IdleTimeoutSeconds bounds waiting for the next request on a keep-alive
 	// connection (default 120). WriteTimeoutSeconds bounds writing the response,
@@ -473,6 +479,19 @@ type Config struct {
 	InheritVault           InheritVaultConfig           `yaml:"inherit_vault"`
 	InternalUpload         InternalUploadConfig         `yaml:"internal_upload"`
 	UploadLimits           UploadLimitsConfig           `yaml:"upload_limits"`
+	LogRetention           LogRetentionConfig           `yaml:"log_retention"`
+}
+
+// LogRetentionConfig is how many days the rows of the log tables are kept. A
+// key that is left out keeps its default; 0 keeps the rows forever.
+type LogRetentionConfig struct {
+	UploadLogsDays int `yaml:"upload_logs_days"`
+	// SystemLogsUploadDays is for the system_logs rows of uploads (action
+	// user.upload.*), which mostly repeat a row of upload_logs.
+	SystemLogsUploadDays int `yaml:"system_logs_upload_days"`
+	// SystemLogsDays is for all other system_logs rows.
+	SystemLogsDays int `yaml:"system_logs_days"`
+	RiskEventsDays int `yaml:"risk_events_days"`
 }
 
 // UploadLimitsConfig bounds what one uploaded game document may cost. Uploads

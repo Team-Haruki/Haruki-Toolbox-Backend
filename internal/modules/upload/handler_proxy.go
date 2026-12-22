@@ -16,7 +16,8 @@ import (
 // applyProxyResponseHeaders relays the game server's headers, session token and
 // cookies included: the game client continues its session with them. Its cache
 // headers are dropped, because the answer is one account's data under a URL
-// anybody can build from the game user ID.
+// anybody can build from the game user ID. An X-Request-ID of the game server
+// replaces ours in the answer; the logs keep ours.
 func applyProxyResponseHeaders(c fiber.Ctx, headers map[string][]string) {
 	for key, values := range headers {
 		if len(values) == 0 || isCacheHeader(key) {
@@ -120,7 +121,7 @@ func HandleProxyUpload(
 				return c.Status(resp.StatusCode).Send(resp.RawBody)
 			}
 		}
-		attempt := newAttempt(harukiUtils.UploadMethodIOSProxy, len(resp.RawBody))
+		attempt := newRequestAttempt(c, harukiUtils.UploadMethodIOSProxy, len(resp.RawBody))
 		_, err = runUpload(ctx, resp.RawBody, server, dataType, &userID, nil, helper, dependencies, harukiUtils.UploadMethodIOSProxy, attempt)
 		if reason, skipped := uploadSkipReason(err); skipped {
 			applyProxyResponseHeaders(c, resp.NewHeaders)
@@ -131,6 +132,13 @@ func HandleProxyUpload(
 			_, code := uploadFailure(attempt)
 			setProxyUploadResult(c, proxyUploadFailed, code)
 			if mapped := mapUploadProcessingError(err); mapped != nil {
+				// The game server has already done what the game asked for, and a
+				// second attempt would ask for it again. A failure that is not about
+				// the document does not cost the game its answer.
+				if mapped.Code == fiber.StatusServiceUnavailable {
+					applyProxyResponseHeaders(c, resp.NewHeaders)
+					return c.Status(resp.StatusCode).Send(resp.RawBody)
+				}
 				return uploadProcessingErrorResponse(c, mapped)
 			}
 			harukiLogger.Warnf("Proxy upload persist failed for %s/%s/%s: %v", serverStr, userIDStr, dataType, err)

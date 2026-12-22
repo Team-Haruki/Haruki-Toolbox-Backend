@@ -51,6 +51,10 @@ func ErrorNotFound(c fiber.Ctx, message string) error {
 	return Responses.UpdatedDataResponse[string](c, fiber.StatusNotFound, message, nil)
 }
 
+func ErrorServiceUnavailable(c fiber.Ctx, message string) error {
+	return Responses.UpdatedDataResponse[string](c, fiber.StatusServiceUnavailable, message, nil)
+}
+
 func ErrorInternal(c fiber.Ctx, message string) error {
 	return Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, message, nil)
 }

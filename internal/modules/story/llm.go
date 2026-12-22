@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -24,6 +25,25 @@ type llmClient struct {
 	// retries and backoff are fields so tests can shorten them.
 	retries int
 	backoff time.Duration
+
+	mu     sync.Mutex
+	worked time.Time // when the latest request that got a reply was sent
+}
+
+// workedAt is a time at which the service was working. It is the start of a
+// request: a reply that was under way when an outage began proves nothing.
+func (l *llmClient) workedAt() time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.worked
+}
+
+func (l *llmClient) noteReply(sent time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if sent.After(l.worked) {
+		l.worked = sent
+	}
 }
 
 type llmUsage struct {
@@ -42,6 +62,22 @@ type errRetryable struct{ err error }
 func (e errRetryable) Error() string { return e.err.Error() }
 func (e errRetryable) Unwrap() error { return e.err }
 
+// errServiceDown marks failures of the translation service itself (key,
+// quota, model, rate limit, outage, network). They say nothing about the text
+// that was sent: any other text would have met them too.
+type errServiceDown struct{ err error }
+
+func (e errServiceDown) Error() string { return e.err.Error() }
+func (e errServiceDown) Unwrap() error { return e.err }
+
+func serviceDownStatus(code int) bool {
+	switch code {
+	case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden, http.StatusNotFound, http.StatusTooManyRequests:
+		return true
+	}
+	return code >= 500
+}
+
 // complete returns the assistant text, retrying transient failures.
 func (l *llmClient) complete(ctx context.Context, system, user string) (string, llmUsage, error) {
 	var last error
@@ -54,13 +90,18 @@ func (l *llmClient) complete(ctx context.Context, system, user string) (string, 
 			case <-time.After(wait):
 			}
 		}
+		sent := time.Now()
 		text, usage, err := l.once(ctx, system, user)
 		if err == nil {
+			l.noteReply(sent)
 			return text, usage, nil
+		}
+		if ctx.Err() != nil {
+			return "", llmUsage{}, ctx.Err() // stopped by us, not a failure of the service
 		}
 		last = err
 		var r errRetryable
-		if !errors.As(err, &r) || ctx.Err() != nil {
+		if !errors.As(err, &r) {
 			break
 		}
 	}
@@ -78,19 +119,22 @@ func (l *llmClient) once(ctx context.Context, system, user string) (string, llmU
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(l.baseURL, "/")+"/v1/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return "", llmUsage{}, err
+		return "", llmUsage{}, errServiceDown{err} // a base URL that cannot be parsed
 	}
 	req.Header.Set("Authorization", "Bearer "+l.apiKey)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	resp, err := l.client.Do(req)
 	if err != nil {
-		return "", llmUsage{}, errRetryable{err}
+		return "", llmUsage{}, errRetryable{errServiceDown{err}}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
 		err := fmt.Errorf("llm HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(snippet)))
+		if serviceDownStatus(resp.StatusCode) {
+			err = errServiceDown{err}
+		}
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 			return "", llmUsage{}, errRetryable{err}
 		}
@@ -148,6 +192,11 @@ func readSSE(r io.Reader) (string, llmUsage, error) {
 		}
 	}
 	if err := sc.Err(); err != nil {
+		// A dropped connection is the service's failure; a reply that is too
+		// long or takes too long comes from this text.
+		if !errors.Is(err, bufio.ErrTooLong) && !errors.Is(err, context.DeadlineExceeded) {
+			err = errServiceDown{err}
+		}
 		return out.String(), usage, err
 	}
 	if !done && out.Len() == 0 {

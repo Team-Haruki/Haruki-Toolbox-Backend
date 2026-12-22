@@ -388,6 +388,17 @@ func TestSanitizeBanReason(t *testing.T) {
 		_, err := sanitizeBanReason(&raw)
 		requireFiberErrorCode(t, err, fiber.StatusBadRequest)
 	})
+
+	t.Run("limit counts characters", func(t *testing.T) {
+		raw := strings.Repeat("封", maxBanReasonLength)
+		reason, err := sanitizeBanReason(&raw)
+		if err != nil || reason == nil || *reason != raw {
+			t.Fatalf("%d characters: changed or refused, err = %v", maxBanReasonLength, err)
+		}
+		raw += "封"
+		_, err = sanitizeBanReason(&raw)
+		requireFiberErrorCode(t, err, fiber.StatusBadRequest)
+	})
 }
 
 func TestBuildAdminUserListItems(t *testing.T) {

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -47,7 +48,8 @@ func (s *SessionHandler) VerifySessionToken(c fiber.Ctx) error {
 		return c.Next()
 	}
 
-	requestCtx := WithHTTPRequestMetadata(c.Context(), c.Get("User-Agent"), c.IP())
+	requestCtx, cancel := context.WithTimeout(WithHTTPRequestMetadata(c.Context(), c.Get("User-Agent"), c.IP()), IdentityCheckTimeout)
+	defer cancel()
 	if proxyUserID, proxyIdentityID, proxyDisplayName, proxyEmailVerified, handled, err := s.verifyAuthProxySession(requestCtx, c); handled {
 		if err != nil {
 			return respondSessionVerifyError(c, err)
@@ -95,9 +97,6 @@ func RequireBrowserAAL2(c fiber.Ctx) error {
 
 func respondSessionVerifyError(c fiber.Ctx, err error) error {
 	switch {
-	case errors.Is(err, errSessionStoreUnavailable):
-		harukiLogger.Errorf("Session store unavailable: %v", err)
-		return Responses.UpdatedDataResponse[string](c, fiber.StatusServiceUnavailable, "session store unavailable", nil)
 	case errors.Is(err, errIdentityProviderUnavailable):
 		harukiLogger.Errorf("Identity provider unavailable: %v", err)
 		return Responses.UpdatedDataResponse[string](c, fiber.StatusServiceUnavailable, "identity provider unavailable", nil)

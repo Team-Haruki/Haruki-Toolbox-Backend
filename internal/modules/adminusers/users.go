@@ -165,30 +165,19 @@ func handleBanUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.
 			return adminCoreModule.RespondFiberOrInternal(c, missErr, "failed to ban user")
 		}
 
-		updatedUser, err := visibleAdminTargetUsers(apiHelper.DBManager.DB.User.Query(), actorRole).
-			Where(userSchema.IDEQ(targetUser.ID)).
-			Select(userSchema.FieldID, userSchema.FieldRole, userSchema.FieldBanned, userSchema.FieldBanReason).
-			Only(c.Context())
-		if err != nil {
-			if postgresql.IsNotFound(err) {
-				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBan, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonTargetUserNotFound, nil))
-				return harukiAPIHelper.ErrorNotFound(c, "user not found")
-			}
-			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBan, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query target user")
-		}
-
+		// The row is not read again for the answer: were that to fail, the access of
+		// the banned user would not be ended.
 		resp := userBanStatusResponse{
-			UserID:    updatedUser.ID,
-			Role:      adminCoreModule.NormalizeRole(string(updatedUser.Role)),
-			Banned:    updatedUser.Banned,
-			BanReason: updatedUser.BanReason,
+			UserID:    targetUser.ID,
+			Role:      adminCoreModule.NormalizeRole(string(targetUser.Role)),
+			Banned:    true,
+			BanReason: reason,
 		}
-		message, sessionClearFailed := cleanupManagedUserAccessAfterBan(c.Context(), apiHelper, targetUser.ID, targetUser.KratosIdentityID)
+		message, sessionClearFailed := cleanupManagedUserAccessAfterBan(c.Context(), apiHelper, targetUser.KratosIdentityID)
 		clearedSessions := !sessionClearFailed
 		resp.ClearedSessions = &clearedSessions
 
-		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBan, adminAuditTargetTypeUser, updatedUser.ID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
+		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBan, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
 			"hasReason":          reason != nil,
 			"clearedSessions":    clearedSessions,
 			"sessionClearFailed": sessionClearFailed,

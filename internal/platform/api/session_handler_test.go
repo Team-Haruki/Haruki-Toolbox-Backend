@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
@@ -55,44 +54,6 @@ func TestVerifySessionTokenRequiresConfiguredKratosProvider(t *testing.T) {
 	}
 	if payload["message"] != "identity provider unavailable" {
 		t.Fatalf("message = %v, want %q", payload["message"], "identity provider unavailable")
-	}
-}
-
-func TestClearUserSessions(t *testing.T) {
-	redisClient := newSessionTestRedisClient(t)
-	if err := redisClient.Set(t.Context(), "u1:s1", "1", time.Hour).Err(); err != nil {
-		t.Fatalf("redis.Set returned error: %v", err)
-	}
-	if err := redisClient.Set(t.Context(), "u1:s2", "1", time.Hour).Err(); err != nil {
-		t.Fatalf("redis.Set returned error: %v", err)
-	}
-	if err := redisClient.Set(t.Context(), "u2:s1", "1", time.Hour).Err(); err != nil {
-		t.Fatalf("redis.Set returned error: %v", err)
-	}
-
-	if err := ClearUserSessions(redisClient, "u1"); err != nil {
-		t.Fatalf("ClearUserSessions returned error: %v", err)
-	}
-
-	remainingU1, err := redisClient.Keys(t.Context(), "u1:*").Result()
-	if err != nil {
-		t.Fatalf("redis.Keys returned error: %v", err)
-	}
-	if len(remainingU1) != 0 {
-		t.Fatalf("remaining u1 keys = %v, want empty", remainingU1)
-	}
-	remainingU2, err := redisClient.Keys(t.Context(), "u2:*").Result()
-	if err != nil {
-		t.Fatalf("redis.Keys returned error: %v", err)
-	}
-	if len(remainingU2) != 1 {
-		t.Fatalf("remaining u2 keys = %v, want 1 key", remainingU2)
-	}
-}
-
-func TestClearUserSessionsWithNilRedisClient(t *testing.T) {
-	if err := ClearUserSessionsWithContext(context.Background(), nil, "u1"); err == nil {
-		t.Fatalf("expected nil redis client to fail")
 	}
 }
 

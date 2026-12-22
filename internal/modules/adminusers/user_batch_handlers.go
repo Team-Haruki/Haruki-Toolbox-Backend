@@ -73,7 +73,7 @@ func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			case adminBatchActionBan:
 				affected, err = executeBatchBan(c.Context(), apiHelper, actorUserID, actorRole, targetUser.ID, reason)
 				if err == nil && affected == 1 {
-					if message, sessionClearFailed := cleanupManagedUserAccessAfterBan(c.Context(), apiHelper, targetUser.ID, targetUser.KratosIdentityID); sessionClearFailed {
+					if message, sessionClearFailed := cleanupManagedUserAccessAfterBan(c.Context(), apiHelper, targetUser.KratosIdentityID); sessionClearFailed {
 						item.Code = adminBatchResultCodeCleanupFailed
 						item.Message = message
 					}
@@ -81,7 +81,7 @@ func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			case adminBatchActionUnban:
 				affected, err = executeBatchUnban(c.Context(), apiHelper, actorUserID, actorRole, targetUser.ID)
 			case adminBatchActionForceLogout:
-				err = executeBatchForceLogout(c.Context(), apiHelper, targetUser.ID, targetUser.KratosIdentityID)
+				err = executeBatchForceLogout(c.Context(), apiHelper, targetUser.KratosIdentityID)
 			default:
 				err = fiber.NewError(fiber.StatusBadRequest, "unsupported batch action")
 			}

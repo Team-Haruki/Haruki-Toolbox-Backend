@@ -300,7 +300,7 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 		totalChunks := header.TotalChunks
 		codeID, codeValue := record.ID, strings.Clone(record.UploadCode)
 		toolboxUserIDCopy := toolboxUserID
-		attempt := newAttempt(harukiUtils.UploadMethodIOSScript, 0)
+		attempt := newRequestAttempt(c, harukiUtils.UploadMethodIOSScript, 0)
 		processed := make(chan error, 1)
 		accepted := startBackgroundTask(dependencies.BackgroundTasks, logger, "ios-upload-assembly", func() {
 			defer func() { <-iosUploadAssemblySlots }()
@@ -376,6 +376,8 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 				return uploadSkippedResponse(c, reason)
 			}
 			if err != nil {
+				// No Retry-After: the stored chunks are gone, so sending the last
+				// one again would only start an upload that never completes.
 				status, code := uploadFailure(attempt)
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, status, code, nil)
 			}
@@ -402,8 +404,8 @@ func registerIOSUploadRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		scriptUpload := handleIOSScriptUploadWithValidation(apiHelper, dependencies, logger)
 		api.Post("/script/upload", scriptUpload)
 		api.Post("/script/:upload_code/upload", scriptUpload)
-		api.Get("/proxy/:server/suite/user/:user_id", proxyGuard, handleIOSProxySuite(apiHelper, dependencies, logger))
-		api.Post("/proxy/:server/user/:user_id/mysekai", proxyGuard, handleIOSProxyMysekai(apiHelper, dependencies, logger))
-		api.Put("/proxy/:server/user/:user_id/mysekai/birthday-party/:party_id/delivery", proxyGuard, handleIOSProxyMysekaiBirthdayPartyDelivery(apiHelper, dependencies, logger))
+		api.Get("/proxy/:server/suite/user/:user_id", harukiAPIHelper.NoRequestDeadline, proxyGuard, handleIOSProxySuite(apiHelper, dependencies, logger))
+		api.Post("/proxy/:server/user/:user_id/mysekai", harukiAPIHelper.NoRequestDeadline, proxyGuard, handleIOSProxyMysekai(apiHelper, dependencies, logger))
+		api.Put("/proxy/:server/user/:user_id/mysekai/birthday-party/:party_id/delivery", harukiAPIHelper.NoRequestDeadline, proxyGuard, handleIOSProxyMysekaiBirthdayPartyDelivery(apiHelper, dependencies, logger))
 	}
 }

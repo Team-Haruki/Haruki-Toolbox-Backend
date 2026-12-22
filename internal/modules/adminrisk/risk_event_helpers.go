@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	platformPagination "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/pagination"
@@ -16,6 +17,29 @@ import (
 	sql "entgo.io/ent/dialect/sql"
 	"github.com/gofiber/fiber/v3"
 )
+
+// normalizeCreateRiskEventText trims the text of a new event and applies the
+// limits of ent/toolbox/schema/riskevent.go, in characters.
+func normalizeCreateRiskEventText(payload *createRiskEventPayload) error {
+	for _, field := range []struct {
+		name  string
+		value *string
+		limit int
+	}{
+		{"source", &payload.Source, 64},
+		{"actorUserId", &payload.ActorUserID, 64},
+		{"targetUserId", &payload.TargetUserID, 64},
+		{"ip", &payload.IP, 128},
+		{"action", &payload.Action, 128},
+		{"reason", &payload.Reason, 300},
+	} {
+		*field.value = strings.TrimSpace(*field.value)
+		if utf8.RuneCountInString(*field.value) > field.limit {
+			return fiber.NewError(fiber.StatusBadRequest, field.name+" exceeds max length")
+		}
+	}
+	return nil
+}
 
 func parseRiskEventSort(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)

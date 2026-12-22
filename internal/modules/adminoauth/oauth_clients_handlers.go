@@ -22,12 +22,14 @@ func RegisterAdminOAuthClientRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		oauthClients.Post("/:client_id/webhooks", adminCoreModule.RequireSuperAdmin(apiHelper), handleCreateHydraOAuthClientWebhook(apiHelper, hydraConfig))
 		oauthClients.Put("/:client_id/webhooks/:webhook_id", adminCoreModule.RequireSuperAdmin(apiHelper), handleUpdateHydraOAuthClientWebhook(apiHelper))
 		oauthClients.Delete("/:client_id/webhooks/:webhook_id", adminCoreModule.RequireSuperAdmin(apiHelper), handleDeleteHydraOAuthClientWebhook(apiHelper))
-		oauthClients.Post("/:client_id/revoke", adminCoreModule.RequireSuperAdmin(apiHelper), handleRevokeHydraOAuthClient(apiHelper, hydraConfig))
+		// These work through the grants of every user.
+		bulk := harukiAPIHelper.RequestDeadline(harukiAPIHelper.AdminBulkTimeout)
+		oauthClients.Post("/:client_id/revoke", bulk, adminCoreModule.RequireSuperAdmin(apiHelper), handleRevokeHydraOAuthClient(apiHelper, hydraConfig))
 		oauthClients.Post("/:client_id/restore", adminCoreModule.RequireSuperAdmin(apiHelper), handleRestoreHydraOAuthClient(apiHelper, hydraConfig))
 		oauthClients.Put("/:client_id", adminCoreModule.RequireSuperAdmin(apiHelper), requireReauth, handleUpdateHydraOAuthClient(apiHelper, hydraConfig))
-		oauthClients.Put("/:client_id/active", adminCoreModule.RequireSuperAdmin(apiHelper), handleUpdateHydraOAuthClientActive(apiHelper, hydraConfig))
+		oauthClients.Put("/:client_id/active", bulk, adminCoreModule.RequireSuperAdmin(apiHelper), handleUpdateHydraOAuthClientActive(apiHelper, hydraConfig))
 		oauthClients.Post("/:client_id/rotate-secret", adminCoreModule.RequireSuperAdmin(apiHelper), requireReauth, handleRotateHydraOAuthClientSecret(apiHelper, hydraConfig))
-		oauthClients.Delete("/:client_id", adminCoreModule.RequireSuperAdmin(apiHelper), handleDeleteHydraOAuthClient(apiHelper, hydraConfig))
+		oauthClients.Delete("/:client_id", bulk, adminCoreModule.RequireSuperAdmin(apiHelper), handleDeleteHydraOAuthClient(apiHelper, hydraConfig))
 		return
 	}
 }

@@ -93,6 +93,14 @@ func TestSanitizeAdminOAuthClientName(t *testing.T) {
 	if _, err := sanitizeAdminOAuthClientName(" "); err == nil {
 		t.Fatalf("expected empty name to fail")
 	}
+
+	longest := strings.Repeat("名", adminOAuthClientNameMax)
+	if name, err := sanitizeAdminOAuthClientName(longest); err != nil || name != longest {
+		t.Fatalf("%d characters: changed or refused, err = %v", adminOAuthClientNameMax, err)
+	}
+	if _, err := sanitizeAdminOAuthClientName(longest + "名"); err == nil {
+		t.Fatalf("expected %d characters to fail", adminOAuthClientNameMax+1)
+	}
 }
 
 func TestSanitizeAdminOAuthClientRedirectURIs(t *testing.T) {

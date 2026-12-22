@@ -7,12 +7,16 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
+	userAuthModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userauth"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
@@ -85,7 +89,8 @@ func TestRegisterAdminRoutesRunsSessionMiddlewareOncePerRequest(t *testing.T) {
 	}
 }
 
-func TestRouteManifest(t *testing.T) {
+func newManifestApp(t *testing.T) *fiber.App {
+	t.Helper()
 	app := fiber.New()
 	apiHelper := &harukiAPIHelper.HarukiToolboxRouterHelpers{
 		Router:         app,
@@ -103,8 +108,68 @@ func TestRouteManifest(t *testing.T) {
 		// And the binding check of Event Tracker.
 		BindingCheckToken: testBindingCheckToken(t),
 	})
+	return app
+}
 
-	actual := routeManifest(app)
+// Every other route has the default deadline, or that of the administrator API. A
+// handler that uploads, streams or keeps a connection open belongs in this list,
+// and has to limit its work itself.
+func TestRoutesWithADeadlineOfTheirOwn(t *testing.T) {
+	name := func(handler fiber.Handler) string {
+		return runtime.FuncForPC(reflect.ValueOf(handler).Pointer()).Name()
+	}
+	unlimited, longer := name(harukiAPIHelper.NoRequestDeadline), name(harukiAPIHelper.RequestDeadline(time.Hour))
+	got := make(map[string][]string)
+	for _, route := range newManifestApp(t).GetRoutes(true) {
+		if route.Method == http.MethodHead {
+			continue
+		}
+		for _, handler := range route.Handlers {
+			if kind := name(handler); kind == unlimited || kind == longer {
+				got[kind] = append(got[kind], route.Method+" "+route.Path)
+			}
+		}
+	}
+	want := map[string][]string{
+		unlimited: {
+			"GET /api/inherit/captcha/ws",
+			"GET /api/inherit/jobs/:job_id/ws",
+			"GET /api/ios/proxy/:server/suite/user/:user_id",
+			"GET /ios/proxy/:server/suite/user/:user_id",
+			"POST /api/harukiproxy/v3/:server/:user_id/:data_type/upload",
+			"POST /api/ios/proxy/:server/user/:user_id/mysekai",
+			"POST /api/manual/:server/:user_id/:data_type/upload",
+			"POST /api/oauth2/game-data/:server/:data_type/:user_id",
+			"POST /harukiproxy/v3/:server/:user_id/:data_type/upload",
+			"POST /internal/upload/:server/:user_id/:data_type",
+			"POST /ios/proxy/:server/user/:user_id/mysekai",
+			"PUT /api/ios/proxy/:server/user/:user_id/mysekai/birthday-party/:party_id/delivery",
+			"PUT /ios/proxy/:server/user/:user_id/mysekai/birthday-party/:party_id/delivery",
+		},
+		longer: {
+			"DELETE /api/admin/oauth-clients/:client_id",
+			"POST /api/admin/game-account-bindings/batch-delete",
+			"POST /api/admin/game-account-bindings/batch-reassign",
+			"POST /api/admin/oauth-clients/:client_id/revoke",
+			"POST /api/admin/sponsors/sync/afdian",
+			"POST /api/admin/users/batch-allow-cn-mysekai",
+			"POST /api/admin/users/batch-ban",
+			"POST /api/admin/users/batch-force-logout",
+			"POST /api/admin/users/batch-role",
+			"POST /api/admin/users/batch-unban",
+			"PUT /api/admin/oauth-clients/:client_id/active",
+		},
+	}
+	for kind, routes := range want {
+		sort.Strings(got[kind])
+		if !reflect.DeepEqual(got[kind], routes) {
+			t.Errorf("%s\ngot  %q\nwant %q", kind, got[kind], routes)
+		}
+	}
+}
+
+func TestRouteManifest(t *testing.T) {
+	actual := routeManifest(newManifestApp(t))
 	goldenPath := filepath.Join("testdata", "routes.golden")
 	if os.Getenv("UPDATE_GOLDEN") != "" {
 		if err := os.WriteFile(goldenPath, []byte(actual), 0o644); err != nil {
@@ -121,6 +186,31 @@ func TestRouteManifest(t *testing.T) {
 			expected,
 			actual,
 		)
+	}
+}
+
+// The former login, registration and password routes answer 410 whatever the
+// session handler is configured with: there is no local login to fall back to.
+func TestFormerLoginRoutesAnswerGone(t *testing.T) {
+	app := newRoutesApp(t, oauth2Module.InternalAPIConfig{})
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, "/api/user/login"},
+		{http.MethodPost, "/api/user/register"},
+		{http.MethodPost, "/api/user/reset-password/send"},
+		{http.MethodPost, "/api/user/reset-password"},
+		{http.MethodPut, "/api/user/u-1/change-password"},
+	} {
+		req := httptest.NewRequest(route.method, route.path, strings.NewReader("{}"))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", route.method, route.path, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusGone || !strings.Contains(string(body), userAuthModule.ManagedIdentityMessage) {
+			t.Errorf("%s %s = %d %s, want 410 with the pointer to Kratos", route.method, route.path, resp.StatusCode, body)
+		}
 	}
 }
 

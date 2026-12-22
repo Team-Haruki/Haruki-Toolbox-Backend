@@ -3,9 +3,11 @@ package oauth2
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +17,9 @@ func TestHydraConfigConsentIndexIsOptionalAndBounded(t *testing.T) {
 	for _, cfg := range []*HydraConfig{nil, NewHydraConfig(HydraConfigOptions{})} {
 		if _, err := cfg.ListConsentSubjects(t.Context(), "viewer", 3); !errors.Is(err, ErrConsentIndexUnavailable) {
 			t.Fatalf("missing consent index returned %v", err)
+		}
+		if _, err := cfg.ListGrantSubjects(t.Context(), "viewer"); !errors.Is(err, ErrGrantStoreNotConfigured) {
+			t.Fatalf("missing grant store returned %v", err)
 		}
 	}
 	cfg := NewHydraConfig(HydraConfigOptions{
@@ -27,6 +32,13 @@ func TestHydraConfigConsentIndexIsOptionalAndBounded(t *testing.T) {
 	})
 	if subjects, err := cfg.ListConsentSubjects(t.Context(), "viewer", 3); err != nil || !slices.Equal(subjects, []string{"subject"}) {
 		t.Fatalf("consent subjects = %v, %v", subjects, err)
+	}
+	// Callers fall back to a bounded scan on exactly this error.
+	cfg = NewHydraConfig(HydraConfigOptions{
+		ConsentSubjects: func(context.Context, string, int) ([]string, error) { return nil, ErrConsentIndexUnavailable },
+	})
+	if _, err := cfg.ListConsentSubjects(t.Context(), "viewer", 3); !errors.Is(err, ErrConsentIndexUnavailable) {
+		t.Fatalf("unreadable consent index returned %v", err)
 	}
 }
 
@@ -47,6 +59,47 @@ func TestHydraConfigDefaultsProvider(t *testing.T) {
 	config = NewHydraConfig(HydraConfigOptions{Provider: "builtin"})
 	if config.Enabled() {
 		t.Fatal("non-Hydra provider should be disabled")
+	}
+}
+
+func TestHydraConfigReusesConnectionsOfParallelRequests(t *testing.T) {
+	var opened atomic.Int32
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			opened.Add(1)
+		}
+	}
+	server.Start()
+	defer server.Close()
+	config := NewHydraConfig(HydraConfigOptions{AdminURL: server.URL})
+	endpoint, err := config.AdminEndpoint("/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workers sync.WaitGroup
+	for range 8 {
+		workers.Go(func() {
+			for range 200 {
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, endpoint, nil)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				resp, err := config.Do(req)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				_ = resp.Body.Close()
+			}
+		})
+	}
+	workers.Wait()
+	if got := opened.Load(); got > 32 {
+		t.Fatalf("%d connections for 1600 requests by 8 workers", got)
 	}
 }
 

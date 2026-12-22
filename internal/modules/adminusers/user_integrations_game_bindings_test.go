@@ -200,3 +200,48 @@ func TestManagedBindingWriteLeavesUnsentSwitchesAlone(t *testing.T) {
 		})
 	}
 }
+
+// An account an admin adds follows the rule of the user's own page, and the
+// answer names the stored flag.
+func TestManagedBindingBecomesTheFirstDefault(t *testing.T) {
+	helper := newAdminUserTicketNotificationTestHelper(t)
+	db := helper.DBManager.DB
+	app := newAdminUserRoutesTestApp(t, helper, func(c fiber.Ctx) error { return c.Next() })
+	// Claimed by the user long ago, never verified.
+	db.GameAccountBinding.Create().SetUserID("target").SetServer("jp").SetGameUserID("44").ExecX(t.Context())
+	for _, tc := range []struct {
+		name, method, gameUserID string
+		want                     bool
+	}{
+		{"first account", http.MethodPut, "42", true},
+		{"second account", http.MethodPut, "43", false},
+		{"default account edited", http.MethodPut, "42", true},
+		{"other account edited", http.MethodPut, "43", false},
+		{"default account removed", http.MethodDelete, "42", false},
+		{"other account edited without a default", http.MethodPut, "43", false},
+		{"claim verified without a default", http.MethodPut, "44", true},
+	} {
+		req := httptest.NewRequest(tc.method, "/users-test/users/target/game-account-bindings/jp/"+tc.gameUserID, strings.NewReader(`{"suite":{"allowSakura":true}}`))
+		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var answer struct {
+			UpdatedData struct {
+				Binding struct {
+					IsDefault bool `json:"isDefault"`
+				} `json:"binding"`
+			} `json:"updatedData"`
+		}
+		err = json.UnmarshalRead(resp.Body, &answer)
+		_ = resp.Body.Close()
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status = %d, %v", tc.name, resp.StatusCode, err)
+		}
+		stored := db.GameAccountBinding.Query().Where(gameaccountbinding.GameUserIDEQ(tc.gameUserID), gameaccountbinding.IsDefaultEQ(true)).ExistX(t.Context())
+		if got := answer.UpdatedData.Binding.IsDefault; got != tc.want || stored != tc.want {
+			t.Errorf("%s: answered %v, stored %v, want %v", tc.name, got, stored, tc.want)
+		}
+	}
+}

@@ -22,6 +22,9 @@ func TestTaskGroupShutdownSealsAdmissionAndDrainsAcceptedTasks(t *testing.T) {
 		t.Fatal("initial task was rejected")
 	}
 	<-started
+	if active := group.Active(); active != 1 {
+		t.Errorf("%d tasks are active, want 1", active)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
@@ -37,6 +40,9 @@ func TestTaskGroupShutdownSealsAdmissionAndDrainsAcceptedTasks(t *testing.T) {
 	defer cancel()
 	if err := group.Shutdown(ctx); err != nil {
 		t.Fatalf("second Shutdown returned error: %v", err)
+	}
+	if active := group.Active(); active != 0 {
+		t.Errorf("%d tasks are active after the shutdown", active)
 	}
 }
 

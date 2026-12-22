@@ -30,6 +30,7 @@ type HydraConfigOptions struct {
 	PurgeRefreshGrants func(context.Context, string) error
 	LockClientGrants   func(context.Context, string, bool) (func(), error)
 	ConsentSubjects    func(context.Context, string, int) ([]string, error)
+	GrantSubjects      func(context.Context, string) ([]string, error)
 }
 
 // HydraConfig is an immutable, process-scoped view of Hydra endpoints and
@@ -47,6 +48,7 @@ type HydraConfig struct {
 	purgeRefreshGrants func(context.Context, string) error
 	lockClientGrants   func(context.Context, string, bool) (func(), error)
 	consentSubjects    func(context.Context, string, int) ([]string, error)
+	grantSubjects      func(context.Context, string) ([]string, error)
 	httpClient         *http.Client
 	// noRedirectClient never follows redirects and keeps no cookies: the
 	// device-approval chain inspects every Hydra Location itself and carries
@@ -83,7 +85,8 @@ func NewHydraConfig(options HydraConfigOptions) *HydraConfig {
 		purgeRefreshGrants: options.PurgeRefreshGrants,
 		lockClientGrants:   options.LockClientGrants,
 		consentSubjects:    options.ConsentSubjects,
-		httpClient:         &http.Client{Timeout: timeout},
+		grantSubjects:      options.GrantSubjects,
+		httpClient:         &http.Client{Timeout: timeout, Transport: newPooledTransport()},
 		noRedirectClient: &http.Client{
 			Timeout:   timeout,
 			Transport: newNoKeepAliveTransport(),
@@ -94,15 +97,18 @@ func NewHydraConfig(options HydraConfigOptions) *HydraConfig {
 	}
 }
 
-// ErrGrantStoreNotConfigured means that Hydra's refresh grants of a client
-// cannot be deleted because oauth2.hydra_grant_store_url is not set.
+// ErrGrantStoreNotConfigured means that Hydra's grants of a client can be neither
+// deleted nor listed there because oauth2.hydra_grant_store_url is not set.
 var ErrGrantStoreNotConfigured = errors.New("refresh grant store is not configured for Hydra")
 
 func (c *HydraConfig) PurgeRefreshGrants(ctx context.Context, clientID string) error {
 	if c == nil || c.purgeRefreshGrants == nil {
 		return ErrGrantStoreNotConfigured
 	}
-	return c.purgeRefreshGrants(ctx, clientID)
+	_, err := callHydraGrantStore(ctx, hydraGrantPurgeTimeout, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, c.purgeRefreshGrants(ctx, clientID)
+	})
+	return err
 }
 
 func (c *HydraConfig) LockClientGrants(ctx context.Context, clientID string, exclusive bool) (func(), error) {
@@ -118,7 +124,20 @@ func (c *HydraConfig) ListConsentSubjects(ctx context.Context, clientID string, 
 	if c == nil || c.consentSubjects == nil {
 		return nil, ErrConsentIndexUnavailable
 	}
-	return c.consentSubjects(ctx, clientID, limit)
+	return callHydraGrantStore(ctx, hydraGrantListTimeout, func(ctx context.Context) ([]string, error) {
+		return c.consentSubjects(ctx, clientID, limit)
+	})
+}
+
+// ListGrantSubjects lists every subject that a revocation of the client has to name
+// (see NewHydraGrantSubjectLister).
+func (c *HydraConfig) ListGrantSubjects(ctx context.Context, clientID string) ([]string, error) {
+	if c == nil || c.grantSubjects == nil {
+		return nil, ErrGrantStoreNotConfigured
+	}
+	return callHydraGrantStore(ctx, hydraGrantListTimeout, func(ctx context.Context) ([]string, error) {
+		return c.grantSubjects(ctx, clientID)
+	})
 }
 
 func (c *HydraConfig) ProtectClientGrants() bool { return c != nil && c.lockClientGrants != nil }
@@ -187,6 +206,19 @@ func (c *HydraConfig) DoWithoutRedirect(req *http.Request) (*http.Response, erro
 		return nil, fmt.Errorf("hydra config is not initialized")
 	}
 	return c.noRedirectClient.Do(req)
+}
+
+// newPooledTransport keeps the connections of parallel requests open. net/http keeps
+// 2 per host by default, so a scan with 8 workers over tens of thousands of subjects
+// would open a new connection for most requests, until no local port is left.
+func newPooledTransport() http.RoundTripper {
+	transport, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return http.DefaultTransport
+	}
+	clone := transport.Clone()
+	clone.MaxIdleConnsPerHost = 16
+	return clone
 }
 
 func newNoKeepAliveTransport() http.RoundTripper {

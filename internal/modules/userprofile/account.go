@@ -12,9 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
-	userModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/user"
 	userauth "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userauth"
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -28,11 +26,9 @@ import (
 )
 
 const (
-	ProfileRouteSegment      = "profile"
-	ProfileRequestBodyLimit  = 3 << 20
-	localMirrorRetryAttempts = 3
-	localMirrorRetryInterval = 150 * time.Millisecond
-	maxAvatarPixels          = int64(4096 * 4096)
+	ProfileRouteSegment     = "profile"
+	ProfileRequestBodyLimit = 3 << 20
+	maxAvatarPixels         = int64(4096 * 4096)
 )
 
 func ensureAvatarSaveDir(baseDir string) error {
@@ -217,126 +213,6 @@ func handleUpdateProfile(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 	}
 }
 
-func handleChangePassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
-	return func(c fiber.Ctx) error {
-		userID, err := userCoreModule.CurrentUserID(c)
-		if err != nil {
-			return harukiAPIHelper.ErrorUnauthorized(c, "user not authenticated")
-		}
-		result := harukiAPIHelper.SystemLogResultFailure
-		reason := "unknown"
-		sessionClearFailed := false
-		defer func() {
-			userCoreModule.WriteUserAuditLog(c, apiHelper, "user.password.change", result, userID, map[string]any{
-				"reason":             reason,
-				"sessionClearFailed": sessionClearFailed,
-			})
-		}()
-
-		var payload harukiAPIHelper.ChangePasswordPayload
-		if err := c.Bind().Body(&payload); err != nil {
-			reason = "invalid_payload"
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusBadRequest, "Invalid request payload", nil)
-		}
-		ctx := harukiAPIHelper.WithHTTPRequestMetadata(c.Context(), c.Get("User-Agent"), c.IP())
-		u, err := apiHelper.DBManager.DB.User.Query().Where(userSchema.IDEQ(userID)).Only(ctx)
-		if err != nil {
-			if postgresql.IsNotFound(err) {
-				reason = "user_not_found"
-				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusUnauthorized, "invalid user session", nil)
-			}
-			harukiLogger.Errorf("Failed to query user %s: %v", userID, err)
-			reason = "query_user_failed"
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to verify user", nil)
-		}
-		if apiHelper != nil && apiHelper.SessionHandler != nil && apiHelper.SessionHandler.UsesKratosProvider() {
-			return handleChangePasswordViaKratos(c, apiHelper, u, payload, &result, &reason, &sessionClearFailed)
-		}
-		reason = "managed_identity_required"
-		return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusGone, userauth.ManagedIdentityMessage, nil)
-	}
-}
-
-func handleChangePasswordViaKratos(
-	c fiber.Ctx,
-	apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers,
-	user *postgresql.User,
-	payload harukiAPIHelper.ChangePasswordPayload,
-	result *string,
-	reason *string,
-	sessionClearFailed *bool,
-) error {
-	ctx := harukiAPIHelper.WithHTTPRequestMetadata(c.Context(), c.Get("User-Agent"), c.IP())
-	if user == nil {
-		*reason = "invalid_user"
-		return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusUnauthorized, "invalid user session", nil)
-	}
-	if userModule.IsPasswordTooShort(payload.NewPassword) {
-		*reason = "new_password_too_short"
-		return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusBadRequest, userModule.PasswordTooShortMessage, nil)
-	}
-	if userModule.IsPasswordTooLong(payload.NewPassword) {
-		*reason = "new_password_too_long"
-		return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusBadRequest, userModule.PasswordTooLongMessage, nil)
-	}
-	if user.KratosIdentityID == nil || strings.TrimSpace(*user.KratosIdentityID) == "" {
-		*reason = "identity_not_linked"
-		return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusUnauthorized, "invalid user session", nil)
-	}
-	kratosIdentityID := strings.TrimSpace(*user.KratosIdentityID)
-
-	err := apiHelper.SessionHandler.VerifyKratosPasswordByIdentityID(ctx, kratosIdentityID, payload.OldPassword)
-	if err != nil {
-		if harukiAPIHelper.IsKratosInvalidCredentialsError(err) || harukiAPIHelper.IsKratosInvalidInputError(err) {
-			*reason = "old_password_invalid"
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusBadRequest, "Old password is incorrect", nil)
-		}
-		if harukiAPIHelper.IsKratosIdentityUnmappedError(err) {
-			*reason = "identity_not_found"
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusUnauthorized, "invalid user session", nil)
-		}
-		if harukiAPIHelper.IsIdentityProviderUnavailableError(err) {
-			*reason = "identity_provider_unavailable"
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to process request", nil)
-		}
-		harukiLogger.Errorf("Kratos old password verification failed for user %s: %v", user.ID, err)
-		*reason = "verify_old_password_failed"
-		return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to process request", nil)
-	}
-
-	if err := apiHelper.SessionHandler.UpdateKratosPasswordByIdentityID(ctx, kratosIdentityID, payload.NewPassword); err != nil {
-		if harukiAPIHelper.IsKratosIdentityUnmappedError(err) {
-			*reason = "identity_not_found"
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusUnauthorized, "invalid user session", nil)
-		}
-		if harukiAPIHelper.IsIdentityProviderUnavailableError(err) {
-			*reason = "identity_provider_unavailable"
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to process request", nil)
-		}
-		harukiLogger.Errorf("Kratos password update failed for user %s: %v", user.ID, err)
-		*reason = "update_kratos_password_failed"
-		return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to update password", nil)
-	}
-
-	if err := apiHelper.SessionHandler.RevokeKratosSessionsByIdentityID(ctx, kratosIdentityID); err != nil {
-		harukiLogger.Warnf("Failed to revoke Kratos sessions for user %s: %v", user.ID, err)
-		*sessionClearFailed = true
-	}
-	if err := harukiAPIHelper.ClearUserSessions(apiHelper.RedisClient(), user.ID); err != nil {
-		harukiLogger.Warnf("Failed to clear local user sessions: %v", err)
-		*sessionClearFailed = true
-	}
-
-	if *sessionClearFailed {
-		*result = harukiAPIHelper.SystemLogResultSuccess
-		*reason = "ok_session_clear_failed"
-		return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusOK, "password updated, but failed to clear existing sessions", nil)
-	}
-	*result = harukiAPIHelper.SystemLogResultSuccess
-	*reason = "ok"
-	return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusOK, "password updated", nil)
-}
-
 func RegisterUserProfileRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, profileConfig Config) {
 	if apiHelper == nil || apiHelper.Router == nil || apiHelper.SessionHandler == nil {
 		return
@@ -346,10 +222,5 @@ func RegisterUserProfileRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 
 	profileHandler, profileRest := userCoreModule.RouteHandlerParts(userCoreModule.RequireAuthenticatedSelf(apiHelper, "toolbox_user_id"), handleUpdateProfile(apiHelper, profileConfig))
 	r.Put("/"+ProfileRouteSegment, profileHandler, profileRest...)
-	if apiHelper.SessionHandler.UsesManagedBrowserAuth() {
-		r.Put("/change-password", userauth.LegacyAuthDisabledHandler())
-		return
-	}
-	passwordHandler, passwordRest := userCoreModule.RouteHandlerParts(userCoreModule.RequireAuthenticatedSelf(apiHelper, "toolbox_user_id"), handleChangePassword(apiHelper))
-	r.Put("/change-password", passwordHandler, passwordRest...)
+	r.Put("/change-password", userauth.LegacyAuthDisabledHandler())
 }

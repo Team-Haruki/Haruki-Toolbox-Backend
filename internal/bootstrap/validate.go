@@ -87,6 +87,10 @@ func validateBackendConfig(cfg harukiConfig.Config) error {
 			return fmt.Errorf("backend.ssl_cert and backend.ssl_key are required when backend.ssl=true")
 		}
 	}
+	// The diagnostics listener may be open before the server's own.
+	if port := cfg.Backend.DiagnosticsPort; port < 0 || port > math.MaxUint16 || port != 0 && port == cfg.Backend.Port {
+		return fmt.Errorf("backend.diagnostics_port must be a port other than backend.port")
+	}
 	if cfg.Backend.EnableTrustProxy {
 		if strings.TrimSpace(cfg.Backend.ProxyHeader) == "" {
 			return fmt.Errorf("backend.proxy_header is required when backend.enable_trust_proxy=true")
@@ -130,6 +134,29 @@ func validateInheritWAFSolverConfig(cfg harukiConfig.Config) error {
 	}
 	if strings.TrimSpace(cfg.InheritCaptchaServiceURL) == "" {
 		return fmt.Errorf("inherit_captcha_service_url is required as the manual fallback when inherit_waf_solver_url is set")
+	}
+	return nil
+}
+
+// maxLogRetentionDays keeps a typing error from becoming a date that
+// PostgreSQL cannot represent.
+const maxLogRetentionDays = 36500
+
+// validateLogRetentionConfig refuses a negative period: read as "forever" or as
+// "everything", it could only be a guess, and deleted rows do not come back.
+func validateLogRetentionConfig(cfg harukiConfig.Config) error {
+	for _, period := range []struct {
+		name string
+		days int
+	}{
+		{"upload_logs_days", cfg.LogRetention.UploadLogsDays},
+		{"system_logs_upload_days", cfg.LogRetention.SystemLogsUploadDays},
+		{"system_logs_days", cfg.LogRetention.SystemLogsDays},
+		{"risk_events_days", cfg.LogRetention.RiskEventsDays},
+	} {
+		if period.days < 0 || period.days > maxLogRetentionDays {
+			return fmt.Errorf("log_retention.%s must be between 0 (keep forever) and %d", period.name, maxLogRetentionDays)
+		}
 	}
 	return nil
 }

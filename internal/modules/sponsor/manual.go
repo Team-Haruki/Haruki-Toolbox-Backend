@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	manualSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/sponsormanualduration"
@@ -55,7 +56,7 @@ func validateManualAmount(amount int, unit ManualUnit) error {
 
 func normalizeManualNote(note string) (string, error) {
 	note = strings.TrimSpace(note)
-	if note == "" || len(note) > manualNoteMaxLen {
+	if note == "" || utf8.RuneCountInString(note) > manualNoteMaxLen {
 		return "", ErrInvalidManualDuration
 	}
 	return note, nil
@@ -240,14 +241,15 @@ type ManualSponsorInput struct {
 }
 
 // CreateManualSponsor adds a supporter who did not come through Afdian. It
-// has no time until an admin adds manual entries.
+// has no time until an admin adds manual entries. Text above the limits of the
+// schema is refused, not cut.
 func CreateManualSponsor(ctx context.Context, db *postgresql.Client, input ManualSponsorInput, now time.Time) (*postgresql.Sponsor, error) {
 	return db.Sponsor.Create().
 		SetID(NewManualSponsorID()).
-		SetNillableName(stringPointerOrNil(trimLimit(input.Name, 128))).
-		SetNillableAvatar(stringPointerOrNil(trimLimit(input.Avatar, 500))).
-		SetNillablePlanName(stringPointerOrNil(trimLimit(input.PlanName, 128))).
-		SetNillableMessage(stringPointerOrNil(trimLimit(input.Message, 1000))).
+		SetNillableName(stringPointerOrNil(input.Name)).
+		SetNillableAvatar(stringPointerOrNil(input.Avatar)).
+		SetNillablePlanName(stringPointerOrNil(input.PlanName)).
+		SetNillableMessage(stringPointerOrNil(input.Message)).
 		SetSource("manual").
 		SetIsActive(false).
 		SetDurationSplitAt(now).
