@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	uploadModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/upload"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/idp"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 
@@ -234,10 +236,10 @@ func TestIdentityRoutesOnlyOnTheInternalPort(t *testing.T) {
 	}
 
 	internal := fiber.New()
-	RegisterIdentityRoutes(internal)
+	RegisterIdentityRoutes(internal, oauth2Module.LoginHookOptions{Store: idp.NewStore(nil, false), Token: "login-hook-token", FrontendURL: "https://toolbox.example.com"})
 	routes := internal.GetRoutes(true)
-	if len(routes) == 0 {
-		t.Fatal("the internal port serves nothing")
+	if !slices.ContainsFunc(routes, func(route fiber.Route) bool { return route.Path == IdentityRoutePrefix+oauth2Module.LoginHookPath }) {
+		t.Fatalf("the internal port serves %v", routes)
 	}
 	for _, route := range routes {
 		if !strings.HasPrefix(route.Path, IdentityRoutePrefix+"/") {
@@ -249,6 +251,9 @@ func TestIdentityRoutesOnlyOnTheInternalPort(t *testing.T) {
 	}
 	if got := status(internal, http.MethodGet, IdentityRoutePrefix+"/health"); got != http.StatusNoContent {
 		t.Errorf("health on the internal port: %d", got)
+	}
+	if got := status(internal, http.MethodPost, IdentityRoutePrefix+oauth2Module.LoginHookPath); got != http.StatusUnauthorized {
+		t.Errorf("a login hook without the token: %d", got)
 	}
 	for _, path := range []string{"/api/health", "/api/user/me", oauth2Module.InternalIntrospectPath} {
 		if got := status(internal, http.MethodGet, path); got != http.StatusNotFound {

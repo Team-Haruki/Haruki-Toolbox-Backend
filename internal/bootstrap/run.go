@@ -22,6 +22,7 @@ import (
 	userSponsorModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usersponsor"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/avatar"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/idp"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
 	harukiHandler "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
@@ -60,6 +61,9 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		return nil, err
 	}
 	if err := validateOAuth2InternalAPIConfig(cfg); err != nil {
+		return nil, err
+	}
+	if err := validateLoginTransactionConfig(cfg); err != nil {
 		return nil, err
 	}
 	if err := validateBotSecurityConfig(cfg); err != nil {
@@ -103,6 +107,9 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		return nil, err
 	}
 	if err := resources.acquireBotDatabase(cfg, application); err != nil {
+		return nil, err
+	}
+	if err := resources.acquireIdentityStore(cfg, application); err != nil {
 		return nil, err
 	}
 
@@ -184,13 +191,10 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 			BackendURL:    cfg.Backend.BackendURL,
 			BackendCDNURL: cfg.Backend.BackendCDNURL,
 		}),
-		HydraConfig:       hydraConfig,
-		OAuth2DeviceFlow:  deviceFlowConfig,
-		OAuth2InternalAPI: newOAuth2InternalAPIConfig(cfg),
-		OAuth2Login: oauth2Module.LoginPolicy{
-			EnforceFreshLogin: cfg.OAuth2.EnforceFreshLogin,
-			RememberSession:   cfg.OAuth2.RememberLoginSession,
-		},
+		HydraConfig:         hydraConfig,
+		OAuth2DeviceFlow:    deviceFlowConfig,
+		OAuth2InternalAPI:   newOAuth2InternalAPIConfig(cfg),
+		OAuth2Login:         newOAuth2LoginPolicy(cfg, resources.identityStore),
 		BotSecurityIngest:   newBotSecurityIngestConfig(cfg),
 		InternalUpload:      newInternalUploadConfig(cfg, harukiLogger.NewLoggerFromGlobal("InternalUpload")),
 		OAuth2AvatarBaseURL: cfg.UserSystem.AvatarURL,
@@ -232,7 +236,11 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		InheritVault:     inheritVault,
 	})
 	if resources.internalApp != nil {
-		harukiAPI.RegisterIdentityRoutes(resources.internalApp)
+		harukiAPI.RegisterIdentityRoutes(resources.internalApp, oauth2Module.LoginHookOptions{
+			Store:       resources.identityStore,
+			Token:       cfg.IDP.LoginHookToken,
+			FrontendURL: cfg.UserSystem.FrontendURL,
+		})
 	}
 
 	schedulerCtx, stopSchedulers := context.WithCancel(context.Background())
@@ -247,6 +255,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	})
 	waitInheritVaultReaper := inheritvault.StartReaper(schedulerCtx, inheritVault, inheritvault.ReaperInterval, inheritVaultLogger)
 	waitAvatarCleanup := avatar.StartCleanup(schedulerCtx, resources.databaseManager.DB, userProfileConfig.AvatarSaveDir(), resources.logger)
+	waitIdentityStore := idp.StartMaintenance(schedulerCtx, resources.identityStore, resources.logger)
 	waitStory := func() {}
 	if storyService != nil {
 		waitStory = storyService.Start(schedulerCtx)
@@ -256,6 +265,9 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		sqlPools := []sqlPoolSource{{name: "toolbox", db: resources.toolboxSQLDB}}
 		if resources.botSQLDB != nil {
 			sqlPools = append(sqlPools, sqlPoolSource{name: "bot", db: resources.botSQLDB})
+		}
+		if resources.identitySQLDB != nil {
+			sqlPools = append(sqlPools, sqlPoolSource{name: "idp", db: resources.identitySQLDB})
 		}
 		samplerInterval := time.Duration(cfg.Backend.ProfilingIntervalSeconds) * time.Second
 		waitStatsSampler = startStatsSampler(schedulerCtx, samplerInterval, sqlPools, resources.gameDataPool, uploadFanout, resources.logger)
@@ -268,6 +280,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		waitDeviceFlowReaper()
 		waitInheritVaultReaper()
 		waitAvatarCleanup()
+		waitIdentityStore()
 		waitStory()
 		waitStatsSampler()
 	}
@@ -437,6 +450,21 @@ func newOAuth2DeviceFlowConfig(cfg harukiConfig.Config, logger *harukiLogger.Log
 		},
 		Logger: logger,
 	})
+}
+
+func newOAuth2LoginPolicy(cfg harukiConfig.Config, store *idp.Store) oauth2Module.LoginPolicy {
+	policy := oauth2Module.LoginPolicy{
+		EnforceFreshLogin: cfg.OAuth2.EnforceFreshLogin,
+		RememberSession:   cfg.OAuth2.RememberLoginSession,
+	}
+	if cfg.OAuth2.LoginTransactions {
+		policy.Transactions = &oauth2Module.LoginTransactions{
+			Store:            store,
+			KratosBrowserURL: cfg.UserSystem.KratosBrowserURL,
+			FrontendURL:      cfg.UserSystem.FrontendURL,
+		}
+	}
+	return policy
 }
 
 // newOAuth2InternalAPIConfig turns oauth2.internal_api into the module's

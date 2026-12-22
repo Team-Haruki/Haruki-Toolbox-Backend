@@ -482,16 +482,23 @@ func TestUploadLimitsKeepTheirDefaultsUntilSet(t *testing.T) {
 
 func TestOAuth2LoginPolicyIsOffUntilSwitchedOn(t *testing.T) {
 	cfg := defaultConfig()
-	if cfg.OAuth2.EnforceFreshLogin || cfg.OAuth2.RememberLoginSession {
-		t.Fatal("the live frontend needs both switches off by default")
+	if cfg.OAuth2.EnforceFreshLogin || cfg.OAuth2.RememberLoginSession || cfg.OAuth2.LoginTransactions || cfg.IDP != (IDPConfig{}) {
+		t.Fatal("the live frontend needs the switches off by default")
 	}
 	t.Setenv("OAUTH2_ENFORCE_FRESH_LOGIN", "true")
 	t.Setenv("OAUTH2_REMEMBER_LOGIN_SESSION", "true")
+	t.Setenv("OAUTH2_LOGIN_TRANSACTIONS", "true")
+	t.Setenv("KRATOS_BROWSER_URL", "https://auth.example.com")
+	t.Setenv("IDP_DB_URL", "postgres://idp@db.example.test/idp")
+	t.Setenv("IDP_LOGIN_HOOK_TOKEN", "a-token")
 	if err := applyEnvOverrides(&cfg); err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.OAuth2.EnforceFreshLogin || !cfg.OAuth2.RememberLoginSession {
+	if !cfg.OAuth2.EnforceFreshLogin || !cfg.OAuth2.RememberLoginSession || !cfg.OAuth2.LoginTransactions {
 		t.Fatalf("oauth2 = %+v", cfg.OAuth2)
+	}
+	if want := (IDPConfig{DBURL: "postgres://idp@db.example.test/idp", LoginHookToken: "a-token"}); cfg.IDP != want || cfg.UserSystem.KratosBrowserURL != "https://auth.example.com" {
+		t.Fatalf("idp = %+v, kratos_browser_url = %q", cfg.IDP, cfg.UserSystem.KratosBrowserURL)
 	}
 }
 

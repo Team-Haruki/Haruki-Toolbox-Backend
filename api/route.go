@@ -166,10 +166,11 @@ const IdentityRoutePrefix = "/internal/identity"
 // which is never published. They must not go into RegisterRoutes: other nodes
 // reach that port, unlike this one. The port alone is no authentication, so a
 // route that does more than answer checks its caller itself.
-func RegisterIdentityRoutes(router fiber.Router) {
+func RegisterIdentityRoutes(router fiber.Router, loginHook oauth2Module.LoginHookOptions) {
 	group := router.Group(IdentityRoutePrefix)
 	// Tells whether a request gets from an identity service to the backend.
 	group.Get("/health", func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNoContent) })
+	oauth2Module.RegisterLoginHookRoute(group, loginHook)
 }
 
 // oauth2DeviceFlowRuntimeGate reads the runtime switch oauth2DeviceFlowEnabled.

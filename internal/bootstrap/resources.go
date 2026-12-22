@@ -8,9 +8,11 @@ import (
 
 	entsql "entgo.io/ent/dialect/sql"
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/idp"
 	harukiDatabaseManager "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	harukiGameData "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata"
 	gamedataCatalog "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata/catalog"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg"
 	neopgManager "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/neopg"
 	dbManager "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
@@ -43,6 +45,8 @@ type applicationResources struct {
 	internalApp     *fiber.App // nil without backend.internal_port
 	databaseManager *harukiDatabaseManager.HarukiToolboxDBManager
 	botSQLDB        *sql.DB
+	identitySQLDB   *sql.DB
+	identityStore   *idp.Store // nil without idp.db_url
 }
 
 // acquireApplicationResources opens the long-lived resources needed before
@@ -274,6 +278,30 @@ func (r *applicationResources) acquireBotDatabase(cfg harukiConfig.Config, owner
 		r.logger.Infof("bot schema migration completed")
 	}
 	r.databaseManager.BotDB = botClient
+	return nil
+}
+
+// acquireIdentityStore opens the identity state database when configured. Only
+// sign-ins need it, so the backend also starts while it does not answer; the
+// maintenance worker then creates the tables.
+func (r *applicationResources) acquireIdentityStore(cfg harukiConfig.Config, owner *Application) error {
+	dbURL := strings.TrimSpace(cfg.IDP.DBURL)
+	if dbURL == "" {
+		return nil
+	}
+	db, err := openTunedSQLDB(cfg.UserSystem.DBType, dbURL, 10, 2)
+	if err != nil {
+		return fmt.Errorf("init identity state PostgreSQL: %w", err)
+	}
+	r.identitySQLDB = db
+	client := idppg.NewClient(idppg.Driver(entsql.OpenDB(cfg.UserSystem.DBType, db)))
+	owner.addResourceCloser("identity state PostgreSQL", client.Close)
+	r.identityStore = idp.NewStore(client, cfg.Backend.AutoMigrate)
+	ctx, cancel := startupContext()
+	defer cancel()
+	if err := r.identityStore.Migrate(ctx); err != nil {
+		r.logger.Errorf("Sign-ins will not be recorded until this works: %v", err)
+	}
 	return nil
 }
 

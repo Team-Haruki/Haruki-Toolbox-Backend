@@ -123,6 +123,9 @@ type UserSystemConfig struct {
 	FrontendURL                  string     `yaml:"frontend_url"`
 	TrustedBrowserOrigins        []string   `yaml:"trusted_browser_origins"`
 	SocialPlatformVerifyToken    string     `yaml:"social_platform_verify_token"`
+	// KratosBrowserURL is where browsers reach Kratos. Only
+	// oauth2.login_transactions needs it.
+	KratosBrowserURL string `yaml:"kratos_browser_url"`
 }
 
 type BackendConfig struct {
@@ -183,6 +186,15 @@ type HarukiBotConfig struct {
 	DBURL               string `yaml:"db_url"`
 	EnableRegistration  bool   `yaml:"enable_registration"`
 	CredentialSignToken string `yaml:"credential_sign_token"`
+}
+
+// IDPConfig configures what the identity provider remembers about logins. It is
+// a database of its own, with its own role, and shares nothing with the toolbox.
+type IDPConfig struct {
+	DBURL string `yaml:"db_url"`
+	// LoginHookToken is what Kratos sends with every sign-in it reports. Empty
+	// turns the reports off. The same value goes into Kratos's configuration.
+	LoginHookToken string `yaml:"login_hook_token"`
 }
 
 // BotSecurityConfig configures the collection of bot security alerts that
@@ -333,6 +345,11 @@ type OAuth2Config struct {
 	// RememberLoginSession has Hydra remember every login, which RP-initiated
 	// logout needs to reach the logout page.
 	RememberLoginSession bool `yaml:"remember_login_session"`
+	// LoginTransactions answers the login page from the identity state: which
+	// sign-in belongs to which request, when a second factor was used, and
+	// which account was signed in before. It needs idp.login_hook_token and
+	// user_system.kratos_browser_url, and takes the place of EnforceFreshLogin.
+	LoginTransactions bool `yaml:"login_transactions"`
 	// DeviceFlow configures the RFC 8628 device authorization grant.
 	DeviceFlow OAuth2DeviceFlowConfig `yaml:"device_flow"`
 	// InternalAPI configures POST /internal/oauth2/introspect.
@@ -456,6 +473,7 @@ type Config struct {
 	ThirdPartyDataProvider ThirdPartyDataProviderConfig `yaml:"third_party_data_provider"`
 	RestoreSuite           RestoreSuiteConfig           `yaml:"restore_suite"`
 	HarukiBot              HarukiBotConfig              `yaml:"haruki_bot"`
+	IDP                    IDPConfig                    `yaml:"idp"`
 	Subscription           SubscriptionConfig           `yaml:"subscription"`
 	BotSecurity            BotSecurityConfig            `yaml:"bot_security"`
 	Story                  StoryConfig                  `yaml:"story"`

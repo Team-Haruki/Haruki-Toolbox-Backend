@@ -23,6 +23,7 @@ user_system:
   auth_proxy_user_id_header: "X-User-Id"
   kratos_public_url: "" # required when auth_provider=kratos
   kratos_admin_url: "" # required when auth_provider=kratos
+  kratos_browser_url: "" # where browsers reach Kratos; for oauth2.login_transactions; env KRATOS_BROWSER_URL
   kratos_request_timeout_seconds: 10
   kratos_session_header: "X-Session-Token"
   kratos_session_cookie: "ory_kratos_session"
@@ -100,6 +101,11 @@ oauth2:
   # Let Hydra remember every login. Without it an RP-initiated logout goes
   # straight back to the client and the user stays signed in here.
   remember_login_session: false # env OAUTH2_REMEMBER_LOGIN_SESSION
+  # Decide from the identity state (idp below) what an application's prompt,
+  # max_age and acr_values demand, and sign the previous account out when another
+  # one signs in. Takes the place of enforce_fresh_login and needs no frontend
+  # change. Requires idp.login_hook_token and user_system.kratos_browser_url.
+  login_transactions: false # env OAUTH2_LOGIN_TRANSACTIONS
   # RFC 8628 device authorization (POST /api/oauth2/device/auth and the device
   # branch of POST /api/oauth2/token). Validated at startup only when enabled;
   # enabling it requires user_system.session_sign_token (>= 16 characters),
@@ -319,6 +325,13 @@ inherit_vault:
   master_key_file: "" # env INHERIT_VAULT_MASTER_KEY_FILE
   master_key_version: 1 # env INHERIT_VAULT_MASTER_KEY_VERSION; recorded with every wrapped key
 
+
+# What the identity provider remembers about logins: a database of its own.
+idp:
+  db_url: "" # env IDP_DB_URL
+  # Sent by Kratos with every sign-in it reports; letters, digits, - and _, at
+  # least 16. Empty = no reports. Requires db_url and backend.internal_port.
+  login_hook_token: "" # env IDP_LOGIN_HOOK_TOKEN
 
 haruki_bot:
   db_url: "postgresql://user:password@postgres:5432/haruki_bot?sslmode=disable"

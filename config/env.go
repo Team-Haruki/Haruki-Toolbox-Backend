@@ -118,6 +118,7 @@ func applyEnvOverrides(cfg *Config) error {
 	overrideString(&cfg.UserSystem.AuthProxySessionHeader, "AUTH_PROXY_SESSION_HEADER")
 	overrideString(&cfg.UserSystem.KratosPublicURL, "KRATOS_PUBLIC_URL", "KRATOS_PUBLIC_BASE_URL")
 	overrideString(&cfg.UserSystem.KratosAdminURL, "KRATOS_ADMIN_URL", "KRATOS_ADMIN_BASE_URL")
+	overrideNonEmptyString(&cfg.UserSystem.KratosBrowserURL, "KRATOS_BROWSER_URL")
 	if err := overrideInt(&cfg.UserSystem.KratosRequestTimeout, "KRATOS_REQUEST_TIMEOUT_SECONDS"); err != nil {
 		return err
 	}
@@ -197,6 +198,9 @@ func applyEnvOverrides(cfg *Config) error {
 	if err := overrideBool(&cfg.OAuth2.RememberLoginSession, "OAUTH2_REMEMBER_LOGIN_SESSION"); err != nil {
 		return err
 	}
+	if err := overrideBool(&cfg.OAuth2.LoginTransactions, "OAUTH2_LOGIN_TRANSACTIONS"); err != nil {
+		return err
+	}
 	if err := overrideBool(&cfg.OAuth2.DeviceFlow.Enabled, "OAUTH2_DEVICE_FLOW_ENABLED"); err != nil {
 		return err
 	}
@@ -255,6 +259,9 @@ func applyEnvOverrides(cfg *Config) error {
 		return err
 	}
 	overrideString(&cfg.HarukiBot.CredentialSignToken, "HARUKI_BOT_CREDENTIAL_SIGN_TOKEN")
+
+	overrideNonEmptyString(&cfg.IDP.DBURL, "IDP_DB_URL")
+	overrideNonEmptyString(&cfg.IDP.LoginHookToken, "IDP_LOGIN_HOOK_TOKEN")
 
 	// Checked by startup validation (64 hex characters when non-empty).
 	overrideString(&cfg.BotSecurity.IngestTokenSHA256, "BOT_SECURITY_INGEST_TOKEN_SHA256")
