@@ -255,18 +255,22 @@ func TestAnotherSitesPageCannotSignOut(t *testing.T) {
 func TestRevokedSessionsEndTheApplicationsLogins(t *testing.T) {
 	env := newLinkedLogoutEnv(t)
 	revoked := EndHydraSessionsOfIdentity(env.pages.hydra, env.store)
-	env.hydra.failing = map[string]int{hydraLoginEndCall: http.StatusBadGateway}
-	revoked(t.Context(), "alice")
-	env.wantSignedOut("without Hydra", nil, nil)
-	env.hydra.failing = nil
-	revoked(t.Context(), "alice") // finds what is left
-	env.wantSignedOut("alice was signed out", []string{fakeHydraLoginSessionID, "sid-elsewhere", "sid-here-2", "sid-here-3"}, nil)
-	revoked(t.Context(), "alice")
-	if ended := env.hydra.endedSessions(); len(ended) != 4 {
-		t.Errorf("ended again: %v", ended)
+	env.hydra.stuckLogin = "sid-here-2"
+	if err := revoked(t.Context(), "alice"); err == nil {
+		t.Error("a login that did not end was not reported")
+	}
+	env.wantSignedOut("one is stuck", []string{fakeHydraLoginSessionID, "sid-elsewhere", "sid-here-3"}, nil)
+	env.hydra.stuckLogin = ""
+	for range 2 { // The first finds what is left, the second nothing.
+		if err := revoked(t.Context(), "alice"); err != nil {
+			t.Error(err)
+		}
+		env.wantSignedOut("alice was signed out", []string{fakeHydraLoginSessionID, "sid-elsewhere", "sid-here-2", "sid-here-3"}, nil)
 	}
 	_ = env.db.Close()
-	revoked(t.Context(), "bob") // no panic, only a log line
+	if err := revoked(t.Context(), "bob"); err == nil {
+		t.Error("the missing store was not reported")
+	}
 }
 
 // The switch decides which logout the routes serve.

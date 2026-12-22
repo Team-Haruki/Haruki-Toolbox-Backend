@@ -420,12 +420,13 @@ func (s *SessionHandler) UpdateKratosPasswordByIdentityID(ctx context.Context, i
 // RevokeKratosSessionsByIdentityID signs a user out everywhere.
 func (s *SessionHandler) RevokeKratosSessionsByIdentityID(ctx context.Context, identityID string) error {
 	err := s.revokeKratosSessionsByIdentityID(ctx, identityID)
-	// Not found is also Kratos's answer when no session is left. The applications
-	// may still have theirs, for example after an attempt that stopped halfway.
-	if s.SessionsRevoked != nil && (err == nil || IsKratosIdentityUnmappedError(err)) {
-		s.SessionsRevoked(ctx, strings.TrimSpace(identityID))
+	if s.SessionsRevoked == nil || err != nil && !IsKratosIdentityUnmappedError(err) {
+		return err
 	}
-	return err
+	// Not found is also Kratos's answer when no session is left. The applications
+	// may still have theirs after an attempt that stopped halfway, so whether this
+	// one finished the job depends on them alone.
+	return s.SessionsRevoked(ctx, strings.TrimSpace(identityID))
 }
 
 func (s *SessionHandler) revokeKratosSessionsByIdentityID(ctx context.Context, identityID string) error {

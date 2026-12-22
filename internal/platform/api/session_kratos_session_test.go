@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -152,20 +153,35 @@ func TestEndBrowserKratosSession(t *testing.T) {
 	}
 }
 
-func TestSessionsRevokedIsToldWhenNoneIsLeft(t *testing.T) {
+// With linked logout, revoking the sessions of a user is done when the
+// applications' logins have ended too, whether or not Kratos still had a session.
+func TestSessionsRevokedDecidesOnTheRevocation(t *testing.T) {
 	status := map[string]int{"signed-in": http.StatusNoContent, "signed-out": http.StatusNotFound, "kratos-is-down": http.StatusBadGateway}
 	handler := newKratosSessionTestHandler(t, func(w http.ResponseWriter, r *http.Request) {
 		identity, _ := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/admin/identities/"), "/sessions")
 		w.WriteHeader(status[identity])
 	})
-	var told []string
-	handler.SessionsRevoked = func(_ context.Context, identityID string) { told = append(told, identityID) }
-	for _, identity := range []string{"signed-in", "signed-out", "kratos-is-down"} {
-		if err := handler.RevokeKratosSessionsByIdentityID(t.Context(), identity); (err == nil) != (status[identity] == http.StatusNoContent) {
-			t.Errorf("%s: %v", identity, err)
-		}
+	if err := handler.RevokeKratosSessionsByIdentityID(t.Context(), "signed-out"); !IsKratosIdentityUnmappedError(err) {
+		t.Errorf("without linked logout: %v", err)
 	}
-	if want := []string{"signed-in", "signed-out"}; !slices.Equal(told, want) {
-		t.Errorf("told of %v, want %v", told, want)
+	var told []string
+	var failure error
+	handler.SessionsRevoked = func(_ context.Context, identityID string) error {
+		told = append(told, identityID)
+		return failure
+	}
+	for _, failure = range []error{nil, errors.New("Hydra is down")} {
+		told = nil
+		for _, identity := range []string{"signed-in", "signed-out"} {
+			if err := handler.RevokeKratosSessionsByIdentityID(t.Context(), " "+identity); !errors.Is(err, failure) {
+				t.Errorf("%s: %v, want %v", identity, err, failure)
+			}
+		}
+		if err := handler.RevokeKratosSessionsByIdentityID(t.Context(), "kratos-is-down"); !IsIdentityProviderUnavailableError(err) {
+			t.Errorf("Kratos is down: %v", err)
+		}
+		if want := []string{"signed-in", "signed-out"}; !slices.Equal(told, want) {
+			t.Errorf("told of %v, want %v", told, want)
+		}
 	}
 }
