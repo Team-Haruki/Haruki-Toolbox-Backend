@@ -179,8 +179,16 @@ func BuildSocialPlatformVerificationIssueKey(userID string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleSocial, KeyActionVerify, "issue", userID)
 }
 
-func (b KeyBuilder) BuildSocialVerificationChallengeKey(platform, platformUserID string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleSocial, "challenge", platform, b.hashExactIdentifier("social-platform-id", platformUserID))
+// BuildSocialVerificationChallengeKey names the challenge that one user asked
+// for on a platform account, so that nobody else can replace it.
+func (b KeyBuilder) BuildSocialVerificationChallengeKey(platform, platformUserID, ownerID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleSocial, "challenge", platform, b.hashExactIdentifier("social-platform-id", platformUserID), b.hashExactIdentifier("social-challenge-owner", ownerID))
+}
+
+// BuildSocialVerificationOwnersKey names the set of users with a challenge on
+// a platform account.
+func (b KeyBuilder) BuildSocialVerificationOwnersKey(platform, platformUserID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleSocial, "challenge-owners", platform, b.hashExactIdentifier("social-platform-id", platformUserID))
 }
 
 func (b KeyBuilder) BuildSocialVerificationChallengeAttemptKey(generation string) string {
