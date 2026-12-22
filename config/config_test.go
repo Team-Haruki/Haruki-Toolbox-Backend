@@ -443,10 +443,11 @@ func TestUploadLimitsKeepTheirDefaultsUntilSet(t *testing.T) {
 	t.Setenv("UPLOAD_MAX_DECODED_VALUES", "8")
 	t.Setenv("UPLOAD_MAX_DECODED_MAPS", "-1")
 	t.Setenv("UPLOAD_MAX_RESTORED_ROWS", "9")
+	t.Setenv("UPLOAD_MAX_COMPACT_COLUMNS", "10")
 	if cfg, err = Load(path); err != nil {
 		t.Fatal(err)
 	}
-	want.MaxBodyMiB, want.MaxDecodedValues, want.MaxDecodedMaps, want.MaxRestoredRows = 80, 8, DefaultUploadLimits().MaxDecodedMaps, 9
+	want.MaxBodyMiB, want.MaxDecodedValues, want.MaxDecodedMaps, want.MaxRestoredRows, want.MaxCompactColumns = 80, 8, DefaultUploadLimits().MaxDecodedMaps, 9, 10
 	if cfg.UploadLimits != want {
 		t.Fatalf("upload limits = %+v, want %+v", cfg.UploadLimits, want)
 	}

@@ -2,6 +2,7 @@ package gamedata
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"fmt"
@@ -43,10 +44,10 @@ func ExpandCompactJSON(raw []byte) ([]byte, error) {
 	if !IsCompactValue(raw) {
 		return raw, nil
 	}
-	return expandCompactJSONWithLimit(raw, DefaultLimits().MaxKeyBytes)
+	return expandCompactJSONWithLimit(context.Background(), raw, DefaultLimits().MaxKeyBytes, 0)
 }
 
-func expandCompactJSONWithLimit(raw []byte, limit int) ([]byte, error) {
+func expandCompactJSONWithLimit(ctx context.Context, raw []byte, limit, maxColumns int) ([]byte, error) {
 	if limit <= 0 {
 		return nil, ErrPublishedResponseTooLarge
 	}
@@ -54,16 +55,23 @@ func expandCompactJSONWithLimit(raw []byte, limit int) ([]byte, error) {
 		body:  make([]byte, 0, min(len(raw), limit, 1<<20)),
 		limit: limit,
 	}
-	if err := renderCompactJSON(raw, &out); err != nil {
+	if err := renderCompactJSON(ctx, raw, &out, maxColumns); err != nil {
 		return nil, err
 	}
 	return out.body, nil
 }
 
-func renderCompactJSON(raw []byte, out *compactJSONOutput) error {
+// contextCheckInterval is how many values are handled between two looks at the
+// context.
+const contextCheckInterval = 1024
+
+// renderCompactJSON takes time in proportion to its input and output, both of
+// which are bounded, and stops when ctx ends. A stored value is expanded on
+// every read of it, so a bad one must not be able to cost more than that.
+func renderCompactJSON(ctx context.Context, raw []byte, out *compactJSONOutput, maxColumns int) error {
 	// Only this call borrows scalar bytes. The input remains live and immutable
 	// until the separately allocated output is complete; no parse tree escapes.
-	parsed, err := parseOrderedInput(raw, raw)
+	parsed, err := parseOrderedInput(ctx, raw, raw)
 	if err != nil {
 		return fmt.Errorf("gamedata: parse compact value: %w", err)
 	}
@@ -80,16 +88,35 @@ func renderCompactJSON(raw []byte, out *compactJSONOutput) error {
 			enums, enumKey = aliased, nuverserestore.EnumKeyAlias
 		}
 	}
+	if maxColumns <= 0 {
+		maxColumns = DefaultLimits().MaxCompactColumns
+	}
+	isEnumTable := func(key string) bool { return key == nuverserestore.EnumKey || key == enumKey }
+	count := 0
+	for _, p := range doc {
+		if !isEnumTable(p.Key) {
+			count++
+		}
+	}
+	if count > maxColumns {
+		return &ColumnLimitError{Columns: count, Limit: maxColumns}
+	}
+	dictionaries := make(map[string]any, len(enums))
+	for _, p := range enums {
+		if _, taken := dictionaries[p.Key]; !taken { // the first of duplicate keys wins
+			dictionaries[p.Key] = p.Val
+		}
+	}
 	type column struct {
 		key        []byte
 		values     []any
 		dict       []any
 		enumerated bool
 	}
-	columns := make([]column, 0, len(doc))
+	columns := make([]column, 0, count)
 	rows := -1
 	for _, p := range doc {
-		if p.Key == nuverserestore.EnumKey || p.Key == enumKey {
+		if isEnumTable(p.Key) {
 			continue
 		}
 		key, err := json.Marshal(p.Key)
@@ -98,7 +125,7 @@ func renderCompactJSON(raw []byte, out *compactJSONOutput) error {
 		}
 		// Non-array columns have length zero; rows stop at the shortest column.
 		values, _ := p.Val.([]any)
-		enumValue, enumerated := enums.get(p.Key)
+		enumValue, enumerated := dictionaries[p.Key]
 		dict, _ := enumValue.([]any)
 		columns = append(columns, column{key, values, dict, enumerated})
 		if rows < 0 || len(values) < rows {
@@ -107,6 +134,9 @@ func renderCompactJSON(raw []byte, out *compactJSONOutput) error {
 	}
 	out.append("[")
 	for row := 0; row < rows && out.err == nil; row++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if row > 0 {
 			out.append(",")
 		}
@@ -165,15 +195,15 @@ func (d orderedDoc) get(key string) (any, bool) {
 }
 
 func parseOrdered(b []byte) (any, error) {
-	return parseOrderedInput(b, nil)
+	return parseOrderedInput(context.Background(), b, nil)
 }
 
 // input is nil for the ordinary owning parser, or b for the compact-only
 // borrowing path. Scalar offsets refer to the original input, never to the
 // decoder's reusable buffer.
-func parseOrderedInput(b, input []byte) (any, error) {
+func parseOrderedInput(ctx context.Context, b, input []byte) (any, error) {
 	dec := jsontext.NewDecoder(bytes.NewReader(b))
-	v, err := parseOrderedValue(dec, input)
+	v, err := parseOrderedValue(ctx, dec, input)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +213,7 @@ func parseOrderedInput(b, input []byte) (any, error) {
 	return v, nil
 }
 
-func parseOrderedValue(dec *jsontext.Decoder, input []byte) (any, error) {
+func parseOrderedValue(ctx context.Context, dec *jsontext.Decoder, input []byte) (any, error) {
 	if dec.StackDepth() > 256 {
 		return nil, fmt.Errorf("JSON nesting exceeds 256")
 	}
@@ -199,7 +229,10 @@ func parseOrderedValue(dec *jsontext.Decoder, input []byte) (any, error) {
 				return nil, err
 			}
 			name := key.String()
-			value, err := parseOrderedValue(dec, input)
+			if len(doc)%contextCheckInterval == 0 && ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			value, err := parseOrderedValue(ctx, dec, input)
 			if err != nil {
 				return nil, err
 			}
@@ -213,7 +246,10 @@ func parseOrderedValue(dec *jsontext.Decoder, input []byte) (any, error) {
 		}
 		arr := []any{}
 		for dec.PeekKind() != ']' {
-			value, err := parseOrderedValue(dec, input)
+			if len(arr)%contextCheckInterval == 0 && ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			value, err := parseOrderedValue(ctx, dec, input)
 			if err != nil {
 				return nil, err
 			}

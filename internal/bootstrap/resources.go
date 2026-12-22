@@ -116,6 +116,9 @@ func acquireApplicationResources(cfg harukiConfig.Config, owner *Application) (*
 	resources.gameDataService = harukiGameData.NewServiceWithRestore(
 		resources.gameDataPool, resources.mysekaiRestorer,
 	)
+	gameDataLimits := harukiGameData.DefaultLimits()
+	gameDataLimits.MaxCompactColumns = cfg.UploadLimits.MaxCompactColumns
+	resources.gameDataService.SetLimits(gameDataLimits)
 
 	schemaCtx, cancelGameDataSchema := startupContext()
 	states, schemaErr := harukiGameData.EnsureSchema(

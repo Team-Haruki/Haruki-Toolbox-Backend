@@ -476,6 +476,9 @@ type UploadLimitsConfig struct {
 	// MaxRestoredRows counts the positional rows turned into maps for the
 	// regions with a structure file, nested rows included.
 	MaxRestoredRows int `yaml:"max_restored_rows"`
+	// MaxCompactColumns counts the columns of one compact value, when it is
+	// stored and when it is read back.
+	MaxCompactColumns int `yaml:"max_compact_columns"`
 }
 
 // InheritVaultConfig points at the inherit vault master key. The key is read

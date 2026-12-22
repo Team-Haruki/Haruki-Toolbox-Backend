@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
@@ -46,6 +48,9 @@ func TestDecodeUploadRefusesAnOversizedDocumentAndLogsItsCounts(t *testing.T) {
 	}
 	if len(largeDocuments) != 0 {
 		t.Fatal("a refused document holds a slot")
+	}
+	if !DocumentTooLarge(fmt.Errorf("store: %w", &gamedata.ColumnLimitError{})) {
+		t.Fatal("a value with too many columns is not too large")
 	}
 	if DocumentTooLarge(errors.New("malformed")) || DocumentTooLarge(nil) {
 		t.Fatal("other errors count as too large")

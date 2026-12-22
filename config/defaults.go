@@ -20,6 +20,8 @@ func DefaultUploadLimits() UploadLimitsConfig {
 		MaxDecodedValues: 10_000_000,
 		MaxDecodedMaps:   1_000_000,
 		MaxRestoredRows:  1_000_000,
+
+		MaxCompactColumns: 1024,
 	}
 }
 
@@ -31,6 +33,7 @@ func (c UploadLimitsConfig) OrDefault() UploadLimitsConfig {
 		{&c.MaxDecodedValues, &defaults.MaxDecodedValues},
 		{&c.MaxDecodedMaps, &defaults.MaxDecodedMaps},
 		{&c.MaxRestoredRows, &defaults.MaxRestoredRows},
+		{&c.MaxCompactColumns, &defaults.MaxCompactColumns},
 	} {
 		if *limit.value <= 0 {
 			*limit.value = *limit.fallback

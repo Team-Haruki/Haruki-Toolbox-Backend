@@ -28,6 +28,8 @@ type Store struct {
 	restorer *nuverserestore.MysekaiRestorer
 	pool     *Pool
 	cat      *catalog.Catalog
+	// maxCompactColumns bounds expanding a stored value; see Limits.
+	maxCompactColumns int
 }
 
 // NewStore binds a pool to a pinned catalog.
@@ -42,6 +44,11 @@ func (s *Store) Catalog() *catalog.Catalog { return s.cat }
 // A Row belongs to one request and must not be mutated or used concurrently.
 // Derived bytes are reused between the presence check and response rendering.
 type Row struct {
+	// ctx is the one of the read: values are expanded while the response is
+	// rendered, and that has to end with the request.
+	ctx               context.Context
+	maxCompactColumns int
+
 	restorer   *nuverserestore.MysekaiRestorer
 	UserID     int64
 	Server     string
@@ -177,6 +184,9 @@ func (s *Store) fetchSelected(ctx context.Context, queryRow func(context.Context
 	}
 
 	row := &Row{
+		ctx:               ctx,
+		maxCompactColumns: s.maxCompactColumns,
+
 		UserID:   userID,
 		restorer: s.restorer,
 		Server:   server,
@@ -326,7 +336,11 @@ func (r *Row) columnValue(e *catalog.Entry) ([]byte, bool, error) {
 			err = ErrPublishedResponseTooLarge
 		}
 	} else {
-		raw, err = expandCompactJSONWithLimit(v, remaining)
+		ctx := r.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		raw, err = expandCompactJSONWithLimit(ctx, v, remaining, r.maxCompactColumns)
 	}
 	if err != nil {
 		raw = nil
@@ -420,9 +434,13 @@ func (r *Row) extraMember(key string) ([]byte, bool) {
 // returned an EMPTY document when none of the requested keys existed, and the
 // handler turned that into 404. A naive port answers 200 with a body full of
 // `[]` instead, because in PostgreSQL the row exists regardless.
+//
+// A value that is too large to serve, or that the request ran out of time for,
+// is there all the same: rendering it reports why it is not served.
 func (r *Row) HasAny(keys []string) bool {
 	for _, k := range keys {
-		if _, ok, err := r.RawValue(k); ok && err == nil {
+		_, ok, err := r.RawValue(k)
+		if (ok && err == nil) || errors.Is(err, ErrPublishedResponseTooLarge) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return true
 		}
 	}

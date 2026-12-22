@@ -329,6 +329,7 @@ upload_limits:
   max_decoded_values: 10000000 # env UPLOAD_MAX_DECODED_VALUES; everything in the document, map keys included
   max_decoded_maps: 1000000    # env UPLOAD_MAX_DECODED_MAPS
   max_restored_rows: 1000000   # env UPLOAD_MAX_RESTORED_ROWS; positional rows of regions with a structure file
+  max_compact_columns: 1024    # env UPLOAD_MAX_COMPACT_COLUMNS; columns of one compact value, on upload and on read
 
 story:
   enabled: false # env STORY_ENABLED; registers /api/misc/story/*

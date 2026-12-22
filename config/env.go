@@ -44,6 +44,8 @@ func applyEnvOverrides(cfg *Config) error {
 		"UPLOAD_MAX_DECODED_VALUES": &cfg.UploadLimits.MaxDecodedValues,
 		"UPLOAD_MAX_DECODED_MAPS":   &cfg.UploadLimits.MaxDecodedMaps,
 		"UPLOAD_MAX_RESTORED_ROWS":  &cfg.UploadLimits.MaxRestoredRows,
+
+		"UPLOAD_MAX_COMPACT_COLUMNS": &cfg.UploadLimits.MaxCompactColumns,
 	} {
 		if err := overrideInt(target, key); err != nil {
 			return err
