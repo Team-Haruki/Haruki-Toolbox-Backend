@@ -1,0 +1,87 @@
+#!/bin/sh
+# The disposable identity stack of the end to end test (internal/e2e): PostgreSQL, Redis,
+# Kratos, Hydra, Oathkeeper, a mailbox and the backend built from this tree.
+#
+#   external/e2e/stack.sh up      start it, replacing a running one: empty databases, new secrets
+#   external/e2e/stack.sh logs    print the logs of its services
+#   external/e2e/stack.sh down    remove it
+#
+# OAUTH2_ENFORCE_FRESH_LOGIN and OAUTH2_REMEMBER_LOGIN_SESSION (true or false) are taken from
+# the environment of `up`; the test reads them back from the .env written here and expects the
+# behaviour that belongs to them.
+set -eu
+cd "$(dirname "$0")/../.."
+env_file=external/e2e/.env
+
+# Errors only: every ${...} of the access log format in .env.example is a warning otherwise.
+compose() {
+  docker --log-level error compose -p haruki-identity-e2e --env-file .env.example --env-file "$env_file" \
+    -f docker-compose.yml -f external/e2e/docker-compose.e2e.yml "$@"
+}
+
+secret() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }
+
+up() {
+  # On top of .env.example. The .test domains lead nowhere: the test sends requests for them to
+  # the ports below.
+  gamedata_password=$(secret)
+  cat >"$env_file" <<ENV
+STACK_HOST_ROOT=./external
+BACKEND_IMAGE=haruki-toolbox-backend:e2e
+HARUKI_RUNTIME_CONFIG_CUTOVER=1
+OATHKEEPER_PROXY_PORT=14455
+KRATOS_PUBLIC_PORT=14433
+BACKEND_PORT=14466
+E2E_HYDRA_ADMIN_PORT=14446
+MAILPIT_WEB_PORT=14425
+E2E_COOKIE_DOMAIN=haruki.e2e.test
+FRONTEND_PUBLIC_URL=https://haruki.e2e.test
+BACKEND_PUBLIC_BASE_URL=https://api.haruki.e2e.test
+HYDRA_PUBLIC_BASE_URL=https://api.haruki.e2e.test
+KRATOS_PUBLIC_BASE_URL=https://auth.haruki.e2e.test
+ASSET_PUBLIC_BASE_URL=https://assets.haruki.e2e.test
+KRATOS_PASSKEY_RP_ID=haruki.e2e.test
+KRATOS_PASSKEY_RP_ORIGIN=https://haruki.e2e.test
+OAUTH2_ENFORCE_FRESH_LOGIN=${OAUTH2_ENFORCE_FRESH_LOGIN:-false}
+OAUTH2_REMEMBER_LOGIN_SESSION=${OAUTH2_REMEMBER_LOGIN_SESSION:-false}
+SMTP_CONNECTION_URI=smtp://mailpit:1025/?disable_starttls=true
+SMTP_FROM_ADDRESS=no-reply@haruki.e2e.test
+AFDIAN_SYNC_ENABLED=false
+WEBHOOK_ENABLED=false
+SEKAI_API_ENDPOINT=
+HARUKI_BOT_DB_URL=
+POSTGRES_PASSWORD=$(secret)
+REDIS_PASSWORD=$(secret)
+KRATOS_DB_USER=kratos
+KRATOS_DB_PASSWORD=$(secret)
+HYDRA_DB_USER=hydra
+HYDRA_DB_PASSWORD=$(secret)
+HARUKI_DB_USER=haruki
+HARUKI_DB_PASSWORD=$gamedata_password
+GAME_DATA_URL=postgres://haruki:$gamedata_password@postgres:5432/gamedata?sslmode=disable
+KRATOS_COOKIE_SECRET=$(secret)
+KRATOS_CIPHER_SECRET=$(secret)
+HYDRA_SYSTEM_SECRET=$(secret)
+HYDRA_SUBJECT_SALT=$(secret)
+OATHKEEPER_SHARED_SECRET=$(secret)
+TRACKER_AUTH_PROXY_SECRET=$(secret)
+WEBHOOK_JWT_SECRET=$(secret)
+ENV
+  compose down -v
+  compose up -d --build --wait oathkeeper
+}
+
+down() {
+  compose down -v
+  rm "$env_file"
+}
+
+case "${1:-}" in
+up) up ;;
+down) down ;;
+logs) compose logs --no-color ;;
+*)
+  echo "usage: $0 up|logs|down" >&2
+  exit 2
+  ;;
+esac
