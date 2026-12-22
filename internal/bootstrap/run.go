@@ -459,9 +459,10 @@ func newOAuth2LoginPolicy(cfg harukiConfig.Config, store *idp.Store) oauth2Modul
 	}
 	if cfg.OAuth2.LoginTransactions {
 		policy.Transactions = &oauth2Module.LoginTransactions{
-			Store:            store,
-			KratosBrowserURL: cfg.UserSystem.KratosBrowserURL,
-			FrontendURL:      cfg.UserSystem.FrontendURL,
+			Store:             store,
+			KratosBrowserURL:  cfg.UserSystem.KratosBrowserURL,
+			FrontendURL:       cfg.UserSystem.FrontendURL,
+			FirstPartyClients: cfg.OAuth2.FirstPartyClients,
 		}
 	}
 	return policy

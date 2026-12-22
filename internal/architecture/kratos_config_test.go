@@ -138,10 +138,12 @@ func TestKratosReportsEverySignInMethod(t *testing.T) {
 	}
 
 	assertComposeEnv(t, "backend", services["backend"].Environment, map[string]string{
-		"IDP_DB_URL":                "${IDP_DB_URL:-}",
-		"IDP_LOGIN_HOOK_TOKEN":      "${IDP_LOGIN_HOOK_TOKEN:-}",
-		"KRATOS_BROWSER_URL":        "${KRATOS_PUBLIC_BASE_URL}",
-		"OAUTH2_LOGIN_TRANSACTIONS": "${OAUTH2_LOGIN_TRANSACTIONS:-false}",
+		"IDP_DB_URL":                 "${IDP_DB_URL:-}",
+		"IDP_LOGIN_HOOK_TOKEN":       "${IDP_LOGIN_HOOK_TOKEN:-}",
+		"KRATOS_BROWSER_URL":         "${KRATOS_PUBLIC_BASE_URL}",
+		"OAUTH2_LOGIN_TRANSACTIONS":  "${OAUTH2_LOGIN_TRANSACTIONS:-false}",
+		"OAUTH2_FIRST_PARTY_CLIENTS": "${OAUTH2_FIRST_PARTY_CLIENTS:-}",
 	})
-	assertFileContainsAll(t, filepath.Join(root, ".env.example"), "\nIDP_DB_URL=\n", "\nIDP_LOGIN_HOOK_TOKEN=\n", "\nOAUTH2_LOGIN_TRANSACTIONS=false\n")
+	assertFileContainsAll(t, filepath.Join(root, ".env.example"), "\nIDP_DB_URL=\n", "\nIDP_LOGIN_HOOK_TOKEN=\n", "\nOAUTH2_LOGIN_TRANSACTIONS=false\n",
+		"\nOAUTH2_FIRST_PARTY_CLIENTS=\n")
 }

@@ -49,6 +49,7 @@ type loginTransactionEnv struct {
 	db    *idppg.Client
 	sql   *entsql.Driver
 	store *idp.Store
+	pages *loginTransactions
 	// The browser: its session and its transaction cookie.
 	session string
 	cookie  string
@@ -56,8 +57,10 @@ type loginTransactionEnv struct {
 	mu            sync.Mutex
 	sessions      map[string]*kratosTestSession
 	secondFactors map[string]bool // identities that have set one up
-	kratosDown    string          // the paths below this one fail
-	now           time.Duration   // offset of the handlers' clock
+	// When credentials last changed, by type. The others were never changed.
+	credentials map[string]time.Time
+	kratosDown  string        // the paths below this one fail
+	now         time.Duration // offset of the handlers' clock
 }
 
 func newLoginTransactionEnv(t *testing.T, requestURL string, policy LoginPolicy) *loginTransactionEnv {
@@ -68,7 +71,7 @@ func newLoginTransactionEnv(t *testing.T, requestURL string, policy LoginPolicy)
 	}
 	env := &loginTransactionEnv{
 		t: t, hydra: &fakeHydraAdmin{requestURL: requestURL}, db: idppg.NewClient(idppg.Driver(driver)), sql: driver,
-		sessions: map[string]*kratosTestSession{}, secondFactors: map[string]bool{},
+		sessions: map[string]*kratosTestSession{}, secondFactors: map[string]bool{}, credentials: map[string]time.Time{},
 	}
 	t.Cleanup(func() { _ = env.db.Close() })
 	env.store = idp.NewStore(env.db, true)
@@ -80,9 +83,15 @@ func newLoginTransactionEnv(t *testing.T, requestURL string, policy LoginPolicy)
 	sessions := harukiAPIHelper.NewSessionHandler(nil, "")
 	sessions.ConfigureIdentityProvider("kratos", kratos.URL, kratos.URL, "", "", true, true, time.Second, nil)
 
-	policy.Transactions = &LoginTransactions{Store: env.store, KratosBrowserURL: testKratosBrowserURL + "/", FrontendURL: testLoginFrontendURL + "/"}
+	var options LoginTransactions
+	if policy.Transactions != nil {
+		options = *policy.Transactions
+	}
+	options.Store, options.KratosBrowserURL, options.FrontendURL = env.store, testKratosBrowserURL+"/", testLoginFrontendURL+"/"
+	policy.Transactions = &options
 	transactions := newLoginTransactions(env.hydra.start(t), sessions, policy)
 	transactions.now = func() time.Time { return time.Now().Add(env.now) }
+	env.pages = transactions
 	env.app = fiber.New(fiber.Config{JSONEncoder: jsoncodec.Marshal, JSONDecoder: jsoncodec.Unmarshal})
 	RegisterLoginHookRoute(env.app, LoginHookOptions{Store: env.store, Token: testLoginHookToken, FrontendURL: testLoginFrontendURL + "/"})
 	env.app.Get("/login", transactions.handleGet)
@@ -114,6 +123,9 @@ func (env *loginTransactionEnv) serveKratos(w http.ResponseWriter, r *http.Reque
 		credentials := map[string]any{"password": map[string]any{"type": "password"}}
 		if env.secondFactors[identity] {
 			credentials["totp"] = map[string]any{"type": "totp"}
+		}
+		for method, changed := range env.credentials {
+			credentials[method] = map[string]any{"type": method, "updated_at": changed}
 		}
 		_ = json.MarshalWrite(w, map[string]any{"id": identity, "credentials": credentials})
 		return
@@ -151,6 +163,11 @@ func (env *loginTransactionEnv) serveKratos(w http.ResponseWriter, r *http.Reque
 // address. It begins a session or, with the ID of an existing one, refreshes it.
 func (env *loginTransactionEnv) signIn(session, identity, returnTo string) {
 	env.t.Helper()
+	env.signInWith("password", session, identity, returnTo)
+}
+
+func (env *loginTransactionEnv) signInWith(method, session, identity, returnTo string) {
+	env.t.Helper()
 	now := time.Now().UTC()
 	reported := kratosNoSession
 	env.mu.Lock()
@@ -161,7 +178,7 @@ func (env *loginTransactionEnv) signIn(session, identity, returnTo string) {
 	}
 	env.session = session
 	env.mu.Unlock()
-	env.report(kratosLogin{Type: "browser", ReturnTo: returnTo, Method: "password", AssuranceLevel: idp.FirstFactor, SessionID: reported, AuthenticatedAt: now, IdentityID: identity})
+	env.report(kratosLogin{Type: "browser", ReturnTo: returnTo, Method: method, AssuranceLevel: idp.FirstFactor, SessionID: reported, AuthenticatedAt: now, IdentityID: identity})
 }
 
 // useSecondFactor is the second step of a sign-in in the session of the browser.

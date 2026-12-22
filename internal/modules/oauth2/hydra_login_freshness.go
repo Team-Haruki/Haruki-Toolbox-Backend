@@ -57,9 +57,10 @@ var errLoginFreshnessUnknown = &oauth2CodedError{
 
 // loginDemand is what an authorization request asks of the sign-in.
 type loginDemand struct {
-	login  bool // prompt=login
-	none   bool // prompt=none: no page may be shown
-	maxAge *time.Duration
+	login   bool // prompt=login
+	none    bool // prompt=none: no page may be shown
+	consent bool // prompt=consent: the consent page has to be shown
+	maxAge  *time.Duration
 	// secondFactor is acr_values=aal2. Only login transactions check it.
 	secondFactor bool
 }
@@ -78,6 +79,7 @@ func parseLoginDemand(requestURL string) loginDemand {
 	demand := loginDemand{
 		login:        slices.Contains(prompt, "login"),
 		none:         slices.Contains(prompt, "none"),
+		consent:      slices.Contains(prompt, "consent"),
 		secondFactor: slices.Contains(strings.Fields(query.Get("acr_values")), idp.SecondFactor),
 	}
 	const maxSeconds = int64(1<<63-1) / int64(time.Second)

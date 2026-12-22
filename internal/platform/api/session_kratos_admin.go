@@ -82,6 +82,23 @@ func (s *SessionHandler) KratosIdentityHasSecondFactor(ctx context.Context, iden
 	return false, nil
 }
 
+// KratosCredentialChanges returns, by type, when the credentials of an identity
+// were last added or changed. Signing in does not count as a change, but for
+// recovery codes: Kratos rewrites those with every use.
+func (s *SessionHandler) KratosCredentialChanges(ctx context.Context, identityID string) (map[string]time.Time, error) {
+	identity, err := s.fetchKratosIdentityByID(ctx, identityID)
+	if err != nil {
+		return nil, err
+	}
+	changes := make(map[string]time.Time, len(identity.Credentials))
+	for method, credential := range identity.Credentials {
+		if credential.UpdatedAt != nil {
+			changes[method] = *credential.UpdatedAt
+		}
+	}
+	return changes, nil
+}
+
 func (s *SessionHandler) UpdateKratosEmailByIdentityID(ctx context.Context, identityID string, email string) error {
 	identityID = strings.TrimSpace(identityID)
 	email = platformIdentity.NormalizeEmail(email)

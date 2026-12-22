@@ -166,6 +166,24 @@ func TestSignedInForNeedsAFirstFactorOfThisSessionAndRequest(t *testing.T) {
 	}
 }
 
+func TestLoginsOfASession(t *testing.T) {
+	store := newMigratedTestStore(t)
+	began := time.Now().UTC().Truncate(time.Microsecond)
+	first := Login{TransactionID: "transaction", IdentityID: "alice", Method: "password", AssuranceLevel: FirstFactor, AuthenticatedAt: began}
+	second := Login{IdentityID: "alice", SessionID: "session-1", Method: "totp", AssuranceLevel: SecondFactor, AuthenticatedAt: began.Add(time.Minute)}
+	otherUser, otherSession, earlier := second, second, first
+	otherUser.IdentityID, otherSession.SessionID, earlier.AuthenticatedAt = "bob", "session-2", began.Add(-time.Minute)
+	for _, login := range []Login{first, otherUser, second, otherSession, earlier} {
+		if err := store.RecordLogin(t.Context(), login); err != nil {
+			t.Fatal(err)
+		}
+	}
+	session := Session{Account: Account{IdentityID: "alice", SessionID: "session-1"}, IssuedAt: began}
+	if got, want := must[[]Login](t)(store.Logins(t.Context(), session)), []Login{second, first}; !slices.Equal(got, want) {
+		t.Errorf("logins = %+v, want %+v", got, want)
+	}
+}
+
 func TestSecondFactorAtIsTheLatestOfTheSession(t *testing.T) {
 	store := newMigratedTestStore(t)
 	if at := must[time.Time](t)(store.SecondFactorAt(t.Context(), "session-1")); !at.IsZero() {
@@ -254,8 +272,10 @@ func TestAMissingDatabaseIsUnavailable(t *testing.T) {
 	_, factorErr := store.SecondFactorAt(t.Context(), "s")
 	_, sessionErr := store.HydraSession(t.Context(), "sid")
 	_, sessionsErr := store.HydraSessions(t.Context(), "s")
+	_, loginsErr := store.Logins(t.Context(), Session{})
 	for name, err := range map[string]error{
 		"begin": beginErr, "answer": answerErr, "signed in": signedInErr, "second factor": factorErr, "session": sessionErr, "sessions": sessionsErr,
+		"logins": loginsErr,
 		"record": store.RecordLogin(t.Context(), Login{IdentityID: "alice", AssuranceLevel: FirstFactor}),
 		"link":   store.LinkHydraSession(t.Context(), "sid", Account{IdentityID: "alice", SessionID: "s"}),
 		"reopen": store.Reopen(t.Context(), "t"),

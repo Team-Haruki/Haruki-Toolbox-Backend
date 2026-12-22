@@ -91,6 +91,9 @@ func validateLoginTransactionConfig(cfg harukiConfig.Config) error {
 		}
 	}
 	if !cfg.OAuth2.LoginTransactions {
+		if len(cfg.OAuth2.FirstPartyClients) > 0 {
+			return fmt.Errorf("oauth2.login_transactions=true is required when oauth2.first_party_clients is set")
+		}
 		return nil
 	}
 	if token == "" {

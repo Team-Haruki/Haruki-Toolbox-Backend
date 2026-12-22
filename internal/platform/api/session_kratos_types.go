@@ -100,8 +100,9 @@ type kratosIdentityRecord struct {
 }
 
 type kratosCredentialRecord struct {
-	Type        string   `json:"type"`
-	Identifiers []string `json:"identifiers"`
+	Type        string     `json:"type"`
+	Identifiers []string   `json:"identifiers"`
+	UpdatedAt   *time.Time `json:"updated_at"`
 }
 
 type kratosVerifiableRecord struct {

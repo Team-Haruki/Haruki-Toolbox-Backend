@@ -21,6 +21,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/hydrasession"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/loginrecord"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/logintransaction"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/predicate"
 )
 
 // ErrUnavailable wraps every failure of the database. A sign-in that cannot be
@@ -239,9 +240,41 @@ func (s *Store) RecordLogin(ctx context.Context, login Login) error {
 func (s *Store) SignedInFor(ctx context.Context, transactionID string, session Session) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
-	found, err := s.client.LoginRecord.Query().Where(
-		loginrecord.TransactionID(transactionID),
-		loginrecord.Aal(FirstFactor),
+	found, err := s.client.LoginRecord.Query().
+		Where(loginrecord.TransactionID(transactionID), loginrecord.Aal(FirstFactor), loginOf(session)).
+		Exist(ctx)
+	return found, unavailable("look up login", err)
+}
+
+// Logins returns the sign-ins of a session, the one that began it included, the
+// latest first.
+func (s *Store) Logins(ctx context.Context, session Session) ([]Login, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	rows, err := s.client.LoginRecord.Query().
+		Where(loginOf(session)).
+		Order(idppg.Desc(loginrecord.FieldAuthenticatedAt)).
+		All(ctx)
+	if err != nil {
+		return nil, unavailable("list logins", err)
+	}
+	logins := make([]Login, 0, len(rows))
+	for _, row := range rows {
+		logins = append(logins, Login{
+			TransactionID:   row.TransactionID,
+			IdentityID:      row.IdentityID,
+			SessionID:       row.SessionID,
+			Method:          row.Method,
+			AssuranceLevel:  row.Aal,
+			AuthenticatedAt: row.AuthenticatedAt,
+		})
+	}
+	return logins, nil
+}
+
+// loginOf matches the sign-ins in a session and the one that began it.
+func loginOf(session Session) predicate.LoginRecord {
+	return loginrecord.And(
 		loginrecord.IdentityID(session.IdentityID),
 		loginrecord.Or(
 			loginrecord.SessionID(session.SessionID),
@@ -251,8 +284,7 @@ func (s *Store) SignedInFor(ctx context.Context, transactionID string, session S
 				loginrecord.AuthenticatedAtLTE(session.IssuedAt.Add(sessionStartTolerance)),
 			),
 		),
-	).Exist(ctx)
-	return found, unavailable("look up login", err)
+	)
 }
 
 // SecondFactorAt returns when a second factor was last presented in a Kratos

@@ -43,6 +43,10 @@ type fakeHydraAdmin struct {
 	clientStatus int
 	// clientMetadata is the client's metadata; nil omits it (an active client).
 	clientMetadata map[string]any
+	// clientAuthMethod is its token_endpoint_auth_method; "" omits it.
+	clientAuthMethod string
+	// consentContext is what the login of the consent request was accepted with.
+	consentContext map[string]any
 	// rememberedSubject, when set, is the user of the login session Hydra
 	// remembers in this browser: the login request has skip=true.
 	rememberedSubject string
@@ -107,6 +111,7 @@ func (f *fakeHydraAdmin) serve(w http.ResponseWriter, r *http.Request) {
 			"requested_scope":                 []string{"openid", "user:read"},
 			"requested_access_token_audience": []string{},
 			"client":                          map[string]any{"client_id": fakeHydraClientID},
+			"context":                         f.consentContext,
 		})
 	case hydraLoginAcceptCall, hydraLoginRejectCall, hydraConsentAcceptCall, hydraConsentRejectCall:
 		writeFakeHydraJSON(w, http.StatusOK, map[string]any{"redirect_to": "https://client.example.com/next"})
@@ -121,6 +126,9 @@ func (f *fakeHydraAdmin) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		client := map[string]any{"client_id": fakeHydraClientID, "client_name": "Client A"}
+		if f.clientAuthMethod != "" {
+			client["token_endpoint_auth_method"] = f.clientAuthMethod
+		}
 		if f.clientMetadata != nil {
 			client["metadata"] = f.clientMetadata
 		}

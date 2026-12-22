@@ -350,6 +350,11 @@ type OAuth2Config struct {
 	// which account was signed in before. It needs idp.login_hook_token and
 	// user_system.kratos_browser_url, and takes the place of EnforceFreshLogin.
 	LoginTransactions bool `yaml:"login_transactions"`
+	// FirstPartyClients are the client IDs of our own applications. Their users
+	// are not asked for consent, and their ID tokens carry seiunx_auth. A client
+	// that has no secret does not count, whatever the list says. It needs
+	// LoginTransactions.
+	FirstPartyClients []string `yaml:"first_party_clients"`
 	// DeviceFlow configures the RFC 8628 device authorization grant.
 	DeviceFlow OAuth2DeviceFlowConfig `yaml:"device_flow"`
 	// InternalAPI configures POST /internal/oauth2/introspect.

@@ -201,6 +201,9 @@ func applyEnvOverrides(cfg *Config) error {
 	if err := overrideBool(&cfg.OAuth2.LoginTransactions, "OAUTH2_LOGIN_TRANSACTIONS"); err != nil {
 		return err
 	}
+	if err := overrideCSV(&cfg.OAuth2.FirstPartyClients, "OAUTH2_FIRST_PARTY_CLIENTS"); err != nil {
+		return err
+	}
 	if err := overrideBool(&cfg.OAuth2.DeviceFlow.Enabled, "OAUTH2_DEVICE_FLOW_ENABLED"); err != nil {
 		return err
 	}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -69,5 +70,22 @@ func TestKratosIdentityHasSecondFactor(t *testing.T) {
 	}
 	if got, err := handler.KratosIdentityHasSecondFactor(t.Context(), "missing"); err == nil || got {
 		t.Errorf("missing identity: %v, %v; want an error", got, err)
+	}
+}
+
+func TestKratosCredentialChanges(t *testing.T) {
+	handler := newKratosSessionTestHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/admin/identities/identity-1" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":"identity-1","credentials":{"password":{"type":"password","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-12-22T12:00:00.5Z"},"totp":{"type":"totp"}}}`))
+	})
+	want := map[string]time.Time{"password": time.Date(2026, 12, 22, 12, 0, 0, 500000000, time.UTC)}
+	if got, err := handler.KratosCredentialChanges(t.Context(), "identity-1"); err != nil || !maps.Equal(got, want) {
+		t.Errorf("changes = %v, %v, want %v", got, err, want)
+	}
+	if _, err := handler.KratosCredentialChanges(t.Context(), "missing"); err == nil {
+		t.Error("no error for a missing identity")
 	}
 }

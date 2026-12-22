@@ -174,10 +174,10 @@ func TestConsentRefusesDeviceChallenge(t *testing.T) {
 				hydraConfig := hydra.start(t)
 				apiHelper := &harukiAPIHelper.HarukiToolboxRouterHelpers{}
 				app := newGenericOAuth2TestApp()
-				app.Get("/api/oauth2/consent", handleHydraGetConsentRequest(hydraConfig))
-				app.Post("/api/oauth2/consent/accept", handleHydraAcceptConsent(apiHelper, hydraConfig))
+				app.Get("/api/oauth2/consent", handleHydraGetConsentRequest(hydraConfig, firstPartyClients{}))
+				app.Post("/api/oauth2/consent/accept", handleHydraAcceptConsent(apiHelper, hydraConfig, firstPartyClients{}))
 				app.Post("/api/oauth2/consent/reject", handleHydraRejectConsent(hydraConfig))
-				app.Post("/api/oauth2/authorize/consent", handleHydraLegacyConsentDecision(apiHelper, hydraConfig))
+				app.Post("/api/oauth2/authorize/consent", handleHydraLegacyConsentDecision(apiHelper, hydraConfig, firstPartyClients{}))
 
 				resp := doGenericOAuth2Request(t, app, route.method, route.target, route.body)
 				owner.assert(t, resp)
@@ -221,7 +221,7 @@ func TestConsentRejectRefusesDeviceChallenge(t *testing.T) {
 				apiHelper := &harukiAPIHelper.HarukiToolboxRouterHelpers{}
 				app := newGenericOAuth2TestApp()
 				app.Post("/api/oauth2/consent/reject", handleHydraRejectConsent(hydraConfig))
-				app.Post("/api/oauth2/authorize/consent", handleHydraLegacyConsentDecision(apiHelper, hydraConfig))
+				app.Post("/api/oauth2/authorize/consent", handleHydraLegacyConsentDecision(apiHelper, hydraConfig, firstPartyClients{}))
 				app.Post("/api/oauth2/login/reject", handleHydraRejectLogin(hydraConfig, nil))
 
 				resp := doGenericOAuth2Request(t, app, http.MethodPost, route.target, route.body)

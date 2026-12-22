@@ -30,6 +30,8 @@ type LoginTransactions struct {
 	KratosBrowserURL string
 	// FrontendURL is the site with the login page.
 	FrontendURL string
+	// FirstPartyClients are the IDs of our own applications.
+	FirstPartyClients []string
 }
 
 const (
@@ -89,13 +91,14 @@ type loginStepRequired struct {
 
 // loginTransactions answers the login page's requests.
 type loginTransactions struct {
-	hydra     *harukiOAuth2.HydraConfig
-	sessions  *harukiAPIHelper.SessionHandler
-	store     *idp.Store
-	kratosURL string
-	loginPage string
-	remember  bool
-	now       func() time.Time
+	hydra      *harukiOAuth2.HydraConfig
+	sessions   *harukiAPIHelper.SessionHandler
+	store      *idp.Store
+	kratosURL  string
+	loginPage  string
+	remember   bool
+	firstParty firstPartyClients
+	now        func() time.Time
 }
 
 func newLoginTransactions(hydraConfig *harukiOAuth2.HydraConfig, sessions *harukiAPIHelper.SessionHandler, policy LoginPolicy) *loginTransactions {
@@ -103,13 +106,14 @@ func newLoginTransactions(hydraConfig *harukiOAuth2.HydraConfig, sessions *haruk
 		return nil
 	}
 	return &loginTransactions{
-		hydra:     hydraConfig,
-		sessions:  sessions,
-		store:     policy.Transactions.Store,
-		kratosURL: strings.TrimRight(policy.Transactions.KratosBrowserURL, "/"),
-		loginPage: loginPageURL(policy.Transactions.FrontendURL),
-		remember:  policy.RememberSession,
-		now:       time.Now,
+		hydra:      hydraConfig,
+		sessions:   sessions,
+		store:      policy.Transactions.Store,
+		kratosURL:  strings.TrimRight(policy.Transactions.KratosBrowserURL, "/"),
+		loginPage:  loginPageURL(policy.Transactions.FrontendURL),
+		remember:   policy.RememberSession,
+		firstParty: newFirstPartyClients(hydraConfig, policy),
+		now:        time.Now,
 	}
 }
 
@@ -232,8 +236,21 @@ func (l *loginTransactions) handleAccept(c fiber.Ctx) error {
 			return respondHydraError(c, l.unavailable(err), loginAcceptFailed)
 		}
 	}
+	body := l.acceptBody(subject, payload, session, secondFactor)
+	firstParty, err := l.firstParty.has(ctx, loginReq.Client.ClientID)
+	if err != nil {
+		return respondHydraError(c, err, loginAcceptFailed)
+	}
+	if firstParty {
+		facts, err := l.signInFacts(ctx, transaction.ID, session, secondFactor)
+		if err != nil {
+			return respondHydraError(c, l.unavailable(err), loginAcceptFailed)
+		}
+		// Hydra hands it back with the consent request that follows.
+		body["context"] = map[string]any{signInClaim: facts}
+	}
 	redirect, err := l.answer(ctx, loginReq, transaction, func(ctx context.Context) (*hydraRedirectResponse, error) {
-		return acceptHydraLogin(ctx, l.hydra, challenge, l.acceptBody(subject, payload, session, secondFactor))
+		return acceptHydraLogin(ctx, l.hydra, challenge, body)
 	})
 	if err != nil {
 		return respondHydraError(c, err, loginAcceptFailed)
@@ -368,10 +385,7 @@ func (l *loginTransactions) reject(c fiber.Ctx, loginReq *hydraLoginRequestRespo
 // missingStep returns what the request demands and the user has not done.
 func (l *loginTransactions) missingStep(ctx context.Context, transaction idp.Transaction, demand loginDemand, session harukiAPIHelper.KratosSession, secondFactor bool) (loginStep, error) {
 	if demand.login {
-		signedIn, err := l.store.SignedInFor(ctx, transaction.ID, idp.Session{
-			Account:  idp.Account{IdentityID: session.IdentityID, SessionID: session.ID},
-			IssuedAt: session.IssuedAt,
-		})
+		signedIn, err := l.store.SignedInFor(ctx, transaction.ID, loginSession(session))
 		if err != nil {
 			return loginStepNone, err
 		}
@@ -510,11 +524,7 @@ func (l *loginTransactions) acceptBody(subject string, payload hydraLoginAcceptP
 	if !l.remember && payload.RememberFor > 0 {
 		rememberFor = min(rememberFor, payload.RememberFor)
 	}
-	acr := idp.FirstFactor
-	if secondFactor {
-		acr = idp.SecondFactor
-	}
-	return map[string]any{"subject": subject, "remember": remember, "remember_for": rememberFor, "acr": acr}
+	return map[string]any{"subject": subject, "remember": remember, "remember_for": rememberFor, "acr": assuranceLevel(secondFactor)}
 }
 
 func (l *loginTransactions) unavailable(err error) error {
