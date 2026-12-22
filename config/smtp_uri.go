@@ -1,7 +1,7 @@
 package config
 
 import (
-	"fmt"
+	"errors"
 	"net/url"
 	"os"
 	"strconv"
@@ -13,13 +13,14 @@ func applySMTPConnectionURIFallback(cfg *Config) error {
 	if connectionURI == "" {
 		return nil
 	}
+	// The parser's errors quote the URI, and with it the password.
 	parsed, err := url.Parse(connectionURI)
 	if err != nil {
-		return fmt.Errorf("parse SMTP_CONNECTION_URI: %w", err)
+		return errors.New("SMTP_CONNECTION_URI is not a valid URI; percent-encode special characters in the user name and password")
 	}
 	host := strings.TrimSpace(parsed.Hostname())
 	if host == "" {
-		return fmt.Errorf("parse SMTP_CONNECTION_URI: missing smtp host")
+		return errors.New("SMTP_CONNECTION_URI has no host")
 	}
 	portValue := strings.TrimSpace(parsed.Port())
 	if portValue == "" {
@@ -34,7 +35,7 @@ func applySMTPConnectionURIFallback(cfg *Config) error {
 	}
 	port, err := strconv.Atoi(portValue)
 	if err != nil {
-		return fmt.Errorf("parse SMTP_CONNECTION_URI port %q: %w", portValue, err)
+		return errors.New("SMTP_CONNECTION_URI has an invalid port")
 	}
 
 	username := ""
