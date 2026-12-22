@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -22,7 +22,6 @@ import (
 
 	"entgo.io/ent"
 	"github.com/fasthttp/websocket"
-	"github.com/gofiber/fiber/v3"
 )
 
 const (
@@ -336,6 +335,22 @@ func TestUnlockAndResetPasswordsShareTheLimit(t *testing.T) {
 	expectCode(t, "reveal over the limit", env.reveal(entryID, map[string]any{"password": testOwnerPassword}), errUnlockRateLimited)
 }
 
+// confirmWS sends a confirm command with the given unlock fields and returns
+// the reply.
+func confirmWS(t *testing.T, conn *websocket.Conn, unlock map[string]any) wsMessage {
+	t.Helper()
+	msg := map[string]any{"type": "confirm"}
+	maps.Copy(msg, unlock)
+	body, err := json.Marshal(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.WriteMessage(websocket.TextMessage, body); err != nil {
+		t.Fatal(err)
+	}
+	return readWS(t, conn)
+}
+
 // The confirm step takes the PIN format too, over HTTP and over the socket.
 func TestConfirmMovesTheKeyToAPIN(t *testing.T) {
 	t.Run("http", func(t *testing.T) {
@@ -355,27 +370,68 @@ func TestConfirmMovesTheKeyToAPIN(t *testing.T) {
 	t.Run("websocket", func(t *testing.T) {
 		env := newInheritTestEnv(t)
 		env.runToSuccess()
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		go func() { _ = env.app.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true}) }()
-		t.Cleanup(func() { _ = env.app.Shutdown() })
 		id := env.createJob(validJobRequest())
 		env.waitStatus(id, "awaiting_confirm")
-		ticket := env.call(testOwner, "POST", "/api/inherit/jobs/"+id+"/ws-ticket", nil).data()["ticket"].(string)
-		conn, _, err := websocket.DefaultDialer.Dial("ws://"+ln.Addr().String()+"/api/inherit/jobs/"+id+"/ws?ticket="+ticket, http.Header{"X-Test-User": {testOwner}})
-		if err != nil {
-			t.Fatal(err)
+		conn := dialJobWS(t, env, wsTestServer(t, env), id, "")
+		if first := readWS(t, conn); first.Type != "snapshot" || *first.Job.Unlock != (jobUnlock{Kind: "password", Initialized: true}) {
+			t.Fatalf("first frame = %+v", first)
 		}
-		defer conn.Close()
-		msg, _ := json.Marshal(map[string]string{"type": "confirm", "previous_password": testOwnerPassword, "vault_pin": testVaultPIN})
-		if err := conn.WriteMessage(websocket.TextMessage, msg); err != nil {
-			t.Fatal(err)
+		if ack := confirmWS(t, conn, movePIN(testOwnerPassword, testVaultPIN)); ack.Type != "ack" || *ack.Job.Unlock != (jobUnlock{Kind: "pin", Initialized: true}) {
+			t.Fatalf("ack = %+v", ack)
 		}
 		entryID := env.waitStatus(id, "succeeded")["vault_entry_id"].(string)
 		expectOK(t, "reveal", env.reveal(entryID, pinOnly(testVaultPIN)))
 	})
+}
+
+// The accepted confirmation leaves the kind of the key it created, moved or
+// opened in the snapshot: in its answer, in later ones and in the stored
+// record.
+func TestConfirmUpdatesTheUnlockHint(t *testing.T) {
+	password, pin := inheritvault.SecretKindPassword, inheritvault.SecretKindPIN
+	for name, tc := range map[string]struct {
+		hasKey   bool
+		meantime func(*inheritTestEnv)
+		confirm  map[string]any
+		kind     string
+	}{
+		"create with the password": {confirm: ownerPW(), kind: password},
+		"create with a PIN":        {confirm: newPIN(testVaultPIN), kind: pin},
+		"open with the password":   {hasKey: true, confirm: ownerPW(), kind: password},
+		"move to a PIN":            {hasKey: true, confirm: movePIN(testOwnerPassword, testVaultPIN), kind: pin},
+		"moved in another tab": {hasKey: true, meantime: func(env *inheritTestEnv) {
+			entryID := env.vaultEntries(testOwner)[0].(map[string]any)["id"].(string)
+			expectOK(env.t, "move in another tab", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)))
+		}, confirm: pinOnly(testVaultPIN), kind: pin},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newInheritTestEnv(t)
+			if tc.hasKey {
+				env.runToSuccess()
+			}
+			expectHint := func(what string, job map[string]any, kind string, initialized bool) {
+				t.Helper()
+				if hint, _ := job["unlock"].(map[string]any); hint["kind"] != kind || hint["initialized"] != initialized {
+					t.Fatalf("%s: unlock = %v", what, job["unlock"])
+				}
+			}
+			id := env.createJob(validJobRequest())
+			expectHint("before", env.waitStatus(id, "awaiting_confirm"), password, tc.hasKey)
+			if tc.meantime != nil {
+				tc.meantime(env)
+			}
+			res := env.call(testOwner, "POST", "/api/inherit/jobs/"+id+"/confirm", tc.confirm)
+			if res.Status != http.StatusAccepted {
+				t.Fatalf("confirm = %d %s", res.Status, res.Raw)
+			}
+			expectHint("answer", res.data(), tc.kind, true)
+			expectHint("finished job", env.waitStatus(id, "succeeded"), tc.kind, true)
+			stored, err := env.svc.jobs.load(context.Background(), id)
+			if err != nil || *stored.Unlock != (jobUnlock{Kind: tc.kind, Initialized: true}) {
+				t.Fatalf("stored job: unlock = %+v, %v", stored.Unlock, err)
+			}
+		})
+	}
 }
 
 // Two tabs send different PINs at the same moment: one of them wins, and the
