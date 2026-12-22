@@ -1,6 +1,7 @@
 package logretention
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -104,19 +105,14 @@ func TestPostgresOneInstanceRunsAtATime(t *testing.T) {
 	wantRemaining(t, db, "upload_logs "+age(daysAgo(200)))
 
 	release()
-	log.Reset()
-	// The server ends the released session a moment later.
-	for deadline := time.Now().Add(10 * time.Second); db.UploadLog.Query().ExistX(t.Context()); time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("no run after the other instance has finished:\n%s", log)
-		}
-		j.run(t.Context(), testNow)
-	}
+	runOnceFree(t.Context(), j, log)
+	wantLogLines(t, log, "log retention completed: deleted upload_logs=1 ")
+	wantRemaining(t, db)
 }
 
 // blockedRun starts a run whose DELETE has to wait for a transaction that has
 // locked the row. unblock ends that transaction.
-func blockedRun(t *testing.T, ctx context.Context, db *postgresql.Client, j *job) (finished chan struct{}, unblock func()) {
+func blockedRun(t *testing.T, ctx context.Context, db *postgresql.Client, j *job, log *bytes.Buffer) (finished chan struct{}, unblock func()) {
 	t.Helper()
 	addUploadLog(t, db, daysAgo(200))
 	tx, err := db.PostgresSQLDB().BeginTx(t.Context(), nil)
@@ -127,7 +123,7 @@ func blockedRun(t *testing.T, ctx context.Context, db *postgresql.Client, j *job
 		t.Fatal(err)
 	}
 	finished = make(chan struct{})
-	go func() { defer close(finished); j.run(ctx, testNow) }()
+	go func() { defer close(finished); runOnceFree(ctx, j, log) }()
 	return finished, func() { _ = tx.Rollback() }
 }
 
@@ -144,19 +140,17 @@ func TestPostgresStatementDeadlineEndsTheRun(t *testing.T) {
 	db := newPostgres(t)
 	j, log := newTestJob(db, harukiConfig.DefaultLogRetention())
 	j.statementTimeout = 500 * time.Millisecond
-	finished, unblock := blockedRun(t, t.Context(), db, j)
+	finished, unblock := blockedRun(t, t.Context(), db, j, log)
 	defer unblock()
 	waitFor(t, finished)
 	wantLogLines(t, log, "log retention failed, the next run goes on: deleted upload_logs=0 ")
 
 	// The broken connection does not keep the lock.
 	unblock()
-	for deadline := time.Now().Add(10 * time.Second); db.UploadLog.Query().ExistX(t.Context()); time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("no later run succeeds:\n%s", log)
-		}
-		j.run(t.Context(), testNow)
-	}
+	j.statementTimeout = statementTimeout
+	runOnceFree(t.Context(), j, log)
+	wantLogLines(t, log, "log retention completed: ")
+	wantRemaining(t, db)
 }
 
 func TestPostgresShutdownCancelsTheRunningStatement(t *testing.T) {
@@ -165,7 +159,7 @@ func TestPostgresShutdownCancelsTheRunningStatement(t *testing.T) {
 	j.statementTimeout = time.Hour
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	finished, unblock := blockedRun(t, ctx, db, j)
+	finished, unblock := blockedRun(t, ctx, db, j, log)
 	defer unblock()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
 		var waiting bool

@@ -39,6 +39,19 @@ func newTestJob(db *postgresql.Client, days harukiConfig.LogRetentionConfig) (*j
 	return j, &log
 }
 
+// runOnceFree runs the job as soon as the lock is free, and leaves only the
+// lines of that run in log. PostgreSQL releases the lock of an earlier run a
+// moment after its connection has been closed.
+func runOnceFree(ctx context.Context, j *job, log *bytes.Buffer) {
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		log.Reset()
+		j.run(ctx, testNow)
+		if !strings.Contains(log.String(), "log retention skipped") || time.Now().After(deadline) {
+			return
+		}
+	}
+}
+
 func addUploadLog(t *testing.T, db *postgresql.Client, at time.Time) {
 	t.Helper()
 	if err := db.UploadLog.Create().SetServer("jp").SetDataType("suite").SetUploadMethod("manual").SetSuccess(true).
@@ -133,7 +146,7 @@ func checkDefaultPeriods(t *testing.T, db *postgresql.Client) {
 	t.Helper()
 	fillLogs(t, db)
 	j, log := newTestJob(db, harukiConfig.DefaultLogRetention())
-	j.run(t.Context(), testNow)
+	runOnceFree(t.Context(), j, log)
 
 	day90, day90s, day180, day365 := age(daysAgo(90)), age(daysAgo(90).Add(-time.Second)), age(daysAgo(180)), age(daysAgo(365))
 	want := []string{"upload_logs 0s", "upload_logs " + day180, "system_logs user.upload.manual " + day90, "system_logs user.upload.ios_proxy " + day90}
@@ -147,8 +160,7 @@ func checkDefaultPeriods(t *testing.T, db *postgresql.Client) {
 	wantLogLines(t, log, "log retention completed: deleted upload_logs=8 system_logs_upload=12 system_logs=12 risk_events=2 duration=")
 
 	// Nothing is left for a second run.
-	log.Reset()
-	j.run(t.Context(), testNow)
+	runOnceFree(t.Context(), j, log)
 	wantRemaining(t, db, want...)
 	wantLogLines(t, log, "log retention completed: deleted upload_logs=0 system_logs_upload=0 system_logs=0 risk_events=0 duration=")
 }
