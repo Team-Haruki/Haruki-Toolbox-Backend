@@ -383,6 +383,13 @@ Auth Proxy 模式下所有请求都检查；直接 Kratos 模式下只检查由 
 - 查询参数 `mode=suite|mysekai`（别名 `data_type`），默认 `suite`
 - 两种模式都只读 suite，只需要 suite 读权限：烤森组卡用到的 `userMysekaiGates`、`userMysekaiCanvases`、`userMysekaiFixtureGameCharacterPerformanceBonuses` 都是 suite 顶层键，MySekai 上传里没有组卡引擎要用的数据。`mode` 只为兼容保留，并写回响应：写回的是规范化后的值（去掉首尾空白、转小写后的 `suite` 或 `mysekai`，缺省为 `suite`）
 
+绑定的数据共享开关：
+
+- `PATCH /api/user/:toolbox_user_id/game-account/:server/:game_user_id` 只修改请求体里出现的部分：省略 `suite`、`mysekai` 或 `isDefault` 时保留原值；出现的开关对象整体替换，对象内缺少的开关视为关闭
+- 可选的 `expected`（`{"suite": {...}, "mysekai": {...}}`）写入页面当时显示的开关值。其中任何一项与已保存的值不同，返回 `409 binding settings changed` 且不做修改，客户端应重新读取绑定。v9.8.1 及更早版本会忽略 `expected`，并把省略的 `suite` / `mysekai` 清空，因此需要兼容旧后端的客户端应继续发送完整开关
+- 再次添加本人已验证的账号（`PUT` 同一路径）会保存本次提交的开关
+- 管理员转移绑定后，新所有者的开关全部为关闭，原所有者会收到一封通知邮件
+
 游戏账号数据授权（把账号数据的读或写授权给其他 Toolbox 用户）的读写规则见 [OAuth2 / OIDC 接入](oauth2-integration.zh-CN.md) §7.4。
 
 ### 9.2 会话级重认证支撑

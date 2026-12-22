@@ -899,6 +899,8 @@ curl -X POST 'https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/revoke' \
 | 读取（另需读取 scope） | 允许 | 允许 | 拒绝 | 允许 |
 | 上传（另需 game-data:write） | 允许 | 拒绝 | 允许 | 允许 |
 
+授权必须带到期时间，且新设的到期时间最长为一年（366 天）。更早保存的更长授权继续有效，但只能缩短，不能延长。
+
 写授权按区服、账号及 suite/mysekai 独立判定，不隐含读取或 webhook 订阅权限。OAuth2 用户是实际上传者，数据所属用户从目标绑定解析。历史授权保持只读。
 
 `GET /api/oauth2/game-data/upload-targets` 提供可写目标，要求 `bindings:read` 和 `game-data:write`。响应与客户端处理见 [HarukiProxy OAuth2 对接](harukiproxy-v3-client-integration.zh-CN.md)。

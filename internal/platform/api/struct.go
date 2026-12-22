@@ -105,6 +105,9 @@ type GameAccountBindingPayload struct {
 	MySekai *schema.MysekaiDataPrivacySettings `json:"mysekai"`
 }
 
+// CreateGameAccountBindingPayload is the body of both binding writes. On an
+// existing binding, a switch object that is left out stays as it is; one that
+// is present replaces the stored object, so its missing switches turn off.
 type CreateGameAccountBindingPayload struct {
 	Suite   *schema.SuiteDataPrivacySettings   `json:"suite"`
 	MySekai *schema.MysekaiDataPrivacySettings `json:"mysekai"`
