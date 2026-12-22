@@ -305,6 +305,16 @@ func (s *Store) HydraSessions(ctx context.Context, sessionID string) ([]string, 
 	return sids, unavailable("list Hydra sessions", err)
 }
 
+// MoveHydraSessions links the Hydra sessions of a Kratos session to the one that
+// took its place.
+func (s *Store) MoveHydraSessions(ctx context.Context, sessionID string, to Account) error {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	return unavailable("move Hydra sessions", s.client.HydraSession.Update().Where(hydrasession.SessionID(sessionID)).
+		SetIdentityID(to.IdentityID).SetSessionID(to.SessionID).SetUpdatedAt(time.Now()).
+		Exec(ctx))
+}
+
 // ForgetHydraSession removes the link of a Hydra session that was ended.
 func (s *Store) ForgetHydraSession(ctx context.Context, sid string) error {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)

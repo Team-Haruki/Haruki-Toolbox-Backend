@@ -241,7 +241,7 @@ func (l *loginTransactions) handleAccept(c fiber.Ctx) error {
 		})
 	}
 
-	if err := l.endOtherAccount(ctx, transaction.Original, account); err != nil {
+	if err := l.leaveSession(ctx, transaction.Original, account); err != nil {
 		return respondHydraError(c, l.unavailable(err), failed)
 	}
 	if loginReq.Skip && loginReq.Subject != "" && loginReq.Subject != subject && loginReq.SessionID != "" {
@@ -399,6 +399,29 @@ func (l *loginTransactions) signInURL(step loginStep, challenge string) string {
 	return l.kratosURL + "/self-service/login/browser?" + query.Encode()
 }
 
+// leaveSession ends the session this browser had when the request came, unless
+// it still has it. A user who signs in again with a social account gets a new
+// session, and Kratos keeps the old one: the applications then belong to the new.
+func (l *loginTransactions) leaveSession(ctx context.Context, original, current idp.Account) error {
+	if original.IdentityID != current.IdentityID {
+		return l.endOtherAccount(ctx, original, current)
+	}
+	if original.SessionID == "" || original.SessionID == current.SessionID {
+		return nil
+	}
+	if err := l.store.MoveHydraSessions(ctx, original.SessionID, current); err != nil {
+		return err
+	}
+	return l.revokeKratosSession(ctx, original.SessionID)
+}
+
+func (l *loginTransactions) revokeKratosSession(ctx context.Context, sessionID string) error {
+	if err := l.sessions.RevokeKratosSessionByID(ctx, sessionID); err != nil && !harukiAPIHelper.IsKratosSessionNotFoundError(err) {
+		return err
+	}
+	return nil
+}
+
 // endOtherAccount signs another user out who was signed in in this browser: out
 // of every application that login was used for, and out of Kratos.
 func (l *loginTransactions) endOtherAccount(ctx context.Context, other, current idp.Account) error {
@@ -414,7 +437,7 @@ func (l *loginTransactions) endOtherAccount(ctx context.Context, other, current 
 			return err
 		}
 	}
-	if err := l.sessions.RevokeKratosSessionByID(ctx, other.SessionID); err != nil && !harukiAPIHelper.IsKratosSessionNotFoundError(err) {
+	if err := l.revokeKratosSession(ctx, other.SessionID); err != nil {
 		return err
 	}
 	// Only now, so that a second attempt finds what the first one left.

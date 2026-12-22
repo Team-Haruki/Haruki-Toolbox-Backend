@@ -188,6 +188,15 @@ func TestHydraSessionsOfAKratosSession(t *testing.T) {
 	if !slices.Equal(sids, []string{"sid-1", "sid-3"}) {
 		t.Errorf("sessions of alice: %v", sids)
 	}
+	replaced := Account{IdentityID: "alice", SessionID: "session-3"}
+	if err := store.MoveHydraSessions(t.Context(), "session-1", replaced); err != nil {
+		t.Fatal(err)
+	}
+	for sid, want := range map[string]Account{"sid-1": replaced, "sid-2": bob, "sid-3": replaced} {
+		if account := must[Account](t)(store.HydraSession(t.Context(), sid)); account != want {
+			t.Errorf("%s after the move = %+v, want %+v", sid, account, want)
+		}
+	}
 	if err := store.ForgetHydraSession(t.Context(), "sid-1"); err != nil {
 		t.Fatal(err)
 	}
@@ -230,6 +239,7 @@ func TestAMissingDatabaseIsUnavailable(t *testing.T) {
 		"link":   store.LinkHydraSession(t.Context(), "sid", Account{IdentityID: "alice", SessionID: "s"}),
 		"reopen": store.Reopen(t.Context(), "t"),
 		"rebind": store.Rebind(t.Context(), "t", "b"),
+		"move":   store.MoveHydraSessions(t.Context(), "s", Account{IdentityID: "alice", SessionID: "s2"}),
 		"forget": store.ForgetHydraSession(t.Context(), "sid"),
 	} {
 		if !errors.Is(err, ErrUnavailable) {

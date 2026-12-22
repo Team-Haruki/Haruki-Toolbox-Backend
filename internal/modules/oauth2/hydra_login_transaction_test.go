@@ -458,6 +458,35 @@ func TestAnotherAccountEndsTheFirstOne(t *testing.T) {
 	}
 }
 
+// Kratos does not refresh the session of a user who signs in again with a social
+// account, it begins another one. The first must not stay behind, neither at
+// Kratos nor as the origin of the applications' logins.
+func TestAReplacedSessionIsEnded(t *testing.T) {
+	env := newLoginTransactionEnv(t, fakeHydraBrowserURL+"&prompt=login", LoginPolicy{})
+	env.signIn("session-1", "alice", "")
+	if err := env.store.LinkHydraSession(t.Context(), "sid-1", idp.Account{IdentityID: "alice", SessionID: "session-1"}); err != nil {
+		t.Fatal(err)
+	}
+	env.load()
+	env.wantStep("the old session", "reauthenticate")
+	env.signIn("session-2", "alice", loginPageOf(testLoginChallenge))
+	env.wantAccepted("the new session", "alice", "aal1")
+	if env.sessions["session-1"] != nil || env.sessions["session-2"] == nil || len(env.hydra.endedSessions()) != 0 {
+		t.Fatalf("sessions at Kratos %v, ended at Hydra %v", env.sessions, env.hydra.endedSessions())
+	}
+
+	// The next request finds the new session, and somebody else signs in.
+	env.db.LoginTransaction.Delete().ExecX(t.Context())
+	env.load()
+	env.signIn("session-3", "bob", loginPageOf(testLoginChallenge))
+	env.wantAccepted("the other account", "bob", "aal1")
+	ended := env.hydra.endedSessions()
+	slices.Sort(ended)
+	if want := []string{fakeHydraLoginSessionID, "sid-1"}; !slices.Equal(ended, want) || env.sessions["session-2"] != nil {
+		t.Fatalf("ended at Hydra: %v, want %v; sessions at Kratos: %v", ended, want, env.sessions)
+	}
+}
+
 // Nobody was signed in here when the request came, but Hydra remembers somebody
 // else in this browser.
 func TestTheRememberedAccountIsEndedToo(t *testing.T) {
