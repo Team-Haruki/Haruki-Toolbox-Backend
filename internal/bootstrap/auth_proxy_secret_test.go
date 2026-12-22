@@ -56,8 +56,14 @@ func TestPreviousAuthProxySecretIsAcceptedWithAWarning(t *testing.T) {
 			t.Errorf("%s is refused during the change", secret)
 		}
 	}
-	if got := warning(); !strings.Contains(got, "user_system.auth_proxy_previous_trusted_value") || strings.Contains(got, "shared-secret") {
-		t.Fatalf("warning = %q, want one that names the key only", got)
+	got := warning()
+	for _, name := range []string{"user_system.auth_proxy_previous_trusted_value", "AUTH_PROXY_PREVIOUS_TRUSTED_VALUE", "OATHKEEPER_PREVIOUS_SHARED_SECRET"} {
+		if !strings.Contains(got, name) {
+			t.Errorf("warning = %q, does not name %s", got, name)
+		}
+	}
+	if strings.Contains(got, "shared-secret") {
+		t.Fatalf("warning = %q, holds the secret", got)
 	}
 	cfg.UserSystem.AuthProxyEnabled = false
 	if got := warning(); got != "" {

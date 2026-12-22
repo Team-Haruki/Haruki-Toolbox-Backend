@@ -388,7 +388,7 @@ func newSessionHandler(cfg harukiConfig.Config, redisClient *redis.Client, toolb
 // whoever knows it can still act as any user.
 func warnAboutPreviousAuthProxySecret(cfg harukiConfig.Config, logger *harukiLogger.Logger) {
 	if cfg.UserSystem.AuthProxyEnabled && strings.TrimSpace(cfg.UserSystem.AuthProxyPreviousTrustedValue) != "" {
-		logger.Warnf("The previous auth proxy secret is still accepted; clear user_system.auth_proxy_previous_trusted_value once the proxy sends the new one")
+		logger.Warnf("The previous auth proxy secret is still accepted; clear user_system.auth_proxy_previous_trusted_value and its environment variable, AUTH_PROXY_PREVIOUS_TRUSTED_VALUE or OATHKEEPER_PREVIOUS_SHARED_SECRET, once the proxy sends the new one")
 	}
 }
 

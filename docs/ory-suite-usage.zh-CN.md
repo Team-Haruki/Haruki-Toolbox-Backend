@@ -83,7 +83,7 @@ Oathkeeper 在当前项目里不是 OAuth2 server，也不是用户数据库，�
 
 其中 `auth_proxy_session_header` 现在是强制项，原因是后台某些敏感操作不只需要知道“是谁”，还需要知道“是哪个浏览器会话完成了重认证”。
 
-更换代理密钥时，可以用 `auth_proxy_previous_trusted_value` 暂时保留旧值：backend 同时接受两个值，Oathkeeper 与 backend 不必在同一时刻切换。设置期间每次启动都会记录一条警告，更换完成后必须清空，否则旧值仍能冒充任何用户。
+更换代理密钥时，可以用 `auth_proxy_previous_trusted_value` 暂时保留旧值：backend 同时接受两个值，Oathkeeper 与 backend 不必在同一时刻切换。对应的环境变量是 `AUTH_PROXY_PREVIOUS_TRUSTED_VALUE` 或 `OATHKEEPER_PREVIOUS_SHARED_SECRET`（仓库自带的 compose 从 `.env` 传入后者），非空时覆盖 YAML 中的值，为空时 YAML 中的值仍然生效。设置期间每次启动都会记录一条警告，更换完成后两处都必须清空，否则旧值仍能冒充任何用户。
 
 ### 3.3 Hydra
 

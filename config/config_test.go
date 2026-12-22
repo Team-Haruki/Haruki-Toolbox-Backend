@@ -286,10 +286,10 @@ func TestLoad(t *testing.T) {
 		if cfg, err := Load(cfgPath); err != nil || cfg.UserSystem.AuthProxyPreviousTrustedValue != "from-env" {
 			t.Fatalf("env value = %q, err %v", cfg.UserSystem.AuthProxyPreviousTrustedValue, err)
 		}
-		// The variable is passed on empty when no change is in progress.
+		// docker-compose.yml passes the variable on empty when .env leaves it out.
 		t.Setenv("AUTH_PROXY_PREVIOUS_TRUSTED_VALUE", "")
-		if cfg, err := Load(cfgPath); err != nil || cfg.UserSystem.AuthProxyPreviousTrustedValue != "" {
-			t.Fatalf("empty env value = %q, err %v", cfg.UserSystem.AuthProxyPreviousTrustedValue, err)
+		if cfg, err := Load(cfgPath); err != nil || cfg.UserSystem.AuthProxyPreviousTrustedValue != "from-yaml" {
+			t.Fatalf("with an empty env value = %q, err %v, want the yaml value", cfg.UserSystem.AuthProxyPreviousTrustedValue, err)
 		}
 	})
 }
