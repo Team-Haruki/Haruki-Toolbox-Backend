@@ -48,6 +48,8 @@ const (
 	// oauth2CodeLoginStepRequired is updatedData.code of the 200 that sends the
 	// browser to Kratos before the login can be accepted.
 	oauth2CodeLoginStepRequired = "login_step_required"
+
+	loginAcceptFailed = "failed to accept login request"
 )
 
 // loginStep is what the user still has to do.
@@ -152,7 +154,7 @@ func (l *loginTransactions) handleGet(c fiber.Ctx) error {
 	answer := &loginRequestAnswer{hydraLoginRequestResponse: loginReq}
 	demand := parseLoginDemand(loginReq.RequestURL)
 	switch {
-	case transaction.Answered:
+	case transaction.Answered || transaction.Failed:
 		answer.RedirectTo = loginReq.RequestURL
 	case demand.none && transaction.Original == idp.Account{}:
 		// The client wants an answer without any page.
@@ -172,7 +174,6 @@ func (l *loginTransactions) handleGet(c fiber.Ctx) error {
 
 // handleAccept is POST /api/oauth2/login/accept.
 func (l *loginTransactions) handleAccept(c fiber.Ctx) error {
-	const failed = "failed to accept login request"
 	subject, err := CurrentHydraSubject(c)
 	if err != nil {
 		return harukiAPIHelper.ErrorUnauthorized(c, "user not authenticated")
@@ -197,68 +198,82 @@ func (l *loginTransactions) handleAccept(c fiber.Ctx) error {
 	account := signedInAccount(c)
 	transaction, err := l.open(c, challenge, func() (idp.Account, error) { return account, nil })
 	if err != nil {
-		return respondHydraError(c, err, failed)
+		return respondHydraError(c, err, loginAcceptFailed)
 	}
-	if transaction.Answered {
+	if transaction.Answered || transaction.Failed {
 		return respondLoginRestarted(c, loginReq)
 	}
 	session, err := l.sessions.ActiveKratosSession(ctx, account.IdentityID, account.SessionID)
 	if err != nil {
-		return respondHydraError(c, l.unavailable(err), failed)
+		return respondHydraError(c, l.unavailable(err), loginAcceptFailed)
 	}
 
 	secondFactor, err := l.usedSecondFactor(ctx, session)
 	if err != nil {
-		return respondHydraError(c, l.unavailable(err), failed)
+		return respondHydraError(c, l.unavailable(err), loginAcceptFailed)
 	}
 	demand := parseLoginDemand(loginReq.RequestURL)
 	step, err := l.missingStep(ctx, transaction, demand, session, secondFactor)
-	switch {
-	case err != nil:
-		return respondHydraError(c, l.unavailable(err), failed)
-	case step == loginStepNone:
-	case demand.none:
-		redirect, err := l.answer(ctx, loginReq, transaction, func(ctx context.Context) (*hydraRedirectResponse, error) {
-			return rejectHydraLogin(ctx, l.hydra, challenge, "login_required", "the user has to sign in again", fiber.StatusBadRequest)
-		})
-		if err != nil {
-			return respondHydraError(c, err, failed)
-		}
-		return harukiAPIHelper.Responses.SuccessResponse(c, "login required", redirect)
-	case step == loginStepSecondFactor && session.AssuranceLevel != idp.SecondFactor:
-		// Kratos lets nobody in with one factor who has two, so this user has
-		// none to ask for.
-		if _, err := l.store.Answer(ctx, transaction.ID); err != nil {
-			return respondHydraError(c, l.unavailable(err), failed)
-		}
-		return respondHydraError(c, errSecondFactorSetupRequired, failed)
-	default:
-		harukiLogger.Infof("OAuth2 login needs another step: client=%s step=%s", loginReq.Client.ClientID, step)
-		return harukiAPIHelper.Responses.SuccessResponse(c, "please sign in again to continue", &loginStepRequired{
-			hydraRedirectResponse: hydraRedirectResponse{RedirectTo: l.signInURL(step, challenge)},
-			Code:                  oauth2CodeLoginStepRequired,
-			Step:                  step,
-		})
+	if err != nil {
+		return respondHydraError(c, l.unavailable(err), loginAcceptFailed)
+	}
+	if step != loginStepNone {
+		return l.respondStep(c, loginReq, challenge, transaction, demand, account, step)
 	}
 
 	if err := l.leaveSession(ctx, transaction.Original, account); err != nil {
-		return respondHydraError(c, l.unavailable(err), failed)
+		return respondHydraError(c, l.unavailable(err), loginAcceptFailed)
 	}
 	if loginReq.Skip && loginReq.Subject != "" && loginReq.Subject != subject && loginReq.SessionID != "" {
 		return l.restartForAccount(c, loginReq, transaction, account)
 	}
 	if loginReq.SessionID != "" {
 		if err := l.store.LinkHydraSession(ctx, loginReq.SessionID, account); err != nil {
-			return respondHydraError(c, l.unavailable(err), failed)
+			return respondHydraError(c, l.unavailable(err), loginAcceptFailed)
 		}
 	}
 	redirect, err := l.answer(ctx, loginReq, transaction, func(ctx context.Context) (*hydraRedirectResponse, error) {
 		return acceptHydraLogin(ctx, l.hydra, challenge, l.acceptBody(subject, payload, session, secondFactor))
 	})
 	if err != nil {
-		return respondHydraError(c, err, failed)
+		return respondHydraError(c, err, loginAcceptFailed)
 	}
 	return harukiAPIHelper.Responses.SuccessResponse(c, "login accepted", redirect)
+}
+
+// respondStep answers an accept that is still missing a step.
+func (l *loginTransactions) respondStep(c fiber.Ctx, loginReq *hydraLoginRequestResponse, challenge string, transaction idp.Transaction, demand loginDemand, account idp.Account, step loginStep) error {
+	ctx := c.Context()
+	if demand.none {
+		redirect, err := l.answer(ctx, loginReq, transaction, func(ctx context.Context) (*hydraRedirectResponse, error) {
+			return rejectHydraLogin(ctx, l.hydra, challenge, "login_required", "the user has to sign in again", fiber.StatusBadRequest)
+		})
+		if err != nil {
+			return respondHydraError(c, err, loginAcceptFailed)
+		}
+		return harukiAPIHelper.Responses.SuccessResponse(c, "login required", redirect)
+	}
+	if step == loginStepSecondFactor {
+		// The level of the session does not tell: it stays when the user removes
+		// the second factor, and Kratos would show a form without a field.
+		hasOne, err := l.sessions.KratosIdentityHasSecondFactor(ctx, account.IdentityID)
+		if err != nil {
+			return respondHydraError(c, l.unavailable(err), loginAcceptFailed)
+		}
+		if !hasOne {
+			// Not an answer: the user may still cancel, and Hydra is then told.
+			if err := l.store.Fail(ctx, transaction.ID); err != nil {
+				return respondHydraError(c, l.unavailable(err), loginAcceptFailed)
+			}
+			return respondHydraError(c, errSecondFactorSetupRequired, loginAcceptFailed)
+		}
+	}
+	harukiLogger.Infof("OAuth2 login needs another step: client=%s step=%s", loginReq.Client.ClientID, step)
+	return harukiAPIHelper.Responses.SuccessResponse(c, "please sign in again to continue", &loginStepRequired{
+		hydraRedirectResponse: hydraRedirectResponse{RedirectTo: l.signInURL(step, challenge)},
+		Code:                  oauth2CodeLoginStepRequired,
+		Step:                  step,
+	})
 }
 
 // open returns the transaction of a challenge. The first call begins it, for the
@@ -466,7 +481,7 @@ func (l *loginTransactions) restartForAccount(c fiber.Ctx, loginReq *hydraLoginR
 		_, err = l.store.Answer(c.Context(), transaction.ID)
 	}
 	if err != nil {
-		return respondHydraError(c, l.unavailable(err), "failed to accept login request")
+		return respondHydraError(c, l.unavailable(err), loginAcceptFailed)
 	}
 	return respondLoginRestarted(c, loginReq)
 }

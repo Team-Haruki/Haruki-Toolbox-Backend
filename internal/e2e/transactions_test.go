@@ -148,14 +148,28 @@ func TestSecondFactorForAnApplication(t *testing.T) {
 	needLoginTransactions(t)
 	app := newApplication(t)
 	b, user := newUser(t, "Second factor user")
-	challenge, _ := b.openLogin(app.newAuthorization(), "acr_values", "aal2")
-	if status, answer := b.acceptLogin(challenge); status != http.StatusForbidden || answer.Code != "second_factor_setup_required" {
-		t.Fatalf("without a second factor: %d %+v", status, answer)
+	wantSetup := func(what string) {
+		t.Helper()
+		challenge, _ := b.openLogin(app.newAuthorization(), "acr_values", "aal2")
+		if status, answer := b.acceptLogin(challenge); status != http.StatusForbidden || answer.Code != "second_factor_setup_required" {
+			t.Fatalf("%s: %d %+v", what, status, answer)
+		}
+		status, answer := b.rejectLogin(challenge)
+		if status != http.StatusOK {
+			t.Fatalf("cancelling %s: %d %+v", what, status, answer)
+		}
+		if callback := b.open(answer.RedirectTo); callback.Query().Get("error") != "access_denied" {
+			t.Errorf("cancelling %s leads to %s, want the application to hear of it", what, callback)
+		}
 	}
+	wantSetup("without a second factor")
+	b.setUpTOTP(user)
+	b.removeTOTP()
+	wantSetup("with a second factor that was removed again")
 
 	b.setUpTOTP(user)
 	authorization := app.newAuthorization()
-	challenge, _ = b.openLogin(authorization, "acr_values", "aal2")
+	challenge, _ := b.openLogin(authorization, "acr_values", "aal2")
 	form := b.wantStep("a second factor that was only set up", challenge, "second_factor")
 	if status, _ := b.submit(form, map[string]any{"method": "totp", "totp_code": totpCode(t, user.totpSecret)}); status != http.StatusOK {
 		t.Fatalf("second factor: %d", status)

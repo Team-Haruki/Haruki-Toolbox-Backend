@@ -76,6 +76,7 @@ var (
 		{Name: "original_identity_id", Type: field.TypeString, Size: 64, Default: ""},
 		{Name: "original_session_id", Type: field.TypeString, Size: 64, Default: ""},
 		{Name: "answered_at", Type: field.TypeTime, Nullable: true},
+		{Name: "failed_at", Type: field.TypeTime, Nullable: true},
 	}
 	// LoginTransactionsTable holds the schema information for the "login_transactions" table.
 	LoginTransactionsTable = &schema.Table{

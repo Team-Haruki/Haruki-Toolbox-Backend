@@ -62,6 +62,26 @@ func (_u *LoginTransactionUpdate) ClearAnsweredAt() *LoginTransactionUpdate {
 	return _u
 }
 
+// SetFailedAt sets the "failed_at" field.
+func (_u *LoginTransactionUpdate) SetFailedAt(v time.Time) *LoginTransactionUpdate {
+	_u.mutation.SetFailedAt(v)
+	return _u
+}
+
+// SetNillableFailedAt sets the "failed_at" field if the given value is not nil.
+func (_u *LoginTransactionUpdate) SetNillableFailedAt(v *time.Time) *LoginTransactionUpdate {
+	if v != nil {
+		_u.SetFailedAt(*v)
+	}
+	return _u
+}
+
+// ClearFailedAt clears the value of the "failed_at" field.
+func (_u *LoginTransactionUpdate) ClearFailedAt() *LoginTransactionUpdate {
+	_u.mutation.ClearFailedAt()
+	return _u
+}
+
 // Mutation returns the LoginTransactionMutation object of the builder.
 func (_u *LoginTransactionUpdate) Mutation() *LoginTransactionMutation {
 	return _u.mutation
@@ -125,6 +145,12 @@ func (_u *LoginTransactionUpdate) sqlSave(ctx context.Context) (_node int, err e
 	if _u.mutation.AnsweredAtCleared() {
 		_spec.ClearField(logintransaction.FieldAnsweredAt, field.TypeTime)
 	}
+	if value, ok := _u.mutation.FailedAt(); ok {
+		_spec.SetField(logintransaction.FieldFailedAt, field.TypeTime, value)
+	}
+	if _u.mutation.FailedAtCleared() {
+		_spec.ClearField(logintransaction.FieldFailedAt, field.TypeTime)
+	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{logintransaction.Label}
@@ -176,6 +202,26 @@ func (_u *LoginTransactionUpdateOne) SetNillableAnsweredAt(v *time.Time) *LoginT
 // ClearAnsweredAt clears the value of the "answered_at" field.
 func (_u *LoginTransactionUpdateOne) ClearAnsweredAt() *LoginTransactionUpdateOne {
 	_u.mutation.ClearAnsweredAt()
+	return _u
+}
+
+// SetFailedAt sets the "failed_at" field.
+func (_u *LoginTransactionUpdateOne) SetFailedAt(v time.Time) *LoginTransactionUpdateOne {
+	_u.mutation.SetFailedAt(v)
+	return _u
+}
+
+// SetNillableFailedAt sets the "failed_at" field if the given value is not nil.
+func (_u *LoginTransactionUpdateOne) SetNillableFailedAt(v *time.Time) *LoginTransactionUpdateOne {
+	if v != nil {
+		_u.SetFailedAt(*v)
+	}
+	return _u
+}
+
+// ClearFailedAt clears the value of the "failed_at" field.
+func (_u *LoginTransactionUpdateOne) ClearFailedAt() *LoginTransactionUpdateOne {
+	_u.mutation.ClearFailedAt()
 	return _u
 }
 
@@ -271,6 +317,12 @@ func (_u *LoginTransactionUpdateOne) sqlSave(ctx context.Context) (_node *LoginT
 	}
 	if _u.mutation.AnsweredAtCleared() {
 		_spec.ClearField(logintransaction.FieldAnsweredAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.FailedAt(); ok {
+		_spec.SetField(logintransaction.FieldFailedAt, field.TypeTime, value)
+	}
+	if _u.mutation.FailedAtCleared() {
+		_spec.ClearField(logintransaction.FieldFailedAt, field.TypeTime)
 	}
 	_node = &LoginTransaction{config: _u.config}
 	_spec.Assign = _node.assignValues

@@ -89,6 +89,11 @@ func AnsweredAt(v time.Time) predicate.LoginTransaction {
 	return predicate.LoginTransaction(sql.FieldEQ(FieldAnsweredAt, v))
 }
 
+// FailedAt applies equality check predicate on the "failed_at" field. It's identical to FailedAtEQ.
+func FailedAt(v time.Time) predicate.LoginTransaction {
+	return predicate.LoginTransaction(sql.FieldEQ(FieldFailedAt, v))
+}
+
 // BrowserHashEQ applies the EQ predicate on the "browser_hash" field.
 func BrowserHashEQ(v string) predicate.LoginTransaction {
 	return predicate.LoginTransaction(sql.FieldEQ(FieldBrowserHash, v))
@@ -372,6 +377,56 @@ func AnsweredAtIsNil() predicate.LoginTransaction {
 // AnsweredAtNotNil applies the NotNil predicate on the "answered_at" field.
 func AnsweredAtNotNil() predicate.LoginTransaction {
 	return predicate.LoginTransaction(sql.FieldNotNull(FieldAnsweredAt))
+}
+
+// FailedAtEQ applies the EQ predicate on the "failed_at" field.
+func FailedAtEQ(v time.Time) predicate.LoginTransaction {
+	return predicate.LoginTransaction(sql.FieldEQ(FieldFailedAt, v))
+}
+
+// FailedAtNEQ applies the NEQ predicate on the "failed_at" field.
+func FailedAtNEQ(v time.Time) predicate.LoginTransaction {
+	return predicate.LoginTransaction(sql.FieldNEQ(FieldFailedAt, v))
+}
+
+// FailedAtIn applies the In predicate on the "failed_at" field.
+func FailedAtIn(vs ...time.Time) predicate.LoginTransaction {
+	return predicate.LoginTransaction(sql.FieldIn(FieldFailedAt, vs...))
+}
+
+// FailedAtNotIn applies the NotIn predicate on the "failed_at" field.
+func FailedAtNotIn(vs ...time.Time) predicate.LoginTransaction {
+	return predicate.LoginTransaction(sql.FieldNotIn(FieldFailedAt, vs...))
+}
+
+// FailedAtGT applies the GT predicate on the "failed_at" field.
+func FailedAtGT(v time.Time) predicate.LoginTransaction {
+	return predicate.LoginTransaction(sql.FieldGT(FieldFailedAt, v))
+}
+
+// FailedAtGTE applies the GTE predicate on the "failed_at" field.
+func FailedAtGTE(v time.Time) predicate.LoginTransaction {
+	return predicate.LoginTransaction(sql.FieldGTE(FieldFailedAt, v))
+}
+
+// FailedAtLT applies the LT predicate on the "failed_at" field.
+func FailedAtLT(v time.Time) predicate.LoginTransaction {
+	return predicate.LoginTransaction(sql.FieldLT(FieldFailedAt, v))
+}
+
+// FailedAtLTE applies the LTE predicate on the "failed_at" field.
+func FailedAtLTE(v time.Time) predicate.LoginTransaction {
+	return predicate.LoginTransaction(sql.FieldLTE(FieldFailedAt, v))
+}
+
+// FailedAtIsNil applies the IsNil predicate on the "failed_at" field.
+func FailedAtIsNil() predicate.LoginTransaction {
+	return predicate.LoginTransaction(sql.FieldIsNull(FieldFailedAt))
+}
+
+// FailedAtNotNil applies the NotNil predicate on the "failed_at" field.
+func FailedAtNotNil() predicate.LoginTransaction {
+	return predicate.LoginTransaction(sql.FieldNotNull(FieldFailedAt))
 }
 
 // And groups predicates with the AND operator between them.

@@ -27,7 +27,9 @@ type LoginTransaction struct {
 	// the Kratos session of original_identity_id
 	OriginalSessionID string `json:"original_session_id,omitempty"`
 	// set once Hydra got its answer; a login challenge is answered once
-	AnsweredAt   *time.Time `json:"answered_at,omitzero"`
+	AnsweredAt *time.Time `json:"answered_at,omitzero"`
+	// set when the request cannot be accepted any more; Hydra may still get a reject
+	FailedAt     *time.Time `json:"failed_at,omitzero"`
 	selectValues sql.SelectValues
 }
 
@@ -38,7 +40,7 @@ func (*LoginTransaction) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case logintransaction.FieldID, logintransaction.FieldBrowserHash, logintransaction.FieldOriginalIdentityID, logintransaction.FieldOriginalSessionID:
 			values[i] = new(sql.NullString)
-		case logintransaction.FieldStartedAt, logintransaction.FieldAnsweredAt:
+		case logintransaction.FieldStartedAt, logintransaction.FieldAnsweredAt, logintransaction.FieldFailedAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -92,6 +94,13 @@ func (_m *LoginTransaction) assignValues(columns []string, values []any) error {
 				_m.AnsweredAt = new(time.Time)
 				*_m.AnsweredAt = value.Time
 			}
+		case logintransaction.FieldFailedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field failed_at", values[i])
+			} else if value.Valid {
+				_m.FailedAt = new(time.Time)
+				*_m.FailedAt = value.Time
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -142,6 +151,11 @@ func (_m *LoginTransaction) String() string {
 	builder.WriteString(", ")
 	if v := _m.AnsweredAt; v != nil {
 		builder.WriteString("answered_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.FailedAt; v != nil {
+		builder.WriteString("failed_at=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
 	builder.WriteByte(')')

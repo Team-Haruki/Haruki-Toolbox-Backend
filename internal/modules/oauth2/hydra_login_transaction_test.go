@@ -53,10 +53,11 @@ type loginTransactionEnv struct {
 	session string
 	cookie  string
 
-	mu         sync.Mutex
-	sessions   map[string]*kratosTestSession
-	kratosDown bool
-	now        time.Duration // offset of the handlers' clock
+	mu            sync.Mutex
+	sessions      map[string]*kratosTestSession
+	secondFactors map[string]bool // identities that have set one up
+	kratosDown    string          // the paths below this one fail
+	now           time.Duration   // offset of the handlers' clock
 }
 
 func newLoginTransactionEnv(t *testing.T, requestURL string, policy LoginPolicy) *loginTransactionEnv {
@@ -66,7 +67,8 @@ func newLoginTransactionEnv(t *testing.T, requestURL string, policy LoginPolicy)
 		t.Fatal(err)
 	}
 	env := &loginTransactionEnv{
-		t: t, hydra: &fakeHydraAdmin{requestURL: requestURL}, db: idppg.NewClient(idppg.Driver(driver)), sql: driver, sessions: map[string]*kratosTestSession{},
+		t: t, hydra: &fakeHydraAdmin{requestURL: requestURL}, db: idppg.NewClient(idppg.Driver(driver)), sql: driver,
+		sessions: map[string]*kratosTestSession{}, secondFactors: map[string]bool{},
 	}
 	t.Cleanup(func() { _ = env.db.Close() })
 	env.store = idp.NewStore(env.db, true)
@@ -104,8 +106,16 @@ func newLoginTransactionEnv(t *testing.T, requestURL string, policy LoginPolicy)
 func (env *loginTransactionEnv) serveKratos(w http.ResponseWriter, r *http.Request) {
 	env.mu.Lock()
 	defer env.mu.Unlock()
-	if env.kratosDown {
+	if env.kratosDown != "" && strings.HasPrefix(r.URL.Path, env.kratosDown) {
 		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	if identity, found := strings.CutPrefix(r.URL.Path, "/admin/identities/"); found {
+		credentials := map[string]any{"password": map[string]any{"type": "password"}}
+		if env.secondFactors[identity] {
+			credentials["totp"] = map[string]any{"type": "totp"}
+		}
+		_ = json.MarshalWrite(w, map[string]any{"id": identity, "credentials": credentials})
 		return
 	}
 	id, admin := strings.CutPrefix(r.URL.Path, "/admin/sessions/")
@@ -169,7 +179,8 @@ func (env *loginTransactionEnv) useSecondFactor(returnTo string) {
 func (env *loginTransactionEnv) setUpSecondFactor() {
 	env.mu.Lock()
 	defer env.mu.Unlock()
-	env.sessions[env.session].level = idp.SecondFactor
+	session := env.sessions[env.session]
+	session.level, env.secondFactors[session.identity] = idp.SecondFactor, true
 }
 
 func (env *loginTransactionEnv) report(login kratosLogin) {
@@ -383,9 +394,39 @@ func TestWithoutASecondFactorTheRequestFails(t *testing.T) {
 	env.wantRefused("no second factor", env.accept(), fiber.StatusForbidden, "second_factor_setup_required")
 	env.setUpSecondFactor()
 	env.useSecondFactor("")
-	if answer := env.accept(); answer.status != fiber.StatusOK || answer.Data.RedirectTo != env.hydra.requestURL || env.hydra.called(hydraLoginAcceptCall) {
-		t.Fatalf("after setting one up: %+v, want the request to start again", answer)
+	for call, answer := range map[string]loginTransactionAnswer{"login request": env.load(), "accept": env.accept()} {
+		if answer.status != fiber.StatusOK || answer.Data.RedirectTo != env.hydra.requestURL || env.hydra.called(hydraLoginAcceptCall) {
+			t.Fatalf("%s after setting one up: %+v, want the request to start again", call, answer)
+		}
 	}
+
+	// Cancelling must reach the application, or the user is sent in a circle.
+	env.hydra.failing = map[string]int{hydraLoginRejectCall: http.StatusServiceUnavailable}
+	if answer := env.reject(); answer.status != fiber.StatusServiceUnavailable {
+		t.Fatalf("reject = %+v", answer)
+	}
+	env.hydra.failing = nil
+	if answer := env.reject(); answer.status != fiber.StatusOK || answer.Data.RedirectTo != "https://client.example.com/next" || env.hydra.body(hydraLoginRejectCall)["error"] != "access_denied" {
+		t.Fatalf("reject = %+v, want it to reach Hydra", answer)
+	}
+	for call, answer := range map[string]loginTransactionAnswer{"accept": env.accept(), "reject": env.reject()} {
+		if answer.status != fiber.StatusOK || answer.Data.RedirectTo != env.hydra.requestURL || env.hydra.called(hydraLoginAcceptCall) {
+			t.Fatalf("%s after cancelling: %+v, want the request to start again", call, answer)
+		}
+	}
+}
+
+// A session keeps its level when the user removes the second factor.
+func TestARemovedSecondFactorIsNotAskedFor(t *testing.T) {
+	env := newLoginTransactionEnv(t, fakeHydraBrowserURL+"&acr_values=aal2", LoginPolicy{})
+	env.signIn("session-1", "alice", "")
+	env.setUpSecondFactor()
+	env.kratosDown = "/admin/identities/"
+	env.wantRefused("Kratos does not tell", env.accept(), fiber.StatusServiceUnavailable, "login_state_unavailable")
+	env.kratosDown = ""
+	env.wantStep("only set up", "second_factor")
+	delete(env.secondFactors, "alice")
+	env.wantRefused("removed again", env.accept(), fiber.StatusForbidden, "second_factor_setup_required")
 }
 
 func TestPromptNoneAnswersTheClient(t *testing.T) {
@@ -710,7 +751,7 @@ func TestAMissingStoreOrKratosIsNoSignIn(t *testing.T) {
 	for name, breakIt := range map[string]func(*loginTransactionEnv){
 		"the store":  func(env *loginTransactionEnv) { _ = env.db.Close() },
 		"the tables": func(env *loginTransactionEnv) { env.dropTables() },
-		"Kratos":     func(env *loginTransactionEnv) { env.kratosDown = true },
+		"Kratos":     func(env *loginTransactionEnv) { env.kratosDown = "/" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := newLoginTransactionEnv(t, fakeHydraBrowserURL, LoginPolicy{})

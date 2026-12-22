@@ -100,6 +100,27 @@ func TestATransactionIsAnsweredOnce(t *testing.T) {
 	}
 }
 
+func TestAFailedTransactionCanStillBeAnswered(t *testing.T) {
+	store := newMigratedTestStore(t)
+	id := TransactionID("challenge")
+	must[Transaction](t)(store.Begin(t.Context(), Transaction{ID: id, BrowserHash: Hash("cookie"), StartedAt: time.Now()}))
+	if err := store.Fail(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if stored, _, err := store.Transaction(t.Context(), id); !stored.Failed || stored.Answered || err != nil {
+		t.Errorf("after the failure: %+v, %v", stored, err)
+	}
+	if !must[bool](t)(store.Answer(t.Context(), id)) {
+		t.Error("Hydra cannot be told of the failure")
+	}
+	if err := store.Reopen(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if stored, _, err := store.Transaction(t.Context(), id); !stored.Failed || stored.Answered || err != nil {
+		t.Errorf("after an answer that got lost: %+v, %v", stored, err)
+	}
+}
+
 func TestRebindChangesTheBrowserAlone(t *testing.T) {
 	store := newMigratedTestStore(t)
 	want := Transaction{ID: TransactionID("challenge"), BrowserHash: Hash("cookie"), StartedAt: time.Now().UTC().Truncate(time.Microsecond), Original: Account{IdentityID: "alice", SessionID: "session-1"}}
@@ -238,6 +259,7 @@ func TestAMissingDatabaseIsUnavailable(t *testing.T) {
 		"record": store.RecordLogin(t.Context(), Login{IdentityID: "alice", AssuranceLevel: FirstFactor}),
 		"link":   store.LinkHydraSession(t.Context(), "sid", Account{IdentityID: "alice", SessionID: "s"}),
 		"reopen": store.Reopen(t.Context(), "t"),
+		"fail":   store.Fail(t.Context(), "t"),
 		"rebind": store.Rebind(t.Context(), "t", "b"),
 		"move":   store.MoveHydraSessions(t.Context(), "s", Account{IdentityID: "alice", SessionID: "s2"}),
 		"forget": store.ForgetHydraSession(t.Context(), "sid"),

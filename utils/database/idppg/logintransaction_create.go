@@ -74,6 +74,20 @@ func (_c *LoginTransactionCreate) SetNillableAnsweredAt(v *time.Time) *LoginTran
 	return _c
 }
 
+// SetFailedAt sets the "failed_at" field.
+func (_c *LoginTransactionCreate) SetFailedAt(v time.Time) *LoginTransactionCreate {
+	_c.mutation.SetFailedAt(v)
+	return _c
+}
+
+// SetNillableFailedAt sets the "failed_at" field if the given value is not nil.
+func (_c *LoginTransactionCreate) SetNillableFailedAt(v *time.Time) *LoginTransactionCreate {
+	if v != nil {
+		_c.SetFailedAt(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *LoginTransactionCreate) SetID(v string) *LoginTransactionCreate {
 	_c.mutation.SetID(v)
@@ -213,6 +227,10 @@ func (_c *LoginTransactionCreate) createSpec() (*LoginTransaction, *sqlgraph.Cre
 	if value, ok := _c.mutation.AnsweredAt(); ok {
 		_spec.SetField(logintransaction.FieldAnsweredAt, field.TypeTime, value)
 		_node.AnsweredAt = &value
+	}
+	if value, ok := _c.mutation.FailedAt(); ok {
+		_spec.SetField(logintransaction.FieldFailedAt, field.TypeTime, value)
+		_node.FailedAt = &value
 	}
 	return _node, _spec
 }

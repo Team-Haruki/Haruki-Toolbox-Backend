@@ -1132,6 +1132,7 @@ type LoginTransactionMutation struct {
 	original_identity_id *string
 	original_session_id  *string
 	answered_at          *time.Time
+	failed_at            *time.Time
 	clearedFields        map[string]struct{}
 	done                 bool
 	oldValue             func(context.Context) (*LoginTransaction, error)
@@ -1435,6 +1436,55 @@ func (m *LoginTransactionMutation) ResetAnsweredAt() {
 	delete(m.clearedFields, logintransaction.FieldAnsweredAt)
 }
 
+// SetFailedAt sets the "failed_at" field.
+func (m *LoginTransactionMutation) SetFailedAt(t time.Time) {
+	m.failed_at = &t
+}
+
+// FailedAt returns the value of the "failed_at" field in the mutation.
+func (m *LoginTransactionMutation) FailedAt() (r time.Time, exists bool) {
+	v := m.failed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFailedAt returns the old "failed_at" field's value of the LoginTransaction entity.
+// If the LoginTransaction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *LoginTransactionMutation) OldFailedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFailedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFailedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFailedAt: %w", err)
+	}
+	return oldValue.FailedAt, nil
+}
+
+// ClearFailedAt clears the value of the "failed_at" field.
+func (m *LoginTransactionMutation) ClearFailedAt() {
+	m.failed_at = nil
+	m.clearedFields[logintransaction.FieldFailedAt] = struct{}{}
+}
+
+// FailedAtCleared returns if the "failed_at" field was cleared in this mutation.
+func (m *LoginTransactionMutation) FailedAtCleared() bool {
+	_, ok := m.clearedFields[logintransaction.FieldFailedAt]
+	return ok
+}
+
+// ResetFailedAt resets all changes to the "failed_at" field.
+func (m *LoginTransactionMutation) ResetFailedAt() {
+	m.failed_at = nil
+	delete(m.clearedFields, logintransaction.FieldFailedAt)
+}
+
 // Where appends a list predicates to the LoginTransactionMutation builder.
 func (m *LoginTransactionMutation) Where(ps ...predicate.LoginTransaction) {
 	m.predicates = append(m.predicates, ps...)
@@ -1469,7 +1519,7 @@ func (m *LoginTransactionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *LoginTransactionMutation) Fields() []string {
-	fields := make([]string, 0, 5)
+	fields := make([]string, 0, 6)
 	if m.browser_hash != nil {
 		fields = append(fields, logintransaction.FieldBrowserHash)
 	}
@@ -1484,6 +1534,9 @@ func (m *LoginTransactionMutation) Fields() []string {
 	}
 	if m.answered_at != nil {
 		fields = append(fields, logintransaction.FieldAnsweredAt)
+	}
+	if m.failed_at != nil {
+		fields = append(fields, logintransaction.FieldFailedAt)
 	}
 	return fields
 }
@@ -1503,6 +1556,8 @@ func (m *LoginTransactionMutation) Field(name string) (ent.Value, bool) {
 		return m.OriginalSessionID()
 	case logintransaction.FieldAnsweredAt:
 		return m.AnsweredAt()
+	case logintransaction.FieldFailedAt:
+		return m.FailedAt()
 	}
 	return nil, false
 }
@@ -1522,6 +1577,8 @@ func (m *LoginTransactionMutation) OldField(ctx context.Context, name string) (e
 		return m.OldOriginalSessionID(ctx)
 	case logintransaction.FieldAnsweredAt:
 		return m.OldAnsweredAt(ctx)
+	case logintransaction.FieldFailedAt:
+		return m.OldFailedAt(ctx)
 	}
 	return nil, fmt.Errorf("unknown LoginTransaction field %s", name)
 }
@@ -1566,6 +1623,13 @@ func (m *LoginTransactionMutation) SetField(name string, value ent.Value) error 
 		}
 		m.SetAnsweredAt(v)
 		return nil
+	case logintransaction.FieldFailedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFailedAt(v)
+		return nil
 	}
 	return fmt.Errorf("unknown LoginTransaction field %s", name)
 }
@@ -1599,6 +1663,9 @@ func (m *LoginTransactionMutation) ClearedFields() []string {
 	if m.FieldCleared(logintransaction.FieldAnsweredAt) {
 		fields = append(fields, logintransaction.FieldAnsweredAt)
 	}
+	if m.FieldCleared(logintransaction.FieldFailedAt) {
+		fields = append(fields, logintransaction.FieldFailedAt)
+	}
 	return fields
 }
 
@@ -1615,6 +1682,9 @@ func (m *LoginTransactionMutation) ClearField(name string) error {
 	switch name {
 	case logintransaction.FieldAnsweredAt:
 		m.ClearAnsweredAt()
+		return nil
+	case logintransaction.FieldFailedAt:
+		m.ClearFailedAt()
 		return nil
 	}
 	return fmt.Errorf("unknown LoginTransaction nullable field %s", name)
@@ -1638,6 +1708,9 @@ func (m *LoginTransactionMutation) ResetField(name string) error {
 		return nil
 	case logintransaction.FieldAnsweredAt:
 		m.ResetAnsweredAt()
+		return nil
+	case logintransaction.FieldFailedAt:
+		m.ResetFailedAt()
 		return nil
 	}
 	return fmt.Errorf("unknown LoginTransaction field %s", name)

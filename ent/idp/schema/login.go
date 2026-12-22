@@ -33,6 +33,8 @@ func (LoginTransaction) Fields() []ent.Field {
 			Comment("the Kratos session of original_identity_id"),
 		field.Time("answered_at").Optional().Nillable().
 			Comment("set once Hydra got its answer; a login challenge is answered once"),
+		field.Time("failed_at").Optional().Nillable().
+			Comment("set when the request cannot be accepted any more; Hydra may still get a reject"),
 	}
 }
 

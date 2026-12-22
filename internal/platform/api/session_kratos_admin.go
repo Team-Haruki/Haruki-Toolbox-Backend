@@ -67,6 +67,21 @@ func (s *SessionHandler) KratosIdentityHasPassword(ctx context.Context, identity
 	return ok, nil
 }
 
+// KratosIdentityHasSecondFactor reports whether the identity has set up anything
+// that Kratos takes as a second factor.
+func (s *SessionHandler) KratosIdentityHasSecondFactor(ctx context.Context, identityID string) (bool, error) {
+	identity, err := s.fetchKratosIdentityByID(ctx, identityID)
+	if err != nil {
+		return false, err
+	}
+	for _, method := range []string{"totp", "webauthn", "lookup_secret"} {
+		if _, ok := identity.Credentials[method]; ok {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (s *SessionHandler) UpdateKratosEmailByIdentityID(ctx context.Context, identityID string, email string) error {
 	identityID = strings.TrimSpace(identityID)
 	email = platformIdentity.NormalizeEmail(email)

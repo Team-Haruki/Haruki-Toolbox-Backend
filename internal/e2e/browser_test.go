@@ -224,6 +224,13 @@ func (b *browser) setUpTOTP(user *account) {
 	}
 }
 
+func (b *browser) removeTOTP() {
+	b.t.Helper()
+	if status, _ := b.submit(b.form("settings/browser"), map[string]any{"method": "totp", "totp_unlink": true}); status != http.StatusOK {
+		b.t.Fatalf("removing the second factor: %d", status)
+	}
+}
+
 // kratosForm is a self-service flow with the fields Kratos asks for.
 type kratosForm struct {
 	// ReturnTo is where the frontend goes on when the flow is complete.

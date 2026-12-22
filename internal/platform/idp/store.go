@@ -65,6 +65,7 @@ type Transaction struct {
 	StartedAt   time.Time
 	Original    Account // who was signed in at the start
 	Answered    bool    // Hydra has its answer
+	Failed      bool    // may still be rejected, but not accepted
 }
 
 // Login is one sign-in reported by Kratos.
@@ -175,6 +176,7 @@ func (s *Store) Transaction(ctx context.Context, id string) (Transaction, bool, 
 		StartedAt:   row.StartedAt,
 		Original:    Account{IdentityID: row.OriginalIdentityID, SessionID: row.OriginalSessionID},
 		Answered:    row.AnsweredAt != nil,
+		Failed:      row.FailedAt != nil,
 	}, true, nil
 }
 
@@ -207,6 +209,15 @@ func (s *Store) Reopen(ctx context.Context, id string) error {
 	defer cancel()
 	return unavailable("reopen login transaction",
 		s.client.LoginTransaction.Update().Where(logintransaction.ID(id)).ClearAnsweredAt().Exec(ctx))
+}
+
+// Fail marks a transaction as one that must not be accepted any more. Hydra has
+// no answer yet, so it can still be told that the login was rejected.
+func (s *Store) Fail(ctx context.Context, id string) error {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	return unavailable("fail login transaction",
+		s.client.LoginTransaction.Update().Where(logintransaction.ID(id)).SetFailedAt(time.Now()).Exec(ctx))
 }
 
 // RecordLogin stores a sign-in.
