@@ -39,8 +39,8 @@ func TestHandlerPanicIsAnsweredAndLogged(t *testing.T) {
 		c.Set(fiber.HeaderCacheControl, "public, max-age=3600")
 		c.Set(fiber.HeaderSetCookie, "half=done")
 		_, _ = c.WriteString(`{"half":`)
-		var fields map[string]int
-		fields[string(c.Body())] = 1
+		var parsed any = string(c.Body())
+		_ = parsed.(map[string]any) // what a handler does wrong with a body
 		return nil
 	})
 	app.Get("/fine", func(c fiber.Ctx) error { return c.SendString("ok") })
@@ -63,7 +63,7 @@ func TestHandlerPanicIsAnsweredAndLogged(t *testing.T) {
 	}
 
 	out := log.String()
-	for _, want := range []string{"POST /api/ios/script/", "assignment to entry in nil map", "recover_test.go"} {
+	for _, want := range []string{"POST /api/ios/script/", "interface conversion: interface {} is string", "recover_test.go"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("log misses %q:\n%s", want, out)
 		}
