@@ -217,7 +217,7 @@ Kratos 的会话校验要求达到身份已配置的最高认证等级。已启�
 ### 6.3 改状态的请求须来自受信任页面
 
 Kratos 会话 cookie 是 `SameSite=Lax`，挡不住同一注册域名下的其他子域。`VerifySessionToken` 因此在
-`GET`、`HEAD`、`OPTIONS` 之外的请求上先检查来源，再解析会话：
+`GET`、`HEAD`、`OPTIONS` 之外的请求上先检查来源，再解析会话；WebSocket 升级虽是 `GET`，也按同样规则检查来源：
 
 - 带 `Origin` 时必须恰好一个，且属于 `user_system.frontend_url` 或 `user_system.trusted_browser_origins`，
   否则 403 `untrusted request origin`；列表为空时只认前端自己

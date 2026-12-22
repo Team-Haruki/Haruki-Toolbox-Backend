@@ -84,6 +84,45 @@ func TestVerifySessionTokenRejectsForeignPagesOnMutations(t *testing.T) {
 	}
 }
 
+// A WebSocket handshake is a GET, but the socket acts for the visitor.
+func TestVerifySessionTokenRejectsForeignPagesOnWebSockets(t *testing.T) {
+	handler := NewSessionHandler(nil, "")
+	handler.ConfigureAuthProxy(true, "X-Auth-Proxy-Secret", "test-fixture", "X-Kratos-Identity-Id", "", "", "", "")
+	handler.KratosIdentityResolver = func(context.Context, string, string) (string, error) { return "user", nil }
+	handler.ConfigureTrustedBrowserOrigins("https://toolbox.example.com", "https://dev.example.com")
+
+	app := fiber.New()
+	app.Get("/api/inherit/captcha/ws", handler.VerifySessionToken, func(c fiber.Ctx) error {
+		return c.SendStatus(fiber.StatusNoContent)
+	})
+	for origin, want := range map[string]int{
+		"https://toolbox.example.com": 204,
+		"https://dev.example.com":     204,
+		"":                            204,
+		"https://assets.example.com":  403,
+		"null":                        403,
+	} {
+		for _, upgrade := range []string{"websocket", "WebSocket"} {
+			req := httptest.NewRequest(http.MethodGet, "/api/inherit/captcha/ws", nil)
+			req.Header.Set("X-Auth-Proxy-Secret", "test-fixture")
+			req.Header.Set("X-Kratos-Identity-Id", "identity")
+			req.Header.Set("Connection", "Upgrade")
+			req.Header.Set("Upgrade", upgrade)
+			if origin != "" {
+				req.Header.Set("Origin", origin)
+			}
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != want {
+				t.Errorf("%s from %q: status = %d, want %d", upgrade, origin, resp.StatusCode, want)
+			}
+		}
+	}
+}
+
 func TestVerifySessionTokenChecksOriginOnlyForCookieSessions(t *testing.T) {
 	// Kratos is not configured, so a request that passes the check gets 503.
 	handler := NewSessionHandler(newSessionTestRedisClient(t), "")

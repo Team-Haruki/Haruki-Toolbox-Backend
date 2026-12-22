@@ -70,29 +70,33 @@ type inheritService struct {
 	wsSessionActive func(ctx context.Context, userID, identityID, sessionID string) bool
 	// captchaGated reports whether a server's inherit calls need a WAF token.
 	captchaGated func(server harukiUtils.SupportedInheritUploadServer) bool
+	// captchaPingEvery is also how often an open captcha socket checks that the
+	// session it was opened with is still good.
+	captchaPingEvery time.Duration
 	// captchaSockets holds the users with an open captcha WebSocket.
 	captchaSockets captchaSocketSet
 }
 
 func newInheritService(api *harukiAPIHelper.HarukiToolboxRouterHelpers, deps Dependencies) *inheritService {
 	s := &inheritService{
-		api:            api,
-		deps:           deps,
-		vault:          deps.InheritVault,
-		registry:       newJobRegistry(),
-		logger:         harukiLogger.NewLoggerFromGlobal("InheritJob"),
-		runner:         deps.BackgroundTasks,
-		limiter:        inheritLimiter,
-		breaker:        inheritBreaker,
-		now:            func() time.Time { return time.Now().UTC() },
-		confirmTimeout: inheritConfirmTimeout,
-		phaseTimeout:   inheritPhaseTimeout,
-		slotWait:       inheritSlotWait,
-		issueBackoff:   func(attempt int) time.Duration { return time.Duration(attempt) * time.Second },
-		heartbeatEvery: inheritHeartbeatEvery,
-		heartbeatTTL:   inheritHeartbeatTTL,
-		rescueWindow:   inheritRescueWindow,
-		rescuePause:    inheritRescuePause,
+		api:              api,
+		deps:             deps,
+		vault:            deps.InheritVault,
+		registry:         newJobRegistry(),
+		logger:           harukiLogger.NewLoggerFromGlobal("InheritJob"),
+		runner:           deps.BackgroundTasks,
+		limiter:          inheritLimiter,
+		breaker:          inheritBreaker,
+		now:              func() time.Time { return time.Now().UTC() },
+		confirmTimeout:   inheritConfirmTimeout,
+		captchaPingEvery: wsPingInterval,
+		phaseTimeout:     inheritPhaseTimeout,
+		slotWait:         inheritSlotWait,
+		issueBackoff:     func(attempt int) time.Duration { return time.Duration(attempt) * time.Second },
+		heartbeatEvery:   inheritHeartbeatEvery,
+		heartbeatTTL:     inheritHeartbeatTTL,
+		rescueWindow:     inheritRescueWindow,
+		rescuePause:      inheritRescuePause,
 	}
 	if api != nil && api.DBManager != nil && api.DBManager.Redis != nil {
 		s.redis = api.DBManager.Redis.Redis

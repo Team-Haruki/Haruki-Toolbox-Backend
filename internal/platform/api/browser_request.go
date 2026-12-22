@@ -39,12 +39,17 @@ func (s *SessionHandler) ConfigureTrustedBrowserOrigins(urls ...string) {
 // page could have made with the visitor's session cookie. SameSite=Lax does not
 // cover sibling subdomains, and a form or a "simple" fetch needs no preflight.
 //
-// Browsers always send Origin with these methods, so a request without one
+// A WebSocket upgrade counts as one: it is a GET, but the socket acts for the
+// visitor and neither preflight nor CORS keeps a foreign page from opening it.
+//
+// Browsers always send Origin with these requests, so a request without one
 // comes from another kind of client and is let through.
 func (s *SessionHandler) checkBrowserMutation(c fiber.Ctx) *fiber.Error {
 	switch c.Method() {
 	case fiber.MethodGet, fiber.MethodHead, fiber.MethodOptions:
-		return nil
+		if c.Get(fiber.HeaderUpgrade) == "" {
+			return nil
+		}
 	}
 	origins := c.Request().Header.PeekAll(fiber.HeaderOrigin)
 	if len(origins) > 1 || (len(origins) == 1 && !slices.Contains(s.trustedBrowserOrigins, string(origins[0]))) {

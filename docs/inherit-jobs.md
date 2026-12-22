@@ -388,6 +388,7 @@ When `inherit_captcha_service_url` is empty nothing can solve the challenge: a J
 | Refusal | |
 |---|---|
 | `401 unauthenticated` | no session |
+| `403` (`untrusted request origin`) | a page of another site opened it |
 | `409 captcha_not_needed` | the user has no job waiting for a CAPTCHA (it may just have gone on) |
 | `503 captcha_unavailable` | no captcha service is configured for the job's server |
 | `429 websocket_limit` | the user already has a captcha socket |
@@ -403,7 +404,7 @@ Server to client, JSON text messages:
 | `busy` | | another user is solving; connect again in a few seconds |
 | `error` | `status` | the session ended due to inactivity (`idle_timeout`, `timeout`), a lost result (`verification_lost`), or a service error (`captcha_service_unreachable`, `challenge_load_failed`, `signature_failed`, `screencast_failed`, `probe_failed`) |
 
-Client to server: `{"type":"click","x":N,"y":N}`, in frame pixels. The socket closes after `solved`, `already_valid`, `busy` and `error`.
+Client to server: `{"type":"click","x":N,"y":N}`, in frame pixels. The socket closes after `solved`, `already_valid`, `busy` and `error`, and without a message within 15 seconds after the session it was opened with ends.
 
 The frontend opens the socket whenever its job is in `awaiting_captcha` and closes its dialog when the job leaves that status. The solved token is never sent to the browser: the service reports it to the backend in a `token` message that the proxy keeps.
 
