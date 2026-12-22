@@ -22,8 +22,8 @@ const PublishedGameDataCacheVersion = ":bounded-v1"
 // MiB, so four at a time is the bound on memory. Sending a cache entry as it is
 // stored needs only that entry, a few MiB.
 var (
-	publishedRenders   = fairslots.New(4, 32)
-	publishedCacheHits = fairslots.New(16, 64)
+	publishedRenders   = fairslots.New(4, 128)
+	publishedCacheHits = fairslots.New(16, 256)
 
 	// publishedReadPatience is how long a read waits for its turn.
 	publishedReadPatience = 2 * time.Second
@@ -40,20 +40,23 @@ var ErrPublishedReadsBusy = errors.New("game data reads are busy")
 type PublishedReader struct {
 	// Surface is the group of endpoints. One place is always left to the other.
 	Surface string
-	// Caller is the client address, or the user an OAuth2 token stands for.
+	// Caller is the client address (fairslots.AddressName), or the user an OAuth2
+	// token stands for.
 	Caller string
 	// ClientID is the OAuth2 client. Its share is larger than that of one of its
 	// users, because every user can get a token for it.
 	ClientID string
 }
 
+// renderShares gives a line of its own to the caller only: a few callers could
+// fill up one of the client or the surface and turn away everybody else there.
 func (r PublishedReader) renderShares() []fairslots.Share {
-	shares := []fairslots.Share{{Name: r.Surface, Running: 3, Waiting: 24}}
+	shares := []fairslots.Share{{Name: r.Surface, Running: 3}}
 	if r.ClientID == "" {
 		return append(shares, fairslots.Share{Name: r.Surface + "|caller|" + r.Caller, Running: 2, Waiting: 16})
 	}
 	return append(shares,
-		fairslots.Share{Name: r.Surface + "|client|" + r.ClientID, Running: 2, Waiting: 16},
+		fairslots.Share{Name: r.Surface + "|client|" + r.ClientID, Running: 2},
 		fairslots.Share{Name: r.Surface + "|caller|" + r.Caller, Running: 1, Waiting: 8})
 }
 

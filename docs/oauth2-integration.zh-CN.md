@@ -913,7 +913,7 @@ curl -X POST 'https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/revoke' \
 - 时间戳精度为 unix 秒，同一秒内的多次上传无法区分；服务端对时间戳有至多约 60 秒的短记忆，数据刚更新后的极短窗口内可能仍返回 304。**对一致性极敏感的场景请直接拉取完整数据**
 - public API 与 private token API 的同形数据读取接口同样支持该参数
 
-**并发**：public API 与 OAuth2 的数据读取共用有限的并发，按调用方分配。同一客户端最多同时处理 2 个、同一用户 1 个，public API 按来源地址最多 2 个，其余排队，最多等 2 秒；仍轮不到时返回 503 `game data reads are busy` 和 `Retry-After: 1`，稍后原样重试即可。命中缓存的完整响应（不带 `key`、接受 gzip）不占这些名额。批量读取时请串行或小并发，并优先使用条件拉取。
+**并发**：public API 与 OAuth2 的数据读取共用有限的并发，按调用方分配。同一客户端最多同时处理 2 个、同一用户 1 个，public API 按来源地址（IPv6 按 /64）最多 2 个，其余排队，由各用户和地址轮流取得名额，最多等 2 秒；仍轮不到时返回 503 `game data reads are busy` 和 `Retry-After: 1`，稍后原样重试即可。命中缓存的完整响应（不带 `key`、接受 gzip）不占这些名额。批量读取时请串行或小并发，并优先使用条件拉取。
 
 ### 7.4 游戏数据上传（代理上传）
 

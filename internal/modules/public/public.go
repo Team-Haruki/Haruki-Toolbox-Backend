@@ -11,6 +11,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api/data"
@@ -107,7 +108,7 @@ func handlePublicDataRequest(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 				cacheKey += ":a=" + data.PublicAllowlistDigest(allowedKeys)
 			}
 		}
-		err = data.ServePublishedGameData(ctx, c, apiHelper, data.PublishedReader{Surface: "public", Caller: c.IP()}, cacheKey, func() (string, error) {
+		err = data.ServePublishedGameData(ctx, c, apiHelper, data.PublishedReader{Surface: "public", Caller: fairslots.AddressName(c.IP())}, cacheKey, func() (string, error) {
 			return loadPublicGameData(apiHelper, cacheKey, server, dataType, userID, requestKey, stamp, allowedKeys)
 		})
 		if errors.Is(err, data.ErrPublishedReadsBusy) {

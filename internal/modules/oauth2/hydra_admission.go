@@ -15,9 +15,9 @@ import (
 // share of the client they name. Confidential device clients have places of
 // their own, because the polls of public ones need no secret.
 var (
-	tokenGrantAdmission              = fairslots.New(16, 64)
-	confidentialDeviceAdmission      = fairslots.New(8, 32)
-	confidentialDeviceIssueAdmission = fairslots.New(8, 32)
+	tokenGrantAdmission              = fairslots.New(16, 256)
+	confidentialDeviceAdmission      = fairslots.New(8, 128)
+	confidentialDeviceIssueAdmission = fairslots.New(8, 128)
 )
 
 const (
@@ -34,16 +34,20 @@ func admitTokenRequest(c fiber.Ctx, gate *fairslots.Gate) (release func(), ok bo
 	if gate != tokenGrantAdmission {
 		running = confidentialRequestsPerAddress
 	}
-	release, _, ok = gate.Acquire(c.Context(), admissionPatience, fairslots.Share{Name: c.IP(), Running: running, Waiting: 2 * running})
+	release, _, ok = gate.Acquire(c.Context(), admissionPatience, addressShare(c.IP(), running))
 	return release, ok
+}
+
+func addressShare(address string, running int) fairslots.Share {
+	return fairslots.Share{Name: fairslots.AddressName(address), Running: running, Waiting: 2 * running}
 }
 
 // admitConfidentialDeviceIssue also keeps one client of an address, such as a
 // server that hosts several, from using up what the others need.
 func admitConfidentialDeviceIssue(c fiber.Ctx, clientID string) (release func(), ok bool) {
-	address := c.IP()
+	address := addressShare(c.IP(), confidentialRequestsPerAddress)
 	release, _, ok = confidentialDeviceIssueAdmission.Acquire(c.Context(), admissionPatience,
-		fairslots.Share{Name: address, Running: confidentialRequestsPerAddress, Waiting: 2 * confidentialRequestsPerAddress},
-		fairslots.Share{Name: address + "|" + clientID, Running: 2, Waiting: confidentialRequestsPerAddress})
+		address,
+		fairslots.Share{Name: address.Name + "|" + clientID, Running: 2, Waiting: confidentialRequestsPerAddress})
 	return release, ok
 }

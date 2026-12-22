@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
@@ -106,6 +107,63 @@ func TestTokenRequestsOfOneAddressLeaveRoomForOthers(t *testing.T) {
 	}
 	if tokenGrantAdmission.Running() != 0 {
 		t.Fatalf("%d places are still held", tokenGrantAdmission.Running())
+	}
+}
+
+// Several addresses that send all they can slow another one down, but do not
+// lock it out.
+func TestAFloodFromManyAddressesLocksNobodyOut(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		gate    *fairslots.Gate
+		running int
+	}{
+		{"token requests", tokenGrantAdmission, tokenRequestsPerAddress},
+		{"confidential device polls", confidentialDeviceAdmission, confidentialRequestsPerAddress},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				request := func(address string) bool {
+					release, _, ok := tc.gate.Acquire(t.Context(), admissionPatience, addressShare(address, tc.running))
+					if ok {
+						time.Sleep(100 * time.Millisecond)
+						release()
+					}
+					return ok
+				}
+				flooding, stop := context.WithCancel(t.Context())
+				var flood sync.WaitGroup
+				send := func(address string, requests int) {
+					for range requests {
+						flood.Go(func() {
+							for flooding.Err() == nil {
+								if !request(address) {
+									time.Sleep(20 * time.Millisecond)
+								}
+							}
+						})
+					}
+				}
+				for i := range 20 {
+					send("203.0.113."+strconv.Itoa(i), 4*tc.running)
+				}
+				// All of these are one client.
+				for i := range 200 {
+					send("2001:db8:0:1::"+strconv.Itoa(i), 1)
+				}
+				time.Sleep(time.Second)
+				for i := range 20 {
+					if !request("198.51.100.1") || !request("2001:db8:0:2::1") {
+						t.Errorf("request %d was refused", i)
+					}
+				}
+				stop()
+				flood.Wait()
+				if tc.gate.Running() != 0 || tc.gate.Waiting() != 0 {
+					t.Error("places are still held")
+				}
+			})
+		})
 	}
 }
 

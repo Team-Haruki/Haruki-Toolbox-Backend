@@ -684,7 +684,7 @@ API = `https://toolbox-api-direct.haruki.seiunx.com`，FE = `https://haruki.seiu
 
 `handleHydraTokenEndpoint`（`hydra_token_endpoint.go`）。不是表单、或 `grant_type` 不是设备授权许可的请求经 `handleHydraPublicProxy` 逐字节转发（§10.1）。设备分支从 Basic 用户名或表单 `client_id` 获取客户端 ID，校验参数、`hdc_`、`dc` 索引、流程归属及功能闸门。公开客户端在调用 Hydra 前运行 `deviceFlowPollScript`。机密客户端使用独立的并发预算，先把解封后的设备码交给 Hydra 认证，收到 `authorization_pending` 后才运行轮询脚本。Hydra 签发令牌后，后端重新读取客户端配置，校验客户端启用状态、设备授权许可和流程 scope，再执行 `deviceFlowSettleScript`。
 
-**并发限制按客户端地址分配**（`hydra_admission.go`）：令牌请求同时处理 16 个，单个地址最多 8 个；机密客户端的设备轮询与设备码签发各有独立的 8 个，单个地址最多 4 个，同一地址上的同一客户端最多同时签发 2 个。超出份额的请求排队，最多等 2 秒，仍轮不到时返回 503 `temporarily_unavailable`，请求没有到达 Hydra，可以原样重试。`client_id` 是公开的，不能单独作为份额的依据，否则任何人都能用错误的密钥占满指定客户端的份额。
+**并发限制按客户端地址分配**（`hydra_admission.go`）：令牌请求同时处理 16 个，单个地址最多 8 个；机密客户端的设备轮询与设备码签发各有独立的 8 个，单个地址最多 4 个，同一地址上的同一客户端最多同时签发 2 个。超出份额的请求排队，空出的名额由各地址轮流取得，最多等 2 秒，仍轮不到时返回 503 `temporarily_unavailable`，请求没有到达 Hydra，可以原样重试。同一 /64 的 IPv6 地址算作一个地址。`client_id` 是公开的，不能单独作为份额的依据，否则任何人都能用错误的密钥占满指定客户端的份额。
 
 | 条件 | 响应 | 状态变化 |
 | --- | --- | --- |
