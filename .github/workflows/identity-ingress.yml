@@ -1,0 +1,55 @@
+name: Identity ingress
+# The live test of external/identity-ingress: the real Caddy with the repository's Caddyfile,
+# between raw HTTP clients and stub upstreams. Runs on pull requests that touch it; not part
+# of CI OK.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - external/identity-ingress/**
+      - internal/architecture/identity_ingress_live_test.go
+      - .github/workflows/identity-ingress.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live:
+    # Custom job: the shared go-ci template runs the tests without build tags and has no way to
+    # provide the Caddy binary this one needs.
+    name: Caddy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # The version external/identity-ingress is written for and has to be deployed with. The
+      # checksum is the one in caddy_<version>_checksums.txt of the release; change both together.
+      CADDY_VERSION: 2.11.9
+      CADDY_SHA512: 0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install Caddy
+        run: |
+          archive="caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
+          mkdir "$RUNNER_TEMP/caddy"
+          cd "$RUNNER_TEMP/caddy"
+          curl -fsSL --retry 3 -O "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/${archive}"
+          echo "${CADDY_SHA512}  ${archive}" | sha512sum --check --strict
+          tar -xzf "$archive" caddy
+      - name: Vet
+        run: go vet -mod=readonly -tags ingress_live ./internal/architecture
+      - name: Live test
+        env:
+          IDENTITY_INGRESS_IT_CADDY: ${{ runner.temp }}/caddy/caddy
+        run: go test -mod=readonly -race -tags ingress_live -count=1 -run TestIdentityIngress ./internal/architecture
