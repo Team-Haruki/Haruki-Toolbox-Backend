@@ -2,6 +2,7 @@ package oauth2
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
@@ -90,12 +91,6 @@ func handleOAuth2GetGameData(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		if notModified {
 			return c.SendStatus(fiber.StatusNotModified)
 		}
-		release, admitted := data.ReservePublishedGameDataRead()
-		if !admitted {
-			c.Set(fiber.HeaderRetryAfter, "1")
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusServiceUnavailable, "game data reads are busy", nil)
-		}
-		defer release()
 		var cacheKey string
 		if stamp > 0 && requestKey == "" {
 			cacheKey = harukiRedis.BuildVersionedGameDataCacheKey("oauth2", string(server), string(dataType), gameUserID, requestKey, stamp, harvestFingerprint) + data.PublishedGameDataCacheVersion
@@ -105,27 +100,20 @@ func handleOAuth2GetGameData(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 				// Discard Mysekai responses cached under the former allowlist.
 				cacheKey += ":mysekai-full"
 			}
-			if cached, found, cErr := apiHelper.DBManager.Redis.GetRawCacheBytes(ctx, cacheKey); cErr == nil && found {
-				if sErr := data.ServeGameDataBody(c, cached); sErr == nil {
-					return nil
-				} else {
-					harukiLogger.Warnf("Failed to serve cached OAuth2 game data, refetching: %v", sErr)
-				}
-			} else if cErr != nil {
-				harukiLogger.Warnf("Failed to read OAuth2 game data cache: %v", cErr)
-			}
 		}
 
-		body, err := loadOAuth2GameData(apiHelper, cacheKey, server, dataType, gameUserID, requestKey, stamp, allowedKeys)
+		clientID, _ := c.Locals("oauth2ClientID").(string)
+		err = data.ServePublishedGameData(ctx, c, apiHelper, data.PublishedReader{Surface: "oauth2", Caller: authUserID, ClientID: clientID}, cacheKey, func() (string, error) {
+			return loadOAuth2GameData(apiHelper, cacheKey, server, dataType, gameUserID, requestKey, stamp, allowedKeys)
+		})
+		if errors.Is(err, data.ErrPublishedReadsBusy) {
+			return data.RespondPublishedReadsBusy(c)
+		}
 		if err != nil {
 			if fErr, ok := err.(*fiber.Error); ok {
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fErr.Code, fErr.Message, nil)
 			}
 			harukiLogger.Errorf("Failed to load OAuth2 game data: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to get user data")
-		}
-		if sErr := data.ServeGameDataBody(c, body); sErr != nil {
-			harukiLogger.Errorf("Failed to serve OAuth2 game data: %v", sErr)
 			return harukiAPIHelper.ErrorInternal(c, "failed to get user data")
 		}
 		return nil

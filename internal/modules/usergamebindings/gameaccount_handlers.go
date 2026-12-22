@@ -127,6 +127,15 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 
 		switch classifyExistingBinding(existing, userID) {
 		case existingBindingStateVerifiedBySelf:
+			if err := applySubmittedSwitches(ctx, apiHelper, serverStr, gameUserIDStr, userID, req); err != nil {
+				if postgresql.IsNotFound(err) {
+					reason = "binding_owner_changed"
+					return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "binding owner changed", nil)
+				}
+				harukiLogger.Errorf("Failed to update the verified binding: %v", err)
+				reason = "update_binding_failed"
+				return harukiAPIHelper.ErrorInternal(c, "failed to update binding")
+			}
 			bindings, err := getUserBindings(ctx, apiHelper, userID)
 			if err != nil {
 				harukiLogger.Errorf("Failed to get user bindings: %v", err)
@@ -276,7 +285,7 @@ func handleUpdateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			})
 		}()
 
-		var req harukiAPIHelper.CreateGameAccountBindingPayload
+		var req updateGameAccountBindingPayload
 		if err := c.Bind().Body(&req); err != nil {
 			reason = "invalid_payload"
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid request body")
@@ -308,6 +317,15 @@ func handleUpdateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			reason = "binding_not_verified"
 			return harukiAPIHelper.ErrorBadRequest(c, "binding is not verified yet")
 		}
+		unchanged, err := req.Expected.matches(existing)
+		if err != nil {
+			reason = "invalid_payload"
+			return harukiAPIHelper.ErrorBadRequest(c, "invalid request body")
+		}
+		if !unchanged {
+			reason = "binding_changed"
+			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "binding settings changed", nil)
+		}
 
 		if req.IsDefault != nil && *req.IsDefault {
 			// Making this binding the default clears the flag from every other
@@ -331,10 +349,9 @@ func handleUpdateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 				reason = "update_binding_failed"
 				return harukiAPIHelper.ErrorInternal(c, "failed to update binding")
 			}
-			if _, txErr = tx.GameAccountBinding.UpdateOneID(existing.ID).
-				Where(gameaccountbinding.HasUserWith(userSchema.IDEQ(userID)), gameaccountbinding.VerifiedEQ(true)).
-				SetSuite(req.Suite).
-				SetMysekai(req.MySekai).
+			update := tx.GameAccountBinding.UpdateOneID(existing.ID).
+				Where(gameaccountbinding.HasUserWith(userSchema.IDEQ(userID)), gameaccountbinding.VerifiedEQ(true))
+			if _, txErr = setSubmittedSwitches(update, req.CreateGameAccountBindingPayload).
 				SetIsDefault(true).
 				Save(ctx); txErr != nil {
 				_ = tx.Rollback()
@@ -352,9 +369,9 @@ func handleUpdateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 				return harukiAPIHelper.ErrorInternal(c, "failed to update binding")
 			}
 		} else {
-			update := existing.Update().Where(gameaccountbinding.HasUserWith(userSchema.IDEQ(userID)), gameaccountbinding.VerifiedEQ(true)).
-				SetSuite(req.Suite).
-				SetMysekai(req.MySekai)
+			update := setSubmittedSwitches(
+				existing.Update().Where(gameaccountbinding.HasUserWith(userSchema.IDEQ(userID)), gameaccountbinding.VerifiedEQ(true)),
+				req.CreateGameAccountBindingPayload)
 			if req.IsDefault != nil {
 				update = update.SetIsDefault(false)
 			}

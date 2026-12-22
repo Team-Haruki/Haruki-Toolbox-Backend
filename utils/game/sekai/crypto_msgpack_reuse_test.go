@@ -26,7 +26,7 @@ func TestUnpackMsgpackMatchesEncryptedUnpack(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := bytes.Clone(mp)
-		got, err := UnpackMsgpack(mp)
+		got, err := UnpackMsgpack(mp, msgpackcodec.Limits{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +38,7 @@ func TestUnpackMsgpackMatchesEncryptedUnpack(t *testing.T) {
 func TestUnpackMsgpackRejectsDeepAndTruncatedInput(t *testing.T) {
 	deep := append(bytes.Repeat([]byte{0x91}, msgpackcodec.DefaultMaxUploadDepth+1), 0xc0)
 	for _, data := range [][]byte{deep, {0x81}, {0xdb, 0xff, 0xff, 0xff, 0xff}} {
-		if _, err := UnpackMsgpack(data); err == nil {
+		if _, err := UnpackMsgpack(data, msgpackcodec.Limits{}); err == nil {
 			t.Fatal("unsafe msgpack accepted")
 		}
 	}
@@ -46,14 +46,14 @@ func TestUnpackMsgpackRejectsDeepAndTruncatedInput(t *testing.T) {
 
 func TestUnpackMsgpackRejectsUnsupportedMapKey(t *testing.T) {
 	data := []byte{0x81, 0xa1, 'k', 0x81, 0x90, 0xc0} // {"k": {[]: nil}}
-	if _, err := UnpackMsgpack(data); err == nil || !strings.Contains(err.Error(), "msgpack validation: unsupported generic map key") {
+	if _, err := UnpackMsgpack(data, msgpackcodec.Limits{}); err == nil || !strings.Contains(err.Error(), "msgpack validation: unsupported generic map key") {
 		t.Fatalf("expected a map key validation error, got %v", err)
 	}
 }
 
 func TestUnpackMsgpackKeepsBinaryRootKeyCompatibility(t *testing.T) {
 	data := []byte{0x81, 0xc4, 0x01, 'k', 0xc3} // {bin("k"): true}
-	got, err := UnpackMsgpack(data)
+	got, err := UnpackMsgpack(data, msgpackcodec.Limits{})
 	if err != nil || !reflect.DeepEqual(got, map[string]any{"k": true}) {
 		t.Fatalf("UnpackMsgpack = %#v, %v", got, err)
 	}
@@ -77,7 +77,7 @@ func TestUnpackMsgpackOwnsBinaryValues(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := UnpackMsgpack(data)
+			got, err := UnpackMsgpack(data, msgpackcodec.Limits{})
 			if err != nil {
 				t.Fatal(err)
 			}

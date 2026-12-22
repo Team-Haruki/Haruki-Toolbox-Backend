@@ -76,6 +76,7 @@ func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 				if err == nil && affected == 1 {
 					sessionClearFailed, oauthRevokeFailed := cleanupManagedUserAccessAfterBan(c.Context(), apiHelper, hydraConfig, targetUser.ID, targetUser.KratosIdentityID)
 					if sessionClearFailed || oauthRevokeFailed {
+						item.Code = adminBatchResultCodeCleanupFailed
 						item.Message, _ = resolveManagedUserBanFinalizeOutcome(sessionClearFailed, oauthRevokeFailed)
 					}
 				}
@@ -115,15 +116,16 @@ func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			Failed:  len(userIDs) - successCount,
 			Results: results,
 		}
+		for _, item := range results {
+			if item.Success && item.Code == adminBatchResultCodeCleanupFailed {
+				resp.Incomplete++
+			}
+		}
 		resultState := harukiAPIHelper.SystemLogResultSuccess
-		if resp.Failed > 0 {
+		if resp.Failed > 0 || resp.Incomplete > 0 {
 			resultState = harukiAPIHelper.SystemLogResultFailure
 		}
-		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBatchPrefix+action, adminAuditTargetTypeUser, "", resultState, map[string]any{
-			"total":   resp.Total,
-			"success": resp.Success,
-			"failed":  resp.Failed,
-		})
+		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBatchPrefix+action, adminAuditTargetTypeUser, "", resultState, batchAuditMetadata(&resp))
 		return harukiAPIHelper.Responses.SuccessResponse(c, "success", &resp)
 	}
 }

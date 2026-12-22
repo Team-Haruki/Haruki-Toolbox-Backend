@@ -10,9 +10,13 @@ import (
 )
 
 func newUploadDataHandler(helper *harukiAPIHelper.HarukiToolboxRouterHelpers, dependencies Dependencies) *harukiDataHandler.DataHandler {
+	pushTasks := dependencies.PushTasks
+	if pushTasks == nil {
+		pushTasks = dependencies.BackgroundTasks
+	}
 	return &harukiDataHandler.DataHandler{
 		DataSync:                dependencies.DataSync,
-		BackgroundTasks:         dependencies.BackgroundTasks,
+		BackgroundTasks:         pushTasks,
 		DBManager:               helper.DBManager,
 		SekaiAPIClient:          helper.SekaiAPIClient,
 		HttpClient:              dependencies.HTTPClient,
@@ -21,6 +25,8 @@ func newUploadDataHandler(helper *harukiAPIHelper.HarukiToolboxRouterHelpers, de
 		BirthdaySubscription:    dependencies.BirthdaySubscription,
 		SuiteRestoreService:     dependencies.SuiteRestoreService,
 		ServerCryptor:           dependencies.ServerCryptor,
+		DocumentBudget:          dependencies.DocumentBudget,
+		Fanout:                  dependencies.Fanout,
 		WebhookAllowed: func(ctx context.Context) bool {
 			snapshot, err := helper.CurrentRuntimeConfig(ctx)
 			return (err == nil || errors.Is(err, runtimeconfig.ErrRefreshBusy)) &&

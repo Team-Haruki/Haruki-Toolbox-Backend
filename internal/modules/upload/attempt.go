@@ -44,7 +44,11 @@ func classifyAttemptFailure(a *platform.Attempt, stage string, err error) {
 	case errors.Is(err, errUploadOwnershipMismatch), errors.Is(err, errUploadOwnerBanned), errors.Is(err, errUploadCNMysekaiDenied):
 		a.ErrorCode = "upload_not_allowed"
 		a.HTTPStatus = 403
-	case stage == uploadStageAccountPolicy:
+	case platform.DocumentTooLarge(err):
+		a.HTTPStatus = 413
+	case stage == uploadStageAccountPolicy,
+		// Decoding only waits for others (platform.DocumentBudget).
+		stage == uploadStageDecodePayload && (errors.Is(err, platform.ErrLargeDocumentsBusy) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)):
 		a.ErrorCode = "temporarily_unavailable"
 		a.HTTPStatus = 503
 		a.Retryable = true

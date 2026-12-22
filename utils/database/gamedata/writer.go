@@ -97,7 +97,7 @@ func (s *Store) Write(ctx context.Context, userID int64, server string, data map
 	if err != nil {
 		return stats, err
 	}
-	compactExtraBytes, err := s.validateEncodedUpload(enc, &stats, limits)
+	compactExtraBytes, err := s.validateEncodedUpload(ctx, enc, &stats, limits)
 	if err != nil {
 		return stats, err
 	}
@@ -114,18 +114,18 @@ func (s *Store) Write(ctx context.Context, userID int64, server string, data map
 	}
 }
 
-func (s *Store) validateEncodedUpload(enc *encoded, stats *WriteStats, limits Limits) (int, error) {
+func (s *Store) validateEncodedUpload(ctx context.Context, enc *encoded, stats *WriteStats, limits Limits) (int, error) {
 	if err := checkLimits(limits, enc.perKeyBytes, len(stats.ExtraKeys), enc.extraBytes, stats.Bytes); err != nil {
 		return 0, err
 	}
-	compactExtraBytes, err := s.compactExpansionBytes(enc, limits)
+	compactExtraBytes, err := s.compactExpansionBytes(ctx, enc, limits)
 	if err != nil {
 		return 0, err
 	}
 	return compactExtraBytes, checkLimits(limits, enc.perKeyBytes, len(stats.ExtraKeys), enc.extraBytes, stats.Bytes+compactExtraBytes)
 }
 
-func (s *Store) compactExpansionBytes(enc *encoded, limits Limits) (int, error) {
+func (s *Store) compactExpansionBytes(ctx context.Context, enc *encoded, limits Limits) (int, error) {
 	limit := DefaultLimits().MaxKeyBytes
 	if limits.MaxKeyBytes > 0 {
 		limit = min(limit, limits.MaxKeyBytes)
@@ -140,7 +140,7 @@ func (s *Store) compactExpansionBytes(enc *encoded, limits Limits) (int, error) 
 			continue
 		}
 		out := compactJSONOutput{limit: limit}
-		if err := renderCompactJSON(raw, &out); err != nil {
+		if err := renderCompactJSON(ctx, raw, &out, limits.MaxCompactColumns); err != nil {
 			return 0, fmt.Errorf("gamedata: compact key %q: %w", entry.Key, err)
 		}
 		total += max(0, out.size-len(raw))
@@ -789,6 +789,6 @@ func (s *Store) EncodeOnly(data map[string]any, mode WriteMode, limits Limits) (
 	if err != nil {
 		return stats, err
 	}
-	_, err = s.validateEncodedUpload(enc, &stats, limits)
+	_, err = s.validateEncodedUpload(context.Background(), enc, &stats, limits)
 	return stats, err
 }

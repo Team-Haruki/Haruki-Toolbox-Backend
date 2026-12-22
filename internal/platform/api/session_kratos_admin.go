@@ -93,37 +93,62 @@ func (s *SessionHandler) UpdateKratosEmailByIdentityID(ctx context.Context, iden
 
 // IsKratosSessionActive checks the exact session and its owner through the admin API.
 func (s *SessionHandler) IsKratosSessionActive(ctx context.Context, identityID, sessionID string) bool {
-	if s == nil || strings.TrimSpace(s.KratosAdminURL) == "" || identityID == "" || sessionID == "" {
-		return false
+	_, err := s.fetchActiveKratosSession(ctx, identityID, sessionID)
+	return err == nil
+}
+
+// KratosSessionAuthenticatedAt returns when the user of an active session last
+// signed in, a refresh or a second factor included.
+func (s *SessionHandler) KratosSessionAuthenticatedAt(ctx context.Context, identityID, sessionID string) (time.Time, error) {
+	session, err := s.fetchActiveKratosSession(ctx, identityID, sessionID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if session.AuthenticatedAt == nil {
+		return time.Time{}, fmt.Errorf("%w: kratos session has no authenticated_at", errIdentityProviderUnavailable)
+	}
+	return *session.AuthenticatedAt, nil
+}
+
+// fetchActiveKratosSession reads one session from the admin API and refuses
+// one that is over or belongs to another identity.
+func (s *SessionHandler) fetchActiveKratosSession(ctx context.Context, identityID, sessionID string) (*kratosAdminSessionRecord, error) {
+	if s == nil || strings.TrimSpace(s.KratosAdminURL) == "" {
+		return nil, fmt.Errorf("%w: kratos admin url is not configured", errIdentityProviderUnavailable)
+	}
+	if identityID == "" || sessionID == "" {
+		return nil, fmt.Errorf("%w: no kratos session", errSessionUnauthorized)
 	}
 	endpoint, err := buildProviderEndpoint(s.KratosAdminURL, "/admin/sessions/"+url.PathEscape(sessionID))
 	if err != nil {
-		return false
+		return nil, fmt.Errorf("%w: %v", errIdentityProviderUnavailable, err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?expand=Identity", nil)
 	if err != nil {
-		return false
+		return nil, fmt.Errorf("%w: build session request: %v", errIdentityProviderUnavailable, err)
 	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := s.kratosHTTPClient().Do(req)
 	if err != nil {
-		return false
+		return nil, fmt.Errorf("%w: session request failed: %v", errIdentityProviderUnavailable, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return false
+		return nil, fmt.Errorf("%w: session request failed status=%d", errIdentityProviderUnavailable, resp.StatusCode)
 	}
 	const maxResponse = 1 << 20
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 	if err != nil || len(body) > maxResponse {
-		return false
+		return nil, fmt.Errorf("%w: read session response: %v", errIdentityProviderUnavailable, err)
 	}
 	var session kratosAdminSessionRecord
-	if json.Unmarshal(body, &session) != nil {
-		return false
+	if err := json.Unmarshal(body, &session); err != nil {
+		return nil, fmt.Errorf("%w: decode session response: %v", errIdentityProviderUnavailable, err)
 	}
-	return session.ID == sessionID && session.Identity.ID == identityID && session.Active &&
-		session.ExpiresAt != nil && session.ExpiresAt.After(time.Now())
+	if session.ID != sessionID || session.Identity.ID != identityID || !session.Active || session.ExpiresAt == nil || !session.ExpiresAt.After(time.Now()) {
+		return nil, fmt.Errorf("%w: kratos session is not active", errSessionUnauthorized)
+	}
+	return &session, nil
 }
 
 func (s *SessionHandler) ListKratosSessionsByIdentityID(ctx context.Context, identityID string) ([]KratosSessionInfo, error) {

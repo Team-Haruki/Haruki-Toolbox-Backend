@@ -27,6 +27,8 @@ type GroupList struct {
 	GroupInfo string `json:"group_info,omitempty"`
 	// Detail holds the value of the "detail" field.
 	Detail string `json:"detail,omitempty"`
+	// Website of the friend; http or https only.
+	URL *string `json:"url,omitzero"`
 	// Manual ordering weight; ascending, lower values appear first.
 	SortOrder int `json:"sort_order,omitzero"`
 	// Edges holds the relations/edges for other nodes in the graph.
@@ -63,7 +65,7 @@ func (*GroupList) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case grouplist.FieldID, grouplist.FieldSortOrder:
 			values[i] = new(sql.NullInt64)
-		case grouplist.FieldName, grouplist.FieldAvatar, grouplist.FieldBg, grouplist.FieldGroupInfo, grouplist.FieldDetail:
+		case grouplist.FieldName, grouplist.FieldAvatar, grouplist.FieldBg, grouplist.FieldGroupInfo, grouplist.FieldDetail, grouplist.FieldURL:
 			values[i] = new(sql.NullString)
 		case grouplist.ForeignKeys[0]: // group_group_list
 			values[i] = new(sql.NullInt64)
@@ -119,6 +121,13 @@ func (_m *GroupList) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field detail", values[i])
 			} else if value.Valid {
 				_m.Detail = value.String
+			}
+		case grouplist.FieldURL:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field url", values[i])
+			} else if value.Valid {
+				_m.URL = new(string)
+				*_m.URL = value.String
 			}
 		case grouplist.FieldSortOrder:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -192,6 +201,11 @@ func (_m *GroupList) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("detail=")
 	builder.WriteString(_m.Detail)
+	builder.WriteString(", ")
+	if v := _m.URL; v != nil {
+		builder.WriteString("url=")
+		builder.WriteString(*v)
+	}
 	builder.WriteString(", ")
 	builder.WriteString("sort_order=")
 	builder.WriteString(fmt.Sprintf("%v", _m.SortOrder))

@@ -11,8 +11,42 @@ import (
 // docker-compose.yml gives the backend a stop_grace_period above it.
 const DefaultTransferDrainTimeoutSeconds = 150
 
+// DefaultUploadLimits: see UploadLimitsConfig. 64 MiB is what the iOS chunk
+// upload has always accepted in total. The counts are about seven times those
+// of the largest JP suite, estimated from its size.
+func DefaultUploadLimits() UploadLimitsConfig {
+	return UploadLimitsConfig{
+		MaxBodyMiB:       64,
+		MaxDecodedValues: 10_000_000,
+		MaxDecodedMaps:   1_000_000,
+		MaxRestoredRows:  1_000_000,
+
+		MaxCompactColumns: 1024,
+		LargeDocumentsMiB: 512,
+	}
+}
+
+// OrDefault fills in the default of every limit that is not positive.
+func (c UploadLimitsConfig) OrDefault() UploadLimitsConfig {
+	defaults := DefaultUploadLimits()
+	for _, limit := range []struct{ value, fallback *int }{
+		{&c.MaxBodyMiB, &defaults.MaxBodyMiB},
+		{&c.MaxDecodedValues, &defaults.MaxDecodedValues},
+		{&c.MaxDecodedMaps, &defaults.MaxDecodedMaps},
+		{&c.MaxRestoredRows, &defaults.MaxRestoredRows},
+		{&c.MaxCompactColumns, &defaults.MaxCompactColumns},
+		{&c.LargeDocumentsMiB, &defaults.LargeDocumentsMiB},
+	} {
+		if *limit.value <= 0 {
+			*limit.value = *limit.fallback
+		}
+	}
+	return c
+}
+
 func defaultConfig() Config {
 	return Config{
+		UploadLimits: DefaultUploadLimits(),
 		Backend: BackendConfig{
 			AutoMigrate:          false,
 			ShutdownTimeout:      10,
@@ -158,6 +192,7 @@ func normalizeConfigDefaults(cfg *Config) error {
 	if cfg.Backend.TransferDrainTimeout <= 0 {
 		cfg.Backend.TransferDrainTimeout = DefaultTransferDrainTimeoutSeconds
 	}
+	cfg.UploadLimits = cfg.UploadLimits.OrDefault()
 	cfg.SekaiClient.InheritPacing = cfg.SekaiClient.InheritPacing.Normalized()
 	if cfg.InheritVault.MasterKeyVersion <= 0 {
 		cfg.InheritVault.MasterKeyVersion = 1

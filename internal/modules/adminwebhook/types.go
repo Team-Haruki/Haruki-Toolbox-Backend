@@ -21,11 +21,13 @@ type adminWebhookPayload struct {
 	ClearBearer bool    `json:"clearBearer,omitzero"`
 }
 
+// adminWebhookItem never carries a secret: the credential is masked and the
+// bearer is only reported as set or not.
 type adminWebhookItem struct {
 	ID                string     `json:"id"`
 	Credential        string     `json:"credential"`
 	CallbackURL       string     `json:"callbackUrl"`
-	Bearer            *string    `json:"bearer,omitzero"`
+	BearerSet         bool       `json:"bearerSet"`
 	Enabled           bool       `json:"enabled"`
 	SubscriptionCount int        `json:"subscriptionCount"`
 	CreatedAt         *time.Time `json:"createdAt,omitzero"`
@@ -46,7 +48,7 @@ type adminWebhookSubscriberItem struct {
 
 type adminWebhookMutationResponse struct {
 	Webhook         adminWebhookItem `json:"webhook"`
-	Token           string           `json:"token"`
+	Token           string           `json:"token,omitzero"`
 	TokenHeaderName string           `json:"tokenHeaderName"`
 }
 

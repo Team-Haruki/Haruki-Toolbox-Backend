@@ -301,6 +301,46 @@ func TestIOSProxyUploadReportsTheResultInHeaders(t *testing.T) {
 	}
 }
 
+// The proxied answer is one account's data under a guessable URL: the game
+// server must not decide whether a CDN keeps it. Everything else the game
+// client needs, its session token and cookies included, passes through.
+func TestIOSProxyDropsUpstreamCacheHeaders(t *testing.T) {
+	previousCall := proxyCallAPI
+	t.Cleanup(func() { proxyCallAPI = previousCall })
+	proxyCallAPI = func(_ context.Context, _ map[string]string, _ string, _ harukiUtils.SupportedDataUploadServer, _ harukiUtils.UploadDataType, _ []byte, _ map[string]string, _ string, _ int64, _ *int64) (*harukiUtils.SekaiDataRetrieverResponse, error) {
+		return &harukiUtils.SekaiDataRetrieverResponse{RawBody: []byte("game body"), StatusCode: 200, NewHeaders: map[string][]string{
+			"Cache-Control":   {"public, max-age=3600"},
+			"Expires":         {"Thu, 01 Jan 2099 00:00:00 GMT"},
+			"Last-Modified":   {"Thu, 01 Jan 2026 00:00:00 GMT"},
+			"Etag":            {`"abc"`},
+			"Age":             {"10"},
+			"Pragma":          {"public"},
+			"X-Session-Token": {"next-token"},
+			"Set-Cookie":      {"CloudFront-Policy=1", "CloudFront-Signature=2"},
+		}}, nil
+	}
+	stubRunUpload(t, succeedingUpload)
+	app := fiber.New()
+	app.Get("/ios/proxy/:server/suite/user/:user_id", HandleProxyUpload("", harukiUtils.UploadDataTypeSuite, &api.HarukiToolboxRouterHelpers{}, testUploadDependencies(), nil))
+
+	resp, err := app.Test(httptest.NewRequest("GET", "/ios/proxy/jp/suite/user/123", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if got := resp.Header.Values("Cache-Control"); len(got) != 1 || got[0] != "private, no-store" {
+		t.Errorf("Cache-Control = %q", got)
+	}
+	for _, name := range []string{"Expires", "Last-Modified", "Etag", "Age", "Pragma"} {
+		if got := resp.Header.Get(name); got != "" {
+			t.Errorf("%s = %q, want it dropped", name, got)
+		}
+	}
+	if resp.Header.Get("X-Session-Token") != "next-token" || !strings.Contains(strings.Join(resp.Header.Values("Set-Cookie"), "; "), "CloudFront-Policy=1") {
+		t.Errorf("the game session headers were not relayed: %v", resp.Header)
+	}
+}
+
 // ★ A proxy upload refused by the rate limiter tells the module's
 // notification script (failed, rate_limited); the 429 itself, with its
 // Retry-After, is unchanged, and other routes behind the same limiter do not

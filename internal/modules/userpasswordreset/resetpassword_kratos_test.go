@@ -88,3 +88,34 @@ func TestHandleSendResetPasswordViaKratos(t *testing.T) {
 		t.Fatalf("got recovery email = %q, want %q", gotEmail, "recover@example.com")
 	}
 }
+
+// A mail that was not sent must not use up the user's few attempts.
+func TestFailedResetMailReleasesTheRateLimit(t *testing.T) {
+	miniRedis := miniredis.RunT(t)
+	redisClient := goredis.NewClient(&goredis.Options{Addr: miniRedis.Addr()})
+	defer redisClient.Close()
+	kratosServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer kratosServer.Close()
+	sessionHandler := harukiAPIHelper.NewSessionHandler(redisClient, "local-sign-key")
+	sessionHandler.ConfigureIdentityProvider("kratos", kratosServer.URL, "", "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
+	apiHelper := &harukiAPIHelper.HarukiToolboxRouterHelpers{
+		DBManager:      &database.HarukiToolboxDBManager{Redis: &harukiRedis.HarukiRedisManager{Redis: redisClient}},
+		SessionHandler: sessionHandler,
+	}
+	app := fiber.New()
+	app.Post("/send", handleSendResetPassword(apiHelper, harukiCloudflare.NewClient(harukiCloudflare.Config{Bypass: true})))
+	for attempt := range resetPasswordSendTargetLimit + 1 {
+		req := httptest.NewRequest(http.MethodPost, "/send", strings.NewReader(`{"email":"recover@example.com","challengeToken":"bypass"}`))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != fiber.StatusInternalServerError {
+			t.Fatalf("attempt %d: status = %d, want 500 every time", attempt+1, resp.StatusCode)
+		}
+	}
+}

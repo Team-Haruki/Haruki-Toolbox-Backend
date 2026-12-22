@@ -68,9 +68,10 @@ type kratosAdminSessionRecord struct {
 	Identity struct {
 		ID string `json:"id"`
 	} `json:"identity"`
-	ID        string     `json:"id"`
-	Active    bool       `json:"active"`
-	ExpiresAt *time.Time `json:"expires_at"`
+	ID              string     `json:"id"`
+	Active          bool       `json:"active"`
+	ExpiresAt       *time.Time `json:"expires_at"`
+	AuthenticatedAt *time.Time `json:"authenticated_at"`
 }
 
 type kratosIdentityRecord struct {

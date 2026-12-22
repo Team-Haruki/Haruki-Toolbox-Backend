@@ -2,6 +2,7 @@ package public
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api/data"
@@ -94,12 +96,6 @@ func handlePublicDataRequest(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		if notModified {
 			return c.SendStatus(fiber.StatusNotModified)
 		}
-		release, admitted := data.ReservePublishedGameDataRead()
-		if !admitted {
-			c.Set(fiber.HeaderRetryAfter, "1")
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusServiceUnavailable, "game data reads are busy", nil)
-		}
-		defer release()
 		var cacheKey string
 		// Only the default projection gets a cache entry. Arbitrary field
 		// selections have unbounded cardinality even if rendered bodies match.
@@ -111,17 +107,13 @@ func handlePublicDataRequest(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 			} else {
 				cacheKey += ":a=" + data.PublicAllowlistDigest(allowedKeys)
 			}
-			if cached, found, err := apiHelper.DBManager.Redis.GetRawCacheBytes(ctx, cacheKey); err == nil && found {
-				if sErr := data.ServeGameDataBody(c, cached); sErr == nil {
-					return nil
-				} else {
-					harukiLogger.Warnf("Failed to serve cached public game data, refetching: %v", sErr)
-				}
-			} else if err != nil {
-				harukiLogger.Warnf("Failed to read public game data cache: %v", err)
-			}
 		}
-		body, err := loadPublicGameData(apiHelper, cacheKey, server, dataType, userID, requestKey, stamp, allowedKeys)
+		err = data.ServePublishedGameData(ctx, c, apiHelper, data.PublishedReader{Surface: "public", Caller: fairslots.AddressName(c.IP())}, cacheKey, func() (string, error) {
+			return loadPublicGameData(apiHelper, cacheKey, server, dataType, userID, requestKey, stamp, allowedKeys)
+		})
+		if errors.Is(err, data.ErrPublishedReadsBusy) {
+			return data.RespondPublishedReadsBusy(c)
+		}
 		if err != nil {
 			if fErr, ok := err.(*fiber.Error); ok {
 				if fErr.Code == fiber.StatusInternalServerError {
@@ -133,10 +125,6 @@ func handlePublicDataRequest(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 				return harukiAPIHelper.ErrorNotFound(c, "not found")
 			}
 			harukiLogger.Errorf("Failed to load public game data: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to get user data")
-		}
-		if sErr := data.ServeGameDataBody(c, body); sErr != nil {
-			harukiLogger.Errorf("Failed to serve public game data: %v", sErr)
 			return harukiAPIHelper.ErrorInternal(c, "failed to get user data")
 		}
 		return nil

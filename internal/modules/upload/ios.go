@@ -12,11 +12,10 @@ import (
 	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	iosModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api/ios"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
-	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/iosscriptcode"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
@@ -173,7 +172,12 @@ func retryIOSUploadAssembly(c fiber.Ctx) error {
 func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, dependencies Dependencies, logger *harukiLogger.Logger) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		ctx := c.Context()
+		// Scripts since 1.1.3 post to the route without the code in its path,
+		// so that proxies and CDNs in front of it do not log the code.
 		uploadCode := c.Params("upload_code")
+		if uploadCode == "" {
+			uploadCode = c.Get("X-Upload-Code")
+		}
 		if uploadCode == "" || len(uploadCode) > 128 {
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid upload_code")
 		}
@@ -222,14 +226,8 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 		if uploadType == "" {
 			return harukiAPIHelper.ErrorBadRequest(c, "Unknown upload type")
 		}
-		var server harukiUtils.SupportedDataUploadServer
-		for s, tuple := range sekai.GetAPIEndpoint() {
-			if strings.Contains(header.OriginalUrl, tuple[1]) {
-				server = s
-				break
-			}
-		}
-		if server == "" {
+		server, ok := iosModule.RegionForGameURL(header.OriginalUrl)
+		if !ok {
 			return harukiAPIHelper.ErrorBadRequest(c, "Unknown game server")
 		}
 		access, err := apiHelper.DBManager.DB.CanWriteGameAccountData(ctx, toolboxUserID, string(server), strconv.FormatInt(gameUserId, 10), string(uploadType), time.Now().UTC())
@@ -331,11 +329,11 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 			}
 			uploadCtx, cancel := context.WithTimeout(context.Background(), asyncUploadTimeout)
 			defer cancel()
-			// The assembly itself was admitted before shutdown sealing. Keep all
-			// follow-up audit/fanout work inside this tracked parent so it cannot
-			// race task-group shutdown by attempting nested admission later.
-			innerDependencies := dependencies
-			innerDependencies.BackgroundTasks = harukiBackground.InlineRunner{Shutdown: harukiBackground.ShutdownSignal(dependencies.BackgroundTasks)}
+			// The assembly was admitted before a shutdown seals the task group.
+			// Its audit entry is written inside this task, because a task of its
+			// own could be refused by then. The pushes are follow-ups of this
+			// task, which the group still takes, and must not keep the slot.
+			innerDependencies := inlineAudit(dependencies)
 			innerDependencies.ValidateUploadIdentity = func(ctx context.Context) error {
 				current, err := apiHelper.DBManager.DB.IOSScriptCode.Get(ctx, codeID)
 				if postgresql.IsNotFound(err) {
@@ -401,7 +399,9 @@ func registerIOSUploadRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 	for _, prefix := range []string{"/ios", "/api/ios"} {
 		api := apiHelper.Router.Group(prefix)
 
-		api.Post("/script/:upload_code/upload", handleIOSScriptUploadWithValidation(apiHelper, dependencies, logger))
+		scriptUpload := handleIOSScriptUploadWithValidation(apiHelper, dependencies, logger)
+		api.Post("/script/upload", scriptUpload)
+		api.Post("/script/:upload_code/upload", scriptUpload)
 		api.Get("/proxy/:server/suite/user/:user_id", proxyGuard, handleIOSProxySuite(apiHelper, dependencies, logger))
 		api.Post("/proxy/:server/user/:user_id/mysekai", proxyGuard, handleIOSProxyMysekai(apiHelper, dependencies, logger))
 		api.Put("/proxy/:server/user/:user_id/mysekai/birthday-party/:party_id/delivery", proxyGuard, handleIOSProxyMysekaiBirthdayPartyDelivery(apiHelper, dependencies, logger))

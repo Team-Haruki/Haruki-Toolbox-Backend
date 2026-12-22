@@ -128,6 +128,17 @@ func TestSendMessageRejectsBadInputBeforeDialing(t *testing.T) {
 	}
 }
 
+func TestSendMessageSendsNothingToInvalidDomains(t *testing.T) {
+	client := &HarukiSMTPClient{Addr: "127.0.0.1:1", From: "noreply@example.com", Timeout: time.Second}
+	msg := Message{Subject: "s", HTML: "<p>b</p>", Text: "b"}
+	if err := client.SendMessage([]string{"1@unconfirmed.invalid", "2@Unconfirmed.INVALID"}, msg, ""); err != nil {
+		t.Errorf("a message for nobody: %v", err)
+	}
+	if err := client.SendMessage([]string{"1@unconfirmed.invalid", "a@example.com"}, msg, ""); err == nil || !strings.Contains(err.Error(), "dial") {
+		t.Errorf("err = %v, want an attempt to reach the other recipient", err)
+	}
+}
+
 func TestSenderNameFallsBackToConfigThenDefault(t *testing.T) {
 	client := &HarukiSMTPClient{DisplayName: "Configured"}
 	if got := client.senderName("Haruki Bot"); got != "Haruki Bot" {

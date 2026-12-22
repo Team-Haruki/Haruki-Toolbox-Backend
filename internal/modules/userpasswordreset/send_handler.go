@@ -69,9 +69,8 @@ func handleSendResetPassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		}()
 		if apiHelper != nil && apiHelper.SessionHandler != nil && apiHelper.SessionHandler.UsesKratosProvider() {
 			err := handleSendResetPasswordViaKratos(c, apiHelper, payload.Email, &result, &reason)
-			if err == nil {
-				reservationCommitted = true
-			}
+			// The returned error is nil once any answer is written.
+			reservationCommitted = result == harukiAPIHelper.SystemLogResultSuccess
 			return err
 		}
 

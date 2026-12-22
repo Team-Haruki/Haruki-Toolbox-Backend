@@ -22,6 +22,14 @@ secrets:
   system:
     - "change-me-hydra-system-secret-32bytes"
 
+# A public client holds no secret, so PKCE is what ties an authorization code
+# to the app that asked for it. Hydra does not require it by default: an
+# authorization request from a public client without a code_challenge now fails
+# with invalid_request. Only S256 works; Hydra refuses "plain".
+oauth2:
+  pkce:
+    enforced_for_public_clients: true
+
 oidc:
   subject_identifiers:
     supported_types:

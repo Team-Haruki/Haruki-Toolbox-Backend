@@ -16,6 +16,6 @@ func RegisterAdminRiskRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 	events.Post("/:event_id/resolve", handleResolveRiskEvent(apiHelper))
 
 	rules := risk.Group("/rules")
-	rules.Get("", handleListRiskRules(apiHelper))
+	rules.Get("", adminCoreModule.RequireSuperAdmin(apiHelper), handleListRiskRules(apiHelper))
 	rules.Put("", adminCoreModule.RequireSuperAdmin(apiHelper), handleUpsertRiskRules(apiHelper))
 }

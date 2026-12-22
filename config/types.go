@@ -121,6 +121,7 @@ type UserSystemConfig struct {
 	AvatarSaveDir                string     `yaml:"avatar_save_dir"`
 	AvatarURL                    string     `yaml:"avatar_url"`
 	FrontendURL                  string     `yaml:"frontend_url"`
+	TrustedBrowserOrigins        []string   `yaml:"trusted_browser_origins"`
 	SocialPlatformVerifyToken    string     `yaml:"social_platform_verify_token"`
 }
 
@@ -320,6 +321,14 @@ type OAuth2Config struct {
 	HydraClientID             string `yaml:"hydra_client_id"`
 	HydraClientSecret         string `yaml:"hydra_client_secret"`
 	HydraRequestTimeoutSecond int    `yaml:"hydra_request_timeout_seconds"`
+	// EnforceFreshLogin makes a login request with prompt=login or max_age
+	// refuse a sign-in that is older (403 fresh_login_required). Off by
+	// default: a frontend that does not know the code leaves signed-in users
+	// at an error.
+	EnforceFreshLogin bool `yaml:"enforce_fresh_login"`
+	// RememberLoginSession has Hydra remember every login, which RP-initiated
+	// logout needs to reach the logout page.
+	RememberLoginSession bool `yaml:"remember_login_session"`
 	// DeviceFlow configures the RFC 8628 device authorization grant.
 	DeviceFlow OAuth2DeviceFlowConfig `yaml:"device_flow"`
 	// InternalAPI configures POST /internal/oauth2/introspect.
@@ -448,6 +457,32 @@ type Config struct {
 	Story                  StoryConfig                  `yaml:"story"`
 	InheritVault           InheritVaultConfig           `yaml:"inherit_vault"`
 	InternalUpload         InternalUploadConfig         `yaml:"internal_upload"`
+	UploadLimits           UploadLimitsConfig           `yaml:"upload_limits"`
+}
+
+// UploadLimitsConfig bounds what one uploaded game document may cost. Uploads
+// are encrypted with the public game client key, so whoever may upload chooses
+// the content, and a small payload can decode into gigabytes. Every value that
+// is not positive takes its default; the defaults leave a wide margin over real
+// documents, and a refusal logs the counts it saw.
+type UploadLimitsConfig struct {
+	// MaxBodyMiB is the largest upload request. Routes that take no game
+	// document have much smaller limits of their own.
+	MaxBodyMiB int `yaml:"max_body_mib"`
+	// MaxDecodedValues counts everything in the decoded document, map keys,
+	// nil and empty containers included.
+	MaxDecodedValues int `yaml:"max_decoded_values"`
+	MaxDecodedMaps   int `yaml:"max_decoded_maps"`
+	// MaxRestoredRows counts the positional rows turned into maps for the
+	// regions with a structure file, nested rows included.
+	MaxRestoredRows int `yaml:"max_restored_rows"`
+	// MaxCompactColumns counts the columns of one compact value, when it is
+	// stored and when it is read back.
+	MaxCompactColumns int `yaml:"max_compact_columns"`
+	// LargeDocumentsMiB is the memory all large uploads in progress may take
+	// together, estimated from their content. A larger one is processed alone;
+	// the others wait. Uploads of ordinary size do not count.
+	LargeDocumentsMiB int `yaml:"large_documents_mib"`
 }
 
 // InheritVaultConfig points at the inherit vault master key. The key is read

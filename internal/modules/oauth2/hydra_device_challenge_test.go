@@ -112,7 +112,7 @@ func TestLoginGetRefusesDeviceChallenge(t *testing.T) {
 			hydra := &fakeHydraAdmin{requestURL: tc.requestURL}
 			hydraConfig := hydra.start(t)
 			app := newGenericOAuth2TestApp()
-			app.Get("/api/oauth2/login", handleHydraGetLoginRequest(hydraConfig))
+			app.Get("/api/oauth2/login", handleHydraGetLoginRequest(hydraConfig, loginFreshness{}))
 
 			resp := doGenericOAuth2Request(t, app, http.MethodGet, "/api/oauth2/login?login_challenge=lc", "")
 			if tc.wantStatus == fiber.StatusForbidden {
@@ -130,7 +130,7 @@ func TestLoginAcceptRefusesDeviceChallenge(t *testing.T) {
 	hydra := &fakeHydraAdmin{requestURL: fakeHydraDeviceURL}
 	hydraConfig := hydra.start(t)
 	app := newGenericOAuth2TestApp()
-	app.Post("/api/oauth2/login/accept", handleHydraAcceptLogin(hydraConfig))
+	app.Post("/api/oauth2/login/accept", handleHydraAcceptLogin(hydraConfig, loginFreshness{}, false))
 
 	resp := doGenericOAuth2Request(t, app, http.MethodPost, "/api/oauth2/login/accept", `{"loginChallenge":"lc","remember":false}`)
 	assertDeviceFlowChallengeRefused(t, resp)

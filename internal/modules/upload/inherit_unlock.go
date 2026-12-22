@@ -47,7 +47,9 @@ type unlockInput struct {
 type unlockResult struct {
 	created   bool
 	rewrapped bool
-	kdfBusy   bool
+	// untried means the server could not try the secret; the attempt is
+	// given back.
+	untried bool
 }
 
 const refundBusyUnlockScript = `
@@ -103,7 +105,7 @@ func (s *inheritService) unlockVault(ctx context.Context, meta requestMeta, in u
 	unlocked, res, p := s.unlockOrCreate(ctx, meta, in, allowCreate)
 	if p == nil {
 		_ = s.redis.Del(ctx, attemptKey).Err()
-	} else if res.kdfBusy {
+	} else if res.untried {
 		refund, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer cancel()
 		_ = s.redis.Eval(refund, refundBusyUnlockScript, []string{lockKey, attemptKey}, token, count).Err()
@@ -128,7 +130,7 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 		}
 		u, err := s.vault.CreateKey(ctx, meta.UserID, kind, []byte(secret))
 		if errors.Is(err, inheritvault.ErrKDFBusy) {
-			res.kdfBusy = true
+			res.untried = true
 			return nil, res, errStoreUnavailable
 		}
 		if err != nil {
@@ -164,8 +166,14 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 		// the new state.
 		return nil, res, errStoreUnavailable
 	case errors.Is(err, inheritvault.ErrKDFBusy):
-		res.kdfBusy = true
+		res.untried = true
 		return nil, res, errStoreUnavailable
+	case errors.Is(err, inheritvault.ErrMasterKey):
+		// Neither a wrong secret nor a changed one: only the operator can
+		// help, so nothing here may suggest a vault reset.
+		s.logger.Errorf("Inherit vault key of user %s cannot be opened: %v", meta.UserID, err)
+		res.untried = true
+		return nil, res, errVaultUnavailable
 	case !errors.Is(err, inheritvault.ErrDecrypt):
 		return nil, res, errInternal
 	case move:
@@ -179,7 +187,7 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 	}
 	u, err = s.vault.Rewrap(ctx, meta.UserID, []byte(in.PreviousPassword), []byte(secret))
 	if errors.Is(err, inheritvault.ErrKDFBusy) {
-		res.kdfBusy = true
+		res.untried = true
 		return nil, res, errStoreUnavailable
 	}
 	if errors.Is(err, inheritvault.ErrDecrypt) {

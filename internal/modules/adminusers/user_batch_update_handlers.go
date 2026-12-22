@@ -89,12 +89,9 @@ func handleBatchUpdateUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 		if resp.Failed > 0 {
 			resultState = harukiAPIHelper.SystemLogResultFailure
 		}
-		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBatchRole, adminAuditTargetTypeUser, "", resultState, map[string]any{
-			"role":    payload.Role,
-			"total":   resp.Total,
-			"success": resp.Success,
-			"failed":  resp.Failed,
-		})
+		metadata := batchAuditMetadata(&resp)
+		metadata["role"] = payload.Role
+		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBatchRole, adminAuditTargetTypeUser, "", resultState, metadata)
 		return harukiAPIHelper.Responses.SuccessResponse(c, "success", &resp)
 	}
 }
@@ -175,12 +172,9 @@ func handleBatchUpdateUserAllowCNMysekai(apiHelper *harukiAPIHelper.HarukiToolbo
 		if resp.Failed > 0 {
 			resultState = harukiAPIHelper.SystemLogResultFailure
 		}
-		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBatchAllowCN, adminAuditTargetTypeUser, "", resultState, map[string]any{
-			"allowCNMysekai": *payload.AllowCNMysekai,
-			"total":          resp.Total,
-			"success":        resp.Success,
-			"failed":         resp.Failed,
-		})
+		metadata := batchAuditMetadata(&resp)
+		metadata["allowCNMysekai"] = *payload.AllowCNMysekai
+		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBatchAllowCN, adminAuditTargetTypeUser, "", resultState, metadata)
 		return harukiAPIHelper.Responses.SuccessResponse(c, "success", &resp)
 	}
 }

@@ -679,8 +679,10 @@ func (s *inheritService) issueWithRetry(ctx context.Context, issue func(context.
 // the attempt is attributed to the job owner.
 func (s *inheritService) uploadData(ctx context.Context, job *inheritJob, gameUserID int64, suite, mysekai []byte) error {
 	server := harukiUtils.SupportedDataUploadServer(job.Server)
-	deps := s.deps
-	deps.BackgroundTasks = harukiBackground.InlineRunner{Shutdown: harukiBackground.ShutdownSignal(s.deps.BackgroundTasks)}
+	// The job ends once the data is stored: it waits for the audit entries, not
+	// for the pushes, so that a slow receiver does not hold up a shutdown that
+	// waits for the job.
+	deps := inlineAudit(s.deps)
 	if mysekai != nil {
 		attempt := newAttempt(harukiUtils.UploadMethodInherit, len(mysekai))
 		attempt.ActorUserID = job.OwnerUserID

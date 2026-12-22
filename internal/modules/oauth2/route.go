@@ -13,10 +13,11 @@ type RouteOptions struct {
 	// DeviceFlow gates the device authorization grant; its zero value keeps
 	// the device routes registered but answering as disabled.
 	DeviceFlow DeviceFlowConfig
+	Login      LoginPolicy
 }
 
 func RegisterOAuth2Routes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, options RouteOptions) {
-	registerHydraOAuth2Routes(apiHelper, options.HydraConfig, options.DeviceFlow)
+	registerHydraOAuth2Routes(apiHelper, options.HydraConfig, options.DeviceFlow, options.Login)
 
 	registerOAuth2UserInfoRoutes(apiHelper, options.HydraConfig, options.AvatarBaseURL)
 

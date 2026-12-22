@@ -1341,6 +1341,7 @@ func newLiveBackend(t *testing.T, h *liveHydra) *liveBackend {
 	sessionHandler.ConfigureIdentityProvider("kratos", "", "", "", "", false, false, time.Second, entClient)
 	sessionHandler.ConfigureAuthProxy(true, "", liveAuthProxySecret, "", "", "", "", "")
 	sessionHandler.ConfigureAuthProxySessionHeader(liveSessionHeader)
+	sessionHandler.ConfigureTrustedBrowserOrigins(liveEnv("HYDRA_IT_FRONTEND_URL"))
 
 	app := fiber.New()
 	app.Use(b.middleware)

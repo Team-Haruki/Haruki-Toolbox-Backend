@@ -234,6 +234,16 @@ type deviceBrowserUser struct {
 	SessionHash string
 }
 
+// checkRequest runs before the session guard. That guard refuses foreign
+// origins and form bodies as well, but without the updatedData.code that the
+// /device page tells the cases apart by.
+func (h *deviceBrowserHandlers) checkRequest(c fiber.Ctx) error {
+	if handled, err := h.guard(c); handled {
+		return err
+	}
+	return c.Next()
+}
+
 // guard applies the checks every browser endpoint starts with, in the order
 // of ory-suite-usage §10.5.5: feature switch, JSON content type, Origin allowlist, body
 // size. It returns handled=true when it already answered.
@@ -359,9 +369,6 @@ func newDeviceFlowNonce() string {
 // codes all answer invalid_code and count toward the failure budget; a
 // malformed code does not.
 func (h *deviceBrowserHandlers) handleDeviceLookup(c fiber.Ctx) error {
-	if handled, err := h.guard(c); handled {
-		return err
-	}
 	var request deviceLookupRequest
 	if err := json.Unmarshal(c.Body(), &request); err != nil {
 		return respondDeviceBrowserError(c, fiber.StatusBadRequest, deviceCodeInvalidRequest)
@@ -515,9 +522,6 @@ var deviceDefaultLabelZone = time.FixedZone("Asia/Shanghai", 8*60*60)
 
 // handleDeviceApprove is POST /api/oauth2/device/approve (ory-suite-usage §10.5.5, §10.5.7).
 func (h *deviceBrowserHandlers) handleDeviceApprove(c fiber.Ctx) error {
-	if handled, err := h.guard(c); handled {
-		return err
-	}
 	var request deviceApproveRequest
 	if err := json.Unmarshal(c.Body(), &request); err != nil {
 		return respondDeviceBrowserError(c, fiber.StatusBadRequest, deviceCodeInvalidRequest)
@@ -843,9 +847,6 @@ func (h *deviceBrowserHandlers) resolveHandle(ctx context.Context, c fiber.Ctx, 
 // with a recorded consent (an approve whose lease ran out, or a reverted
 // attempt) has that consent revoked, since Hydra may have completed it.
 func (h *deviceBrowserHandlers) handleDeviceDeny(c fiber.Ctx) error {
-	if handled, err := h.guard(c); handled {
-		return err
-	}
 	var request deviceDenyRequest
 	if err := json.Unmarshal(c.Body(), &request); err != nil {
 		return respondDeviceBrowserError(c, fiber.StatusBadRequest, deviceCodeInvalidRequest)

@@ -160,7 +160,7 @@ func TestHydraConfigDoWithoutRedirect(t *testing.T) {
 func TestRefreshGrantProtectionDistinguishesUnavailableAndConfiguredStores(t *testing.T) {
 	ctx := t.Context()
 	for _, config := range []*HydraConfig{nil, NewHydraConfig(HydraConfigOptions{})} {
-		if err := config.PurgeRefreshGrants(ctx, "client"); err == nil || config.ProtectClientGrants() {
+		if err := config.PurgeRefreshGrants(ctx, "client"); !errors.Is(err, ErrGrantStoreNotConfigured) || config.ProtectClientGrants() {
 			t.Fatal("missing grant store reported a successful purge")
 		}
 		release, err := config.LockClientGrants(ctx, "client", true)

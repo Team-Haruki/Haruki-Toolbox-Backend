@@ -161,13 +161,16 @@ func (c InternalUploadConfig) authorize(headers [][]byte) string {
 
 // parseInternalUploadDataType accepts the data types a whole-payload upload
 // can carry. The birthday party type needs a party ID and its own route.
+//
+// It returns a constant like harukiUtils.ParseUploadDataType: value points into
+// the request buffer, which another request may overwrite while the audit entry
+// and the pushes of this upload are still to come.
 func parseInternalUploadDataType(value string) (harukiUtils.UploadDataType, bool) {
-	switch dataType := harukiUtils.UploadDataType(value); dataType {
-	case harukiUtils.UploadDataTypeSuite, harukiUtils.UploadDataTypeMysekai:
-		return dataType, true
-	default:
+	dataType, err := harukiUtils.ParseUploadDataType(value)
+	if err != nil || dataType == harukiUtils.UploadDataTypeMysekaiBirthdayParty {
 		return "", false
 	}
+	return dataType, true
 }
 
 // internalUploadAttempt creates the request's attempt record from the raw

@@ -5,7 +5,7 @@ import (
 	"maps"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
-
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/orderedmap"
 )
 
@@ -15,17 +15,27 @@ import (
 // other's configuration.
 type ServerCryptorConfig struct {
 	Regions map[string]utils.CryptoMaterial
+	// DecodeLimits bound what one payload may decode into. The key is public,
+	// so whoever can upload chooses the content.
+	DecodeLimits msgpackcodec.Limits
 }
 
 // ServerCryptor owns an immutable copy of each region's client AES material.
 // Validation of hexadecimal key material remains lazy at pack/unpack time.
 type ServerCryptor struct {
 	regions map[string]utils.CryptoMaterial
+	limits  msgpackcodec.Limits
 }
 
 func NewServerCryptor(cfg ServerCryptorConfig) ServerCryptor {
-	return ServerCryptor{regions: maps.Clone(cfg.Regions)}
+	return ServerCryptor{regions: maps.Clone(cfg.Regions), limits: cfg.DecodeLimits}
 }
+
+// DecodeLimits are the limits Unpack enforces.
+func (c ServerCryptor) DecodeLimits() msgpackcodec.Limits {
+	return c.limits.OrDefault()
+}
+
 func (c ServerCryptor) getCryptor(server utils.SupportedDataUploadServer) (*SekaiCryptor, error) {
 	pair := c.regions[string(server)]
 	cryptor, err := NewSekaiCryptorFromHex(pair.Key, pair.IV)
@@ -48,11 +58,18 @@ func (c ServerCryptor) Pack(content any, server utils.SupportedDataUploadServer)
 }
 
 func (c ServerCryptor) Unpack(content []byte, server utils.SupportedDataUploadServer) (any, error) {
+	return c.UnpackAdmitted(content, server, nil)
+}
+
+// UnpackAdmitted is Unpack with a last say before anything is allocated: admit
+// gets the measured size of a document that is within the limits, may wait, and
+// ends the call with its error.
+func (c ServerCryptor) UnpackAdmitted(content []byte, server utils.SupportedDataUploadServer, admit func(msgpackcodec.Size) error) (any, error) {
 	cryptor, err := c.getCryptor(server)
 	if err != nil {
 		return nil, err
 	}
-	result, err := cryptor.Unpack(content)
+	result, err := cryptor.unpack(content, c.limits, admit)
 	if err != nil {
 		return nil, NewCryptoError("unpack", "failed to unpack content", err)
 	}

@@ -30,6 +30,10 @@ user_system:
   kratos_auto_provision_user: true
   avatar_save_dir: "avatars"
   frontend_url: ""
+  # Origins besides frontend_url whose pages may send state-changing requests
+  # with the browser session (scheme://host[:port], no path). A request from
+  # any other page answers 403; admin routes accept frontend_url only.
+  trusted_browser_origins: [] # env TRUSTED_BROWSER_ORIGINS (CSV)
   social_platform_verify_token: ""
 
 mongodb: # Legacy namespace for private API credentials; no MongoDB connection
@@ -82,11 +86,20 @@ oauth2:
   hydra_public_url: "http://hydra-public:4444" # backend internal call target
   hydra_browser_url: "" # optional browser-facing public entrypoint; defaults to hydra_public_url
   hydra_admin_url: "http://hydra-admin:4445"
-  # Dedicated PostgreSQL role for client-wide refresh grant revocation.
-  hydra_grant_store_url: ""
+  # Hydra's own database, through a dedicated PostgreSQL role, for deleting all
+  # refresh grants of a client. Without it the backend warns at start, refuses to
+  # revoke everything of a client or to enable a disabled one (503), and reports
+  # disabling one as incomplete.
+  hydra_grant_store_url: "" # env HYDRA_GRANT_STORE_URL
   hydra_client_id: ""
   hydra_client_secret: ""
   hydra_request_timeout_seconds: 10
+  # Refuse a session older than prompt=login or max_age asks for (403
+  # fresh_login_required). Turn it on only with a frontend that handles the code.
+  enforce_fresh_login: false # env OAUTH2_ENFORCE_FRESH_LOGIN
+  # Let Hydra remember every login. Without it an RP-initiated logout goes
+  # straight back to the client and the user stays signed in here.
+  remember_login_session: false # env OAUTH2_REMEMBER_LOGIN_SESSION
   # RFC 8628 device authorization (POST /api/oauth2/device/auth and the device
   # branch of POST /api/oauth2/token). Validated at startup only when enabled;
   # enabling it requires user_system.session_sign_token (>= 16 characters),
@@ -98,6 +111,8 @@ oauth2:
     client_allowlist: [] # env OAUTH2_DEVICE_FLOW_CLIENT_ALLOWLIST (CSV); empty = every client holding the device grant
     verification_url: "" # env OAUTH2_DEVICE_FLOW_VERIFICATION_URL; empty = {user_system.frontend_url}/device
     hydra_issuer_url: "" # env OAUTH2_DEVICE_FLOW_HYDRA_ISSUER_URL; empty = oauth2.hydra_browser_url
+    # Origins of the /device page; while the flow is enabled their pages may also
+    # send the other state-changing requests of a browser session.
     allowed_origins: [] # env OAUTH2_DEVICE_FLOW_ALLOWED_ORIGINS (CSV); empty = [origin of user_system.frontend_url]
     # The next three must equal Hydra's OAUTH2_DEVICE_AUTHORIZATION_USER_CODE_*
     # and TTL_DEVICE_USER_CODE (compose feeds both from DEVICE_FLOW_USER_CODE_*).
@@ -162,8 +177,10 @@ backend:
   # Do not set lowercase env vars that collide with these tag names.
   access_log: "[${time}] ${status} - ${latency} ${method} ${path}\n"
   access_log_path: "access.log"
-  # Keep disabled until the backend is placed behind a known edge proxy. When
-  # enabled, list only that proxy's exact IP (/32 or /128); trusting a LAN,
+  # Keep disabled until the backend is placed behind a known edge proxy. Behind a
+  # proxy but disabled, all clients share one address and with it every
+  # address-based limit; the backend warns about this at start. When enabled,
+  # list only that proxy's exact IP (/32 or /128); trusting a LAN,
   # Docker, or Tailscale subnet lets any peer spoof X-Forwarded-For and bypass
   # IP-based rate limits.
   enable_trust_proxy: false
@@ -290,7 +307,11 @@ sekai_client:
 # the account. The master key file holds exactly 32 random bytes (raw, hex or
 # base64), e.g. `openssl rand -out <file> 32`; keep it readable only by the
 # backend and never commit it. Without a valid key file the inherit job and
-# vault endpoints answer 503 and the rest of the backend runs normally.
+# vault endpoints answer 503 and the rest of the backend runs normally. The
+# same happens when the file does not open the keys already stored under
+# master_key_version, so a mixed-up file cannot pass for a wrong password.
+# Raise the version only when that key is really lost: what was stored under
+# the old one stays closed for good.
 inherit_vault:
   master_key_file: "" # env INHERIT_VAULT_MASTER_KEY_FILE
   master_key_version: 1 # env INHERIT_VAULT_MASTER_KEY_VERSION; recorded with every wrapped key
@@ -310,6 +331,17 @@ bot_security:
 
 internal_upload:
   token_sha256_file: "" # env INTERNAL_UPLOAD_TOKEN_SHA256_FILE; file with the 64-hex SHA-256 of the service token; empty = endpoint disabled
+
+# What one uploaded game document may cost. Leaving a key out or 0 keeps the
+# default. A refused upload answers 413 and logs the counts it had, so a limit
+# that is too tight for a real document shows its true size in the log.
+upload_limits:
+  max_body_mib: 64             # env UPLOAD_MAX_BODY_MIB; one upload request
+  max_decoded_values: 10000000 # env UPLOAD_MAX_DECODED_VALUES; everything in the document, map keys included
+  max_decoded_maps: 1000000    # env UPLOAD_MAX_DECODED_MAPS
+  max_restored_rows: 1000000   # env UPLOAD_MAX_RESTORED_ROWS; positional rows of regions with a structure file
+  max_compact_columns: 1024    # env UPLOAD_MAX_COMPACT_COLUMNS; columns of one compact value, on upload and on read
+  large_documents_mib: 512     # env UPLOAD_LARGE_DOCUMENTS_MIB; estimated memory of all large uploads in progress, the rest waits
 
 story:
   enabled: false # env STORY_ENABLED; registers /api/misc/story/*

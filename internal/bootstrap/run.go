@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -25,11 +26,14 @@ import (
 	harukiHandler "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	harukiCloudflare "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
+	dbManager "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	harukiSekai "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
 	harukiHttp "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/http"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/redis/go-redis/v9"
 )
 
 // Build validates cfg and assembles the server, workers, and external resources.
@@ -93,29 +97,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 
 	// Ory session wiring remains in the composition root so every HTTP module
 	// shares the same trusted-header and Kratos integration.
-	sessionHandler := harukiAPIHelper.NewSessionHandler(resources.redisClient.Redis, cfg.UserSystem.SessionSignToken)
-	sessionHandler.ConfigureIdentityProvider(
-		cfg.UserSystem.AuthProvider,
-		cfg.UserSystem.KratosPublicURL,
-		cfg.UserSystem.KratosAdminURL,
-		cfg.UserSystem.KratosSessionHeader,
-		cfg.UserSystem.KratosSessionCookie,
-		cfg.UserSystem.KratosAutoLinkByEmail,
-		cfg.UserSystem.KratosAutoProvisionUser,
-		time.Duration(cfg.UserSystem.KratosRequestTimeout)*time.Second,
-		resources.toolboxClient,
-	)
-	sessionHandler.ConfigureAuthProxy(
-		cfg.UserSystem.AuthProxyEnabled,
-		cfg.UserSystem.AuthProxyTrustedHeader,
-		cfg.UserSystem.AuthProxyTrustedValue,
-		cfg.UserSystem.AuthProxySubjectHeader,
-		cfg.UserSystem.AuthProxyNameHeader,
-		cfg.UserSystem.AuthProxyEmailHeader,
-		cfg.UserSystem.AuthProxyEmailVerifiedHeader,
-		cfg.UserSystem.AuthProxyUserIDHeader,
-	)
-	sessionHandler.ConfigureAuthProxySessionHeader(cfg.UserSystem.AuthProxySessionHeader)
+	sessionHandler := newSessionHandler(cfg, resources.redisClient.Redis, resources.toolboxClient)
 
 	if err := resources.acquireHTTPResources(cfg, application); err != nil {
 		return nil, err
@@ -150,10 +132,12 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	suiteRestoreService := harukiHandler.NewSuiteRestoreService(harukiHandler.SuiteRestoreServiceOptions{
 		MysekaiRestorer: resources.mysekaiRestorer,
 		StructuresFile:  cfg.RestoreSuite.StructuresFile,
+		MaxRows:         cfg.UploadLimits.MaxRestoredRows,
 	})
 	application.backgroundTasks = harukiBackground.NewTaskGroup(func(name string, recovered any) {
 		harukiBackground.LogPanic("background task "+name, recovered)
 	})
+	uploadFanout := application.newUploadFanout()
 	afdianConfig := sponsorModule.NewAfdianConfig(sponsorModule.AfdianConfigOptions{
 		UserID:         cfg.Afdian.UserID,
 		APIToken:       cfg.Afdian.APIToken,
@@ -200,9 +184,13 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 			BackendURL:    cfg.Backend.BackendURL,
 			BackendCDNURL: cfg.Backend.BackendCDNURL,
 		}),
-		HydraConfig:         hydraConfig,
-		OAuth2DeviceFlow:    deviceFlowConfig,
-		OAuth2InternalAPI:   newOAuth2InternalAPIConfig(cfg),
+		HydraConfig:       hydraConfig,
+		OAuth2DeviceFlow:  deviceFlowConfig,
+		OAuth2InternalAPI: newOAuth2InternalAPIConfig(cfg),
+		OAuth2Login: oauth2Module.LoginPolicy{
+			EnforceFreshLogin: cfg.OAuth2.EnforceFreshLogin,
+			RememberSession:   cfg.OAuth2.RememberLoginSession,
+		},
 		BotSecurityIngest:   newBotSecurityIngestConfig(cfg),
 		InternalUpload:      newInternalUploadConfig(cfg, harukiLogger.NewLoggerFromGlobal("InternalUpload")),
 		OAuth2AvatarBaseURL: cfg.UserSystem.AvatarURL,
@@ -217,7 +205,13 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		SuiteRestoreService: suiteRestoreService,
 		ServerCryptor: harukiSekai.NewServerCryptor(harukiSekai.ServerCryptorConfig{
 			Regions: cfg.CryptoRegions(),
+			DecodeLimits: msgpackcodec.Limits{
+				MaxValues: cfg.UploadLimits.MaxDecodedValues,
+				MaxMaps:   cfg.UploadLimits.MaxDecodedMaps,
+			},
 		}),
+		UploadDocumentBudget:     harukiHandler.NewDocumentBudget(int64(cfg.UploadLimits.LargeDocumentsMiB) << 20),
+		UploadFanout:             uploadFanout,
 		UploadProxy:              cfg.Proxy,
 		InheritPacing:            harukiSekai.InheritPacingFromConfig(cfg.SekaiClient.InheritPacing),
 		SekaiClient:              cfg.SekaiClient,
@@ -261,7 +255,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 			sqlPools = append(sqlPools, sqlPoolSource{name: "bot", db: resources.botSQLDB})
 		}
 		samplerInterval := time.Duration(cfg.Backend.ProfilingIntervalSeconds) * time.Second
-		waitStatsSampler = startStatsSampler(schedulerCtx, samplerInterval, sqlPools, resources.gameDataPool, resources.logger)
+		waitStatsSampler = startStatsSampler(schedulerCtx, samplerInterval, sqlPools, resources.gameDataPool, uploadFanout, resources.logger)
 	}
 	// Workers are owned by Application so Serve/Close always cancel and drain them
 	// before any database resource is released.
@@ -297,10 +291,18 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	return application, nil
 }
 
+// newUploadFanout returns the queues for what follows stored uploads. The
+// shutdown gives up what is left in them once its time for draining is over.
+func (a *Application) newUploadFanout() *harukiHandler.Fanout {
+	fanout := harukiHandler.NewFanout()
+	a.dropWaitingPushes = fanout.Close
+	return fanout
+}
+
 // newInheritVaultStore loads the inherit vault master key. A missing or
-// malformed key file only disables inherit jobs and the vault (their
-// endpoints answer 503); the rest of the backend starts normally. The key
-// itself is never logged.
+// malformed key file, or one that does not open the stored keys, only disables
+// inherit jobs and the vault (their endpoints answer 503); the rest of the
+// backend starts normally. The key itself is never logged.
 func newInheritVaultStore(cfg harukiConfig.Config, resources *applicationResources, logger *harukiLogger.Logger) *inheritvault.Store {
 	var master *inheritvault.MasterKey
 	if strings.TrimSpace(cfg.InheritVault.MasterKeyFile) == "" {
@@ -311,7 +313,20 @@ func newInheritVaultStore(cfg harukiConfig.Config, resources *applicationResourc
 		master = key
 		logger.Infof("Inherit vault enabled with master key v%d", key.Version())
 	}
-	return inheritvault.NewStore(resources.toolboxClient, resources.redisClient.Redis, master)
+	store := inheritvault.NewStore(resources.toolboxClient, resources.redisClient.Redis, master)
+	if master == nil {
+		return store
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	switch err := store.CheckMasterKey(ctx); {
+	case errors.Is(err, inheritvault.ErrMasterKey):
+		logger.Errorf("Inherit vault disabled: %v", err)
+		return inheritvault.NewStore(resources.toolboxClient, resources.redisClient.Redis, nil)
+	case err != nil:
+		logger.Warnf("Could not check the inherit vault master key: %v", err)
+	}
+	return store
 }
 
 // newInternalUploadConfig loads internal_upload.token_sha256_file. An unset
@@ -330,6 +345,46 @@ func newInternalUploadConfig(cfg harukiConfig.Config, logger *harukiLogger.Logge
 	}
 	logger.Infof("Internal upload enabled")
 	return internalUpload
+}
+
+// newSessionHandler wires the session checks that every HTTP module shares.
+func newSessionHandler(cfg harukiConfig.Config, redisClient *redis.Client, toolboxClient *dbManager.Client) *harukiAPIHelper.SessionHandler {
+	sessionHandler := harukiAPIHelper.NewSessionHandler(redisClient, cfg.UserSystem.SessionSignToken)
+	sessionHandler.ConfigureIdentityProvider(
+		cfg.UserSystem.AuthProvider,
+		cfg.UserSystem.KratosPublicURL,
+		cfg.UserSystem.KratosAdminURL,
+		cfg.UserSystem.KratosSessionHeader,
+		cfg.UserSystem.KratosSessionCookie,
+		cfg.UserSystem.KratosAutoLinkByEmail,
+		cfg.UserSystem.KratosAutoProvisionUser,
+		time.Duration(cfg.UserSystem.KratosRequestTimeout)*time.Second,
+		toolboxClient,
+	)
+	sessionHandler.ConfigureAuthProxy(
+		cfg.UserSystem.AuthProxyEnabled,
+		cfg.UserSystem.AuthProxyTrustedHeader,
+		cfg.UserSystem.AuthProxyTrustedValue,
+		cfg.UserSystem.AuthProxySubjectHeader,
+		cfg.UserSystem.AuthProxyNameHeader,
+		cfg.UserSystem.AuthProxyEmailHeader,
+		cfg.UserSystem.AuthProxyEmailVerifiedHeader,
+		cfg.UserSystem.AuthProxyUserIDHeader,
+	)
+	sessionHandler.ConfigureAuthProxySessionHeader(cfg.UserSystem.AuthProxySessionHeader)
+	sessionHandler.ConfigureTrustedBrowserOrigins(trustedBrowserOrigins(cfg)...)
+	return sessionHandler
+}
+
+// trustedBrowserOrigins lists the pages that may change state with the browser
+// session. A page that may decide device authorizations has to get past the
+// same check, so the origins of the device flow belong to them.
+func trustedBrowserOrigins(cfg harukiConfig.Config) []string {
+	origins := append([]string{cfg.UserSystem.FrontendURL}, cfg.UserSystem.TrustedBrowserOrigins...)
+	if cfg.OAuth2.DeviceFlow.Enabled {
+		origins = append(origins, cfg.OAuth2.DeviceFlow.AllowedOrigins...)
+	}
+	return origins
 }
 
 // newOAuth2DeviceFlowConfig turns oauth2.device_flow into the module's

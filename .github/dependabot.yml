@@ -15,6 +15,25 @@ updates:
     groups:
       gomod-minor-patch:
         update-types: ["minor", "patch"]
+  # A module of its own that the entry above does not enter. chromedp and
+  # cdproto are pinned to the Chromium build in its Dockerfile and move by hand.
+  - package-ecosystem: gomod
+    directory: "/cmd/inherit-captcha"
+    schedule:
+      interval: weekly
+      day: wednesday
+      time: "09:30"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "[Chore] "
+    cooldown:
+      default-days: 3
+    ignore:
+      - dependency-name: "github.com/chromedp/*"
+    groups:
+      gomod-minor-patch:
+        update-types: ["minor", "patch"]
   - package-ecosystem: docker
     directory: "/"
     schedule:

@@ -4,6 +4,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,5 +98,70 @@ func TestAdminListUserOAuthAuthorizationsExposesFlowTypeAndLabel(t *testing.T) {
 		if got := [2]string{string(item["flowType"]), string(item["deviceLabel"])}; got != want[crid] {
 			t.Errorf("%s: flowType, deviceLabel = %v, want %v", crid, got, want[crid])
 		}
+	}
+}
+
+// Hydra's consent list omits grants that are still valid, so an empty list
+// must not keep an admin from revoking a client.
+func TestAdminRevokeUserOAuthDoesNotDependOnTheConsentList(t *testing.T) {
+	var revoked []string
+	listStatus := http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/admin/oauth2/auth/sessions/consent":
+			w.WriteHeader(listStatus)
+			_, _ = io.WriteString(w, "[]")
+		case r.Method == http.MethodDelete && r.URL.Path == "/admin/oauth2/auth/sessions/consent":
+			revoked = append(revoked, r.URL.Query().Get("subject")+"/"+r.URL.Query().Get("client"))
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodGet && r.URL.Path == "/admin/clients/web-app":
+			_, _ = io.WriteString(w, `{"client_id":"web-app"}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error":"Unable to locate the resource"}`)
+		}
+	}))
+	t.Cleanup(server.Close)
+	hydraConfig := oauth2.NewHydraConfig(oauth2.HydraConfigOptions{Provider: oauth2.ProviderHydra, AdminURL: server.URL, RequestTimeout: 5 * time.Second})
+
+	client := enttest.Open(t, "sqlite3", "file:admin-user-oauth-revoke-test?mode=memory&cache=shared&_fk=1")
+	t.Cleanup(func() { _ = client.Close() })
+	helper := &harukiAPIHelper.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{DB: client}}
+	client.User.Create().SetID("target-1").SetName("Target").SetEmail("target@example.com").SetRole(userSchema.RoleUser).SetKratosIdentityID("kratos-target").SaveX(t.Context())
+
+	app := fiber.New()
+	app.Use(func(c fiber.Ctx) error {
+		c.Locals("userID", "admin-1")
+		c.Locals("userRole", "super_admin")
+		return c.Next()
+	})
+	app.Post("/users/:target_user_id/revoke-oauth", handleRevokeUserOAuth(helper, hydraConfig))
+	revoke := func(clientID string) (int, string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/users/target-1/revoke-oauth", strings.NewReader(`{"clientId":"`+clientID+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(raw)
+	}
+
+	want := []string{"kratos-target/web-app", "target-1/web-app"}
+	for _, status := range []int{http.StatusOK, http.StatusInternalServerError} {
+		revoked, listStatus = nil, status
+		if status, body := revoke("web-app"); status != http.StatusOK || !strings.Contains(body, `"revokedAuthorizationsExact":false`) {
+			t.Errorf("list answers %d: %d %s", listStatus, status, body)
+		}
+		if !slices.Equal(revoked, want) {
+			t.Errorf("list answers %d: revoked %v, want %v", listStatus, revoked, want)
+		}
+	}
+	listStatus = http.StatusOK
+	if status, body := revoke("typo"); status != http.StatusNotFound {
+		t.Errorf("unknown client: %d %s", status, body)
 	}
 }

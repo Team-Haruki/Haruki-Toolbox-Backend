@@ -62,19 +62,29 @@ func (c *Client) lockMutations(ctx context.Context, keys []string) (func(), erro
 	if db == nil {
 		return nil, errors.New("mutation lock requires a SQL connection")
 	}
+	// Queue for the keys in the process first. Requests for one busy user or
+	// game account then wait without a connection and without one of the slots
+	// that everybody shares.
+	leaveQueue, err := lockLocalMutations(wait, keys)
+	if err != nil {
+		return nil, err
+	}
 	select {
 	case databaseMutationAdmission <- struct{}{}:
 	case <-wait.Done():
+		leaveQueue()
 		return nil, wait.Err()
 	}
 	unlock, err := pgadvisory.Lock(wait, db, `SELECT pg_advisory_xact_lock(hashtextextended($1, 452731))`, keys...)
 	if err != nil {
 		<-databaseMutationAdmission
+		leaveQueue()
 		return nil, err
 	}
 	return sync.OnceFunc(func() {
 		unlock()
 		<-databaseMutationAdmission
+		leaveQueue()
 	}), nil
 }
 

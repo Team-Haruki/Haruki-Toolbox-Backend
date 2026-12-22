@@ -19,6 +19,7 @@ const (
 	fakeHydraBrowserURL       = "https://hydra.example.com/oauth2/auth?client_id=client-a&response_type=code&state=s"
 	fakeHydraDeviceURL        = "https://hydra.example.com/oauth2/device/verify?client_id=client-a&user_code=%2A%2A%2A%2A"
 	fakeHydraLookupFailDetail = "hydra-internal-detail"
+	fakeHydraLoginSessionID   = "hydra-login-session-1"
 
 	hydraLoginRequestCall   = "GET /admin/oauth2/auth/requests/login"
 	hydraLoginAcceptCall    = "PUT /admin/oauth2/auth/requests/login/accept"
@@ -27,6 +28,7 @@ const (
 	hydraConsentAcceptCall  = "PUT /admin/oauth2/auth/requests/consent/accept"
 	hydraConsentRejectCall  = "PUT /admin/oauth2/auth/requests/consent/reject"
 	hydraClientLookupCall   = "GET /admin/clients/" + fakeHydraClientID
+	hydraLoginEndCall       = "DELETE /admin/oauth2/auth/sessions/login"
 )
 
 // fakeHydraAdmin is a Hydra admin API serving one login request, one consent
@@ -41,6 +43,9 @@ type fakeHydraAdmin struct {
 	clientStatus int
 	// clientMetadata is the client's metadata; nil omits it (an active client).
 	clientMetadata map[string]any
+	// rememberedSubject, when set, is the user of the login session Hydra
+	// remembers in this browser: the login request has skip=true.
+	rememberedSubject string
 
 	mu     sync.Mutex
 	calls  []string
@@ -78,8 +83,9 @@ func (f *fakeHydraAdmin) serve(w http.ResponseWriter, r *http.Request) {
 	case hydraLoginRequestCall:
 		writeFakeHydraJSON(w, http.StatusOK, map[string]any{
 			"challenge":       r.URL.Query().Get("login_challenge"),
-			"skip":            false,
-			"subject":         "",
+			"skip":            f.rememberedSubject != "",
+			"subject":         f.rememberedSubject,
+			"session_id":      fakeHydraLoginSessionID,
 			"request_url":     f.requestURL,
 			"requested_scope": []string{"openid", "user:read"},
 			"client":          map[string]any{"client_id": fakeHydraClientID},
@@ -96,6 +102,12 @@ func (f *fakeHydraAdmin) serve(w http.ResponseWriter, r *http.Request) {
 		})
 	case hydraLoginAcceptCall, hydraLoginRejectCall, hydraConsentAcceptCall, hydraConsentRejectCall:
 		writeFakeHydraJSON(w, http.StatusOK, map[string]any{"redirect_to": "https://client.example.com/next"})
+	case hydraLoginEndCall:
+		if r.URL.RawQuery != "sid="+fakeHydraLoginSessionID {
+			writeFakeHydraJSON(w, http.StatusBadRequest, map[string]any{"error": "unexpected query"})
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	case hydraClientLookupCall:
 		if f.clientStatus != 0 && f.clientStatus != http.StatusOK {
 			writeFakeHydraJSON(w, f.clientStatus, map[string]any{"error": "error", "error_description": fakeHydraLookupFailDetail})

@@ -23,8 +23,9 @@ const (
 	wsReadLimit      = 4096
 )
 
-// The ticket, not the Origin header, is what ties a socket to its owner, and
-// behind the proxy the Host the backend sees is not the browser's.
+// Behind the proxy the Host the backend sees is not the browser's, so the
+// upgrader's own comparison would refuse the frontend. VerifySessionToken has
+// already checked Origin against the trusted pages.
 var inheritWSUpgrader = websocket.FastHTTPUpgrader{
 	ReadBufferSize:  2048,
 	WriteBufferSize: 4096,

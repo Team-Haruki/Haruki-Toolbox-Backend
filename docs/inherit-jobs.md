@@ -273,7 +273,7 @@ The backend logs in with the stored credential and issues a new code, which repl
 
 Errors: `entry_not_found`, `entry_stale`, `no_previous_password`, `game_degraded`, `server_busy`, `reissue_login_failed` (502: the stored credential no longer works), `reissue_rejected`, `reissue_failed` (502), unlock errors.
 
-Reissue, entry destruction, vault reset, and permanent account deletion are serialized per owner. Reissue requires an active account and a live entry. An unavailable vault returns `503 vault_unavailable` before reissue starts. A storage failure while reserving the owner's vault returns `503 store_unavailable`.
+Reissue, entry destruction, vault reset, and permanent account deletion are serialized per owner. Reissue requires an active account and a live entry. An unavailable vault returns `503 vault_unavailable` before reissue starts. The same answer to an unlock means that the server cannot open the owner's key whatever the secret is; it does not count as an attempt, and resetting the vault would only destroy what it holds. A storage failure while reserving the owner's vault returns `503 store_unavailable`.
 
 ### 5.5 Destroy an entry ("我已恢复")
 
@@ -410,6 +410,7 @@ When `inherit_captcha_service_url` is empty nothing can solve the challenge: a J
 | Refusal | |
 |---|---|
 | `401 unauthenticated` | no session |
+| `403` (`untrusted request origin`) | a page of another site opened it |
 | `409 captcha_not_needed` | the user has no job waiting for a CAPTCHA (it may just have gone on) |
 | `503 captcha_unavailable` | no captcha service is configured for the job's server |
 | `429 websocket_limit` | the user already has a captcha socket |
@@ -425,7 +426,7 @@ Server to client, JSON text messages:
 | `busy` | | another user is solving; connect again in a few seconds |
 | `error` | `status` | the session ended due to inactivity (`idle_timeout`, `timeout`), a lost result (`verification_lost`), or a service error (`captcha_service_unreachable`, `challenge_load_failed`, `signature_failed`, `screencast_failed`, `probe_failed`) |
 
-Client to server: `{"type":"click","x":N,"y":N}`, in frame pixels. The socket closes after `solved`, `already_valid`, `busy` and `error`.
+Client to server: `{"type":"click","x":N,"y":N}`, in frame pixels. The socket closes after `solved`, `already_valid`, `busy` and `error`, and without a message within 15 seconds after the session it was opened with ends.
 
 The frontend opens the socket whenever its job is in `awaiting_captcha` and closes its dialog when the job leaves that status. The solved token is never sent to the browser: the service reports it to the backend in a `token` message that the proxy keeps.
 

@@ -12,6 +12,7 @@ import (
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 
 	json "encoding/json/v2"
+	"github.com/gofiber/fiber/v3"
 )
 
 func getHydraLoginRequest(ctx context.Context, hydraConfig *harukiOAuth2.HydraConfig, challenge string) (*hydraLoginRequestResponse, error) {
@@ -62,7 +63,18 @@ func sendHydraAdminJSON(ctx context.Context, hydraConfig *harukiOAuth2.HydraConf
 	return &parsed, nil
 }
 
+// maxChallengeBytes bounds a challenge or verifier that is passed on to Hydra in
+// a query. Login, consent and device challenges of Hydra v26 are the encrypted
+// flow, about 2.5 KiB plus 4/3 of whatever the client put into the authorization
+// URL, and they reached us in a URL, which proxies cut at 8 KiB.
+const maxChallengeBytes = 8 << 10
+
 func sendHydraAdminRequest(ctx context.Context, hydraConfig *harukiOAuth2.HydraConfig, method string, endpointPath string, query url.Values, payload map[string]any) ([]byte, error) {
+	for name := range query {
+		if strings.HasSuffix(name, "_challenge") && len(query.Get(name)) > maxChallengeBytes {
+			return nil, fiber.NewError(fiber.StatusBadRequest, "challenge is too long")
+		}
+	}
 	targetURL, err := hydraConfig.AdminEndpoint(endpointPath)
 	if err != nil {
 		return nil, err

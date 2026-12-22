@@ -288,10 +288,7 @@ func TestConfidentialDevicePollHasIndependentAdmission(t *testing.T) {
 	})
 	env.app = fiber.New()
 	env.app.Post("/api/oauth2/token", handleHydraTokenEndpoint(env.apiHelper, cfg, env.cfg, env.store))
-	for range cap(tokenGrantAdmission) {
-		tokenGrantAdmission <- struct{}{}
-		defer func() { <-tokenGrantAdmission }()
-	}
+	fillAdmission(t, tokenGrantAdmission)
 	if got := env.poll(publicCode, testPublicClientID); got.Status != http.StatusServiceUnavailable {
 		t.Fatalf("public poll bypassed admission: %d", got.Status)
 	}
@@ -675,14 +672,7 @@ func TestProtectedTokenRoutesRejectBeforeForwarding(t *testing.T) {
 		})
 	}
 
-	for range cap(tokenGrantAdmission) {
-		tokenGrantAdmission <- struct{}{}
-	}
-	defer func() {
-		for range cap(tokenGrantAdmission) {
-			<-tokenGrantAdmission
-		}
-	}()
+	fillAdmission(t, tokenGrantAdmission)
 	req := httptest.NewRequest(http.MethodPost, "/oauth2/token", strings.NewReader("grant_type=refresh_token&client_id=fixture"))
 	req.Header.Set(fiber.HeaderContentType, formURLEncodedMediaType)
 	resp, err := app.Test(req)
