@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strconv"
 
+	harukiDataHandler "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 
 	"github.com/gofiber/fiber/v3"
@@ -17,6 +18,8 @@ func mapUploadProcessingError(err error) *fiber.Error {
 		return fiber.NewError(fiber.StatusForbidden, "account owner is banned")
 	case errors.Is(err, errUploadCNMysekaiDenied):
 		return fiber.NewError(fiber.StatusForbidden, "cn mysekai upload is not allowed")
+	case harukiDataHandler.DocumentTooLarge(err):
+		return fiber.NewError(fiber.StatusRequestEntityTooLarge, "upload is too large")
 	default:
 		return nil
 	}

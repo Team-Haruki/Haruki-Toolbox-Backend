@@ -23,6 +23,7 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	utils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
 	database "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
@@ -309,6 +310,19 @@ func TestInternalUploadRunsTheSharedPipeline(t *testing.T) {
 	}
 	if got.ErrorMessage != nil && strings.Contains(*got.ErrorMessage, testInternalUploadToken) {
 		t.Fatal("audit row carries the token")
+	}
+
+	// So does one that would decode into too much memory, with its own status.
+	bomb, err := env.deps.ServerCryptor.Pack(append([]byte{0xdd, 0x00, 0x1e, 0x84, 0x80}, bytes.Repeat([]byte{0x80}, 2_000_000)...), "jp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, body = env.do(t, internalUploadRequest{path: "/internal/upload/jp/123/suite", body: bomb})
+	if resp.StatusCode != http.StatusRequestEntityTooLarge || body.Data.ErrorCode != "invalid_upload_payload" || body.Data.Retryable {
+		t.Fatalf("oversized document: got %d %+v", resp.StatusCode, body)
+	}
+	if mapped := mapUploadProcessingError(&msgpackcodec.LimitError{}); mapped == nil || mapped.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized document in the browser upload: %v", mapped)
 	}
 
 	// A payload for another account is refused by the shared identity check.

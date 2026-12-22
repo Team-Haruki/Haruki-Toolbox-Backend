@@ -457,6 +457,22 @@ type Config struct {
 	Story                  StoryConfig                  `yaml:"story"`
 	InheritVault           InheritVaultConfig           `yaml:"inherit_vault"`
 	InternalUpload         InternalUploadConfig         `yaml:"internal_upload"`
+	UploadLimits           UploadLimitsConfig           `yaml:"upload_limits"`
+}
+
+// UploadLimitsConfig bounds what one uploaded game document may cost. Uploads
+// are encrypted with the public game client key, so whoever may upload chooses
+// the content, and a small payload can decode into gigabytes. Every value that
+// is not positive takes its default; the defaults leave a wide margin over real
+// documents, and a refusal logs the counts it saw.
+type UploadLimitsConfig struct {
+	// MaxBodyMiB is the largest upload request. Routes that take no game
+	// document have much smaller limits of their own.
+	MaxBodyMiB int `yaml:"max_body_mib"`
+	// MaxDecodedValues counts everything in the decoded document, map keys,
+	// nil and empty containers included.
+	MaxDecodedValues int `yaml:"max_decoded_values"`
+	MaxDecodedMaps   int `yaml:"max_decoded_maps"`
 }
 
 // InheritVaultConfig points at the inherit vault master key. The key is read

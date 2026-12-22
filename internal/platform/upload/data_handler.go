@@ -11,6 +11,7 @@ import (
 	apiHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
@@ -26,7 +27,8 @@ func (h *DataHandler) HandleAndUpdateData(
 	expectedUserID *int64,
 	settings apiHelper.HarukiToolboxGameAccountPrivacySettings,
 ) (*utils.HandleDataResult, error) {
-	unpackedMap, result, err := h.DecodeUploadData(raw, server)
+	unpackedMap, release, result, err := h.DecodeUploadData(ctx, raw, server)
+	defer release()
 	if err != nil || result != nil {
 		return result, err
 	}
@@ -45,9 +47,30 @@ func (h *DataHandler) HandleAndUpdateData(
 	return &utils.HandleDataResult{UserID: expectedUserID}, nil
 }
 
-func (h *DataHandler) DecodeUploadData(raw []byte, server utils.SupportedDataUploadServer) (map[string]any, *utils.HandleDataResult, error) {
+// DecodeUploadData decrypts and decodes one payload. Call release, which is
+// never nil, once the decoded document is no longer needed: it may hold one of
+// the slots for large documents.
+func (h *DataHandler) DecodeUploadData(ctx context.Context, raw []byte, server utils.SupportedDataUploadServer) (decoded map[string]any, release func(), result *utils.HandleDataResult, err error) {
+	release = func() {}
+	defer func() {
+		if err != nil {
+			release()
+			release = func() {}
+		}
+	}()
+	decoded, result, err = h.decodeUploadData(raw, server, func(size msgpackcodec.Size) error {
+		admitted, err := admitDocument(ctx, size, h.ServerCryptor.DecodeLimits())
+		if err == nil {
+			release = admitted
+		}
+		return err
+	})
+	return decoded, release, result, err
+}
+
+func (h *DataHandler) decodeUploadData(raw []byte, server utils.SupportedDataUploadServer, admit func(msgpackcodec.Size) error) (map[string]any, *utils.HandleDataResult, error) {
 	defer perfstats.Track(perfstats.UploadDecode)()
-	unpacked, err := h.ServerCryptor.Unpack(raw, server)
+	unpacked, err := h.ServerCryptor.UnpackAdmitted(raw, server, admit)
 	if err != nil {
 		h.Logger.Errorf("unpack failed: %v", err)
 		return nil, nil, err

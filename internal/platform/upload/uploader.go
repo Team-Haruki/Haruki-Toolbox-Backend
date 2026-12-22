@@ -57,9 +57,9 @@ func processMsgpackOnce(msgpackBytes []byte) ([]byte, error) {
 	})
 }
 
-func processRestoredMsgpack(msgpackBytes []byte, server utils.SupportedDataUploadServer, service *SuiteRestoreService) ([]byte, error) {
+func processRestoredMsgpack(msgpackBytes []byte, server utils.SupportedDataUploadServer, service *SuiteRestoreService, limits msgpackcodec.Limits) ([]byte, error) {
 	defer perfstats.Track(perfstats.SyncRestored)()
-	unpacked, err := sekai.UnpackMsgpack(msgpackBytes)
+	unpacked, err := sekai.UnpackMsgpack(msgpackBytes, limits)
 	if err != nil {
 		return nil, fmt.Errorf("failed to unpack data: %w", err)
 	}
@@ -233,7 +233,7 @@ func runDataSyncerTargets(targets []syncTarget, userID int64, server utils.Suppo
 			}
 			if needsProcessed {
 				if suiteRestoreService.MysekaiRestorer().Fingerprint(string(server)) != "" && (dataType == utils.UploadDataTypeMysekai || dataType == utils.UploadDataTypeMysekaiBirthdayParty) {
-					processedData, err = processMysekaiMsgpack(msgpackBytes, string(server), suiteRestoreService.MysekaiRestorer())
+					processedData, err = processMysekaiMsgpack(msgpackBytes, string(server), suiteRestoreService.MysekaiRestorer(), serverCryptor.DecodeLimits())
 				} else {
 					processedData, err = processMsgpackOnce(msgpackBytes)
 				}
@@ -243,7 +243,7 @@ func runDataSyncerTargets(targets []syncTarget, userID int64, server utils.Suppo
 				}
 			}
 			if needsRestored {
-				restoredData, err = processRestoredMsgpack(msgpackBytes, server, suiteRestoreService)
+				restoredData, err = processRestoredMsgpack(msgpackBytes, server, suiteRestoreService, serverCryptor.DecodeLimits())
 				if err != nil {
 					logger.Warnf("Failed to process data with restore: %v", err)
 					needsRestored = false
@@ -303,8 +303,8 @@ func eligibleSyncTargets(targets []syncTarget, userID int64, server utils.Suppor
 }
 
 // Enabled MYSEKAI JSON consumers receive the same shape as database API consumers.
-func processMysekaiMsgpack(payload []byte, server string, restorer *nuverserestore.MysekaiRestorer) ([]byte, error) {
-	unpacked, err := sekai.UnpackMsgpack(payload)
+func processMysekaiMsgpack(payload []byte, server string, restorer *nuverserestore.MysekaiRestorer, limits msgpackcodec.Limits) ([]byte, error) {
+	unpacked, err := sekai.UnpackMsgpack(payload, limits)
 	if err != nil {
 		return nil, err
 	}

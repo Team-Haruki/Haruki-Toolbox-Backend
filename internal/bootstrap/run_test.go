@@ -30,7 +30,7 @@ import (
 )
 
 func TestRequestBodyLimitsBeforeFiberRouting(t *testing.T) {
-	app, cleanup, err := newFiberApp(harukiConfig.Config{})
+	app, cleanup, err := newFiberApp(harukiConfig.Config{UploadLimits: harukiConfig.UploadLimitsConfig{MaxBodyMiB: 6}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,6 +66,11 @@ func TestRequestBodyLimitsBeforeFiberRouting(t *testing.T) {
 		{http.MethodPut, "/API/User/test-user/ProFile/?view=avatar", 3 << 20},
 		{http.MethodPost, "/api/admin/content/friend-links", 16 << 10},
 		{http.MethodPut, "/api/admin/content/friend-links/1", 16 << 10},
+		{http.MethodPost, "/api/tickets", 4 << 20},
+		{http.MethodDelete, "/api/manual/jp/1/suite/upload", 4 << 20},
+		{http.MethodPatch, "/api/user/test-user/authorize-social-platform/1", 4 << 20},
+		{http.MethodPost, "/API/Manual/jp/1/suite/upload/", 6 << 20},
+		{http.MethodPost, "/ios/script/upload", 6 << 20},
 	} {
 		for _, chunked := range []bool{false, true} {
 			req, err := http.NewRequestWithContext(t.Context(), endpoint.method, baseURL+endpoint.path, strings.NewReader(strings.Repeat(" ", endpoint.limit)))

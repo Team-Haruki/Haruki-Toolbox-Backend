@@ -12,6 +12,7 @@ import (
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincontent"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/sponsor"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/upload"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userauthorizesocial"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userprofile"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -65,7 +66,7 @@ var publicPathPrefixes = []string{
 
 func newFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
 	app := fiber.New(fiberConfig(cfg))
-	app.Server().HeaderReceived = requestBodyLimit
+	app.Server().HeaderReceived = requestBodyLimits(uploadBodyLimit(cfg))
 
 	app.Use(recoverPanics)
 	app.Use(compress.New(compress.Config{Level: compress.LevelBestSpeed, Next: skipCompression}))
@@ -94,42 +95,63 @@ func refuseEncodedBody(c fiber.Ctx) error {
 	return c.Next()
 }
 
-// Apply request-specific limits before fasthttp reads either fixed-length or
-// chunked bodies. Match Fiber's case-insensitive, trailing-slash-tolerant
+// defaultRequestBodyLimit covers every route without a limit of its own. They
+// take small JSON or form bodies; the largest one, an avatar, has its own. The
+// body is held in memory before any handler or login check runs, so a route
+// that needs more is named in requestBodyLimit.
+const defaultRequestBodyLimit = 4 << 20
+
+// uploadBodyLimit is what a route that takes a game document accepts.
+func uploadBodyLimit(cfg harukiConfig.Config) int {
+	return cfg.UploadLimits.OrDefault().MaxBodyMiB << 20
+}
+
+// requestBodyLimits applies request-specific limits before fasthttp reads
+// either fixed-length or chunked bodies.
+func requestBodyLimits(uploadLimit int) func(*fasthttp.RequestHeader) fasthttp.RequestConfig {
+	return func(header *fasthttp.RequestHeader) fasthttp.RequestConfig {
+		return fasthttp.RequestConfig{MaxRequestBodySize: requestBodyLimit(header, uploadLimit)}
+	}
+}
+
+// requestBodyLimit matches Fiber's case-insensitive, trailing-slash-tolerant
 // routing against the same original URI path Fiber uses.
-func requestBodyLimit(header *fasthttp.RequestHeader) fasthttp.RequestConfig {
+func requestBodyLimit(header *fasthttp.RequestHeader, uploadLimit int) int {
 	if !header.IsPost() && !header.IsPut() {
-		return fasthttp.RequestConfig{}
+		return defaultRequestBodyLimit
 	}
 	var uri fasthttp.URI
 	if uri.Parse(header.Host(), header.RequestURI()) != nil {
-		return fasthttp.RequestConfig{}
+		return defaultRequestBodyLimit
 	}
 	path := strings.ToLower(strings.TrimRight(string(uri.PathOriginal()), "/"))
+	if upload.TakesGameData(path) {
+		return uploadLimit
+	}
 	if id, hasID := strings.CutPrefix(path, admincontent.FriendLinkAdminPath+"/"); (header.IsPost() && path == admincontent.FriendLinkAdminPath) || (header.IsPut() && hasID && !strings.Contains(id, "/")) {
-		return fasthttp.RequestConfig{MaxRequestBodySize: admincontent.FriendLinkBodyLimit}
+		return admincontent.FriendLinkBodyLimit
 	}
 	if header.IsPost() {
 		if secret, ok := strings.CutPrefix(path, sponsor.AfdianCallbackPath+"/"); path == sponsor.AfdianCallbackPath || (ok && !strings.Contains(secret, "/")) {
-			return fasthttp.RequestConfig{MaxRequestBodySize: sponsor.AfdianCallbackBodyLimit}
+			return sponsor.AfdianCallbackBodyLimit
 		}
 	}
 	if rest, ok := strings.CutPrefix(path, "/api/user/"); ok {
 		userID, route, _ := strings.Cut(rest, "/")
 		if userID != "" && route == userprofile.ProfileRouteSegment && header.IsPut() {
-			return fasthttp.RequestConfig{MaxRequestBodySize: userprofile.ProfileRequestBodyLimit}
+			return userprofile.ProfileRequestBodyLimit
 		}
 		action, id, hasID := strings.Cut(route, "/")
 		if userID != "" && action == userauthorizesocial.RouteSegment && ((!hasID && header.IsPost()) || (id != "" && !strings.Contains(id, "/"))) {
-			return fasthttp.RequestConfig{MaxRequestBodySize: userauthorizesocial.RequestBodyLimit}
+			return userauthorizesocial.RequestBodyLimit
 		}
 	}
-	return fasthttp.RequestConfig{}
+	return defaultRequestBodyLimit
 }
 
 func fiberConfig(cfg harukiConfig.Config) fiber.Config {
 	return fiber.Config{
-		BodyLimit:      100 * 1024 * 1024,
+		BodyLimit:      uploadBodyLimit(cfg),
 		ReadBufferSize: requestHeaderBufferSize,
 		ReadTimeout:    secondsOrDefault(cfg.Backend.ReadTimeoutSeconds, defaultServerReadTimeout),
 		WriteTimeout:   secondsOrDefault(cfg.Backend.WriteTimeoutSeconds, defaultServerWriteTimeout),

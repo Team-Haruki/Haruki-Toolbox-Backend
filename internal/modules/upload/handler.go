@@ -140,7 +140,8 @@ func HandleUpload(
 		return fail(uploadStageAccountPolicy, nil, err)
 	}
 
-	unpackedMap, result, err := handler.DecodeUploadData(data, uploadCtx.Server)
+	unpackedMap, releaseDocument, result, err := handler.DecodeUploadData(ctx, data, uploadCtx.Server)
+	defer releaseDocument()
 	if err != nil {
 		return fail(uploadStageDecodePayload, result, err)
 	}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsonvalue"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/perfstats"
 	"github.com/klauspost/compress/zstd"
@@ -71,7 +72,7 @@ func TestSyncEncodingMatchesBatch3AndOwnsResults(t *testing.T) {
 			t.Fatal(err)
 		}
 		if restored {
-			new, err = processRestoredMsgpack(mp, server, service)
+			new, err = processRestoredMsgpack(mp, server, service, msgpackcodec.Limits{})
 		} else {
 			new, err = processMsgpackOnce(mp)
 		}
@@ -189,7 +190,7 @@ func BenchmarkSyncBothFormats(b *testing.B) {
 			if _, err := processMsgpackOnce(mp); err != nil {
 				b.Fatal(err)
 			}
-			if _, err := processRestoredMsgpack(mp, server, service); err != nil {
+			if _, err := processRestoredMsgpack(mp, server, service, msgpackcodec.Limits{}); err != nil {
 				b.Fatal(err)
 			}
 		}

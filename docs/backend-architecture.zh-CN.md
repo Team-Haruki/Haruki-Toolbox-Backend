@@ -200,6 +200,20 @@ suite 上传的 upsert 对每列执行 `COALESCE(EXCLUDED.c, t.c)`，值未变�
 `admincore.EnsureAdminCanManageTargetUser`。新增管理员全局视图时，应同时覆盖正常列表与
 alternate route（统计、审计、风险、OAuth、工单等），并为普通管理员不可见超级管理员数据补回归测试。
 
+### 上传限额
+
+上传内容用公开的游戏客户端密钥加密，任何能上传的人都能决定解密后的内容；体积不大的请求可以解码出几百倍的内存（2 MiB 的 `{"":nil}` 数组约 235 MiB），而内存耗尽无法 recover。因此在解码**之前**用不分配内存的遍历统计规模，超出就拒绝。限额在 `upload_limits`（环境变量见示例配置），缺省值对真实文档留有很大余量：
+
+| 配置 | 缺省值 | 作用 |
+| --- | --- | --- |
+| `max_body_mib` | 64 | 单次上传请求体，与 iOS 分块上传的总量相同 |
+| `max_decoded_values` | 10,000,000 | 文档里的全部值，map 的键、`nil`、空容器都计入 |
+| `max_decoded_maps` | 1,000,000 | map 数量，单个 map 的开销最大 |
+
+- 超限返回 413，`error_code` 仍是 `invalid_upload_payload`，不可重试。日志与上传审计只记录规模（字节数、值数、map 数）和限额，不记录内容；真实文档被误拒时按日志里的规模调高限额
+- 超过限额四分之一的文档最多同时处理 2 个（`internal/platform/upload/decode_admission.go`），其余排队；普通上传不会等待
+- 请求体在进入 handler 和登录检查之前就已读入内存，所以大请求体只对接收游戏数据的路由开放（`upload.TakesGameData`），其他路由一律 4 MiB 或更小，见 `internal/bootstrap/fiber.go` 的 `requestBodyLimit`。新路由默认取小限额，需要更大时在那里显式声明
+
 ### 缓存策略
 
 `internal/bootstrap/fiber.go` 的 `privateByDefault` 给所有响应（含错误响应）默认加上

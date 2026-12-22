@@ -2,6 +2,8 @@ package upload
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	apiHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -57,6 +59,24 @@ type Dependencies struct {
 	// InternalUpload gates the internal upload endpoint; its zero value
 	// leaves the route unregistered.
 	InternalUpload InternalUploadConfig
+}
+
+// gameDataPathPrefixes are the routes whose request body is a whole game
+// document, a chunk of one, or a game request passed on: iOS scripts choose
+// their chunk size, up to 10 MiB. No other route takes a large body.
+var gameDataPathPrefixes = []string{
+	"/api/manual/",
+	"/api/oauth2/game-data/",
+	"/harukiproxy/", "/api/harukiproxy/",
+	"/ios/script/", "/api/ios/script/",
+	"/ios/proxy/", "/api/ios/proxy/",
+	"/internal/upload/",
+}
+
+// TakesGameData reports whether a lowercase POST or PUT path takes game data as
+// its body. The server allows such a request the upload body limit.
+func TakesGameData(path string) bool {
+	return slices.ContainsFunc(gameDataPathPrefixes, func(prefix string) bool { return strings.HasPrefix(path, prefix) })
 }
 
 func RegisterUploadRoutes(apiHelper *apiHelper.HarukiToolboxRouterHelpers, dependencies Dependencies) {

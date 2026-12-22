@@ -15,30 +15,42 @@ const DefaultMaxUploadDepth = 256
 // values — it only skips them. Its own recursion is bounded by maxDepth, so it
 // cannot overflow the stack while guarding against a decoder that would.
 func ValidateMaxDepth(data []byte, maxDepth int) error {
-	return validateStructure(data, maxDepth, false)
+	_, err := validateStructure(data, maxDepth, false)
+	return err
 }
 
-// ValidateGenericDecode checks upload structure and rejects non-comparable keys
-// in nested maps. A binary key at the root can decode into a string-keyed map.
-func ValidateGenericDecode(data []byte) error {
-	return validateStructure(data, DefaultMaxUploadDepth, true)
+// ValidateGenericDecode checks upload structure, rejects non-comparable keys in
+// nested maps and measures the document against limits. A binary key at the root
+// can decode into a string-keyed map.
+//
+// The walk goes to the end before it compares, so that a refusal reports the
+// whole size: it allocates nothing, and the payload is already bounded.
+func ValidateGenericDecode(data []byte, limits Limits) (Size, error) {
+	size, err := validateStructure(data, DefaultMaxUploadDepth, true)
+	if err != nil {
+		return size, err
+	}
+	if limits = limits.OrDefault(); size.Values > limits.MaxValues || size.Maps > limits.MaxMaps {
+		return size, &LimitError{Size: size, Limits: limits}
+	}
+	return size, nil
 }
 
 type structureValidator struct {
 	cursor
 	maxDepth    int
 	genericKeys bool
+	values      int
+	maps        int
 }
 
-func validateStructure(data []byte, maxDepth int, genericKeys bool) error {
+func validateStructure(data []byte, maxDepth int, genericKeys bool) (Size, error) {
 	d := structureValidator{cursor: cursor{data: data}, maxDepth: maxDepth, genericKeys: genericKeys}
-	if err := d.validateValue(0, false); err != nil {
-		return err
+	err := d.validateValue(0, false)
+	if err == nil && d.off != len(data) {
+		err = fmt.Errorf("trailing bytes at offset %d", d.off)
 	}
-	if d.off != len(data) {
-		return fmt.Errorf("trailing bytes at offset %d", d.off)
-	}
-	return nil
+	return Size{Bytes: len(data), Values: d.values, Maps: d.maps}, err
 }
 
 func (d *structureValidator) validateValue(depth int, mapKey bool) error {
@@ -49,6 +61,7 @@ func (d *structureValidator) validateValue(depth int, mapKey bool) error {
 	if err != nil {
 		return fmt.Errorf("read type byte: %w", err)
 	}
+	d.values++
 	if mapKey && d.genericKeys && unsupportedGenericMapKey(b, depth) {
 		return fmt.Errorf("unsupported generic map key type at offset %d", d.off-1)
 	}
@@ -184,6 +197,7 @@ func (d *structureValidator) validateMap(n, depth int) error {
 	if n < 0 || n > d.remaining()/2 {
 		return fmt.Errorf("map length %d exceeds remaining bytes %d", n, d.remaining())
 	}
+	d.maps++
 	for range n {
 		if err := d.validateValue(depth, true); err != nil {
 			return err

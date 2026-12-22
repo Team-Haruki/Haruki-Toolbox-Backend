@@ -39,6 +39,16 @@ func applyEnvOverrides(cfg *Config) error {
 		return err
 	}
 
+	for key, target := range map[string]*int{
+		"UPLOAD_MAX_BODY_MIB":       &cfg.UploadLimits.MaxBodyMiB,
+		"UPLOAD_MAX_DECODED_VALUES": &cfg.UploadLimits.MaxDecodedValues,
+		"UPLOAD_MAX_DECODED_MAPS":   &cfg.UploadLimits.MaxDecodedMaps,
+	} {
+		if err := overrideInt(target, key); err != nil {
+			return err
+		}
+	}
+
 	overrideString(&cfg.Redis.Host, "REDIS_HOST")
 	if err := overrideInt(&cfg.Redis.Port, "REDIS_PORT"); err != nil {
 		return err

@@ -425,6 +425,36 @@ func TestUnknownReadSourceIsRejected(t *testing.T) {
 	}
 }
 
+func TestUploadLimitsKeepTheirDefaultsUntilSet(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cfg.yaml")
+	if err := os.WriteFile(path, []byte("upload_limits:\n  max_body_mib: 0\n  max_decoded_maps: 7\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := DefaultUploadLimits()
+	want.MaxDecodedMaps = 7
+	if cfg.UploadLimits != want {
+		t.Fatalf("upload limits = %+v, want %+v", cfg.UploadLimits, want)
+	}
+	t.Setenv("UPLOAD_MAX_BODY_MIB", "80")
+	t.Setenv("UPLOAD_MAX_DECODED_VALUES", "8")
+	t.Setenv("UPLOAD_MAX_DECODED_MAPS", "-1")
+	if cfg, err = Load(path); err != nil {
+		t.Fatal(err)
+	}
+	want.MaxBodyMiB, want.MaxDecodedValues, want.MaxDecodedMaps = 80, 8, DefaultUploadLimits().MaxDecodedMaps
+	if cfg.UploadLimits != want {
+		t.Fatalf("upload limits = %+v, want %+v", cfg.UploadLimits, want)
+	}
+	t.Setenv("UPLOAD_MAX_DECODED_MAPS", "many")
+	if _, err = Load(path); err == nil {
+		t.Fatal("a limit that is not a number was accepted")
+	}
+}
+
 func TestOAuth2LoginPolicyIsOffUntilSwitchedOn(t *testing.T) {
 	cfg := defaultConfig()
 	if cfg.OAuth2.EnforceFreshLogin || cfg.OAuth2.RememberLoginSession {

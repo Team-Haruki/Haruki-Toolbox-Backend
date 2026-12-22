@@ -25,6 +25,7 @@ import (
 	harukiHandler "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	harukiCloudflare "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
 	harukiSekai "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
 	harukiHttp "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/http"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
@@ -222,6 +223,10 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		SuiteRestoreService: suiteRestoreService,
 		ServerCryptor: harukiSekai.NewServerCryptor(harukiSekai.ServerCryptorConfig{
 			Regions: cfg.CryptoRegions(),
+			DecodeLimits: msgpackcodec.Limits{
+				MaxValues: cfg.UploadLimits.MaxDecodedValues,
+				MaxMaps:   cfg.UploadLimits.MaxDecodedMaps,
+			},
 		}),
 		UploadProxy:              cfg.Proxy,
 		InheritPacing:            harukiSekai.InheritPacingFromConfig(cfg.SekaiClient.InheritPacing),
