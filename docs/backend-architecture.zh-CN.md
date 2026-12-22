@@ -99,7 +99,7 @@ main -> bootstrap -> api -> modules -> platform
 - 跨域调用依赖由消费方定义的窄接口，通过 `internal/bootstrap` 注入；不得新增可变包级回调或服务定位器字段。
 - 业务代码不直接依赖另一个模块的 HTTP handler、Fiber 路由或响应类型。
 
-仓库中的架构测试（`internal/architecture`）守卫：`utils/**`、`internal/platform/**` 不 import `internal/modules/**`；`utils/**` 不 import `internal/platform/**`；`api`、`internal/modules`、`internal/platform`、`utils` 不新增全局 `config.Cfg` 读取（遗留读取按白名单只减不增）；`HarukiToolboxRouterHelpers` 与 `HarukiToolboxDBManager` 不新增字段。
+仓库中的架构测试（`internal/architecture`）守卫：`utils/**`、`internal/platform/**` 不 import `internal/modules/**`；`utils/**` 不 import `internal/platform/**`；`api`、`internal/modules`、`internal/platform`、`utils` 不新增全局 `config.Cfg` 读取（遗留读取按白名单只减不增）；`HarukiToolboxRouterHelpers` 与 `HarukiToolboxDBManager` 不新增字段。`internal/modules` 各模块之间现有的 import 列在 `module_edges_test.go` 中，同样只减不增，可以新增的只有对共享模块 `admincore`、`usercore` 的 import。
 
 ## 3. Composition root 与生命周期
 
