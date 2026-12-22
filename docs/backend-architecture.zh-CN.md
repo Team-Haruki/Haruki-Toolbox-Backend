@@ -122,6 +122,8 @@ main -> bootstrap -> api -> modules -> platform
 
 只有以上各步都成功，才按资源获取的逆序释放连接；任一阶段超时都保留 PostgreSQL、Redis 等仍可能被使用的资源。`internal/platform/mailnotify` 当前仍使用自身的有界派发器，不属于任务组，后续应单独迁移。不要在业务模块中自行管理进程信号或长期资源的关闭顺序。
 
+**500 的原因**：响应通常只给客户端一句固定文案，原因写在日志里。`internal/platform/api/error_cause.go` 的 `LogInternalErrors` 对每个 500 响应记一行（方法、路由模式、脱敏后的错误），panic 除外，它由 `recoverPanics` 连同堆栈记录。原因由决定返回 500 的代码经 `ErrorInternal`、`InternalError` 或 `SetErrorCause` 交出；日志里出现 `no cause was given` 说明某处漏了。
+
 **panic 边界**：HTTP handler 的 panic 由 `internal/bootstrap/recover.go` 捕获，记录堆栈并返回常规 JSON 格式的 500。recover 只对自己所在的 goroutine 有效，中间件救不了 handler 启动的 goroutine、WebSocket 的 hijack goroutine 和 `errgroup`，任何一个漏网都会结束整个进程，连同其中正在进行的上传与引继任务。因此新启动的 goroutine 一律经 `utils/background` 的 `Guard` / `GuardErr` / `RecoverErr` 或任务组运行。内存或栈耗尽无法 recover，只能靠输入限额预防。
 
 ## 4. 配置所有权

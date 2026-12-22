@@ -185,6 +185,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - 全局 logger 应遵循当前启动时设置的 log level 和 writer
 - 避免在包级提前固化旧日志配置
 - 凭据不进日志：项目 logger、access log（`redact.Writer`）、system log 的 path 与上传审计的错误信息都经 `utils/redact` 脱敏。引继 ID、引继密码、游戏登录凭据与新引继码一律替换为 `<redacted>`；知道确切值的调用方（`InheritSession`）把它们传给 `redact.Text` / `redact.Error`
+- 每个 500 响应由中间件 `api.LogInternalErrors` 记一行原因：方法、路由模式、经 `redact.Cause` 脱敏的错误；handler 自己不再记录。决定返回 500 的代码把底层错误交给 `api.ErrorInternal`，返回错误而不直接写响应时用 `api.InternalError`，响应体或状态码另有来源时先调 `api.SetErrorCause`；手里没有 `fiber.Ctx` 的函数用 `%w` 同时包住 `*fiber.Error` 与原因，由 handler 转交，不能原样返回给 Fiber（否则原因会写进响应）。`internal/architecture/internal_error_cause_test.go` 拦截没有原因的 500
 - 游戏用户 ID 一般可以出现在日志里（公开数据 URL 本身就带它，上传失败日志把它作为结构化字段）。例外是引继流程：引继解析出的 ID 在 `InheritSession` 返回的错误与 `APIError` 里经 `redact.MaskIDs` / `redact.IDsInError` 换成 `redact.Fingerprint`（进程内随机密钥的 HMAC，只能在同一进程内关联，不可逆），上传审计行另行记录原值
 - 引继任务不逐请求写日志：步骤进度只走任务的 WebSocket 事件，每个任务结束时只写一行结构化日志（任务 ID、服务器、上传类型、最后一步、结果与错误码、耗时），不含用户 ID、游戏用户 ID 或任何凭据
 
