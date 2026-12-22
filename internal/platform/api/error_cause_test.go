@@ -91,7 +91,7 @@ func TestLogInternalErrors(t *testing.T) {
 				}
 				return
 			}
-			if !strings.HasSuffix(out.String(), "500 POST /codes/:code: "+test.log+"\n") || strings.Count(out.String(), "\n") != 1 {
+			if !strings.HasSuffix(out.String(), "500 POST /codes/:code request_id="+response.Header.Get("X-Request-ID")+": "+test.log+"\n") || response.Header.Get("X-Request-ID") == "" || strings.Count(out.String(), "\n") != 1 {
 				t.Errorf("log = %q, want one line with %q", out, test.log)
 			}
 		})

@@ -753,7 +753,7 @@ func TestBindingLogsTheFailureOfTheVerificationStore(t *testing.T) {
 	if string(body) != `{"status":500,"message":"verification service unavailable"}` {
 		t.Fatalf("answer = %s", body)
 	}
-	if !strings.Contains(log.String(), "500 POST /:server/:game_user_id: verification service unavailable: WRONGTYPE") {
+	if !strings.Contains(log.String(), "500 POST /:server/:game_user_id request_id="+resp.Header.Get("X-Request-ID")+": verification service unavailable: WRONGTYPE") {
 		t.Fatalf("log = %s", log.String())
 	}
 }
