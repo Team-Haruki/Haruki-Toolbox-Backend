@@ -29,6 +29,14 @@ func TestTypedTextLimitsCountCharacters(t *testing.T) {
 		{GroupList{}, "group_info", 100},
 		{GroupList{}, "detail", 300},
 		{GroupList{}, "url", 500},
+		{RiskEvent{}, "source", 64},
+		{RiskEvent{}, "actor_user_id", 64},
+		{RiskEvent{}, "target_user_id", 64},
+		{RiskEvent{}, "ip", 128},
+		{RiskEvent{}, "action", 128},
+		{RiskEvent{}, "reason", 300},
+		{RiskRule{}, "rule_key", 64},
+		{RiskRule{}, "description", 300},
 	} {
 		accepts := func(value string) bool {
 			for _, f := range tc.def.Fields() {
