@@ -35,6 +35,9 @@ type hydraConsentRequestResponse struct {
 	RequestedScope               []string                `json:"requested_scope"`
 	RequestedAccessTokenAudience []string                `json:"requested_access_token_audience"`
 	Client                       hydraOAuthClientDetails `json:"client"`
+	// signIn is what the login of the request was accepted with. It is for the
+	// client alone, not for the page that gets the rest.
+	signIn *signInFacts
 }
 
 // hydraLogoutRequestResponse is what Hydra returns for a logout challenge.

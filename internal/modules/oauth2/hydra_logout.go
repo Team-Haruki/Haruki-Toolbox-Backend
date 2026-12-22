@@ -85,16 +85,18 @@ func handleHydraAcceptLogout(hydraConfig *harukiOAuth2.HydraConfig) fiber.Handle
 			return harukiAPIHelper.ErrorBadRequest(c, "logoutChallenge is required")
 		}
 
-		// Accept takes no body; Hydra already knows the subject and the session
-		// from the challenge.
-		redirect, err := sendHydraAdminJSON(c.Context(), hydraConfig, http.MethodPut,
-			"/admin/oauth2/auth/requests/logout/accept",
-			url.Values{"logout_challenge": {payload.LogoutChallenge}}, nil)
+		redirect, err := acceptHydraLogout(c.Context(), hydraConfig, payload.LogoutChallenge)
 		if err != nil {
 			return respondHydraError(c, err, "failed to accept logout request")
 		}
 		return harukiAPIHelper.Responses.SuccessResponse(c, "logout accepted", redirect)
 	}
+}
+
+// acceptHydraLogout accepts a logout request. It takes no body; Hydra already
+// knows the subject and the session from the challenge.
+func acceptHydraLogout(ctx context.Context, hydraConfig *harukiOAuth2.HydraConfig, challenge string) (*hydraRedirectResponse, error) {
+	return sendHydraAdminJSON(ctx, hydraConfig, http.MethodPut, "/admin/oauth2/auth/requests/logout/accept", url.Values{"logout_challenge": {challenge}}, nil)
 }
 
 func handleHydraRejectLogout(hydraConfig *harukiOAuth2.HydraConfig) fiber.Handler {

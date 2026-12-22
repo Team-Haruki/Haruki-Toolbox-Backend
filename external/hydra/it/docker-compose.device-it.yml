@@ -8,7 +8,7 @@
 # hydra-device-janitor service, because the Go test extracts the janitor SQL
 # from docker-compose.yml and runs it itself.
 #
-#   HYDRA_IT_VERSION=v25.4.0 docker compose -f external/hydra/it/docker-compose.device-it.yml up -d --wait
+#   HYDRA_IT_VERSION=v26.2.0 docker compose -f external/hydra/it/docker-compose.device-it.yml up -d --wait
 #   go test -tags hydra_live -count=1 -run TestHydraDeviceFlowLive ./internal/modules/oauth2
 #   docker compose -f external/hydra/it/docker-compose.device-it.yml down -v
 #
@@ -32,7 +32,7 @@ services:
       retries: 30
 
   hydra-migrate:
-    image: oryd/hydra:${HYDRA_IT_VERSION:-v25.4.0}
+    image: oryd/hydra:${HYDRA_IT_VERSION:-v26.2.0}
     depends_on:
       postgres:
         condition: service_healthy
@@ -43,7 +43,7 @@ services:
       - ../hydra.yml:/etc/config/hydra/hydra.yml:ro
 
   hydra:
-    image: oryd/hydra:${HYDRA_IT_VERSION:-v25.4.0}
+    image: oryd/hydra:${HYDRA_IT_VERSION:-v26.2.0}
     depends_on:
       hydra-migrate:
         condition: service_completed_successfully

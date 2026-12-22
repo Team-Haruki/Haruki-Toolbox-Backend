@@ -210,9 +210,32 @@ func (b *browser) whoAmI(header http.Header) (status int, userID string) {
 	return status, answer.UpdatedData.UserID
 }
 
+// setUpTOTP adds an authenticator app to the account in the settings.
+func (b *browser) setUpTOTP(user *account) {
+	b.t.Helper()
+	settings := b.form("settings/browser")
+	for _, node := range settings.UI.Nodes {
+		if node.Attributes.ID == "totp_secret_key" {
+			user.totpSecret = node.Attributes.Text.Text
+		}
+	}
+	if status, _ := b.submit(settings, map[string]any{"method": "totp", "totp_code": totpCode(b.t, user.totpSecret)}); status != http.StatusOK {
+		b.t.Fatalf("setting up the second factor: %d", status)
+	}
+}
+
+func (b *browser) removeTOTP() {
+	b.t.Helper()
+	if status, _ := b.submit(b.form("settings/browser"), map[string]any{"method": "totp", "totp_unlink": true}); status != http.StatusOK {
+		b.t.Fatalf("removing the second factor: %d", status)
+	}
+}
+
 // kratosForm is a self-service flow with the fields Kratos asks for.
 type kratosForm struct {
-	UI struct {
+	// ReturnTo is where the frontend goes on when the flow is complete.
+	ReturnTo string `json:"return_to"`
+	UI       struct {
 		Action string `json:"action"`
 		Nodes  []struct {
 			Attributes struct {

@@ -34,6 +34,10 @@ type Application struct {
 	address      string
 	serverType   string
 	listenConfig fiber.ListenConfig
+	// internalApp is served on internalAddress, in plain HTTP, next to fiberApp.
+	// It is nil without backend.internal_port.
+	internalApp     *fiber.App
+	internalAddress string
 	// shutdownTimeout bounds each ordinary shutdown phase: stopping workers,
 	// draining HTTP requests and draining background tasks.
 	shutdownTimeout time.Duration
@@ -233,6 +237,36 @@ func (a *Application) startListening() (<-chan struct{}, <-chan error, error) {
 	return ready, listenErrCh, nil
 }
 
+// startInternalListening serves internalApp. It returns once the server is
+// inside Serve, for the reason startListening gives, and without internalApp
+// a channel that never delivers.
+func (a *Application) startInternalListening() (<-chan error, error) {
+	if a.internalApp == nil {
+		return nil, nil
+	}
+	listener, err := net.Listen(fiber.NetworkTCP4, a.internalAddress)
+	if err != nil {
+		return nil, fmt.Errorf("listen on %s: %w", a.internalAddress, err)
+	}
+	wrapped := &readyListener{Listener: listener, ready: make(chan struct{})}
+	listenErrCh := make(chan error, 1)
+	go func() {
+		defer func() { _ = listener.Close() }()
+		listenErrCh <- harukiBackground.GuardErr("internal server", func() error {
+			return a.internalApp.Listener(wrapped, fiber.ListenConfig{DisableStartupMessage: true})
+		})
+	}()
+	select {
+	case <-wrapped.ready:
+		// From here on Close has a server to shut down, whatever happens to the
+		// other one.
+		a.markServerReady()
+		return listenErrCh, nil
+	case err := <-listenErrCh:
+		return nil, errors.Join(errors.New("server ended before it accepted connections"), err)
+	}
+}
+
 func (a *Application) shutdown(ctx context.Context) error {
 	if a.shutdownFn != nil {
 		return a.shutdownFn(ctx)
@@ -240,7 +274,21 @@ func (a *Application) shutdown(ctx context.Context) error {
 	if a.fiberApp == nil {
 		return fmt.Errorf("fiber app is not initialized")
 	}
-	return a.fiberApp.ShutdownWithContext(ctx)
+	if a.internalApp == nil {
+		return a.fiberApp.ShutdownWithContext(ctx)
+	}
+	// At the same time, so that a slow request on one port does not use up the
+	// time of the other.
+	var internalErr error
+	var internal sync.WaitGroup
+	internal.Go(func() {
+		internalErr = harukiBackground.GuardErr("internal server shutdown", func() error {
+			return a.internalApp.ShutdownWithContext(ctx)
+		})
+	})
+	err := a.fiberApp.ShutdownWithContext(ctx)
+	internal.Wait()
+	return errors.Join(err, internalErr)
 }
 
 func (a *Application) phaseTimeout() time.Duration {
@@ -349,7 +397,7 @@ func (a *Application) closeResources() error {
 	return a.closeResourcesErr
 }
 
-// Serve starts the HTTP server and blocks until it stops or ctx is canceled.
+// Serve starts the HTTP servers and blocks until one stops or ctx is canceled.
 // Cancellation first tells background tasks to stop, then stops long-lived
 // workers, drains Fiber request handlers, and only then seals and drains
 // finite upload-derived background work. A phase that fails or times out never
@@ -371,8 +419,15 @@ func (a *Application) Serve(ctx context.Context) error {
 		} else {
 			a.logger.Infof("Starting HTTP server at %s", a.address)
 		}
+		if a.internalApp != nil {
+			a.logger.Infof("Starting internal HTTP server at %s", a.internalAddress)
+		}
 	}
 
+	internalErrCh, err := a.startInternalListening()
+	if err != nil {
+		return fmt.Errorf("start internal HTTP server: %w", err)
+	}
 	listenReady, listenErrCh, err := a.startListening()
 	if err != nil {
 		return fmt.Errorf("start %s server: %w", a.serverType, err)
@@ -397,6 +452,8 @@ func (a *Application) Serve(ctx context.Context) error {
 			return fmt.Errorf("start %s server: %w", a.serverType, err)
 		}
 		return nil
+	case err := <-internalErrCh:
+		return errors.Join(errors.New("internal HTTP server stopped"), err)
 	case <-ctx.Done():
 		if a.logger != nil {
 			a.logger.Infof("shutdown signal received, stopping server")
@@ -410,6 +467,9 @@ func (a *Application) Serve(ctx context.Context) error {
 	}
 
 	listenErr := <-listenErrCh
+	if internalErrCh != nil {
+		listenErr = errors.Join(listenErr, <-internalErrCh)
+	}
 	taskDrainErr := errors.Join(a.drainBackgroundTasks(), workersErr)
 	if listenErr != nil && !errors.Is(listenErr, http.ErrServerClosed) {
 		return errors.Join(fmt.Errorf("server stopped with error: %w", listenErr), taskDrainErr)

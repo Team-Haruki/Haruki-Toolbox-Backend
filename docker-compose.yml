@@ -1,5 +1,16 @@
 name: ${COMPOSE_PROJECT_NAME:-haruki-toolbox}
 
+# What Kratos does after a sign-in with one method: report it to the backend,
+# and refuse it when the report fails. {} (no hook) unless IDP_LOGIN_HOOK_TOKEN
+# is set. Kratos only takes it as one JSON value per method, and a method it
+# leaves out is not reported. Needs Docker Compose 2.24 or later: an older one
+# does not find the end of the outer ${...} and garbles the value.
+x-login-hook: &login-hook >-
+  {${IDP_LOGIN_HOOK_TOKEN:+"hooks":[{"hook":"web_hook","config":{
+  "url":"http://identity-ingress:4480/internal/identity/kratos/login","method":"POST",
+  "body":"file:///etc/config/kratos/hooks/login.jsonnet",
+  "auth":{"type":"api_key","config":{"in":"header","name":"Authorization","value":"Bearer ${IDP_LOGIN_HOOK_TOKEN}"}}}}]}}
+
 # Every published port MUST carry an explicit host IP. A bare "PORT:PORT"
 # binds 0.0.0.0, and Docker's DNAT rules bypass the host firewall's INPUT chain
 # entirely — ufw can report "default deny (incoming)" while the port answers
@@ -123,9 +134,7 @@ services:
       mihomo:
         condition: service_healthy
     command: serve -c /etc/config/kratos/kratos.yml all --watch-courier
-    ports:
-      - "127.0.0.1:${KRATOS_PUBLIC_PORT}:4433"
-      - "${TAILSCALE_IP}:${KRATOS_PUBLIC_PORT}:4433"
+    ports: # the public port is published by identity-ingress
       - "127.0.0.1:${KRATOS_ADMIN_PORT}:4434"
     environment:
       DSN: postgres://${KRATOS_DB_USER}:${KRATOS_DB_PASSWORD}@postgres:5432/kratos?sslmode=disable&max_conns=20&max_idle_conns=4
@@ -149,6 +158,13 @@ services:
       SELFSERVICE_FLOWS_VERIFICATION_AFTER_DEFAULT_BROWSER_RETURN_URL: ${FRONTEND_PUBLIC_URL}/
       SELFSERVICE_FLOWS_LOGOUT_AFTER_DEFAULT_BROWSER_RETURN_URL: ${FRONTEND_PUBLIC_URL}/user/login
       SELFSERVICE_FLOWS_LOGIN_UI_URL: ${FRONTEND_PUBLIC_URL}/user/login
+      SELFSERVICE_FLOWS_LOGIN_AFTER_PASSWORD: *login-hook
+      SELFSERVICE_FLOWS_LOGIN_AFTER_PASSKEY: *login-hook
+      SELFSERVICE_FLOWS_LOGIN_AFTER_OIDC: *login-hook
+      SELFSERVICE_FLOWS_LOGIN_AFTER_CODE: *login-hook
+      SELFSERVICE_FLOWS_LOGIN_AFTER_WEBAUTHN: *login-hook
+      SELFSERVICE_FLOWS_LOGIN_AFTER_TOTP: *login-hook
+      SELFSERVICE_FLOWS_LOGIN_AFTER_LOOKUP_SECRET: *login-hook
       SELFSERVICE_FLOWS_REGISTRATION_UI_URL: ${FRONTEND_PUBLIC_URL}/user/register
       SELFSERVICE_METHODS_PASSKEY_ENABLED: "true"
       SELFSERVICE_METHODS_PASSKEY_CONFIG_RP_DISPLAY_NAME: ${KRATOS_PASSKEY_RP_DISPLAY_NAME:-Haruki Toolbox}
@@ -193,13 +209,17 @@ services:
       COURIER_TEMPLATE_OVERRIDE_PATH: /etc/config/kratos/courier-templates
       HTTP_PROXY: "http://haruki-mihomo:7890"
       HTTPS_PROXY: "http://haruki-mihomo:7890"
-      NO_PROXY: "localhost,127.0.0.1,0.0.0.0,192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,.sock,::1"
+      # The networks do not cover service names: Go does not resolve a name
+      # before it compares it. Without identity-ingress here, what Kratos sends
+      # to the backend would go to the outbound proxy.
+      NO_PROXY: "localhost,127.0.0.1,0.0.0.0,192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,.sock,::1,identity-ingress"
     volumes:
       - ${STACK_HOST_ROOT}/kratos/kratos.yml:/etc/config/kratos/kratos.yml:ro
       - ${STACK_HOST_ROOT}/kratos/identity.schema.json:/etc/config/kratos/identity.schema.json:ro
       - ${STACK_HOST_ROOT}/kratos/oidc.google.jsonnet:/etc/config/kratos/oidc.google.jsonnet:ro
       - ${STACK_HOST_ROOT}/kratos/oidc.apple.jsonnet:/etc/config/kratos/oidc.apple.jsonnet:ro
       - ${STACK_HOST_ROOT}/kratos/courier-templates:/etc/config/kratos/courier-templates:ro
+      - ${STACK_HOST_ROOT}/kratos/hooks:/etc/config/kratos/hooks:ro
 
   hydra-migrate:
     image: oryd/hydra:${ORY_VERSION}
@@ -291,12 +311,20 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       KRATOS_PUBLIC_URL: http://kratos:4433
       KRATOS_ADMIN_URL: http://kratos:4434
+      KRATOS_BROWSER_URL: ${KRATOS_PUBLIC_BASE_URL}
       HYDRA_PUBLIC_URL: http://hydra:4444
       HYDRA_BROWSER_URL: ${BACKEND_PUBLIC_BASE_URL}
       HYDRA_ADMIN_URL: http://hydra:4445
       HYDRA_GRANT_STORE_URL: ${HYDRA_GRANT_STORE_URL:-}
       OAUTH2_ENFORCE_FRESH_LOGIN: "${OAUTH2_ENFORCE_FRESH_LOGIN:-false}"
       OAUTH2_REMEMBER_LOGIN_SESSION: "${OAUTH2_REMEMBER_LOGIN_SESSION:-false}"
+      # The identity state: a database with a role of its own, what Kratos
+      # reports into it, and the login page that decides from it.
+      IDP_DB_URL: ${IDP_DB_URL:-}
+      IDP_LOGIN_HOOK_TOKEN: ${IDP_LOGIN_HOOK_TOKEN:-}
+      OAUTH2_LOGIN_TRANSACTIONS: "${OAUTH2_LOGIN_TRANSACTIONS:-false}"
+      OAUTH2_FIRST_PARTY_CLIENTS: "${OAUTH2_FIRST_PARTY_CLIENTS:-}"
+      OAUTH2_LINKED_LOGOUT: "${OAUTH2_LINKED_LOGOUT:-false}"
       # Device authorization: the user-code charset, length and TTL come from
       # the same DEVICE_FLOW_* variables as Hydra's. Startup validation only
       # checks the backend's own values; drift from Hydra is caught per request
@@ -311,6 +339,9 @@ services:
       OAUTH2_DEVICE_FLOW_USER_CODE_TTL: ${DEVICE_FLOW_USER_CODE_TTL:-10m}
       BACKEND_HOST: 0.0.0.0
       BACKEND_PORT: "16666"
+      # A second port for what only the identity services call, reached through
+      # the relay of identity-ingress. Empty opens none. Never add it to `ports`.
+      BACKEND_INTERNAL_PORT: "${BACKEND_INTERNAL_PORT:-0}"
       BACKEND_PROFILING_ENABLED: ${BACKEND_PROFILING_ENABLED:-false}
       BACKEND_PROFILING_INTERVAL_SECONDS: ${BACKEND_PROFILING_INTERVAL_SECONDS:-30}
       BACKEND_AUTO_MIGRATE: "${BACKEND_AUTO_MIGRATE:-true}"
@@ -395,9 +426,6 @@ services:
       mihomo:
         condition: service_healthy
     command: serve proxy -c /etc/config/oathkeeper/oathkeeper.yml
-    ports:
-      - "127.0.0.1:${OATHKEEPER_PROXY_PORT}:4455"
-      - "${TAILSCALE_IP}:${OATHKEEPER_PROXY_PORT}:4455"
     environment:
       LOG_LEVEL: info
       SERVE_PROXY_CORS_ALLOWED_ORIGINS_0: ${FRONTEND_PUBLIC_URL}
@@ -406,6 +434,38 @@ services:
     volumes:
       - ${STACK_HOST_ROOT}/oathkeeper/oathkeeper.yml:/etc/config/oathkeeper/oathkeeper.yml:ro
       - ${STACK_HOST_ROOT}/oathkeeper/access-rules.yml:/etc/config/oathkeeper/access-rules.yml:ro
+
+  # In front of Kratos' public port and Oathkeeper, whose published ports it
+  # holds, so all public traffic of both passes through it. See
+  # external/identity-ingress/README.md, also for the first start.
+  #
+  # Deliberately without depends_on: it starts whatever the state of the others.
+  # 4480, its relay for the identity services, must never be published.
+  identity-ingress:
+    # The version .github/workflows/identity-ingress.yml tests; change both.
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    networks:
+      - haruki-net
+    ports:
+      - "127.0.0.1:${KRATOS_PUBLIC_PORT}:4433"
+      - "${TAILSCALE_IP}:${KRATOS_PUBLIC_PORT}:4433"
+      - "127.0.0.1:${OATHKEEPER_PROXY_PORT}:4455"
+      - "${TAILSCALE_IP}:${OATHKEEPER_PROXY_PORT}:4455"
+    environment:
+      IDENTITY_INGRESS_ALLOWED_ORIGINS: ${IDENTITY_INGRESS_ALLOWED_ORIGINS:-${FRONTEND_PUBLIC_URL}}
+      IDENTITY_INGRESS_ORIGIN_CHECK: ${IDENTITY_INGRESS_ORIGIN_CHECK:-log}
+      IDENTITY_INGRESS_BACKEND_UPSTREAM: backend:${BACKEND_INTERNAL_PORT:-16667}
+    volumes:
+      # The whole directory: a mount of the single file keeps the old content
+      # when the file is replaced, and a reload would load that.
+      - ${STACK_HOST_ROOT}/identity-ingress:/etc/caddy:ro
+    healthcheck:
+      # Answered by Caddy itself, whatever the state of the services behind it.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4480/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   kratos-admin:
     # Built 2026-02-07 (tag 64bff69be80f...). It can read and change every

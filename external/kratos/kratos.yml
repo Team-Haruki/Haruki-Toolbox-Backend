@@ -111,7 +111,7 @@ selfservice:
     logout:
       after:
         default_browser_return_url: "https://toolbox.example.com/user/login"
-    login:
+    login: # its hooks, one per method, are in docker-compose.yml: they need a secret
       ui_url: "https://toolbox.example.com/user/login"
       lifespan: 10m
     registration:

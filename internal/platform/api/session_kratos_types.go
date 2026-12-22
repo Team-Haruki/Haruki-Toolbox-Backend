@@ -70,8 +70,24 @@ type kratosAdminSessionRecord struct {
 	} `json:"identity"`
 	ID              string     `json:"id"`
 	Active          bool       `json:"active"`
+	AssuranceLevel  string     `json:"authenticator_assurance_level"`
+	IssuedAt        *time.Time `json:"issued_at"`
 	ExpiresAt       *time.Time `json:"expires_at"`
 	AuthenticatedAt *time.Time `json:"authenticated_at"`
+}
+
+// KratosSession is what Kratos itself says about an active session.
+type KratosSession struct {
+	ID         string
+	IdentityID string
+	// AssuranceLevel is aal1 or aal2. It does not tell when a second factor was
+	// used.
+	AssuranceLevel string
+	IssuedAt       time.Time // when it began
+	// AuthenticatedAt is when its user last signed in, a refresh or a second
+	// factor included.
+	AuthenticatedAt time.Time
+	ExpiresAt       time.Time
 }
 
 type kratosIdentityRecord struct {
@@ -84,8 +100,9 @@ type kratosIdentityRecord struct {
 }
 
 type kratosCredentialRecord struct {
-	Type        string   `json:"type"`
-	Identifiers []string `json:"identifiers"`
+	Type        string     `json:"type"`
+	Identifiers []string   `json:"identifiers"`
+	UpdatedAt   *time.Time `json:"updated_at"`
 }
 
 type kratosVerifiableRecord struct {

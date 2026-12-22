@@ -234,6 +234,18 @@ func TestHydraLoginLive(t *testing.T) {
 			t.Errorf("max_age: %+v", request)
 		}
 	})
+	// Login transactions refuse every spelling of a challenge but Hydra's own.
+	t.Run("AChallengeHasOtherSpellings", func(t *testing.T) {
+		live := newHydraLoginLive(t, true)
+		challenge, request := live.start(live.authorizeURL(""))
+		if !isHydraChallenge(challenge) {
+			t.Fatalf("login transactions would refuse the challenge %q", challenge)
+		}
+		respelled := challenge[:9] + "\n" + challenge[9:]
+		if same, err := getHydraLoginRequest(t.Context(), live.config, respelled); err != nil || same.SessionID != request.SessionID || isHydraChallenge(respelled) {
+			t.Errorf("with a line break inside: %+v, %v; isHydraChallenge may not be needed any more", same, err)
+		}
+	})
 	// The documented limit of the freshness check: Hydra obeys a prompt in the
 	// form of a POST but records the query only, so nothing here can tell.
 	t.Run("PromptInAPostedFormIsNotRecorded", func(t *testing.T) {

@@ -127,13 +127,23 @@ func permanentlyDeleteUser(ctx context.Context, apiHelper *harukiAPIHelper.Haruk
 	if err := tx.User.DeleteOneID(targetID).Exec(ctx); err != nil {
 		return nil, err
 	}
+	identityID := ""
+	if target.KratosIdentityID != nil {
+		identityID = strings.TrimSpace(*target.KratosIdentityID)
+	}
+	if identityID != "" && apiHelper.SessionHandler.SessionsRevoked != nil {
+		// Before the grants go: from them Hydra knows which applications to notify.
+		if err := apiHelper.SessionHandler.RevokeKratosSessionsByIdentityID(ctx, identityID); err != nil {
+			return nil, fiber.NewError(fiber.StatusServiceUnavailable, "session cleanup unavailable; retry deletion")
+		}
+	}
 	if oauth2Module.HydraOAuthManagementEnabled(hydraConfig) {
 		if revokeManagedUserOAuthTokens(ctx, apiHelper, hydraConfig, targetID, target.KratosIdentityID) {
 			return nil, fiber.NewError(fiber.StatusServiceUnavailable, "oauth cleanup unavailable; retry deletion")
 		}
 	}
-	if target.KratosIdentityID != nil && strings.TrimSpace(*target.KratosIdentityID) != "" {
-		if err := apiHelper.SessionHandler.DeleteKratosIdentity(ctx, *target.KratosIdentityID); err != nil {
+	if identityID != "" {
+		if err := apiHelper.SessionHandler.DeleteKratosIdentity(ctx, identityID); err != nil {
 			return nil, fiber.NewError(fiber.StatusServiceUnavailable, "identity cleanup unavailable; retry deletion")
 		}
 	}

@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -66,6 +67,38 @@ func (s *SessionHandler) KratosIdentityHasPassword(ctx context.Context, identity
 	return ok, nil
 }
 
+// KratosIdentityHasSecondFactor reports whether the identity has set up anything
+// that Kratos takes as a second factor.
+func (s *SessionHandler) KratosIdentityHasSecondFactor(ctx context.Context, identityID string) (bool, error) {
+	identity, err := s.fetchKratosIdentityByID(ctx, identityID)
+	if err != nil {
+		return false, err
+	}
+	for _, method := range []string{"totp", "webauthn", "lookup_secret"} {
+		if _, ok := identity.Credentials[method]; ok {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// KratosCredentialChanges returns, by type, when the credentials of an identity
+// were last added or changed. Signing in does not count as a change, but for
+// recovery codes: Kratos rewrites those with every use.
+func (s *SessionHandler) KratosCredentialChanges(ctx context.Context, identityID string) (map[string]time.Time, error) {
+	identity, err := s.fetchKratosIdentityByID(ctx, identityID)
+	if err != nil {
+		return nil, err
+	}
+	changes := make(map[string]time.Time, len(identity.Credentials))
+	for method, credential := range identity.Credentials {
+		if credential.UpdatedAt != nil {
+			changes[method] = *credential.UpdatedAt
+		}
+	}
+	return changes, nil
+}
+
 func (s *SessionHandler) UpdateKratosEmailByIdentityID(ctx context.Context, identityID string, email string) error {
 	identityID = strings.TrimSpace(identityID)
 	email = platformIdentity.NormalizeEmail(email)
@@ -110,6 +143,63 @@ func (s *SessionHandler) KratosSessionAuthenticatedAt(ctx context.Context, ident
 	return *session.AuthenticatedAt, nil
 }
 
+// ActiveKratosSession returns an active session with its times.
+func (s *SessionHandler) ActiveKratosSession(ctx context.Context, identityID, sessionID string) (KratosSession, error) {
+	session, err := s.fetchActiveKratosSession(ctx, identityID, sessionID)
+	if err != nil {
+		return KratosSession{}, err
+	}
+	if session.AuthenticatedAt == nil || session.IssuedAt == nil {
+		return KratosSession{}, fmt.Errorf("%w: kratos session has no issued_at or authenticated_at", errIdentityProviderUnavailable)
+	}
+	return KratosSession{
+		ID:              session.ID,
+		IdentityID:      session.Identity.ID,
+		AssuranceLevel:  session.AssuranceLevel,
+		IssuedAt:        *session.IssuedAt,
+		AuthenticatedAt: *session.AuthenticatedAt,
+		ExpiresAt:       *session.ExpiresAt,
+	}, nil
+}
+
+// KratosSessionOver tells whether a session has ended: signed out, expired, or
+// deleted already.
+func (s *SessionHandler) KratosSessionOver(ctx context.Context, identityID, sessionID string) (bool, error) {
+	_, err := s.fetchActiveKratosSession(ctx, identityID, sessionID)
+	if errors.Is(err, errSessionUnauthorized) || IsKratosSessionNotFoundError(err) {
+		return true, nil
+	}
+	return false, err
+}
+
+// BrowserSession is what Kratos says of a session cookie. The zero value is
+// nobody.
+type BrowserSession struct {
+	IdentityID, SessionID string
+	// Unnamed says that there is a session in which the user's second factor is
+	// still missing. Kratos does not say whose it is or which one.
+	Unnamed bool
+}
+
+// BrowserKratosSession returns who is signed in with a Kratos session cookie. It
+// is for routes that also serve browsers without a session; it does not
+// authenticate a request.
+func (s *SessionHandler) BrowserKratosSession(ctx context.Context, sessionCookie string) (BrowserSession, error) {
+	if sessionCookie == "" {
+		return BrowserSession{}, nil
+	}
+	session, err := s.fetchKratosWhoami(ctx, "", (&http.Cookie{Name: s.KratosSessionCookie, Value: sessionCookie}).String())
+	switch {
+	case errors.Is(err, errSessionUnauthorized):
+		return BrowserSession{Unnamed: errors.Is(err, errSessionLacksSecondFactor)}, nil
+	case err != nil:
+		return BrowserSession{}, err
+	case !session.Active || session.ID == "" || session.Identity.ID == "":
+		return BrowserSession{}, nil
+	}
+	return BrowserSession{IdentityID: session.Identity.ID, SessionID: session.ID}, nil
+}
+
 // fetchActiveKratosSession reads one session from the admin API and refuses
 // one that is over or belongs to another identity.
 func (s *SessionHandler) fetchActiveKratosSession(ctx context.Context, identityID, sessionID string) (*kratosAdminSessionRecord, error) {
@@ -133,6 +223,9 @@ func (s *SessionHandler) fetchActiveKratosSession(ctx context.Context, identityI
 		return nil, fmt.Errorf("%w: session request failed: %v", errIdentityProviderUnavailable, err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("%w: %w", errIdentityProviderUnavailable, errKratosSessionNotFound)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%w: session request failed status=%d", errIdentityProviderUnavailable, resp.StatusCode)
 	}
@@ -339,7 +432,27 @@ func (s *SessionHandler) RevokeKratosSessionsAfterChange(ctx context.Context, id
 	return s.RevokeKratosSessionsByIdentityID(context.WithoutCancel(ctx), identityID)
 }
 
+// RevokeKratosSessionsAfterBan ends the Kratos sessions of a banned user and
+// nothing else: a ban closes Toolbox, so the logins that other applications got
+// from these sessions stay. Like RevokeKratosSessionsAfterChange it does not end
+// with the request.
+func (s *SessionHandler) RevokeKratosSessionsAfterBan(ctx context.Context, identityID string) error {
+	return s.revokeKratosSessionsByIdentityID(context.WithoutCancel(ctx), identityID)
+}
+
+// RevokeKratosSessionsByIdentityID signs a user out everywhere.
 func (s *SessionHandler) RevokeKratosSessionsByIdentityID(ctx context.Context, identityID string) error {
+	err := s.revokeKratosSessionsByIdentityID(ctx, identityID)
+	if s.SessionsRevoked == nil || err != nil && !IsKratosIdentityUnmappedError(err) {
+		return err
+	}
+	// Not found is also Kratos's answer when no session is left. The applications
+	// may still have theirs after an attempt that stopped halfway, so whether this
+	// one finished the job depends on them alone.
+	return s.SessionsRevoked(ctx, strings.TrimSpace(identityID))
+}
+
+func (s *SessionHandler) revokeKratosSessionsByIdentityID(ctx context.Context, identityID string) error {
 	identityID = strings.TrimSpace(identityID)
 	if identityID == "" {
 		return fmt.Errorf("%w: empty identity id", errKratosInvalidInput)

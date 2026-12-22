@@ -24,12 +24,14 @@ var consentAcceptRoutes = []struct {
 	{"legacy approve", "/api/oauth2/authorize/consent", `{"consentChallenge":"cc","approved":true,"scope":"openid user:read"}`},
 }
 
-func newConsentAcceptTestApp(t *testing.T, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydra *fakeHydraAdmin) *fiber.App {
+func newConsentAcceptTestApp(t *testing.T, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydra *fakeHydraAdmin, firstParty ...string) *fiber.App {
 	t.Helper()
 	hydraConfig := hydra.start(t)
+	ours := firstPartyClients{hydra: hydraConfig, ids: firstParty}
 	app := newGenericOAuth2TestApp()
-	app.Post("/api/oauth2/consent/accept", handleHydraAcceptConsent(apiHelper, hydraConfig))
-	app.Post("/api/oauth2/authorize/consent", handleHydraLegacyConsentDecision(apiHelper, hydraConfig))
+	app.Get("/api/oauth2/consent", handleHydraGetConsentRequest(hydraConfig, ours))
+	app.Post("/api/oauth2/consent/accept", handleHydraAcceptConsent(apiHelper, hydraConfig, ours))
+	app.Post("/api/oauth2/authorize/consent", handleHydraLegacyConsentDecision(apiHelper, hydraConfig, ours))
 	return app
 }
 

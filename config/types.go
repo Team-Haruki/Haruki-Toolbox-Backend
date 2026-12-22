@@ -128,11 +128,19 @@ type UserSystemConfig struct {
 	// so that the proxy and the backend need not change the secret at the same
 	// moment. Set only while the secret is being changed.
 	AuthProxyPreviousTrustedValue string `yaml:"auth_proxy_previous_trusted_value"`
+
+	// KratosBrowserURL is where browsers reach Kratos. Only
+	// oauth2.login_transactions needs it.
+	KratosBrowserURL string `yaml:"kratos_browser_url"`
 }
 
 type BackendConfig struct {
-	Host            string `yaml:"host"`
-	Port            int    `yaml:"port"`
+	Host string `yaml:"host"`
+	Port int    `yaml:"port"`
+	// InternalPort is a second port on Host for the routes that only the
+	// identity services call. It speaks plain HTTP and must never be published.
+	// Zero opens no second port.
+	InternalPort    int    `yaml:"internal_port"`
 	SSL             bool   `yaml:"ssl"`
 	SSLCert         string `yaml:"ssl_cert"`
 	SSLKey          string `yaml:"ssl_key"`
@@ -190,6 +198,15 @@ type HarukiBotConfig struct {
 	DBURL               string `yaml:"db_url"`
 	EnableRegistration  bool   `yaml:"enable_registration"`
 	CredentialSignToken string `yaml:"credential_sign_token"`
+}
+
+// IDPConfig configures what the identity provider remembers about logins. It is
+// a database of its own, with its own role, and shares nothing with the toolbox.
+type IDPConfig struct {
+	DBURL string `yaml:"db_url"`
+	// LoginHookToken is what Kratos sends with every sign-in it reports. Empty
+	// turns the reports off. The same value goes into Kratos's configuration.
+	LoginHookToken string `yaml:"login_hook_token"`
 }
 
 // BotSecurityConfig configures the collection of bot security alerts that
@@ -349,6 +366,20 @@ type OAuth2Config struct {
 	// RememberLoginSession has Hydra remember every login, which RP-initiated
 	// logout needs to reach the logout page.
 	RememberLoginSession bool `yaml:"remember_login_session"`
+	// LoginTransactions answers the login page from the identity state: which
+	// sign-in belongs to which request, when a second factor was used, and
+	// which account was signed in before. It needs idp.login_hook_token and
+	// user_system.kratos_browser_url, and takes the place of EnforceFreshLogin.
+	LoginTransactions bool `yaml:"login_transactions"`
+	// FirstPartyClients are the client IDs of our own applications. Their users
+	// are not asked for consent, and their ID tokens carry seiunx_auth. A client
+	// that has no secret does not count, whatever the list says. It needs
+	// LoginTransactions.
+	FirstPartyClients []string `yaml:"first_party_clients"`
+	// LinkedLogout has a logout, every revocation of a user's sessions here and
+	// the deletion of a user end the applications' logins that came from the same
+	// account sessions. It needs LoginTransactions and RememberLoginSession.
+	LinkedLogout bool `yaml:"linked_logout"`
 	// DeviceFlow configures the RFC 8628 device authorization grant.
 	DeviceFlow OAuth2DeviceFlowConfig `yaml:"device_flow"`
 	// InternalAPI configures POST /internal/oauth2/introspect.
@@ -472,6 +503,7 @@ type Config struct {
 	ThirdPartyDataProvider ThirdPartyDataProviderConfig `yaml:"third_party_data_provider"`
 	RestoreSuite           RestoreSuiteConfig           `yaml:"restore_suite"`
 	HarukiBot              HarukiBotConfig              `yaml:"haruki_bot"`
+	IDP                    IDPConfig                    `yaml:"idp"`
 	Subscription           SubscriptionConfig           `yaml:"subscription"`
 	BotSecurity            BotSecurityConfig            `yaml:"bot_security"`
 	EventTracker           EventTrackerConfig           `yaml:"event_tracker"`

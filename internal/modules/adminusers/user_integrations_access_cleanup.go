@@ -13,13 +13,15 @@ import (
 // keeps sessions, so an account without a Kratos identity has none. It runs after a
 // change to the user has been stored, so it does not end with the request.
 func clearManagedUserSessions(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, kratosIdentityID *string) (sessionClearFailed bool) {
-	if apiHelper != nil && apiHelper.SessionHandler != nil && apiHelper.SessionHandler.UsesKratosProvider() &&
-		kratosIdentityID != nil && strings.TrimSpace(*kratosIdentityID) != "" {
-		if err := apiHelper.SessionHandler.RevokeKratosSessionsAfterChange(ctx, strings.TrimSpace(*kratosIdentityID)); err != nil {
-			sessionClearFailed = true
-		}
+	return revokeManagedUserSessions(ctx, apiHelper, kratosIdentityID, (*harukiAPIHelper.SessionHandler).RevokeKratosSessionsAfterChange)
+}
+
+func revokeManagedUserSessions(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, kratosIdentityID *string, revoke func(*harukiAPIHelper.SessionHandler, context.Context, string) error) (sessionClearFailed bool) {
+	if apiHelper == nil || apiHelper.SessionHandler == nil || !apiHelper.SessionHandler.UsesKratosProvider() ||
+		kratosIdentityID == nil || strings.TrimSpace(*kratosIdentityID) == "" {
+		return false
 	}
-	return sessionClearFailed
+	return revoke(apiHelper.SessionHandler, ctx, strings.TrimSpace(*kratosIdentityID)) != nil
 }
 
 func revokeManagedUserOAuthTokens(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, targetUserID string, kratosIdentityID *string) (oauthRevokeFailed bool) {
@@ -35,11 +37,12 @@ func revokeManagedUserOAuthTokens(ctx context.Context, apiHelper *harukiAPIHelpe
 }
 
 // cleanupManagedUserAccessAfterBan ends the sessions of a banned user and
-// returns the message for the admin. It leaves the OAuth2 grants alone: a ban
-// closes Toolbox, not the applications the user has signed in to with this
-// account. Toolbox itself refuses the tokens of a banned user.
+// returns the message for the admin. It leaves the OAuth2 grants and, with linked
+// logout, the logins of other applications alone: a ban closes Toolbox, not the
+// applications the user has signed in to with this account. Toolbox itself refuses
+// the tokens of a banned user.
 func cleanupManagedUserAccessAfterBan(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, kratosIdentityID *string) (message string, sessionClearFailed bool) {
-	if clearManagedUserSessions(ctx, apiHelper, kratosIdentityID) {
+	if revokeManagedUserSessions(ctx, apiHelper, kratosIdentityID, (*harukiAPIHelper.SessionHandler).RevokeKratosSessionsAfterBan) {
 		return "user banned, but failed to clear user sessions", true
 	}
 	return "user banned", false

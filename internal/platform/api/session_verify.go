@@ -21,7 +21,7 @@ func (s *SessionHandler) VerifySessionToken(c fiber.Ctx) error {
 	// Behind the auth proxy every session comes from the cookie. Without it a
 	// token header, which no other site's page can set, may carry the session.
 	if s.UsesAuthProxy() || (cookieHeader != "" && !hasBearerToken && kratosHeaderToken == "") {
-		if problem := s.checkBrowserMutation(c); problem != nil {
+		if problem := s.CheckBrowserMutation(c); problem != nil {
 			return Responses.UpdatedDataResponse[string](c, problem.Code, problem.Message, nil)
 		}
 	}

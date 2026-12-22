@@ -17,7 +17,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-func handleHydraGetConsentRequest(hydraConfig *harukiOAuth2.HydraConfig) fiber.Handler {
+func handleHydraGetConsentRequest(hydraConfig *harukiOAuth2.HydraConfig, firstParty firstPartyClients) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		challenge := strings.TrimSpace(c.Query("consent_challenge"))
 		if challenge == "" {
@@ -33,11 +33,17 @@ func handleHydraGetConsentRequest(hydraConfig *harukiOAuth2.HydraConfig) fiber.H
 		if err := ensureHydraConsentNotDeviceFlow(resp); err != nil {
 			return respondHydraError(c, err, "failed to query consent request")
 		}
+		// The page accepts a request with skip on its own.
+		if !resp.Skip && !parseLoginDemand(resp.RequestURL).consent {
+			if resp.Skip, err = firstParty.has(c.Context(), resp.Client.ClientID); err != nil {
+				return respondHydraError(c, err, "failed to query consent request")
+			}
+		}
 		return harukiAPIHelper.Responses.SuccessResponse(c, "ok", resp)
 	}
 }
 
-func handleHydraAcceptConsent(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig) fiber.Handler {
+func handleHydraAcceptConsent(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, firstParty firstPartyClients) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		userID, err := userCoreModule.CurrentUserID(c)
 		if err != nil {
@@ -57,7 +63,7 @@ func handleHydraAcceptConsent(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			return harukiAPIHelper.ErrorBadRequest(c, "consentChallenge is required")
 		}
 
-		redirect, err := acceptHydraConsent(c.Context(), apiHelper, hydraConfig, userID, hydraSubject, userCoreModule.CurrentUserVerifiedEmail(c), payload.ConsentChallenge, payload.GrantScope, payload.GrantAccessTokenAudience, payload.Remember, payload.RememberFor)
+		redirect, err := acceptHydraConsent(c.Context(), apiHelper, hydraConfig, firstParty, userID, hydraSubject, userCoreModule.CurrentUserVerifiedEmail(c), payload.ConsentChallenge, payload.GrantScope, payload.GrantAccessTokenAudience, payload.Remember, payload.RememberFor)
 		if err != nil {
 			return respondHydraError(c, err, "failed to accept consent request")
 		}
@@ -107,7 +113,7 @@ func handleHydraRejectConsent(hydraConfig *harukiOAuth2.HydraConfig) fiber.Handl
 	}
 }
 
-func handleHydraLegacyConsentDecision(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig) fiber.Handler {
+func handleHydraLegacyConsentDecision(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, firstParty firstPartyClients) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		userID, err := userCoreModule.CurrentUserID(c)
 		if err != nil {
@@ -154,7 +160,7 @@ func handleHydraLegacyConsentDecision(apiHelper *harukiAPIHelper.HarukiToolboxRo
 			grantScope = strings.Fields(payload.Scope)
 		}
 
-		redirect, acceptErr := acceptHydraConsent(c.Context(), apiHelper, hydraConfig, userID, hydraSubject, userCoreModule.CurrentUserVerifiedEmail(c), payload.ConsentChallenge, grantScope, payload.GrantAccessTokenAudience, payload.Remember, payload.RememberFor)
+		redirect, acceptErr := acceptHydraConsent(c.Context(), apiHelper, hydraConfig, firstParty, userID, hydraSubject, userCoreModule.CurrentUserVerifiedEmail(c), payload.ConsentChallenge, grantScope, payload.GrantAccessTokenAudience, payload.Remember, payload.RememberFor)
 		if acceptErr != nil {
 			return respondHydraError(c, acceptErr, "failed to accept consent request")
 		}
@@ -162,7 +168,7 @@ func handleHydraLegacyConsentDecision(apiHelper *harukiAPIHelper.HarukiToolboxRo
 	}
 }
 
-func acceptHydraConsent(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, userID, hydraSubject, verifiedEmail, consentChallenge string, requestedGrantScope, requestedAudience []string, remember bool, rememberFor int64) (*hydraRedirectResponse, error) {
+func acceptHydraConsent(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, firstParty firstPartyClients, userID, hydraSubject, verifiedEmail, consentChallenge string, requestedGrantScope, requestedAudience []string, remember bool, rememberFor int64) (*hydraRedirectResponse, error) {
 	consentReq, err := getHydraConsentRequest(ctx, hydraConfig, consentChallenge)
 	if err != nil {
 		return nil, err
@@ -197,6 +203,15 @@ func acceptHydraConsent(ctx context.Context, apiHelper *harukiAPIHelper.HarukiTo
 	if rememberFor < 0 {
 		rememberFor = 0
 	}
+	var facts *signInFacts
+	if ours, err := firstParty.has(ctx, consentReq.Client.ClientID); err != nil {
+		return nil, err
+	} else if ours {
+		facts = consentReq.signIn
+		// Without a remembered consent Hydra answers prompt=none with
+		// consent_required and never asks here.
+		remember, rememberFor = true, 0
+	}
 
 	body := buildHydraConsentAcceptBody(hydraConsentAcceptBodyInput{
 		GrantScope:    grantScope,
@@ -208,6 +223,7 @@ func acceptHydraConsent(ctx context.Context, apiHelper *harukiAPIHelper.HarukiTo
 		UserName:      dbUser.Name,
 		UserEmail:     dbUser.Email,
 		EmailVerified: verifiedEmail != "" && strings.EqualFold(strings.TrimSpace(dbUser.Email), verifiedEmail),
+		SignIn:        facts,
 	})
 	return sendHydraAdminJSON(ctx, hydraConfig, http.MethodPut, "/admin/oauth2/auth/requests/consent/accept", url.Values{"consent_challenge": {consentChallenge}}, body)
 }
@@ -234,6 +250,8 @@ type hydraConsentAcceptBodyInput struct {
 	UserEmail     string
 	EmailVerified bool
 	SubjectType   string
+	// SignIn is nil unless the client is one of our own.
+	SignIn *signInFacts
 	// Device is nil on the browser consent path.
 	Device *hydraConsentDeviceContext
 }
@@ -249,6 +267,9 @@ func buildHydraConsentAcceptBody(input hydraConsentAcceptBodyInput) map[string]a
 	idToken := buildHydraOIDCIDTokenClaims(input.UserID, input.UserName, input.UserEmail, input.EmailVerified, input.GrantScope)
 	if strings.EqualFold(strings.TrimSpace(input.SubjectType), "pairwise") {
 		delete(idToken, "uid")
+	}
+	if input.SignIn != nil {
+		idToken[signInClaim] = input.SignIn
 	}
 	body := map[string]any{
 		"grant_scope":                 input.GrantScope,

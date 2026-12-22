@@ -534,6 +534,11 @@ func TestValidateBackendConfigDiagnosticsPort(t *testing.T) {
 			t.Errorf("diagnostics port %d next to 8080: %v", port, err)
 		}
 	}
+	cfg := harukiConfig.Config{}
+	cfg.Backend.Port, cfg.Backend.InternalPort, cfg.Backend.DiagnosticsPort = 8080, 6060, 6060
+	if err := validateBackendConfig(cfg); err == nil {
+		t.Error("the diagnostics listener may take the port for internal routes")
+	}
 }
 
 func TestValidateBackendConfigRequiresExactTrustedProxyAddresses(t *testing.T) {
@@ -564,6 +569,17 @@ func TestValidateBackendConfigRequiresExactTrustedProxyAddresses(t *testing.T) {
 			t.Fatalf("exact edge proxy addresses should pass: %v", err)
 		}
 	})
+}
+
+func TestValidateBackendConfigInternalPort(t *testing.T) {
+	for port, valid := range map[int]bool{0: true, 16667: true, 65535: true, 16666: false, -1: false, 65536: false} {
+		cfg := harukiConfig.Config{}
+		cfg.Backend.Port = 16666
+		cfg.Backend.InternalPort = port
+		if err := validateBackendConfig(cfg); (err == nil) != valid {
+			t.Errorf("internal port %d next to 16666: %v", port, err)
+		}
+	}
 }
 
 func validDeviceFlowTestConfig(t *testing.T) harukiConfig.Config {

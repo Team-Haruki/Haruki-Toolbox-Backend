@@ -4,6 +4,7 @@ import "errors"
 
 var (
 	errSessionUnauthorized         = errors.New("session unauthorized")
+	errSessionLacksSecondFactor    = errors.New("the second factor is missing")
 	errIdentityProviderUnavailable = errors.New("identity provider unavailable")
 	errUserStoreUnavailable        = errors.New("user store unavailable")
 	errKratosIdentityUnmapped      = errors.New("kratos identity unmapped")
