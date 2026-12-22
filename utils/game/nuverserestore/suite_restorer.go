@@ -2,47 +2,91 @@ package nuverserestore
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 )
 
-// fieldDef describes one position in an array-to-dict mapping.
-// It is either a simple key name, or a nested array field with its own keys.
+// fieldDef describes one column of a record.
 type fieldDef struct {
 	Key      string     // field name (always set)
-	Children []fieldDef // non-nil if this position contains a nested array
+	Type     columnType // what the schema says about the values
+	Children *recordDef // non-nil if the column holds a list of records
+}
+
+// recordDef describes the entries of one list of records.
+type recordDef struct {
+	path   string // where the list is, such as "userCards.episodes"
+	id     int    // index in SuiteRestorer.records
+	nested bool   // a column has Children
+	// positional is false when the schema gives the columns no positions. The
+	// game sends such records as maps; there is no telling what an array means.
+	positional bool
+	fields     []fieldDef
 }
 
 // SuiteRestorer holds parsed field definitions and exposes RestoreFields.
 type SuiteRestorer struct {
-	fields map[string][]fieldDef
+	lists   []*recordDef // the top-level fields, by name
+	records []*recordDef // these and all nested ones, by id
+	broken  []string
 }
 
 // SuiteRestoreReport describes one in-place suite restore run.
 type SuiteRestoreReport struct {
 	RestoredFields int
-	FailedFields   []string
+	// FailedFields are the lists that were left as the game sent them, because
+	// they hold rows that do not fit the schema.
+	FailedFields []string
+	// Mismatches are the lists that differ from the schema in any way.
+	Mismatches []SuiteFieldMismatch
 }
 
-// NewSuiteFromDefinitions creates a SuiteRestorer from StructTool-derived field definitions.
+// NewSuiteFromDefinitions creates a SuiteRestorer from StructTool-derived field
+// definitions. They name the columns in order and say nothing about the types.
 func NewSuiteFromDefinitions(raw map[string][]any) (*SuiteRestorer, error) {
-	fields := make(map[string][]fieldDef, len(raw))
+	lists := make(map[string]*recordDef, len(raw))
 	for fieldName, defs := range raw {
 		parsed, err := parseFieldDefs(defs)
 		if err != nil {
 			return nil, fmt.Errorf("parse field %s: %w", fieldName, err)
 		}
-		fields[fieldName] = parsed
+		lists[fieldName] = parsed
 	}
-	return &SuiteRestorer{fields: fields}, nil
+	return newSuiteRestorer(lists, nil), nil
 }
 
+func newSuiteRestorer(lists map[string]*recordDef, broken []string) *SuiteRestorer {
+	r := &SuiteRestorer{broken: broken}
+	for _, name := range slices.Sorted(maps.Keys(lists)) {
+		r.lists = append(r.lists, lists[name])
+		r.register(lists[name], name)
+	}
+	return r
+}
+
+func (r *SuiteRestorer) register(rec *recordDef, path string) {
+	rec.path, rec.id = path, len(r.records)
+	r.records = append(r.records, rec)
+	for _, def := range rec.fields {
+		if def.Children != nil {
+			rec.nested = true
+			r.register(def.Children, path+"."+def.Key)
+		}
+	}
+}
+
+// BrokenRecords names the records of the schema that have integer keys which are
+// not 0, 1, 2 and so on. Their rows are not restored; everything else is.
+func (r *SuiteRestorer) BrokenRecords() []string { return slices.Clone(r.broken) }
+
 // parseFieldDefs converts a raw JSON array of mixed string/array elements
-// into typed fieldDef slices.
-func parseFieldDefs(raw []any) ([]fieldDef, error) {
-	result := make([]fieldDef, 0, len(raw))
+// into a typed record.
+func parseFieldDefs(raw []any) (*recordDef, error) {
+	result := &recordDef{positional: true, fields: make([]fieldDef, 0, len(raw))}
 	for _, elem := range raw {
 		switch v := elem.(type) {
 		case string:
-			result = append(result, fieldDef{Key: v})
+			result.fields = append(result.fields, fieldDef{Key: v})
 		case []any:
 			// Nested: ["fieldName", ["subKey1", "subKey2", ...]]
 			if len(v) != 2 {
@@ -60,7 +104,7 @@ func parseFieldDefs(raw []any) ([]fieldDef, error) {
 			if err != nil {
 				return nil, fmt.Errorf("nested field %s: %w", name, err)
 			}
-			result = append(result, fieldDef{Key: name, Children: children})
+			result.fields = append(result.fields, fieldDef{Key: name, Type: recordList, Children: children})
 		default:
 			return nil, fmt.Errorf("unexpected element type: %T", elem)
 		}
@@ -76,31 +120,11 @@ func (r *SuiteRestorer) RestoreFields(data map[string]any) map[string]any {
 	return data
 }
 
-// RestoreFieldsWithReport converts suite fields in-place and reports top-level
-// fields restored or failed. Unknown, missing, and already keyed fields are not
-// treated as failures.
+// RestoreFieldsWithReport converts suite fields in-place and reports how many
+// top-level fields were restored and what did not match the schema. Unknown,
+// missing, and already keyed fields are not mismatches.
 func (r *SuiteRestorer) RestoreFieldsWithReport(data map[string]any) (map[string]any, SuiteRestoreReport) {
-	report := SuiteRestoreReport{}
-	for field, defs := range r.fields {
-		v, ok := data[field]
-		if !ok {
-			continue
-		}
-		items, ok := v.([]any)
-		if !ok {
-			continue
-		}
-		restored, changed, err := restoreFieldSafelyWithChanged(items, defs)
-		if err != nil {
-			report.FailedFields = append(report.FailedFields, field)
-			continue
-		}
-		data[field] = restored
-		if changed {
-			report.RestoredFields++
-		}
-	}
-	return data, report
+	return data, r.restore(data, r.survey(data))
 }
 
 // RestoreFieldsWithLimit is RestoreFieldsWithReport for untrusted documents: it
@@ -108,57 +132,78 @@ func (r *SuiteRestorer) RestoreFieldsWithReport(data map[string]any) (map[string
 // rows, nested ones included, would be restored. A maxRows that is not positive
 // means DefaultMaxRows.
 func (r *SuiteRestorer) RestoreFieldsWithLimit(data map[string]any, maxRows int) (map[string]any, SuiteRestoreReport, error) {
-	rows := 0
-	for field, defs := range r.fields {
-		if items, ok := data[field].([]any); ok {
-			rows += countRows(items, defs)
-		}
-	}
-	if err := checkRows(rows, maxRows); err != nil {
+	found := r.survey(data)
+	if err := checkRows(found.restorable(), maxRows); err != nil {
 		return data, SuiteRestoreReport{}, err
 	}
-	restored, report := r.RestoreFieldsWithReport(data)
-	return restored, report, nil
+	return data, r.restore(data, found), nil
 }
 
-func restoreSliceChanged(items []any, defs []fieldDef) ([]any, bool) {
-	result := make([]any, 0, len(items))
-	changed := false
-	for _, item := range items {
-		switch v := item.(type) {
-		case []any:
-			result = append(result, arrayToDict(v, defs))
-			changed = true
-		case map[string]any:
-			if restoreNestedInDictChanged(v, defs) {
-				changed = true
-			}
-			result = append(result, v)
-		default:
-			result = append(result, item)
+func (r *SuiteRestorer) restore(data map[string]any, found survey) SuiteRestoreReport {
+	report := SuiteRestoreReport{}
+	for _, rec := range r.lists {
+		items, ok := data[rec.path].([]any)
+		if !ok {
+			continue
+		}
+		if restored, changed := found.restoreSafely(items, rec); changed {
+			data[rec.path] = restored
+			report.RestoredFields++
 		}
 	}
-	return result, changed
+	for id, count := range found {
+		if count.misfits == 0 && count.longer == 0 && count.shorter == 0 {
+			continue
+		}
+		path := r.records[id].path
+		if count.misfits > 0 {
+			report.FailedFields = append(report.FailedFields, path)
+		}
+		report.Mismatches = append(report.Mismatches, SuiteFieldMismatch{
+			Field: path, Rows: count.rows, Misfits: count.misfits, Longer: count.longer, Shorter: count.shorter,
+		})
+	}
+	return report
 }
 
-func restoreFieldSafelyWithChanged(items []any, defs []fieldDef) (restored []any, changed bool, err error) {
+// restoreSafely leaves a list as it is when restoring it panics.
+func (s survey) restoreSafely(items []any, rec *recordDef) (restored []any, changed bool) {
 	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("%v", r)
-			restored = nil
-			changed = false
+		if recover() != nil {
+			s[rec.id].misfits++
+			restored, changed = items, false
 		}
 	}()
-	restored, changed = restoreSliceChanged(items, defs)
-	return restored, changed, nil
+	return s.restoreList(items, rec)
 }
 
-// restoreSlice converts each []any element into map[string]any using the
+// restoreList converts each []any element into map[string]any using the
 // field definitions. Elements already in dict form are checked for nested
-// fields that might still need restoration.
-func restoreSlice(items []any, defs []fieldDef) []any {
-	result, _ := restoreSliceChanged(items, defs)
-	return result
+// fields that might still need restoration. A list with rows that do not fit
+// stays as it is: the rest of its rows cannot be trusted either.
+func (s survey) restoreList(items []any, rec *recordDef) ([]any, bool) {
+	if s[rec.id].misfits > 0 {
+		return items, false
+	}
+	var restored []any
+	changed := false
+	for i, item := range items {
+		switch v := item.(type) {
+		case []any:
+			if restored == nil {
+				restored = slices.Clone(items)
+			}
+			restored[i] = s.arrayToDict(v, rec)
+		case map[string]any:
+			if rec.nested && s.restoreNestedInDict(v, rec) {
+				changed = true
+			}
+		}
+	}
+	if restored == nil {
+		return items, changed
+	}
+	return restored, true
 }
 
 // arrayToDict converts a single positional array into a keyed map,
@@ -167,48 +212,44 @@ func restoreSlice(items []any, defs []fieldDef) []any {
 // The map is sized by what the row carries, not by the schema: an empty row is
 // one byte, and a map for 15 columns takes 1.2 KiB. Every row gets a map of its
 // own, because nested fields are restored in place.
-func arrayToDict(arr []any, defs []fieldDef) map[string]any {
+func (s survey) arrayToDict(arr []any, rec *recordDef) map[string]any {
+	known := arr[:min(len(arr), len(rec.fields))]
 	present := 0
-	for _, value := range arr[:min(len(arr), len(defs))] {
+	for _, value := range known {
 		if value != nil {
 			present++
 		}
 	}
 	dict := make(map[string]any, present)
-	for i, def := range defs {
-		if i >= len(arr) || arr[i] == nil {
+	for i, value := range known {
+		if value == nil {
 			continue
 		}
+		def := &rec.fields[i]
 		if def.Children != nil {
 			// This position contains a nested array of arrays
-			if subItems, ok := arr[i].([]any); ok {
-				dict[def.Key] = restoreSlice(subItems, def.Children)
-			} else {
-				dict[def.Key] = arr[i]
+			if subItems, ok := value.([]any); ok {
+				value, _ = s.restoreList(subItems, def.Children)
 			}
-		} else {
-			dict[def.Key] = arr[i]
 		}
+		dict[def.Key] = value
 	}
 	return dict
 }
 
-func restoreNestedInDictChanged(m map[string]any, defs []fieldDef) bool {
+func (s survey) restoreNestedInDict(m map[string]any, rec *recordDef) bool {
 	changed := false
-	for _, def := range defs {
+	for _, def := range rec.fields {
 		if def.Children == nil {
 			continue
 		}
-		v, ok := m[def.Key]
+		subItems, ok := m[def.Key].([]any)
 		if !ok {
 			continue
 		}
-		if subItems, ok := v.([]any); ok {
-			restored, nestedChanged := restoreSliceChanged(subItems, def.Children)
+		if restored, nestedChanged := s.restoreList(subItems, def.Children); nestedChanged {
 			m[def.Key] = restored
-			if nestedChanged || len(subItems) > 0 {
-				changed = true
-			}
+			changed = true
 		}
 	}
 	return changed

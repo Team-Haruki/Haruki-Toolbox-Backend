@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -119,6 +120,28 @@ func TestCompareSuiteRestoreWithBaselineSchemaReportsChanges(t *testing.T) {
 	}
 	if !containsString(report.AddedFields, "userCards[].episodes") {
 		t.Fatalf("expected generated nested field to be reported as added, got %#v", report.AddedFields)
+	}
+}
+
+func TestCompareSuiteRestoreReportsRowsThatDoNotMatchTheSchema(t *testing.T) {
+	samplePath := filepath.Join(t.TempDir(), "sample.msgpack")
+	msgpackBytes, err := msgpackcodec.Marshal(map[string]any{
+		"userCards":  []any{[]any{int64(100), "moved", []any{}}, []any{int64(101), int64(30), []any{}}},
+		"userHonors": []any{[]any{int64(1), int64(5), "new"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(samplePath, msgpackBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, err := CompareSuiteRestore(CompareOptions{SampleMsgpackPath: samplePath, SchemaPath: "testdata/suite_schema.avro.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []FieldError{{"userCards", "1 not fitting of 2 rows"}, {"userHonors", "1 longer of 1 rows"}}
+	if !slices.Equal(report.RestoreFailed, want) {
+		t.Fatalf("restore failed = %v, want %v", report.RestoreFailed, want)
 	}
 }
 

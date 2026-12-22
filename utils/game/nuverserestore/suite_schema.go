@@ -5,6 +5,8 @@ import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,24 +15,48 @@ import (
 )
 
 // GenerateSuiteStructures converts a StructTool/Avro schema into the light
-// suite structure format consumed by utils/game/nuverserestore.
+// suite structure format: the names of the columns, without their types.
 func GenerateSuiteStructures(schemaJSON []byte) (map[string][]any, error) {
+	lists, _, err := parseSuiteSchema(schemaJSON)
+	if err != nil {
+		return nil, err
+	}
+	structures := make(map[string][]any, len(lists))
+	for name, rec := range lists {
+		structures[name] = rec.structure()
+	}
+	return structures, nil
+}
 
+func (rec *recordDef) structure() []any {
+	defs := make([]any, 0, len(rec.fields))
+	for _, field := range rec.fields {
+		if field.Children != nil {
+			defs = append(defs, []any{field.Key, field.Children.structure()})
+			continue
+		}
+		defs = append(defs, field.Key)
+	}
+	return defs
+}
+
+// parseSuiteSchema returns the fields that hold lists of records, and the names
+// of the records whose integer keys are of no use as positions.
+func parseSuiteSchema(schemaJSON []byte) (map[string]*recordDef, []string, error) {
 	var raw any
 	if err := json.UnmarshalRead(bytes.NewReader(schemaJSON), &raw, jsonvalue.Numbers); err != nil {
-		return nil, fmt.Errorf("parse schema json: %w", err)
+		return nil, nil, fmt.Errorf("parse schema json: %w", err)
 	}
 
 	g := schemaGenerator{
 		namedRecords: make(map[string]map[string]any),
+		broken:       make(map[string]bool),
 	}
 	g.collectNamedRecords(raw)
 
-	structures := make(map[string][]any)
-	if err := g.collectTopLevelStructures(raw, structures); err != nil {
-		return nil, err
-	}
-	return structures, nil
+	lists := make(map[string]*recordDef)
+	g.collectTopLevelLists(raw, lists)
+	return lists, slices.Sorted(maps.Keys(g.broken)), nil
 }
 
 // MarshalSuiteStructures renders generated definitions in deterministic JSON.
@@ -63,6 +89,7 @@ func MarshalSuiteStructures(structures map[string][]any) ([]byte, error) {
 
 type schemaGenerator struct {
 	namedRecords map[string]map[string]any
+	broken       map[string]bool
 }
 
 func (g *schemaGenerator) collectNamedRecords(raw any) {
@@ -83,33 +110,29 @@ func (g *schemaGenerator) collectNamedRecords(raw any) {
 	}
 }
 
-func (g *schemaGenerator) collectTopLevelStructures(raw any, structures map[string][]any) error {
+func (g *schemaGenerator) collectTopLevelLists(raw any, lists map[string]*recordDef) {
 	switch v := raw.(type) {
 	case map[string]any:
 		if isRecord(v) {
-			return g.collectRecordFields(v, structures)
+			g.collectRecordFields(v, lists)
+			return
 		}
 		if fieldsRaw, ok := v["fields"]; ok {
-			return g.collectTopLevelStructures(fieldsRaw, structures)
+			g.collectTopLevelLists(fieldsRaw, lists)
+			return
 		}
 		for _, child := range v {
-			if err := g.collectTopLevelStructures(child, structures); err != nil {
-				return err
-			}
+			g.collectTopLevelLists(child, lists)
 		}
 	case []any:
 		for _, child := range v {
-			if err := g.collectTopLevelStructures(child, structures); err != nil {
-				return err
-			}
+			g.collectTopLevelLists(child, lists)
 		}
 	}
-	return nil
 }
 
-func (g *schemaGenerator) collectRecordFields(record map[string]any, structures map[string][]any) error {
-	fields := sortedFields(record["fields"])
-	for _, field := range fields {
+func (g *schemaGenerator) collectRecordFields(record map[string]any, lists map[string]*recordDef) {
+	for _, field := range sortedFields(record["fields"]) {
 		name, ok := stringValue(field["name"])
 		if !ok || name == "" {
 			continue
@@ -118,36 +141,73 @@ func (g *schemaGenerator) collectRecordFields(record map[string]any, structures 
 		if itemRecord == nil {
 			continue
 		}
-		defs, err := g.fieldDefs(itemRecord)
-		if err != nil {
-			return fmt.Errorf("field %s: %w", name, err)
-		}
-		if len(defs) > 0 {
-			structures[name] = defs
+		if rec := g.recordDef(itemRecord); len(rec.fields) > 0 {
+			lists[name] = rec
 		}
 	}
-	return nil
 }
 
-func (g *schemaGenerator) fieldDefs(record map[string]any) ([]any, error) {
+// recordDef reads one record. Its integer keys are the positions of its columns
+// if they are 0, 1, 2 and so on. If they are not, something is missing and the
+// record is broken; one without integer keys is not sent as an array at all.
+func (g *schemaGenerator) recordDef(record map[string]any) *recordDef {
 	fields := sortedFields(record["fields"])
-	defs := make([]any, 0, len(fields))
+	rec := &recordDef{positional: true, fields: make([]fieldDef, 0, len(fields))}
+	integerKeys := false
 	for _, field := range fields {
+		key, isInteger := msgpackKey(field)
+		integerKeys = integerKeys || isInteger
 		name, ok := stringValue(field["name"])
 		if !ok || name == "" {
 			continue
 		}
-		if child := g.arrayItemRecord(field["type"]); child != nil {
-			children, err := g.fieldDefs(child)
-			if err != nil {
-				return nil, fmt.Errorf("nested field %s: %w", name, err)
-			}
-			defs = append(defs, []any{name, children})
-			continue
+		if !isInteger || key != len(rec.fields) {
+			rec.positional = false
 		}
-		defs = append(defs, name)
+		def := fieldDef{Key: name, Type: g.columnType(field["type"])}
+		if child := g.arrayItemRecord(field["type"]); child != nil {
+			def.Children = g.recordDef(child)
+		}
+		rec.fields = append(rec.fields, def)
 	}
-	return defs, nil
+	if integerKeys && !rec.positional {
+		name, _ := stringValue(record["name"])
+		g.broken[name] = true
+	}
+	return rec
+}
+
+// columnType returns a type without a kind for everything that no value can be
+// checked against, such as a union of several types.
+func (g *schemaGenerator) columnType(raw any) columnType {
+	if union, ok := raw.([]any); ok {
+		members := slices.DeleteFunc(slices.Clone(union), func(member any) bool { return member == "null" })
+		if len(members) != 1 {
+			return columnType{}
+		}
+		raw = members[0]
+	}
+	if g.recordFromType(raw) != nil {
+		return columnType{kind: recordColumn}
+	}
+	if named, ok := raw.(map[string]any); ok {
+		if named["type"] == "array" {
+			items := g.columnType(named["items"])
+			return columnType{kind: listColumn, items: &items}
+		}
+		raw = named["type"]
+	}
+	switch raw {
+	case "int", "long":
+		return columnType{kind: integerColumn}
+	case "float", "double":
+		return columnType{kind: numberColumn}
+	case "string":
+		return columnType{kind: stringColumn}
+	case "boolean":
+		return columnType{kind: booleanColumn}
+	}
+	return columnType{}
 }
 
 func (g *schemaGenerator) arrayItemRecord(rawType any) map[string]any {
