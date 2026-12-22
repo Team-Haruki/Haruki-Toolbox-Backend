@@ -199,7 +199,7 @@ func registerInternalUploadRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 		return
 	}
 	logger := harukiLogger.NewLoggerFromGlobal("InternalUpload")
-	apiHelper.Router.Post(InternalUploadPath, handleInternalUpload(apiHelper, dependencies, time.Now, logger))
+	apiHelper.Router.Post(InternalUploadPath, harukiAPIHelper.NoRequestDeadline, handleInternalUpload(apiHelper, dependencies, time.Now, logger))
 }
 
 func handleInternalUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, dependencies Dependencies, now func() time.Time, logger *harukiLogger.Logger) fiber.Handler {
@@ -244,7 +244,7 @@ func handleInternalUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers,
 			return invalid(fiber.StatusBadRequest, "invalid user_id")
 		}
 
-		_, err = HandleUpload(c.Context(), body, server, dataType, &gameUserID, nil, apiHelper, dependencies, harukiUtils.UploadMethodInternal, a)
+		_, err = runUpload(c.Context(), body, server, dataType, &gameUserID, nil, apiHelper, dependencies, harukiUtils.UploadMethodInternal, a)
 		if err != nil {
 			if a.ErrorCode == "" {
 				classifyAttemptFailure(a, uploadStageBuildContext, err)

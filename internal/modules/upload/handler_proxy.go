@@ -131,6 +131,13 @@ func HandleProxyUpload(
 			_, code := uploadFailure(attempt)
 			setProxyUploadResult(c, proxyUploadFailed, code)
 			if mapped := mapUploadProcessingError(err); mapped != nil {
+				// The game server has already done what the game asked for, and a
+				// second attempt would ask for it again. A failure that is not about
+				// the document does not cost the game its answer.
+				if mapped.Code == fiber.StatusServiceUnavailable {
+					applyProxyResponseHeaders(c, resp.NewHeaders)
+					return c.Status(resp.StatusCode).Send(resp.RawBody)
+				}
 				return uploadProcessingErrorResponse(c, mapped)
 			}
 			harukiLogger.Warnf("Proxy upload persist failed for %s/%s/%s: %v", serverStr, userIDStr, dataType, err)

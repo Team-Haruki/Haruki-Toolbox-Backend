@@ -33,7 +33,7 @@ func handleManualUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, d
 		if err != nil {
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid user_id")
 		}
-		_, err = HandleUpload(
+		_, err = runUpload(
 			ctx,
 			c.Request().Body(),
 			server,
@@ -60,5 +60,5 @@ func handleManualUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, d
 func registerManualUploadRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, dependencies Dependencies) {
 	api := apiHelper.Router.Group("/api/manual/:server/:user_id/:data_type", userCoreModule.RouteHandlers(userCoreModule.RequireAuthenticatedUser(apiHelper))...)
 
-	api.Post("/upload", handleManualUpload(apiHelper, dependencies))
+	api.Post("/upload", harukiAPIHelper.NoRequestDeadline, handleManualUpload(apiHelper, dependencies))
 }

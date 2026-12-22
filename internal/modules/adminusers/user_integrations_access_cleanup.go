@@ -10,11 +10,12 @@ import (
 )
 
 // clearManagedUserSessions revokes the browser sessions of a user. Only Kratos
-// keeps sessions, so an account without a Kratos identity has none.
+// keeps sessions, so an account without a Kratos identity has none. It runs after a
+// change to the user has been stored, so it does not end with the request.
 func clearManagedUserSessions(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, kratosIdentityID *string) (sessionClearFailed bool) {
 	if apiHelper != nil && apiHelper.SessionHandler != nil && apiHelper.SessionHandler.UsesKratosProvider() &&
 		kratosIdentityID != nil && strings.TrimSpace(*kratosIdentityID) != "" {
-		if err := apiHelper.SessionHandler.RevokeKratosSessionsByIdentityID(ctx, strings.TrimSpace(*kratosIdentityID)); err != nil {
+		if err := apiHelper.SessionHandler.RevokeKratosSessionsAfterChange(ctx, strings.TrimSpace(*kratosIdentityID)); err != nil {
 			sessionClearFailed = true
 		}
 	}
@@ -35,7 +36,8 @@ func revokeManagedUserOAuthTokens(ctx context.Context, apiHelper *harukiAPIHelpe
 
 func cleanupManagedUserAccessAfterBan(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, targetUserID string, kratosIdentityID *string) (sessionClearFailed bool, oauthRevokeFailed bool) {
 	sessionClearFailed = clearManagedUserSessions(ctx, apiHelper, kratosIdentityID)
-	oauthRevokeFailed = revokeManagedUserOAuthTokens(ctx, apiHelper, hydraConfig, targetUserID, kratosIdentityID)
+	// Each Hydra request has a time limit of its own.
+	oauthRevokeFailed = revokeManagedUserOAuthTokens(context.WithoutCancel(ctx), apiHelper, hydraConfig, targetUserID, kratosIdentityID)
 	return sessionClearFailed, oauthRevokeFailed
 }
 

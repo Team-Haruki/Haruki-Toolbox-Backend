@@ -83,6 +83,9 @@ func newFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
 	// answer.
 	app.Use(recoverPanics)
 	app.Use(refuseEncodedBody)
+	// Routes that need more time, or that limit their work themselves, say so
+	// where they are registered.
+	app.Use(harukiAPIHelper.RequestDeadline(harukiAPIHelper.DefaultRequestTimeout))
 	return app, closeAccessLogFile, nil
 }
 

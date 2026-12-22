@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -65,21 +66,30 @@ func TestRequireAnyRole(t *testing.T) {
 		}
 	})
 
-	t.Run("lookup failure treated as invalid session", func(t *testing.T) {
-		app := makeApp(func(c fiber.Ctx, userID string) (string, bool, error) {
-			return "", false, errors.New("query failed")
-		}, roleAdmin)
+	// Only a user that does not exist has an invalid session.
+	for name, tc := range map[string]struct {
+		err  error
+		want int
+	}{
+		"unknown user":  {&postgresql.NotFoundError{}, fiber.StatusUnauthorized},
+		"failed lookup": {errors.New("query failed"), fiber.StatusServiceUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := makeApp(func(c fiber.Ctx, userID string) (string, bool, error) {
+				return "", false, tc.err
+			}, roleAdmin)
 
-		req := httptest.NewRequest(http.MethodGet, "/", nil)
-		req.Header.Set("X-User-ID", "1001")
-		resp, err := app.Test(req)
-		if err != nil {
-			t.Fatalf("app.Test returned error: %v", err)
-		}
-		if resp.StatusCode != fiber.StatusUnauthorized {
-			t.Fatalf("status code = %d, want %d", resp.StatusCode, fiber.StatusUnauthorized)
-		}
-	})
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set("X-User-ID", "1001")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatalf("app.Test returned error: %v", err)
+			}
+			if resp.StatusCode != tc.want {
+				t.Fatalf("status code = %d, want %d", resp.StatusCode, tc.want)
+			}
+		})
+	}
 
 	t.Run("banned user denied", func(t *testing.T) {
 		app := makeApp(func(c fiber.Ctx, userID string) (string, bool, error) {
