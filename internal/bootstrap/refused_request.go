@@ -22,6 +22,7 @@ const (
 	discardTailWait      = 250 * time.Millisecond
 	concurrentDiscards   = 16
 	discardBufferSize    = 64 << 10
+	refusalWriteTime     = 10 * time.Second
 	refusedStatusUserKey = "haruki.refusedStatus"
 )
 
@@ -43,13 +44,17 @@ func answerRefusedRequests(next func(*fasthttp.RequestCtx, error)) func(*fasthtt
 		case errors.As(err, &netErr) && netErr.Timeout():
 			ctx.SetUserValue(refusedStatusUserKey, fiber.StatusRequestTimeout)
 		}
+		// fasthttp leaves the write deadline of the previous answer on a reused
+		// connection. It may be over, and the refusal would never be sent.
+		_ = ctx.Conn().SetWriteDeadline(time.Now().Add(refusalWriteTime))
 		next(ctx, err)
 	}
 }
 
 // discardBody reads the body that follows on conn. Up to requestHeaderBufferSize
 // bytes of it are already in the server's read buffer and cannot be counted, so
-// the last part, like a chunked body, is over when nothing arrives for a moment.
+// the last part is over when nothing arrives for a moment. So is a chunked body:
+// its length is unknown, and a longer wait would delay every such refusal.
 func discardBody(conn net.Conn, contentLength int) {
 	if contentLength > maxDiscardedBody {
 		return

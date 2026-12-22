@@ -23,13 +23,14 @@ import (
 
 // startRefusalServer serves the production Fiber setup on a real port and
 // returns its address and the path of its access log.
-func startRefusalServer(t *testing.T, readTimeoutSeconds int) (string, string) {
+func startRefusalServer(t *testing.T, readTimeoutSeconds, writeTimeoutSeconds int) (string, string) {
 	t.Helper()
 	logPath := filepath.Join(t.TempDir(), "access.log")
 	var cfg harukiConfig.Config
 	cfg.Backend.AccessLog = "${status} ${method} ${path}\n"
 	cfg.Backend.AccessLogPath = logPath
 	cfg.Backend.ReadTimeoutSeconds = readTimeoutSeconds
+	cfg.Backend.WriteTimeoutSeconds = writeTimeoutSeconds
 	app, closeLog, err := newFiberApp(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +71,7 @@ func expectLogged(t *testing.T, logPath, status string, times int) {
 // Every hop has to see the 413: the sender finishes its body first, and neither
 // the proxies nor the client meet a connection that was reset.
 func TestTooLargeRequestIsAnsweredThroughProxies(t *testing.T) {
-	addr, logPath := startRefusalServer(t, 0)
+	addr, logPath := startRefusalServer(t, 0, 0)
 	target, _ := url.Parse("http://" + addr)
 	inner := httptest.NewServer(httputil.NewSingleHostReverseProxy(target))
 	defer inner.Close()
@@ -131,25 +132,57 @@ func answerWithin(t *testing.T, conn net.Conn, limit time.Duration) (int, time.D
 // A sender that stops, or announces more than is ever thrown away, does not
 // hold the connection.
 func TestTooLargeRequestDoesNotHoldTheConnection(t *testing.T) {
-	addr, _ := startRefusalServer(t, 0)
+	addr, _ := startRefusalServer(t, 0, 0)
 	if status, took := answerWithin(t, openRequest(t, addr, 5<<20), 2*maxDiscardStall); status != http.StatusRequestEntityTooLarge || took < maxDiscardStall/2 {
 		t.Errorf("stalled body: status %d after %v", status, took)
 	}
 	if status, took := answerWithin(t, openRequest(t, addr, maxDiscardedBody+1), maxDiscardStall); status != http.StatusRequestEntityTooLarge || took > maxDiscardStall/2 {
 		t.Errorf("body above the cap: status %d after %v", status, took)
 	}
-	// All places taken by stalled senders: the next one is answered at once.
-	for range concurrentDiscards {
-		openRequest(t, addr, 5<<20)
+	// More stalled senders than places: those without one are answered at once.
+	took := make(chan time.Duration, 2*concurrentDiscards)
+	for range cap(took) {
+		conn := openRequest(t, addr, 5<<20)
+		go func() {
+			start := time.Now()
+			_ = conn.SetReadDeadline(start.Add(2 * maxDiscardStall))
+			if resp, err := http.ReadResponse(bufio.NewReader(conn), nil); err != nil || resp.StatusCode != http.StatusRequestEntityTooLarge {
+				t.Errorf("answer = %v, %v", resp, err)
+			}
+			took <- time.Since(start)
+		}()
 	}
-	time.Sleep(200 * time.Millisecond)
-	if status, took := answerWithin(t, openRequest(t, addr, 5<<20), maxDiscardStall); status != http.StatusRequestEntityTooLarge || took > maxDiscardStall/2 {
-		t.Errorf("no place free: status %d after %v", status, took)
+	atOnce := 0
+	for range cap(took) {
+		if <-took < maxDiscardStall/2 {
+			atOnce++
+		}
+	}
+	if atOnce != concurrentDiscards {
+		t.Errorf("%d senders were answered at once, want %d", atOnce, concurrentDiscards)
+	}
+}
+
+// The write deadline of an earlier answer on the same connection may be over
+// by the time a request is refused.
+func TestRefusalOnAReusedConnection(t *testing.T) {
+	addr, _ := startRefusalServer(t, 0, 1)
+	conn := openRequest(t, addr, 0)
+	reader := bufio.NewReader(conn)
+	if resp, err := http.ReadResponse(reader, nil); err != nil || resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("first answer = %v, %v", resp, err)
+	}
+	if _, err := io.WriteString(conn, "POST /api/other HTTP/1.1\r\nHost: test\r\nContent-Length: 5242880\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(2 * maxDiscardStall))
+	if resp, err := http.ReadResponse(reader, nil); err != nil || resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("refusal = %v, %v", resp, err)
 	}
 }
 
 func TestUnfinishedRequestIsLoggedWithItsStatus(t *testing.T) {
-	addr, logPath := startRefusalServer(t, 1)
+	addr, logPath := startRefusalServer(t, 1, 0)
 	if status, _ := answerWithin(t, openRequest(t, addr, 100), 5*time.Second); status != http.StatusRequestTimeout {
 		t.Fatalf("status = %d", status)
 	}
