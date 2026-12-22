@@ -17,7 +17,12 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-const reissueTimeout = 60 * time.Second
+const (
+	reissueTimeout = 60 * time.Second
+	// resetAttemptPrefix counts the passwords tried for a vault reset, with
+	// the limit and window of the unlock attempts.
+	resetAttemptPrefix = "inherit:vault:reset-attempt:"
+)
 
 type vaultKeyView struct {
 	Initialized         bool       `json:"initialized"`
@@ -126,12 +131,16 @@ func (s *inheritService) handleVaultReset(c fiber.Ctx) error {
 		return respondProblem(c, p)
 	}
 	if kind == inheritvault.SecretKindPassword {
-		count, err := s.api.DBManager.Redis.IncrementWithTTL(ctx, unlockAttemptPrefix+meta.UserID, unlockAttemptWindow)
-		if err != nil {
-			return respondProblem(c, errStoreUnavailable)
-		}
-		if count > unlockAttemptLimit {
-			return respondProblem(c, errUnlockRateLimited)
+		// The password is an unlock attempt and also has a count of its own,
+		// which an unlock does not clear.
+		for _, prefix := range []string{unlockAttemptPrefix, resetAttemptPrefix} {
+			count, err := s.api.DBManager.Redis.IncrementWithTTL(ctx, prefix+meta.UserID, unlockAttemptWindow)
+			if err != nil {
+				return respondProblem(c, errStoreUnavailable)
+			}
+			if count > unlockAttemptLimit {
+				return respondProblem(c, errUnlockRateLimited)
+			}
 		}
 		if _, p := s.checkSecret(ctx, meta, kind, unlockInput{Password: req.Password}); p != nil {
 			return respondProblem(c, p)
