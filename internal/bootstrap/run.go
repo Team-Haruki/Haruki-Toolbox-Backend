@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 	"fmt"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -73,13 +74,14 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	}
 
 	application := &Application{
-		shutdownTimeout: time.Duration(cfg.Backend.ShutdownTimeout) * time.Second,
+		shutdownTimeout:      time.Duration(cfg.Backend.ShutdownTimeout) * time.Second,
+		transferDrainTimeout: time.Duration(cfg.Backend.TransferDrainTimeout) * time.Second,
 	}
 	buildComplete := false
 	defer func() {
 		if !buildComplete {
-			application.stopAndWaitWorkers()
-			if application.drainBackgroundTasks() == nil {
+			workersErr := application.stopAndWaitWorkers()
+			if application.drainBackgroundTasks() == nil && workersErr == nil {
 				_ = application.closeResources()
 			}
 		}
@@ -152,7 +154,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		StructuresFile:  cfg.RestoreSuite.StructuresFile,
 	})
 	application.backgroundTasks = harukiBackground.NewTaskGroup(func(name string, recovered any) {
-		resources.logger.Errorf("Background task %q panicked: %v", name, recovered)
+		resources.logger.Errorf("Background task %q panicked: %v\n%s", name, recovered, debug.Stack())
 	})
 	afdianConfig := sponsorModule.NewAfdianConfig(sponsorModule.AfdianConfigOptions{
 		UserID:         cfg.Afdian.UserID,

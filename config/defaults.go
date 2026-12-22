@@ -5,11 +5,18 @@ import (
 	"strings"
 )
 
+// DefaultTransferDrainTimeoutSeconds is longer than an inherit job can take
+// from the executing game call until its credential and the new transfer code
+// are stored, also with PostgreSQL down (the upload package tests this).
+// docker-compose.yml gives the backend a stop_grace_period above it.
+const DefaultTransferDrainTimeoutSeconds = 150
+
 func defaultConfig() Config {
 	return Config{
 		Backend: BackendConfig{
-			AutoMigrate:     false,
-			ShutdownTimeout: 10,
+			AutoMigrate:          false,
+			ShutdownTimeout:      10,
+			TransferDrainTimeout: DefaultTransferDrainTimeoutSeconds,
 		},
 		GameData: GameDataConfig{
 			ReadSource: GameDataReadPostgres,
@@ -147,6 +154,9 @@ func normalizeConfigDefaults(cfg *Config) error {
 
 	if cfg.Backend.ShutdownTimeout <= 0 {
 		cfg.Backend.ShutdownTimeout = 10
+	}
+	if cfg.Backend.TransferDrainTimeout <= 0 {
+		cfg.Backend.TransferDrainTimeout = DefaultTransferDrainTimeoutSeconds
 	}
 	cfg.SekaiClient.InheritPacing = cfg.SekaiClient.InheritPacing.Normalized()
 	if cfg.InheritVault.MasterKeyVersion <= 0 {

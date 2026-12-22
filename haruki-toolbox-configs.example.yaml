@@ -151,6 +151,12 @@ backend:
   ssl_key: "com.key"
   auto_migrate: false
   shutdown_timeout_seconds: 10
+  # How long a stopping process waits, from the stop signal on, for an inherit
+  # job whose transfer the game has already been asked to execute. Killing it
+  # earlier can cost the owner the account. Nothing waits when no such job
+  # runs. The container's stop grace period must be longer than this plus
+  # shutdown_timeout_seconds (docker-compose.yml: stop_grace_period).
+  transfer_drain_timeout_seconds: 150
   log_level: "INFO"
   main_log_file: "main.log"
   # NOTE: this whole config file is env-interpolated (${VAR}) before YAML parsing.

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
@@ -28,12 +29,19 @@ type resourceCloser struct {
 // upload work, and resources assembled by Build. An Application is single-use:
 // call Serve once, then Close.
 type Application struct {
-	fiberApp        *fiber.App
-	logger          *harukiLogger.Logger
-	address         string
-	serverType      string
-	listenConfig    fiber.ListenConfig
+	fiberApp     *fiber.App
+	logger       *harukiLogger.Logger
+	address      string
+	serverType   string
+	listenConfig fiber.ListenConfig
+	// shutdownTimeout bounds each ordinary shutdown phase: stopping workers,
+	// draining HTTP requests and draining background tasks.
 	shutdownTimeout time.Duration
+	// transferDrainTimeout bounds, from the start of the shutdown, the wait for
+	// critical background work: an account transfer the game has already
+	// executed (see TaskGroup.EnterCritical). It only delays the exit while
+	// such work is running.
+	transferDrainTimeout time.Duration
 
 	// Function fields keep lifecycle behavior independently testable without
 	// opening real listeners or external dependencies.
@@ -49,7 +57,11 @@ type Application struct {
 	serveStarted bool
 	serverReady  bool
 
+	beginShutdownOnce sync.Once
+	criticalDeadline  time.Time
+
 	stopWorkersOnce sync.Once
+	stopWorkersErr  error
 	shutdownOnce    sync.Once
 	shutdownErr     error
 	taskDrainOnce   sync.Once
@@ -228,15 +240,59 @@ func (a *Application) shutdown(ctx context.Context) error {
 	return a.fiberApp.ShutdownWithContext(ctx)
 }
 
-func (a *Application) stopAndWaitWorkers() {
-	if a == nil {
-		return
+func (a *Application) phaseTimeout() time.Duration {
+	if a.shutdownTimeout <= 0 {
+		return 10 * time.Second
 	}
-	a.stopWorkersOnce.Do(func() {
-		if a.stopWorkers != nil {
-			a.stopWorkers()
+	return a.shutdownTimeout
+}
+
+// beginShutdown tells background tasks that the process is stopping, before
+// any phase that can take time. From here on no job starts an irreversible
+// step, and jobs that only wait (for a confirmation, a captcha, a retry) end
+// while the HTTP server is still draining.
+func (a *Application) beginShutdown() {
+	a.beginShutdownOnce.Do(func() {
+		timeout := a.transferDrainTimeout
+		if timeout <= 0 {
+			timeout = harukiConfig.DefaultTransferDrainTimeoutSeconds * time.Second
+		}
+		a.criticalDeadline = time.Now().Add(timeout)
+		if a.backgroundTasks != nil {
+			a.backgroundTasks.BeginShutdown()
 		}
 	})
+}
+
+// stopAndWaitWorkers stops the long-lived schedulers. The wait is bounded: a
+// worker that ignores its cancellation must not use up the time the later
+// phases need. Its error only keeps Close from releasing resources the worker
+// may still use.
+func (a *Application) stopAndWaitWorkers() error {
+	if a == nil {
+		return nil
+	}
+	a.stopWorkersOnce.Do(func() {
+		if a.stopWorkers == nil {
+			return
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			a.stopWorkers()
+		}()
+		timer := time.NewTimer(a.phaseTimeout())
+		defer timer.Stop()
+		select {
+		case <-done:
+		case <-timer.C:
+			a.stopWorkersErr = fmt.Errorf("stop workers: %w", context.DeadlineExceeded)
+			if a.logger != nil {
+				a.logger.Errorf("background workers did not stop within %s, continuing the shutdown", a.phaseTimeout())
+			}
+		}
+	})
+	return a.stopWorkersErr
 }
 
 func (a *Application) shutdownServer() error {
@@ -244,11 +300,7 @@ func (a *Application) shutdownServer() error {
 		return nil
 	}
 	a.shutdownOnce.Do(func() {
-		timeout := a.shutdownTimeout
-		if timeout <= 0 {
-			timeout = 10 * time.Second
-		}
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), a.phaseTimeout())
 		defer cancel()
 		a.shutdownErr = a.shutdown(shutdownCtx)
 	})
@@ -260,13 +312,12 @@ func (a *Application) drainBackgroundTasks() error {
 		return nil
 	}
 	a.taskDrainOnce.Do(func() {
-		timeout := a.shutdownTimeout
-		if timeout <= 0 {
-			timeout = 10 * time.Second
+		a.beginShutdown()
+		if critical := a.backgroundTasks.CriticalSections(); critical > 0 && a.logger != nil {
+			a.logger.Warnf("waiting up to %s for %d account transfer(s) the game has already been asked to execute",
+				time.Until(a.criticalDeadline).Round(time.Second), critical)
 		}
-		drainCtx, cancel := context.WithTimeout(context.Background(), timeout)
-		defer cancel()
-		if err := a.backgroundTasks.Shutdown(drainCtx); err != nil {
+		if err := a.backgroundTasks.Drain(a.phaseTimeout(), a.criticalDeadline); err != nil {
 			a.taskDrainErr = fmt.Errorf("drain background tasks: %w", err)
 		}
 	})
@@ -291,8 +342,10 @@ func (a *Application) closeResources() error {
 }
 
 // Serve starts the HTTP server and blocks until it stops or ctx is canceled.
-// Cancellation stops long-lived workers, drains Fiber request handlers, and
-// only then seals and drains finite upload-derived background work.
+// Cancellation first tells background tasks to stop, then stops long-lived
+// workers, drains Fiber request handlers, and only then seals and drains
+// finite upload-derived background work. A phase that fails or times out never
+// skips the task drain: it is what protects a running account transfer.
 func (a *Application) Serve(ctx context.Context) error {
 	if a == nil {
 		return fmt.Errorf("application is nil")
@@ -342,13 +395,14 @@ func (a *Application) Serve(ctx context.Context) error {
 		}
 	}
 
-	a.stopAndWaitWorkers()
+	a.beginShutdown()
+	workersErr := a.stopAndWaitWorkers()
 	if err := a.shutdownServer(); err != nil {
-		return fmt.Errorf("graceful shutdown failed: %w", err)
+		return errors.Join(fmt.Errorf("graceful shutdown failed: %w", err), a.drainBackgroundTasks(), workersErr)
 	}
 
 	listenErr := <-listenErrCh
-	taskDrainErr := a.drainBackgroundTasks()
+	taskDrainErr := errors.Join(a.drainBackgroundTasks(), workersErr)
 	if listenErr != nil && !errors.Is(listenErr, http.ErrServerClosed) {
 		return errors.Join(fmt.Errorf("server stopped with error: %w", listenErr), taskDrainErr)
 	}
@@ -367,20 +421,18 @@ func (a *Application) Close() error {
 	if a == nil {
 		return nil
 	}
-	a.stopAndWaitWorkers()
-
+	a.beginShutdown()
+	err := a.stopAndWaitWorkers()
 	if a.hasServerReady() {
-		if err := a.shutdownServer(); err != nil {
-			// A timed-out graceful shutdown may leave request handlers running even
-			// though the listener has stopped. Keep their databases and clients
-			// alive rather than closing dependencies underneath them. The process
-			// entrypoint exits on this error, so the OS will reclaim the resources.
-			return err
-		}
+		// A timed-out graceful shutdown may leave request handlers running even
+		// though the listener has stopped. Keep their databases and clients
+		// alive rather than closing dependencies underneath them. The process
+		// entrypoint exits on this error, so the OS will reclaim the resources.
+		err = errors.Join(err, a.shutdownServer())
 	}
-	if err := a.drainBackgroundTasks(); err != nil {
-		// A timed-out task may still be using PostgreSQL or Redis. Keep
-		// every resource alive instead of closing dependencies underneath it.
+	// A timed-out worker or task may still be using PostgreSQL or Redis. Keep
+	// every resource alive instead of closing dependencies underneath it.
+	if err = errors.Join(err, a.drainBackgroundTasks()); err != nil {
 		return err
 	}
 	return a.closeResources()

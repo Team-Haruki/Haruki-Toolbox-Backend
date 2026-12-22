@@ -2,8 +2,10 @@ package background
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
+	"time"
 )
 
 // Runner accepts asynchronous work. A false return means the task was not
@@ -14,8 +16,8 @@ type Runner interface {
 
 // ShutdownNotifier is implemented by runners that can tell long-lived tasks,
 // such as a retry loop waiting out a backoff, that shutdown has started. The
-// returned channel is closed once the runner stops accepting work; a nil
-// channel means shutdown is never signalled.
+// returned channel is closed once shutdown begins; a nil channel means shutdown
+// is never signalled.
 type ShutdownNotifier interface {
 	ShuttingDown() <-chan struct{}
 }
@@ -30,7 +32,37 @@ func ShutdownSignal(runner Runner) <-chan struct{} {
 	return nil
 }
 
-// PanicHandler observes a panic recovered at a task boundary.
+// CriticalRunner is implemented by runners that can hold up the end of the
+// process for work that must not be cut off once it has begun, such as the
+// steps that follow an irreversible call to another service.
+type CriticalRunner interface {
+	// EnterCritical marks the calling task as past a point of no return until
+	// leave is called. ok is false once shutdown has started: the caller must
+	// then not begin the irreversible work. leave may be called repeatedly.
+	EnterCritical() (leave func(), ok bool)
+}
+
+// EnterCritical enters a critical section on runner. A runner that cannot
+// track critical sections still refuses them after it signalled shutdown.
+func EnterCritical(runner Runner) (leave func(), ok bool) {
+	if critical, supported := runner.(CriticalRunner); supported {
+		return critical.EnterCritical()
+	}
+	select {
+	case <-ShutdownSignal(runner):
+		return func() {}, false
+	default:
+		return func() {}, true
+	}
+}
+
+// ErrCriticalUnfinished is returned by Drain when a critical section was still
+// running at its deadline.
+var ErrCriticalUnfinished = errors.New("critical background work did not finish in time")
+
+// PanicHandler observes a panic recovered at a task boundary. It runs on the
+// panicking goroutine, so debug.Stack() inside it still shows where the panic
+// was raised.
 type PanicHandler func(name string, recovered any)
 
 // TaskGroup tracks process-owned background work without the Add/Wait race of
@@ -38,11 +70,21 @@ type PanicHandler func(name string, recovered any)
 // and the active count all change under one mutex; once Shutdown seals the
 // group, no new task can increment that count.
 type TaskGroup struct {
-	mu           sync.Mutex
-	accepting    bool
-	active       int
-	drained      chan struct{}
+	mu        sync.Mutex
+	accepting bool
+	active    int
+	drained   chan struct{}
+
+	// stopping is set, and shuttingDown closed, by BeginShutdown.
+	stopping     bool
 	shuttingDown chan struct{}
+
+	// critical counts the open critical sections; criticalIdle is closed while
+	// there are none. Admission and the count change under mu, so no section
+	// can open after BeginShutdown returned.
+	critical     int
+	criticalIdle chan struct{}
+
 	panicHandler PanicHandler
 }
 
@@ -50,10 +92,13 @@ type TaskGroup struct {
 func NewTaskGroup(panicHandler PanicHandler) *TaskGroup {
 	drained := make(chan struct{})
 	close(drained)
+	criticalIdle := make(chan struct{})
+	close(criticalIdle)
 	return &TaskGroup{
 		accepting:    true,
 		drained:      drained,
 		shuttingDown: make(chan struct{}),
+		criticalIdle: criticalIdle,
 		panicHandler: panicHandler,
 	}
 }
@@ -104,6 +149,71 @@ func (g *TaskGroup) taskDone() {
 	}
 }
 
+// EnterCritical implements CriticalRunner. Drain waits for open sections much
+// longer than for ordinary tasks.
+func (g *TaskGroup) EnterCritical() (leave func(), ok bool) {
+	if g == nil {
+		return func() {}, true
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.stopping {
+		return func() {}, false
+	}
+	if g.critical == 0 {
+		g.criticalIdle = make(chan struct{})
+	}
+	g.critical++
+	return sync.OnceFunc(func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		g.critical--
+		if g.critical == 0 {
+			close(g.criticalIdle)
+		}
+	}), true
+}
+
+// CriticalSections returns how many critical sections are open.
+func (g *TaskGroup) CriticalSections() int {
+	if g == nil {
+		return 0
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.critical
+}
+
+// BeginShutdown tells tasks that the process is stopping and refuses new
+// critical sections. The group still accepts tasks, because requests that are
+// being drained may hand over follow-up work; Shutdown and Drain seal it.
+func (g *TaskGroup) BeginShutdown() {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.beginShutdownLocked()
+}
+
+func (g *TaskGroup) beginShutdownLocked() {
+	if g.stopping {
+		return
+	}
+	g.stopping = true
+	if g.shuttingDown != nil {
+		close(g.shuttingDown)
+	}
+}
+
+func (g *TaskGroup) seal() (drained, criticalIdle <-chan struct{}) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.beginShutdownLocked()
+	g.accepting = false
+	return g.drained, g.criticalIdle
+}
+
 // Shutdown atomically stops admission and waits for every task admitted before
 // that point. It is safe to call repeatedly; after a timeout, a later call may
 // continue waiting on the same sealed group.
@@ -115,14 +225,7 @@ func (g *TaskGroup) Shutdown(ctx context.Context) error {
 		return fmt.Errorf("background task shutdown context is nil")
 	}
 
-	g.mu.Lock()
-	if g.accepting && g.shuttingDown != nil {
-		close(g.shuttingDown)
-	}
-	g.accepting = false
-	drained := g.drained
-	g.mu.Unlock()
-
+	drained, _ := g.seal()
 	select {
 	case <-drained:
 		return nil
@@ -131,8 +234,33 @@ func (g *TaskGroup) Shutdown(ctx context.Context) error {
 	}
 }
 
-// ShuttingDown returns a channel that is closed when Shutdown seals the group,
-// so admitted tasks that wait (for example between retries) can stop early
+// Drain is Shutdown with two limits. While a critical section is open it waits
+// until criticalDeadline; from the moment none is open (at once, in the usual
+// case) the remaining tasks get timeout. An ordinary task that hangs therefore
+// never holds up a restart for longer than timeout.
+func (g *TaskGroup) Drain(timeout time.Duration, criticalDeadline time.Time) error {
+	if g == nil {
+		return nil
+	}
+	_, criticalIdle := g.seal()
+	select {
+	case <-criticalIdle:
+	default:
+		timer := time.NewTimer(time.Until(criticalDeadline))
+		defer timer.Stop()
+		select {
+		case <-criticalIdle:
+		case <-timer.C:
+			return fmt.Errorf("%w: %w", ErrCriticalUnfinished, context.DeadlineExceeded)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return g.Shutdown(ctx)
+}
+
+// ShuttingDown returns a channel that is closed when shutdown begins, so
+// admitted tasks that wait (for example between retries) can stop early
 // instead of holding up the drain.
 func (g *TaskGroup) ShuttingDown() <-chan struct{} {
 	if g == nil {
