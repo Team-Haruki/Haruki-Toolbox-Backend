@@ -36,11 +36,14 @@ func TestBindingWritesLeaveUnsentSwitchesAlone(t *testing.T) {
 		{"full body as sent today", http.MethodPatch,
 			`{"suite":{"allowPublicApi":false,"allowSakura":false,"allow8823":true,"allowResona":false,"allowLuna":false},"mysekai":{"allowPublicApi":false,"allowFixtureApi":false,"allow8823":false,"allowResona":false,"allowLuna":false},"isDefault":true}`,
 			200, schema.SuiteDataPrivacySettings{Allow8823: true}, schema.MysekaiDataPrivacySettings{}, true},
+		{"null turns off", http.MethodPatch, `{"suite":null,"mysekai":null}`, 200, schema.SuiteDataPrivacySettings{}, schema.MysekaiDataPrivacySettings{}, false},
+		{"null for one object", http.MethodPatch, `{"mysekai":null,"isDefault":true}`, 200, suiteOn, schema.MysekaiDataPrivacySettings{}, true},
 		{"expected switches match", http.MethodPatch, `{"suite":{},"expected":{"suite":{"allowSakura":true},"mysekai":{"allowPublicApi":true,"allowLuna":false}}}`, 200, schema.SuiteDataPrivacySettings{}, mysekaiOn, false},
 		{"suite changed elsewhere", http.MethodPatch, `{"suite":{"allowSakura":true,"allowLuna":true},"expected":{"suite":{"allowSakura":true,"allowLuna":true}}}`, 409, suiteOn, mysekaiOn, false},
 		{"mysekai changed elsewhere", http.MethodPatch, `{"isDefault":true,"expected":{"mysekai":{"allowPublicApi":false}}}`, 409, suiteOn, mysekaiOn, false},
 		{"malformed expectation", http.MethodPatch, `{"isDefault":true,"expected":{"suite":"on"}}`, 400, suiteOn, mysekaiOn, false},
 		{"add again with switches", http.MethodPut, `{"suite":{"allowPublicApi":true},"mysekai":{}}`, 200, schema.SuiteDataPrivacySettings{AllowPublicApi: true}, schema.MysekaiDataPrivacySettings{}, false},
+		{"add again with null", http.MethodPut, `{"suite":null}`, 200, schema.SuiteDataPrivacySettings{}, mysekaiOn, false},
 		{"add again without switches", http.MethodPut, `{}`, 200, suiteOn, mysekaiOn, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -59,8 +62,17 @@ func TestBindingWritesLeaveUnsentSwitchesAlone(t *testing.T) {
 				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.want)
 			}
 			row := db.GameAccountBinding.Query().Where(gameaccountbinding.GameUserIDEQ("42")).OnlyX(ctx)
-			if *row.Suite != tc.suite || *row.Mysekai != tc.mysekai || row.IsDefault != tc.isDefault {
-				t.Fatalf("suite %+v, mysekai %+v, default %v", *row.Suite, *row.Mysekai, row.IsDefault)
+			// No stored object is the same as every switch off.
+			var gotSuite schema.SuiteDataPrivacySettings
+			var gotMysekai schema.MysekaiDataPrivacySettings
+			if row.Suite != nil {
+				gotSuite = *row.Suite
+			}
+			if row.Mysekai != nil {
+				gotMysekai = *row.Mysekai
+			}
+			if gotSuite != tc.suite || gotMysekai != tc.mysekai || row.IsDefault != tc.isDefault {
+				t.Fatalf("suite %+v, mysekai %+v, default %v", gotSuite, gotMysekai, row.IsDefault)
 			}
 		})
 	}

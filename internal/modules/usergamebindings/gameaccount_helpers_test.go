@@ -170,8 +170,8 @@ func TestSaveGameAccountBindingTransfersOwnerAndClearsOldGrants(t *testing.T) {
 	}
 
 	saveResult, err := saveGameAccountBinding(ctx, helper, existing, "jp", "123456", "new-owner", harukiAPIHelper.CreateGameAccountBindingPayload{
-		Suite:   &harukiSchema.SuiteDataPrivacySettings{AllowPublicApi: false},
-		MySekai: &harukiSchema.MysekaiDataPrivacySettings{AllowPublicApi: false},
+		Suite:   harukiAPIHelper.SubmitSwitches(harukiSchema.SuiteDataPrivacySettings{AllowPublicApi: false}),
+		MySekai: harukiAPIHelper.SubmitSwitches(harukiSchema.MysekaiDataPrivacySettings{AllowPublicApi: false}),
 	})
 	if err != nil {
 		t.Fatalf("saveGameAccountBinding returned error: %v", err)
@@ -267,8 +267,8 @@ func TestSaveGameAccountBindingRejectsTransferFromBannedOwner(t *testing.T) {
 	}
 
 	_, err = saveGameAccountBinding(ctx, helper, existing, "jp", "123456", "new-owner", harukiAPIHelper.CreateGameAccountBindingPayload{
-		Suite:   &harukiSchema.SuiteDataPrivacySettings{AllowPublicApi: false},
-		MySekai: &harukiSchema.MysekaiDataPrivacySettings{AllowPublicApi: false},
+		Suite:   harukiAPIHelper.SubmitSwitches(harukiSchema.SuiteDataPrivacySettings{AllowPublicApi: false}),
+		MySekai: harukiAPIHelper.SubmitSwitches(harukiSchema.MysekaiDataPrivacySettings{AllowPublicApi: false}),
 	})
 	if !errors.Is(err, errGameAccountBindingOwnerBanned) {
 		t.Fatalf("saveGameAccountBinding error = %v, want errGameAccountBindingOwnerBanned", err)

@@ -50,11 +50,11 @@ func matchesStored[T comparable](expected jsontext.Value, stored *T) (bool, erro
 }
 
 func setSubmittedSwitches(update *postgresql.GameAccountBindingUpdateOne, req harukiAPIHelper.CreateGameAccountBindingPayload) *postgresql.GameAccountBindingUpdateOne {
-	if req.Suite != nil {
-		update.SetSuite(req.Suite)
+	if req.Suite.Sent {
+		update.SetSuite(req.Suite.Value)
 	}
-	if req.MySekai != nil {
-		update.SetMysekai(req.MySekai)
+	if req.MySekai.Sent {
+		update.SetMysekai(req.MySekai.Value)
 	}
 	return update
 }
@@ -62,7 +62,7 @@ func setSubmittedSwitches(update *postgresql.GameAccountBindingUpdateOne, req ha
 // applySubmittedSwitches saves the switches chosen while adding an account the
 // user had already verified.
 func applySubmittedSwitches(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, server, gameUserID, userID string, req harukiAPIHelper.CreateGameAccountBindingPayload) error {
-	if req.Suite == nil && req.MySekai == nil {
+	if !req.Suite.Sent && !req.MySekai.Sent {
 		return nil
 	}
 	db := apiHelper.DBManager.DB

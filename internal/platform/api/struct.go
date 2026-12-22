@@ -3,6 +3,7 @@ package api
 import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsoncodec"
 )
 
 type HarukiToolboxGameAccountPrivacySettings struct {
@@ -105,12 +106,39 @@ type GameAccountBindingPayload struct {
 	MySekai *schema.MysekaiDataPrivacySettings `json:"mysekai"`
 }
 
-// CreateGameAccountBindingPayload is the body of both binding writes. On an
-// existing binding, a switch object that is left out stays as it is; one that
-// is present replaces the stored object, so its missing switches turn off.
+// SubmittedSwitches is one sharing switch object of a binding write. Sent tells
+// an explicit null, which turns every switch in it off, from an object that was
+// left out, which on an existing binding changes nothing.
+type SubmittedSwitches[T any] struct {
+	Sent  bool
+	Value *T
+}
+
+// SubmitSwitches is a submitted object with the given switches.
+func SubmitSwitches[T any](value T) SubmittedSwitches[T] {
+	return SubmittedSwitches[T]{Sent: true, Value: &value}
+}
+
+func (s *SubmittedSwitches[T]) UnmarshalJSON(raw []byte) error {
+	*s = SubmittedSwitches[T]{Sent: true}
+	return jsoncodec.Unmarshal(raw, &s.Value)
+}
+
+// Over returns what is stored once the write is done, given what was before.
+func (s SubmittedSwitches[T]) Over(stored *T) *T {
+	if s.Sent {
+		return s.Value
+	}
+	return stored
+}
+
+// CreateGameAccountBindingPayload is the body of the user's and the admin's
+// binding writes. On an existing binding, a switch object that is left out stays
+// as it is; one that is present replaces the stored object, so its missing
+// switches turn off, and null turns all of them off.
 type CreateGameAccountBindingPayload struct {
-	Suite   *schema.SuiteDataPrivacySettings   `json:"suite"`
-	MySekai *schema.MysekaiDataPrivacySettings `json:"mysekai"`
+	Suite   SubmittedSwitches[schema.SuiteDataPrivacySettings]   `json:"suite"`
+	MySekai SubmittedSwitches[schema.MysekaiDataPrivacySettings] `json:"mysekai"`
 	// Optional: when set, marks (true) or unmarks (false) this binding as the
 	// user's global default account. Omitted -> unchanged.
 	IsDefault *bool `json:"isDefault"`
