@@ -1,6 +1,7 @@
 package admincontent
 
 import (
+	"net/url"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -142,6 +143,11 @@ func normalizeAdminOptionalString(raw *string, maxLen int, fieldName string) (*s
 	return &out, nil
 }
 
+func isWebsiteURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Hostname() != ""
+}
+
 func parseAdminFriendGroupItemPayload(c fiber.Ctx) (*adminFriendGroupItemPayload, error) {
 	var payload adminFriendGroupItemPayload
 	if err := c.Bind().Body(&payload); err != nil {
@@ -167,6 +173,13 @@ func parseAdminFriendGroupItemPayload(c fiber.Ctx) (*adminFriendGroupItemPayload
 	payload.Bg, err = normalizeAdminOptionalString(payload.Bg, 500, "bg")
 	if err != nil {
 		return nil, err
+	}
+	payload.URL, err = normalizeAdminOptionalString(payload.URL, 500, "url")
+	if err != nil {
+		return nil, err
+	}
+	if payload.URL != nil && *payload.URL != "" && !isWebsiteURL(*payload.URL) {
+		return nil, fiber.NewError(fiber.StatusBadRequest, "url must be an http or https address")
 	}
 
 	if payload.Name == "" {
@@ -240,6 +253,7 @@ func buildAdminFriendGroupItems(rows []*postgresql.GroupList) []adminFriendGroup
 			Name:      row.Name,
 			GroupInfo: row.GroupInfo,
 			Detail:    row.Detail,
+			URL:       row.URL,
 			SortOrder: row.SortOrder,
 		}
 		if row.Avatar != nil {
@@ -267,6 +281,9 @@ func buildAdminFriendGroupItemCreateBuilder(apiHelper *harukiAPIHelper.HarukiToo
 	}
 	if payload.Bg != nil && *payload.Bg != "" {
 		builder.SetBg(*payload.Bg)
+	}
+	if payload.URL != nil && *payload.URL != "" {
+		builder.SetURL(*payload.URL)
 	}
 	return builder
 }

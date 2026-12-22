@@ -62,6 +62,7 @@ type adminFriendGroupItemPayload struct {
 	GroupInfoSnake string  `json:"group_info"`
 	Detail         string  `json:"detail"`
 	Description    string  `json:"description"`
+	URL            *string `json:"url"`
 	SortOrder      int     `json:"sortOrder"`
 	SortOrderSnake int     `json:"sort_order"`
 }
@@ -73,6 +74,7 @@ type adminFriendGroupItem struct {
 	Bg        *string `json:"bg,omitzero"`
 	GroupInfo string  `json:"groupInfo"`
 	Detail    string  `json:"detail"`
+	URL       *string `json:"url,omitzero"`
 	SortOrder int     `json:"sortOrder"`
 }
 

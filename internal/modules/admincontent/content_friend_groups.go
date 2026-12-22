@@ -295,6 +295,13 @@ func handleAdminUpdateFriendGroupItem(apiHelper *harukiAPIHelper.HarukiToolboxRo
 				updater.SetBg(*payload.Bg)
 			}
 		}
+		// The admin form shows the stored link and leaves the field out when it
+		// was emptied.
+		if payload.URL == nil || *payload.URL == "" {
+			updater.ClearURL()
+		} else {
+			updater.SetURL(*payload.URL)
+		}
 		updated, err := updater.Save(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroupItem, strconv.Itoa(itemID), harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateFriendGroupItemFailed, nil))
