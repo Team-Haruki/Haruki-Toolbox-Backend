@@ -124,7 +124,9 @@ func (c *HydraConfig) ListConsentSubjects(ctx context.Context, clientID string, 
 	if c == nil || c.consentSubjects == nil {
 		return nil, ErrConsentIndexUnavailable
 	}
-	return c.consentSubjects(ctx, clientID, limit)
+	return callHydraGrantStore(ctx, hydraGrantListTimeout, func(ctx context.Context) ([]string, error) {
+		return c.consentSubjects(ctx, clientID, limit)
+	})
 }
 
 // ListGrantSubjects lists every subject that a revocation of the client has to name

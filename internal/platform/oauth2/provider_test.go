@@ -33,6 +33,13 @@ func TestHydraConfigConsentIndexIsOptionalAndBounded(t *testing.T) {
 	if subjects, err := cfg.ListConsentSubjects(t.Context(), "viewer", 3); err != nil || !slices.Equal(subjects, []string{"subject"}) {
 		t.Fatalf("consent subjects = %v, %v", subjects, err)
 	}
+	// Callers fall back to a bounded scan on exactly this error.
+	cfg = NewHydraConfig(HydraConfigOptions{
+		ConsentSubjects: func(context.Context, string, int) ([]string, error) { return nil, ErrConsentIndexUnavailable },
+	})
+	if _, err := cfg.ListConsentSubjects(t.Context(), "viewer", 3); !errors.Is(err, ErrConsentIndexUnavailable) {
+		t.Fatalf("unreadable consent index returned %v", err)
+	}
 }
 
 func TestHydraConfigDefaultsProvider(t *testing.T) {

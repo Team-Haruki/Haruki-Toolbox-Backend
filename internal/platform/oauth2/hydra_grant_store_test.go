@@ -199,11 +199,18 @@ func TestGrantStoreCallsEndWithTheirContext(t *testing.T) {
 	cfg := NewHydraConfig(HydraConfigOptions{
 		PurgeRefreshGrants: NewHydraRefreshGrantPurger(db),
 		GrantSubjects:      NewHydraGrantSubjectLister(db),
+		ConsentSubjects: func(ctx context.Context, clientID string, _ int) ([]string, error) {
+			return NewHydraGrantSubjectLister(db)(ctx, clientID)
+		},
 	})
 	for name, call := range map[string]func(context.Context) error{
 		"purge": func(ctx context.Context) error { return cfg.PurgeRefreshGrants(ctx, "fixture-client") },
 		"list": func(ctx context.Context) error {
 			_, err := cfg.ListGrantSubjects(ctx, "fixture-client")
+			return err
+		},
+		"consent index": func(ctx context.Context) error {
+			_, err := cfg.ListConsentSubjects(ctx, "fixture-client", 3)
 			return err
 		},
 	} {
