@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,12 +49,26 @@ const (
 // compressing them burns CPU and makes them slightly larger.
 var uncompressedPathPrefixes = []string{"/ios/proxy/", "/api/ios/proxy/"}
 
+// Answers under these paths are the same for every visitor. They keep whatever
+// cache policy their handler sets, or none.
+var publicPathPrefixes = []string{
+	"/public/",
+	"/api/public/",
+	"/api/misc/",
+	"/api/sponsor/",
+	"/api/health",
+	"/api/haruki-bot-neo/status",
+	"/ios/script/proxy-notify.js",
+	"/api/ios/script/proxy-notify.js",
+}
+
 func newFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
 	app := fiber.New(fiberConfig(cfg))
 	app.Server().HeaderReceived = requestBodyLimit
 
 	app.Use(compress.New(compress.Config{Level: compress.LevelBestSpeed, Next: skipCompression}))
 	app.Use(cspMiddleware(cfg))
+	app.Use(privateByDefault)
 
 	closeAccessLogFile, err := configureAccessLog(app, cfg)
 	if err != nil {
@@ -125,13 +140,22 @@ func secondsOrDefault(seconds int, fallback time.Duration) time.Duration {
 }
 
 func skipCompression(c fiber.Ctx) bool {
-	path := c.Path()
-	for _, prefix := range uncompressedPathPrefixes {
-		if strings.HasPrefix(path, prefix) {
-			return true
-		}
+	return hasAnyPrefix(c.Path(), uncompressedPathPrefixes)
+}
+
+// privateByDefault keeps every answer out of shared and on-disk caches unless
+// its path is public or its handler sets another policy. Many of these answers
+// belong to one user under a URL that is the same for all of them
+// (/api/user/me), and a CDN does not key on the session cookie.
+func privateByDefault(c fiber.Ctx) error {
+	if !hasAnyPrefix(c.Path(), publicPathPrefixes) {
+		c.Set(fiber.HeaderCacheControl, "private, no-store")
 	}
-	return false
+	return c.Next()
+}
+
+func hasAnyPrefix(path string, prefixes []string) bool {
+	return slices.ContainsFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(path, prefix) })
 }
 
 func cspMiddleware(cfg harukiConfig.Config) fiber.Handler {

@@ -1,6 +1,7 @@
 package upload
 
 import (
+	"net/http"
 	"strconv"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -12,9 +13,13 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
+// applyProxyResponseHeaders relays the game server's headers, session token and
+// cookies included: the game client continues its session with them. Its cache
+// headers are dropped, because the answer is one account's data under a URL
+// anybody can build from the game user ID.
 func applyProxyResponseHeaders(c fiber.Ctx, headers map[string][]string) {
 	for key, values := range headers {
-		if len(values) == 0 {
+		if len(values) == 0 || isCacheHeader(key) {
 			continue
 		}
 		c.Set(key, values[0])
@@ -24,6 +29,15 @@ func applyProxyResponseHeaders(c fiber.Ctx, headers map[string][]string) {
 			}
 		}
 	}
+	c.Set(fiber.HeaderCacheControl, "private, no-store")
+}
+
+func isCacheHeader(name string) bool {
+	switch http.CanonicalHeaderKey(name) {
+	case fiber.HeaderCacheControl, fiber.HeaderExpires, fiber.HeaderPragma, fiber.HeaderAge, fiber.HeaderLastModified, "Etag":
+		return true
+	}
+	return false
 }
 
 // Seams for the upload handler tests: the game server call and the upload
