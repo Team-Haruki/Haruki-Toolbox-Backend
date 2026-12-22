@@ -1,7 +1,9 @@
 package userpasswordreset
 
 import (
+	"context"
 	json "encoding/json/v2"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -117,5 +119,58 @@ func TestFailedResetMailReleasesTheRateLimit(t *testing.T) {
 		if resp.StatusCode != fiber.StatusInternalServerError {
 			t.Fatalf("attempt %d: status = %d, want 500 every time", attempt+1, resp.StatusCode)
 		}
+	}
+}
+
+// ★ Once the new password is stored, the sessions opened with the old one end, even
+// when the time of the request runs out in between.
+func TestResetPasswordEndsSessionsAfterTheRequestDeadline(t *testing.T) {
+	var endRequest context.CancelFunc
+	kratos := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /self-service/recovery/api":
+			_, _ = w.Write([]byte(`{"id":"flow"}`))
+		case "POST /self-service/recovery":
+			_, _ = w.Write([]byte(`{"state":"passed_challenge","session_token":"recovery"}`))
+		case "GET /sessions/whoami":
+			_, _ = w.Write([]byte(`{"active":true,"identity":{"id":"kid","traits":{"email":"u@example.com"}}}`))
+		case "PATCH /admin/identities/kid":
+			w.WriteHeader(http.StatusNoContent)
+		case "DELETE /admin/identities/kid/sessions":
+			endRequest()
+			select {
+			case <-r.Context().Done():
+			case <-time.After(100 * time.Millisecond):
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	t.Cleanup(kratos.Close)
+	helper := newResetPasswordRateLimitHelper(t)
+	helper.SessionHandler = harukiAPIHelper.NewSessionHandler(helper.RedisClient(), "")
+	helper.SessionHandler.ConfigureIdentityProvider("kratos", kratos.URL, kratos.URL, "", "", true, true, 5*time.Second, nil)
+	helper.SessionHandler.KratosIdentityResolver = func(context.Context, string, string) (string, error) { return "u", nil }
+
+	app := fiber.New()
+	app.Post("/", func(c fiber.Ctx) error {
+		ctx, cancel := context.WithCancel(c.Context())
+		defer cancel()
+		endRequest = cancel
+		c.SetContext(ctx)
+		return handleResetPassword(helper)(c)
+	})
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"email":"u@example.com","oneTimeSecret":"code","password":"new-password"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 20 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != fiber.StatusOK || strings.Contains(string(body), "failed") {
+		t.Fatalf("status %d: %s", resp.StatusCode, body)
 	}
 }

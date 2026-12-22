@@ -101,7 +101,7 @@ func handleResetPasswordViaKratos(
 	*targetUserID = userID
 
 	if strings.TrimSpace(identityID) != "" {
-		if err := apiHelper.SessionHandler.RevokeKratosSessionsByIdentityID(ctx, identityID); err != nil {
+		if err := apiHelper.SessionHandler.RevokeKratosSessionsAfterChange(ctx, identityID); err != nil {
 			harukiLogger.Warnf("Failed to revoke Kratos sessions for user %s: %v", userID, err)
 			*sessionClearFailed = true
 		}

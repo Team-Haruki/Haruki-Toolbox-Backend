@@ -27,15 +27,17 @@ func clearManagedBindingPublicCaches(ctx context.Context, apiHelper *harukiAPIHe
 	}
 }
 
+// clearManagedUserSessions runs after a change to the user has been stored, so it
+// does not end with the request.
 func clearManagedUserSessions(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, targetUserID string, kratosIdentityID *string) (sessionClearFailed bool) {
 	if apiHelper != nil && apiHelper.SessionHandler != nil && apiHelper.SessionHandler.UsesKratosProvider() &&
 		kratosIdentityID != nil && strings.TrimSpace(*kratosIdentityID) != "" {
-		if err := apiHelper.SessionHandler.RevokeKratosSessionsByIdentityID(ctx, strings.TrimSpace(*kratosIdentityID)); err != nil {
+		if err := apiHelper.SessionHandler.RevokeKratosSessionsAfterChange(ctx, strings.TrimSpace(*kratosIdentityID)); err != nil {
 			sessionClearFailed = true
 		}
 	}
 
-	if err := harukiAPIHelper.ClearUserSessionsWithContext(ctx, apiHelper.RedisClient(), targetUserID); err != nil {
+	if err := harukiAPIHelper.ClearUserSessions(apiHelper.RedisClient(), targetUserID); err != nil {
 		sessionClearFailed = true
 	}
 	return sessionClearFailed
@@ -55,7 +57,8 @@ func revokeManagedUserOAuthTokens(ctx context.Context, apiHelper *harukiAPIHelpe
 
 func cleanupManagedUserAccessAfterBan(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, targetUserID string, kratosIdentityID *string) (sessionClearFailed bool, oauthRevokeFailed bool) {
 	sessionClearFailed = clearManagedUserSessions(ctx, apiHelper, targetUserID, kratosIdentityID)
-	oauthRevokeFailed = revokeManagedUserOAuthTokens(ctx, apiHelper, hydraConfig, targetUserID, kratosIdentityID)
+	// Each Hydra request has a time limit of its own.
+	oauthRevokeFailed = revokeManagedUserOAuthTokens(context.WithoutCancel(ctx), apiHelper, hydraConfig, targetUserID, kratosIdentityID)
 	return sessionClearFailed, oauthRevokeFailed
 }
 

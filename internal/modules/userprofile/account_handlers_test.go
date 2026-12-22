@@ -25,9 +25,12 @@ import (
 	harukiDatabase "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
+	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
 	_ "github.com/mattn/go-sqlite3"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 func newProfileTestDB(t *testing.T) *postgresql.Client {
@@ -392,5 +395,61 @@ func TestProfileBodyLimitsAndConcurrentAvatarChange(t *testing.T) {
 	files, err := os.ReadDir(dir)
 	if avatar == nil || *avatar != "newer.png" || err != nil || len(files) != 0 {
 		t.Fatalf("conflicting update replaced the newer avatar or left a file: %v", err)
+	}
+}
+
+// ★ Once the new password is stored, the sessions opened with the old one end, even
+// when the time of the request runs out in between.
+func TestChangedPasswordEndsSessionsAfterTheRequestDeadline(t *testing.T) {
+	var endRequest context.CancelFunc
+	kratos := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /admin/identities/kid":
+			_, _ = w.Write([]byte(`{"id":"kid","traits":{"email":"u@example.com"}}`))
+		case "GET /self-service/login/api":
+			_, _ = w.Write([]byte(`{"id":"flow"}`))
+		case "POST /self-service/login":
+			_, _ = w.Write([]byte(`{"session_token":"temporary","session":{"id":"temporary"}}`))
+		case "DELETE /admin/sessions/temporary", "PATCH /admin/identities/kid":
+			w.WriteHeader(http.StatusNoContent)
+		case "DELETE /admin/identities/kid/sessions":
+			endRequest()
+			select {
+			case <-r.Context().Done():
+			case <-time.After(100 * time.Millisecond):
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	t.Cleanup(kratos.Close)
+	redisClient := goredis.NewClient(&goredis.Options{Addr: miniredis.RunT(t).Addr()})
+	t.Cleanup(func() { _ = redisClient.Close() })
+	sessionHandler := harukiAPIHelper.NewSessionHandler(redisClient, "")
+	sessionHandler.ConfigureIdentityProvider("kratos", kratos.URL, kratos.URL, "", "", true, true, 5*time.Second, nil)
+	helper := &harukiAPIHelper.HarukiToolboxRouterHelpers{
+		DBManager:      &harukiDatabase.HarukiToolboxDBManager{Redis: &harukiRedis.HarukiRedisManager{Redis: redisClient}},
+		SessionHandler: sessionHandler,
+	}
+
+	identityID, result, reason, sessionClearFailed := "kid", "", "", false
+	app := fiber.New()
+	app.Put("/", func(c fiber.Ctx) error {
+		ctx, cancel := context.WithCancel(c.Context())
+		defer cancel()
+		endRequest = cancel
+		c.SetContext(ctx)
+		return handleChangePasswordViaKratos(c, helper, &postgresql.User{ID: "u", KratosIdentityID: &identityID},
+			harukiAPIHelper.ChangePasswordPayload{OldPassword: "old-password", NewPassword: "new-password"}, &result, &reason, &sessionClearFailed)
+	})
+	resp, err := app.Test(httptest.NewRequest(http.MethodPut, "/", nil), fiber.TestConfig{Timeout: 20 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != fiber.StatusOK || reason != "ok" || sessionClearFailed {
+		t.Fatalf("status %d, reason %q, sessions left open: %v", resp.StatusCode, reason, sessionClearFailed)
 	}
 }

@@ -2,14 +2,21 @@ package adminusers
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/gofiber/fiber/v3"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -131,4 +138,61 @@ func TestResolveManagedUserBanFinalizeOutcome(t *testing.T) {
 			}
 		})
 	}
+}
+
+// ★ A stored change also takes away the access that it ends, even when the time of
+// the request runs out in between.
+func TestStoredChangesEndAccessAfterTheRequestDeadline(t *testing.T) {
+	endRequest := func() {}
+	var ended atomic.Int32
+	ory := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			endRequest()
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(100 * time.Millisecond):
+				ended.Add(1)
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(ory.Close)
+	helper, _, _ := newAdminUserIntegrationSessionHelper(t)
+	helper.DBManager.DB = newAdminUserTicketNotificationTestHelper(t).DBManager.DB
+	helper.SessionHandler.ConfigureIdentityProvider("kratos", ory.URL, ory.URL, "", "", true, true, 5*time.Second, nil)
+	helper.DBManager.DB.User.Create().SetID("target").SetName("Target").SetEmail("target@example.test").SetKratosIdentityID("kid").ExecX(t.Context())
+
+	t.Run("password", func(t *testing.T) {
+		app := fiber.New()
+		app.Post("/:target_user_id", func(c fiber.Ctx) error {
+			c.Locals("userID", "actor")
+			c.Locals("userRole", roleAdmin)
+			ctx, cancel := context.WithCancel(c.Context())
+			defer cancel()
+			endRequest = cancel
+			c.SetContext(ctx)
+			return handleResetUserPassword(helper)(c)
+		})
+		resp, err := app.Test(httptest.NewRequest(http.MethodPost, "/target", nil), fiber.TestConfig{Timeout: 20 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || ended.Swap(0) != 1 || !strings.Contains(string(body), `"clearedSessions":true`) {
+			t.Fatalf("status %d: %s", resp.StatusCode, body)
+		}
+	})
+	t.Run("ban", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		identityID := "kid"
+		hydra := oauth2.NewHydraConfig(oauth2.HydraConfigOptions{Provider: oauth2.ProviderHydra, AdminURL: ory.URL, RequestTimeout: 5 * time.Second})
+		sessionsLeft, tokensLeft := cleanupManagedUserAccessAfterBan(ctx, helper, hydra, "target", &identityID)
+		// One request to Kratos, and one to Hydra for each subject of the user.
+		if sessionsLeft || tokensLeft || ended.Swap(0) != 3 {
+			t.Fatalf("sessions left: %v, tokens left: %v", sessionsLeft, tokensLeft)
+		}
+	})
 }

@@ -318,7 +318,7 @@ func handleChangePasswordViaKratos(
 		return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to update password", nil)
 	}
 
-	if err := apiHelper.SessionHandler.RevokeKratosSessionsByIdentityID(ctx, kratosIdentityID); err != nil {
+	if err := apiHelper.SessionHandler.RevokeKratosSessionsAfterChange(ctx, kratosIdentityID); err != nil {
 		harukiLogger.Warnf("Failed to revoke Kratos sessions for user %s: %v", user.ID, err)
 		*sessionClearFailed = true
 	}
