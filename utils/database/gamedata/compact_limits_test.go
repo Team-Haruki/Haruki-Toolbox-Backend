@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -25,22 +26,38 @@ func enumeratedColumns(columns int) []byte {
 	return []byte(`{"__ENUM__":{` + dictionaries.String() + `},` + values.String() + `}`)
 }
 
-// Looking every column up by scanning the table took 10 s here, and four times
-// as long for twice the columns. It takes well under a second now; the bound
-// leaves room for a slow machine and the race detector.
+// Looking every column up by scanning the table took more than 100 times as long
+// as parsing the value; now the whole expansion takes about twice as long. Both
+// sides are slowed down alike by a busy machine or the race detector, and the
+// best of a few runs counts.
 func TestCompactExpansionTimeGrowsWithTheInputOnly(t *testing.T) {
-	const columns = 100_000
+	const columns = 32_000
 	raw := enumeratedColumns(columns)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	start := time.Now()
-	out, err := expandCompactJSONWithLimit(ctx, raw, 64<<20, columns)
-	if took := time.Since(start); err != nil || took > 5*time.Second {
-		t.Fatalf("%d columns took %s: %v", columns, took, err)
+	timed := func(run func() error) time.Duration {
+		start := time.Now()
+		if err := run(); err != nil {
+			t.Fatal(err)
+		}
+		return time.Since(start)
 	}
-	if !strings.HasPrefix(string(out), `[{"c000000":"v0","c000001":"v1",`) || !strings.HasSuffix(string(out), `"c099999":"v99999"}]`) {
-		t.Fatalf("wrong values: %.80s", out)
+	parsing, expanding := time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
+	for range 3 {
+		parsing = min(parsing, timed(func() error {
+			_, err := parseOrderedInput(t.Context(), raw, raw)
+			return err
+		}))
+		expanding = min(expanding, timed(func() error {
+			out, err := expandCompactJSONWithLimit(t.Context(), raw, 64<<20, columns)
+			if err == nil && (!strings.HasPrefix(string(out), `[{"c000000":"v0","c000001":"v1",`) || !strings.HasSuffix(string(out), `"c031999":"v31999"}]`)) {
+				err = fmt.Errorf("wrong values: %.80s", out)
+			}
+			return err
+		}))
+		if expanding < parsing*10 {
+			return
+		}
 	}
+	t.Fatalf("expanding %d columns took %s, parsing them %s", columns, expanding, parsing)
 }
 
 func TestCompactColumnLimit(t *testing.T) {
