@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -47,6 +48,26 @@ func onlySystemLog(t *testing.T, helper *harukiAPIHelper.HarukiToolboxRouterHelp
 		t.Fatalf("audit entry %s: %v", action, err)
 	}
 	return row
+}
+
+// fakeKratos answers every request with status and counts those that end the
+// sessions of a user.
+type fakeKratos struct{ status, sessionsEnded atomic.Int32 }
+
+func newFakeKratos(t *testing.T, helper *harukiAPIHelper.HarukiToolboxRouterHelpers) *fakeKratos {
+	t.Helper()
+	kratos := &fakeKratos{}
+	kratos.status.Store(http.StatusNoContent)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/sessions") {
+			kratos.sessionsEnded.Add(1)
+		}
+		w.WriteHeader(int(kratos.status.Load()))
+	}))
+	t.Cleanup(server.Close)
+	helper.SessionHandler = harukiAPIHelper.NewSessionHandler(helper.RedisClient(), "local-sign-key")
+	helper.SessionHandler.ConfigureIdentityProvider("kratos", server.URL, server.URL, "", "", true, true, 5*time.Second, nil)
+	return kratos
 }
 
 // Taking over an account through its recovery address, deleting it, or
@@ -175,11 +196,13 @@ func TestBatchAuditNamesTheAffectedUsers(t *testing.T) {
 	}
 }
 
-// Without Redis the sessions of a banned user cannot be ended. The ban itself
+// Without Kratos the sessions of a banned user cannot be ended. The ban itself
 // holds, but neither the answer nor the log may call the action complete.
 func TestBatchBanReportsLeftoverAccess(t *testing.T) {
 	helper := newAdminUserTicketNotificationTestHelper(t)
+	newFakeKratos(t, helper).status.Store(http.StatusServiceUnavailable)
 	app := newAdminUserRoutesTestApp(t, helper, func(c fiber.Ctx) error { return c.Next() })
+	helper.DBManager.DB.User.UpdateOneID("target").SetKratosIdentityID("identity-target").ExecX(t.Context())
 	unknown := strings.Repeat("x", 10_000)
 	req := httptest.NewRequest(http.MethodPost, "/users-test/users/batch-ban", strings.NewReader(`{"userIds":["target","`+unknown+`"]}`))
 	req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)

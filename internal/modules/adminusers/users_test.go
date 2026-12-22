@@ -60,11 +60,12 @@ func TestHandleListUsersScopesResultsBeforePagination(t *testing.T) {
 }
 
 func TestBatchBanGuardMissKeepsTheSessions(t *testing.T) {
-	helper, redisManager, ctx := newAdminUserIntegrationSessionHelper(t)
+	helper, _, ctx := newAdminUserIntegrationSessionHelper(t)
 	helper.DBManager.DB = newAdminUserTicketNotificationTestHelper(t).DBManager.DB
 	db := helper.DBManager.DB
-	redisManager.Redis.Set(ctx, "target:session", "1", time.Minute)
+	kratos := newFakeKratos(t, helper)
 	seedAdminUserTicketNotificationTestUser(t, helper, "target", "target", "target@example.com", roleUser, false, false)
+	db.User.UpdateOneID("target").SetKratosIdentityID("identity-target").ExecX(ctx)
 	db.User.Use(func(next ent.Mutator) ent.Mutator {
 		return ent.MutateFunc(func(ctx context.Context, mutation ent.Mutation) (ent.Value, error) {
 			if banned, ok := mutation.(*postgresql.UserMutation).Banned(); mutation.Op().Is(ent.OpUpdate) && ok && banned {
@@ -93,7 +94,7 @@ func TestBatchBanGuardMissKeepsTheSessions(t *testing.T) {
 	if response.StatusCode != http.StatusOK || payload.UpdatedData == nil || payload.UpdatedData.Failed != 1 || payload.UpdatedData.Success != 0 {
 		t.Fatalf("status = %d, batch = %+v", response.StatusCode, payload.UpdatedData)
 	}
-	if redisManager.Redis.Exists(ctx, "target:session").Val() != 1 || db.User.GetX(t.Context(), "target").Banned {
+	if kratos.sessionsEnded.Load() != 0 || db.User.GetX(t.Context(), "target").Banned {
 		t.Fatal("a missed ban mutation changed the target's access")
 	}
 }

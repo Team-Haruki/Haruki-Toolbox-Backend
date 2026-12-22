@@ -97,9 +97,10 @@ func TestBanEndsSessionsAndLeavesOAuthGrantsAlone(t *testing.T) {
 		{"batch", http.MethodPost, "/batch-ban", `{"userIds":["target"]}`, adminAuditActionUserBatchPrefix + adminBatchActionBan},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			helper, redisManager, ctx := newAdminUserIntegrationSessionHelper(t)
+			helper, _, ctx := newAdminUserIntegrationSessionHelper(t)
 			db := newAdminUserTicketNotificationTestHelper(t).DBManager.DB
 			helper.DBManager.DB = db
+			kratos := newFakeKratos(t, helper)
 			var hydraCalls atomic.Int32
 			hydra := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				hydraCalls.Add(1)
@@ -115,7 +116,6 @@ func TestBanEndsSessionsAndLeavesOAuthGrantsAlone(t *testing.T) {
 
 			ban := func() string {
 				t.Helper()
-				redisManager.Redis.Set(ctx, "target:session", "1", time.Minute)
 				req := httptest.NewRequest(tc.method, "/admin/users"+tc.path, strings.NewReader(tc.body))
 				req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
 				resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
@@ -138,15 +138,15 @@ func TestBanEndsSessionsAndLeavesOAuthGrantsAlone(t *testing.T) {
 			if body := ban(); strings.Contains(body, "failed to") || strings.Contains(body, adminBatchResultCodeCleanupFailed) {
 				t.Fatalf("a complete ban reports leftovers: %s", body)
 			}
-			if left := redisManager.Redis.Exists(ctx, "target:session").Val(); left != 0 {
-				t.Fatal("the session of the banned user is still there")
+			if ended := kratos.sessionsEnded.Load(); ended != 1 {
+				t.Fatalf("the sessions of the banned user were ended %d times, want once", ended)
 			}
 			if row := onlySystemLog(t, helper, tc.action); row.Result != "success" {
 				t.Fatalf("audit = %s %v", row.Result, row.Metadata)
 			}
 
-			// Without the session store the ban holds, and says what is left.
-			_ = redisManager.Redis.Close()
+			// Without Kratos the ban holds, and says what is left.
+			kratos.status.Store(http.StatusServiceUnavailable)
 			if body := ban(); !strings.Contains(body, "user banned, but failed to clear user sessions") {
 				t.Fatalf("the answer hides the sessions left over: %s", body)
 			}
