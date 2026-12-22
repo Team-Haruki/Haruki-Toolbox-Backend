@@ -29,7 +29,7 @@ type hydraClientGrantRevocation struct {
 	users []*postgresql.User
 }
 
-// Hydra v25.4.0 requires a subject for consent revocation by client. Revoke
+// Hydra v26.2.0 requires a subject for consent revocation by client. Revoke
 // directly for both subjects of every local user: the consent list omits some
 // grants whose refresh tokens are still valid, so it is for counts only.
 // Subjects with no local user are outside this sweep.
