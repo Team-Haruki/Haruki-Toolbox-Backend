@@ -136,10 +136,6 @@ func (s *SessionHandler) UsesAuthProxy() bool {
 	return s != nil && s.AuthProxyEnabled && strings.TrimSpace(s.AuthProxyTrustedHeader) != "" && strings.TrimSpace(s.AuthProxyTrustedValue) != ""
 }
 
-func (s *SessionHandler) UsesManagedBrowserAuth() bool {
-	return s != nil && (s.UsesKratosProvider() || s.UsesAuthProxy())
-}
-
 func (s *SessionHandler) hasKratosProviderConfigured() bool {
 	return strings.TrimSpace(s.KratosPublicURL) != ""
 }

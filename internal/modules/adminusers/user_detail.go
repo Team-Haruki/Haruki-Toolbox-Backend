@@ -152,7 +152,7 @@ func handleGetUserDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 		}
 
 		resp := adminUserDetailResponse{
-			UserData:        userDataBuilder.BuildFromDBUser(dbUser, nil),
+			UserData:        userDataBuilder.BuildFromDBUser(dbUser),
 			Banned:          dbUser.Banned,
 			AllowCNMysekai:  dbUser.AllowCnMysekai,
 			BanReason:       dbUser.BanReason,
