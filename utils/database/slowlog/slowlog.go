@@ -39,8 +39,11 @@ func (l *statementLog) observe(query string, elapsed time.Duration, failed bool)
 const identifier = `"?[A-Za-z_]\w{0,62}"?`
 
 var (
-	statementVerb  = regexp.MustCompile(`^\W*([A-Za-z]{1,16})`)
-	statementTable = regexp.MustCompile(`(?i)\b(?:from|into|update|table)\s+(?:only\s+)?(` + identifier + `(?:\.` + identifier + `)?)`)
+	statementVerb = regexp.MustCompile(`^\W*([A-Za-z]{1,16})`)
+	// The first alternative takes the FROM of a function such as EXTRACT(EPOCH FROM
+	// x), which names no table, out of the way of the second.
+	statementTable = regexp.MustCompile(`(?i)\b(?:extract|overlay|substring|trim)\s*\([^()]*?\bfrom\b` +
+		`|\b(?:from|into|update|table)\s+(?:only\s+)?(` + identifier + `(?:\.` + identifier + `)?)`)
 	selectFunction = regexp.MustCompile(`(?i)^\s*select\s+(` + identifier + `)\s*\(`)
 )
 
@@ -53,12 +56,10 @@ func statementName(query string) string {
 		return "unknown"
 	}
 	name := strings.ToUpper(verb[1])
-	target := statementTable.FindStringSubmatch(query)
-	if target == nil {
-		target = selectFunction.FindStringSubmatch(query)
-	}
-	if target != nil {
-		name += " " + strings.ReplaceAll(target[1], `"`, "")
+	for _, target := range append(statementTable.FindAllStringSubmatch(query, -1), selectFunction.FindStringSubmatch(query)) {
+		if target != nil && target[1] != "" {
+			return name + " " + strings.ReplaceAll(target[1], `"`, "")
+		}
 	}
 	return name
 }

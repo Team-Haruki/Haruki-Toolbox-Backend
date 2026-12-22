@@ -25,10 +25,15 @@ func TestStatementNameHoldsIdentifiersOnly(t *testing.T) {
 		"\n\tDELETE FROM ONLY public.sessions WHERE token = 'secret'":                                "DELETE public.sessions",
 		`WITH measured AS MATERIALIZED (SELECT a FROM "suite" WHERE id = $1) SELECT a FROM measured`: "WITH suite",
 		"SELECT pg_advisory_xact_lock(hashtextextended($1, 452731))":                                 "SELECT pg_advisory_xact_lock",
-		"SELECT substring('4242 secret' from 5)":                                                     "SELECT substring",
-		"SELECT 'secret@example.test'":                                                               "SELECT",
-		"commit":                                                                                     "COMMIT",
-		"SELECT * FROM " + strings.Repeat("x", 100):                                                  "SELECT " + strings.Repeat("x", 63),
+		// The registration and upload counts of the statistics timeseries.
+		"SELECT EXTRACT(EPOCH FROM date_trunc('hour', created_at AT TIME ZONE $5) AT TIME ZONE $5)::bigint AS bucket_unix, COUNT(*)::bigint AS count FROM users WHERE created_at >= $1 GROUP BY bucket_unix": "SELECT users",
+		"SELECT EXTRACT(EPOCH FROM date_trunc('day', upload_time AT TIME ZONE $5) AT TIME ZONE $5)::bigint AS bucket_unix, COUNT(*)::bigint AS total FROM upload_logs l WHERE upload_time >= $1":             "SELECT upload_logs",
+		"SELECT extract (epoch from created_at), trim(both ' ' from name) FROM users":                                                                                                                        "SELECT users",
+		"SELECT now() FROM generate_series(1, 3)":   "SELECT generate_series",
+		"SELECT substring('4242 secret' from 5)":    "SELECT substring",
+		"SELECT 'secret@example.test'":              "SELECT",
+		"commit":                                    "COMMIT",
+		"SELECT * FROM " + strings.Repeat("x", 100): "SELECT " + strings.Repeat("x", 63),
 		"": "unknown",
 	} {
 		if got := statementName(query); got != want {
