@@ -7,6 +7,7 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -15,11 +16,11 @@ func loadCurrentUserData(
 	c fiber.Ctx,
 	apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers,
 	userDataBuilder harukiAPIHelper.UserDataBuilder,
-) (*harukiAPIHelper.HarukiToolboxUserData, error) {
+) (*harukiAPIHelper.HarukiToolboxUserData, *fiber.Error) {
 	ctx := c.Context()
 	userID, err := userCoreModule.CurrentUserID(c)
 	if err != nil {
-		return nil, harukiAPIHelper.ErrorUnauthorized(c, "user not authenticated")
+		return nil, fiber.NewError(fiber.StatusUnauthorized, "user not authenticated")
 	}
 	user, err := apiHelper.DBManager.DB.User.
 		Query().
@@ -31,9 +32,10 @@ func loadCurrentUserData(
 		Only(ctx)
 	if err != nil {
 		if postgresql.IsNotFound(err) {
-			return nil, harukiAPIHelper.ErrorUnauthorized(c, "invalid user session")
+			return nil, fiber.NewError(fiber.StatusUnauthorized, "invalid user session")
 		}
-		return nil, harukiAPIHelper.ErrorInternal(c, "failed to query user settings")
+		harukiLogger.Errorf("Failed to query user settings: %v", err)
+		return nil, fiber.NewError(fiber.StatusInternalServerError, "failed to query user settings")
 	}
 	var emailVerifiedOverride *bool
 	if verified, ok := c.Locals("emailVerified").(bool); ok {
@@ -54,9 +56,9 @@ func loadCurrentUserData(
 
 func handleGetMe(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, userDataBuilder harukiAPIHelper.UserDataBuilder) fiber.Handler {
 	return func(c fiber.Ctx) error {
-		ud, err := loadCurrentUserData(c, apiHelper, userDataBuilder)
-		if err != nil {
-			return err
+		ud, loadErr := loadCurrentUserData(c, apiHelper, userDataBuilder)
+		if loadErr != nil {
+			return harukiAPIHelper.RespondError(c, loadErr)
 		}
 		return harukiAPIHelper.Responses.SuccessResponse(c, "success get current user", ud)
 	}
@@ -64,9 +66,9 @@ func handleGetMe(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, userData
 
 func handleGetSettings(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, userDataBuilder harukiAPIHelper.UserDataBuilder) fiber.Handler {
 	return func(c fiber.Ctx) error {
-		ud, err := loadCurrentUserData(c, apiHelper, userDataBuilder)
-		if err != nil {
-			return err
+		ud, loadErr := loadCurrentUserData(c, apiHelper, userDataBuilder)
+		if loadErr != nil {
+			return harukiAPIHelper.RespondError(c, loadErr)
 		}
 		return harukiAPIHelper.Responses.SuccessResponse(c, "success get latest settings", ud)
 	}
