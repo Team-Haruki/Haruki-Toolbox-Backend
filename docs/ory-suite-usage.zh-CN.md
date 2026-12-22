@@ -391,7 +391,8 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 
 绑定的数据共享开关：
 
-- `PATCH /api/user/:toolbox_user_id/game-account/:server/:game_user_id` 只修改请求体里出现的部分：省略 `suite`、`mysekai` 或 `isDefault` 时保留原值；出现的开关对象整体替换，对象内缺少的开关视为关闭；`null` 关闭该对象的全部开关。管理端写入同一绑定（`PUT /api/admin/users/:target_user_id/game-account-bindings/:server/:game_user_id`）遵循同样的规则
+- `PATCH /api/user/:toolbox_user_id/game-account/:server/:game_user_id` 只修改请求体里出现的部分：省略 `suite`、`mysekai` 或 `isDefault` 时保留原值；出现的开关对象整体替换，对象内缺少的开关视为关闭；`null` 关闭该对象的全部开关。管理端写入同一绑定（`PUT /api/admin/users/:target_user_id/game-account-bindings/:server/:game_user_id`）时，`suite` 与 `mysekai` 遵循同样的规则
+- 只有上述 `PATCH` 读取 `isDefault`；用户端与管理端的 `PUT` 都忽略它：新增的账号，或由此完成验证的账号，在该用户没有默认账号时成为默认账号
 - 可选的 `expected`（`{"suite": {...}, "mysekai": {...}}`）写入页面当时显示的开关值。其中任何一项与已保存的值不同，返回 `409 binding settings changed` 且不做修改，客户端应重新读取绑定。v9.8.1 及更早版本会忽略 `expected`，并把省略的 `suite` / `mysekai` 清空，因此需要兼容旧后端的客户端应继续发送完整开关
 - 再次添加本人已验证的账号（`PUT` 同一路径）会保存本次提交的开关，省略与 `null` 的含义同上
 - 管理员转移绑定后，新所有者的开关全部为关闭，原所有者会收到一封通知邮件

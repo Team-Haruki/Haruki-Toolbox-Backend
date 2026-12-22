@@ -139,8 +139,10 @@ func (s SubmittedSwitches[T]) Over(stored *T) *T {
 type CreateGameAccountBindingPayload struct {
 	Suite   SubmittedSwitches[schema.SuiteDataPrivacySettings]   `json:"suite"`
 	MySekai SubmittedSwitches[schema.MysekaiDataPrivacySettings] `json:"mysekai"`
-	// Optional: when set, marks (true) or unmarks (false) this binding as the
-	// user's global default account. Omitted -> unchanged.
+	// Only the user's PATCH reads it: when set, it marks (true) or unmarks
+	// (false) this binding as the user's global default account. Both PUT routes
+	// ignore it; an account they add or verify becomes the default when the user
+	// has none.
 	IsDefault *bool `json:"isDefault"`
 }
 
