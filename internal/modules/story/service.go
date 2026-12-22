@@ -48,6 +48,7 @@ type Service struct {
 
 	retranslate   chan string
 	retranslateMu sync.Mutex
+	queued        map[string]bool // what retranslate holds, under retranslateMu
 
 	mu      sync.RWMutex
 	catalog *Catalog
@@ -72,6 +73,7 @@ func New(cfg config.StoryConfig, db *postgresql.Client, logger *harukiLogger.Log
 		logger:      logger,
 		fetch:       newFetcher(cfg.RegistryBaseURL, cfg.AssetBaseURL, ua, httpClient),
 		retranslate: make(chan string, maxPendingRetranslations),
+		queued:      map[string]bool{},
 		stops:       runStops{},
 	}
 	if tc := cfg.Translation; tc.Enabled {
@@ -126,6 +128,9 @@ func (s *Service) Start(ctx context.Context) func() {
 }
 
 func (s *Service) translateQueuedEpisode(ctx context.Context, id string) {
+	s.retranslateMu.Lock()
+	delete(s.queued, id)
+	s.retranslateMu.Unlock()
 	if err := s.retranslateEpisode(ctx, id); err != nil {
 		s.logger.Warnf("story retranslation %s failed: %v", id, err)
 	}

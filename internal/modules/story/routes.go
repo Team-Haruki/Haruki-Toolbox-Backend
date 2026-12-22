@@ -113,20 +113,23 @@ func (s *Service) handleRetranslate(c fiber.Ctx) error {
 	}
 	s.retranslateMu.Lock()
 	defer s.retranslateMu.Unlock()
-	if len(s.retranslate) == cap(s.retranslate) {
+	if !s.queued[id] && len(s.retranslate) == cap(s.retranslate) {
 		c.Set("Retry-After", "10")
 		return c.SendStatus(fiber.StatusServiceUnavailable)
 	}
-	deleted, err := s.db.StoryTranslation.Delete().
+	_, err := s.db.StoryTranslation.Delete().
 		Where(storytranslation.ScenarioID(id), storytranslation.Lang(TranslationLang)).
 		Exec(c.Context())
 	if err != nil {
 		return harukiAPIHelper.ErrorInternal(c, "failed to reset translation")
 	}
-	if deleted == 0 {
-		return harukiAPIHelper.ErrorNotFound(c, "translation not found")
-	}
 	// The missing row also makes this episode eligible after a process restart.
-	s.retranslate <- strings.Clone(id)
+	// There may have been none before: a failure of the translation service
+	// leaves no row, and its episode may wait for hours unless it is queued.
+	if !s.queued[id] {
+		id = strings.Clone(id)
+		s.queued[id] = true
+		s.retranslate <- id
+	}
 	return harukiAPIHelper.Responses.SuccessResponse[string](c, "queued", nil)
 }

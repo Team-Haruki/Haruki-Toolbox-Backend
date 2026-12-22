@@ -335,6 +335,62 @@ func TestParallelWorkersKeepTheLimitOfARun(t *testing.T) {
 	}
 }
 
+// After an outage an admin can start an episode that has no row and waits.
+func TestRetranslateQueuesAnEpisodeWithoutARowOnce(t *testing.T) {
+	llm := newFlakyLLM(t)
+	s, db, log := newBacklogService(t, llm, 1, 0, 1)
+	llm.answer(http.StatusServiceUnavailable, "")
+	s.translateRun(t.Context())
+	llm.recover()
+	if !s.stops.waiting("event_02_01") || storyRows(t, db) != "" {
+		t.Fatalf("stops = %v, rows = %s", s.stops, storyRows(t, db))
+	}
+
+	app := fiber.New()
+	app.Post("/:scenario_id", s.handleRetranslate)
+	post := func(id string) int {
+		resp, err := app.Test(httptest.NewRequest(http.MethodPost, "/"+id, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode
+	}
+	for range maxPendingRetranslations + 1 {
+		if code := post("event_02_01"); code != http.StatusOK {
+			t.Fatalf("retranslate = %d", code)
+		}
+	}
+	if code := post("event_01_01"); code != http.StatusNotFound { // official text exists
+		t.Fatalf("retranslate of a CN episode = %d", code)
+	}
+	if n := len(s.retranslate); n != 1 {
+		t.Fatalf("%d episodes queued, want 1", n)
+	}
+	for len(s.retranslate) < cap(s.retranslate) {
+		s.retranslate <- "other"
+	}
+	if queued, other := post("event_02_01"), post("event_02_02"); queued != http.StatusOK || other != http.StatusServiceUnavailable {
+		t.Fatalf("with a full queue: %d for the queued episode, %d for another", queued, other)
+	}
+	s.translateQueuedEpisode(t.Context(), <-s.retranslate)
+	if rows := storyRows(t, db); rows != "event_02_01:done:1" {
+		t.Fatalf("rows = %s", rows)
+	}
+	for len(s.retranslate) > 0 {
+		<-s.retranslate
+	}
+	if code := post("event_02_01"); code != http.StatusOK || len(s.retranslate) != 1 || storyRows(t, db) != "" {
+		t.Fatalf("the episode was not queued again: %d, %d queued", code, len(s.retranslate))
+	}
+
+	log.Reset()
+	s.translateQueuedEpisode(t.Context(), "new_00")
+	if !strings.Contains(log.String(), "not exported yet") {
+		t.Fatalf("no reason logged:\n%s", log)
+	}
+}
+
 func TestExhaustedEpisodeIsTriedAgainAfterALongWait(t *testing.T) {
 	llm := newFlakyLLM(t)
 	s, db, _ := newRetryService(t, llm, 1)
