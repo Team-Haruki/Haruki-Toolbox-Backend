@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -503,5 +505,30 @@ func TestApplicationWaitsForACriticalTaskAlsoWhenOtherPhasesFail(t *testing.T) {
 	}
 	if resourceClosed {
 		t.Fatal("resources were closed although a worker and a handler may still use them")
+	}
+}
+
+// Waiting pushes get the time of the ordinary drain and no more. The ones that
+// have not started by then are given up only after it.
+func TestApplicationDropsWaitingPushesAfterTheDrain(t *testing.T) {
+	application, listening := newShutdownTestApplication(nil)
+	var logs bytes.Buffer
+	application.logger = harukiLogger.NewLogger("application", "INFO", &logs)
+	stuck := make(chan struct{})
+	defer close(stuck)
+	application.backgroundTasks.Go("slow push", func() { <-stuck })
+	application.dropWaitingPushes = func() int {
+		if application.backgroundTasks.Go("late", func() {}) {
+			t.Error("waiting pushes were dropped before the task group was sealed")
+		}
+		return 3
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-listening; cancel() }()
+	if err := application.Serve(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Serve error = %v, want the drain timeout", err)
+	}
+	if !strings.Contains(logs.String(), "dropped 3 push(es) of stored uploads") {
+		t.Fatalf("log = %s", logs.String())
 	}
 }

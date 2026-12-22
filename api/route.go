@@ -76,6 +76,7 @@ type Dependencies struct {
 	// adds the runtime switch to it.
 	OAuth2DeviceFlow  oauth2Module.DeviceFlowConfig
 	OAuth2InternalAPI oauth2Module.InternalAPIConfig
+	OAuth2Login       oauth2Module.LoginPolicy
 	// BotSecurityIngest gates POST /internal/bot-security/alerts.
 	BotSecurityIngest botSecurityModule.IngestConfig
 	// InternalUpload gates the internal upload endpoint.
@@ -89,6 +90,8 @@ type Dependencies struct {
 	BirthdaySubscription     harukiHandler.BirthdaySubscriptionConfig
 	SuiteRestoreService      *harukiHandler.SuiteRestoreService
 	ServerCryptor            harukiSekai.ServerCryptor
+	UploadDocumentBudget     *harukiHandler.DocumentBudget
+	UploadFanout             *harukiHandler.Fanout
 	UploadProxy              string
 	InheritPacing            harukiSekai.InheritPacing
 	SekaiClient              harukiConfig.SekaiClientConfig
@@ -123,6 +126,8 @@ func RegisterRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, depen
 		SuiteRestoreService:       dependencies.SuiteRestoreService,
 		DataSync:                  dependencies.DataSync,
 		ServerCryptor:             dependencies.ServerCryptor,
+		DocumentBudget:            dependencies.UploadDocumentBudget,
+		Fanout:                    dependencies.UploadFanout,
 		Proxy:                     dependencies.UploadProxy,
 		InheritPacing:             dependencies.InheritPacing,
 		InheritVault:              dependencies.InheritVault,
@@ -138,6 +143,7 @@ func RegisterRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, depen
 		HydraConfig:   dependencies.HydraConfig,
 		AvatarBaseURL: dependencies.OAuth2AvatarBaseURL,
 		DeviceFlow:    dependencies.OAuth2DeviceFlow.WithRuntimeGate(oauth2DeviceFlowRuntimeGate(apiHelper)),
+		Login:         dependencies.OAuth2Login,
 	})
 	// Registered only when oauth2.internal_api.token_sha256 is set.
 	oauth2Module.RegisterOAuth2InternalRoutes(apiHelper, oauth2Module.InternalRouteOptions{

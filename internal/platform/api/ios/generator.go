@@ -64,7 +64,7 @@ func GenerateModule(req *ModuleRequest, endpoint string, endpointType string) (s
 // HarukiIOSJavaScriptTemplate: the modules load the script from a URL that ends
 // in &v=<version>, and proxy apps cache a script by its URL, so updating a
 // module only loads a changed script when the URL changes with it.
-const ScriptVersion = "1.1.2"
+const ScriptVersion = "1.1.3"
 
 // GenerateScript renders the uploader script. notifyByDefault applies when the
 // proxy app passes the script no "notify" argument (see the template).
@@ -74,7 +74,7 @@ func GenerateScript(uploadCode string, chunkSizeMB int, uploadURL string, notify
 		regionLabels = []byte("{}")
 	}
 	return strings.NewReplacer(
-		"{{UPLOAD_URL}}", uploadURL+"/ios/script/"+uploadCode+"/upload",
+		"{{UPLOAD_URL}}", uploadURL+"/ios/script/upload",
 		"{{CHUNK_SIZE}}", fmt.Sprintf("%d", chunkSizeMB),
 		"{{UPLOAD_CODE}}", uploadCode,
 		"{{GENERATE_DATE}}", time.Now().Format("2006-01-02 15:04:05"),

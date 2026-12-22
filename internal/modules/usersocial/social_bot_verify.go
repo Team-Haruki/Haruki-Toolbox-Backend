@@ -3,12 +3,11 @@ package usersocial
 import (
 	"context"
 	"crypto/subtle"
-	"strings"
+	"errors"
 	"time"
 
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsoncodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
@@ -48,39 +47,54 @@ func handleVerifySocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 		}
 		redis := apiHelper.DBManager.Redis
 		keys := redis.KeyBuilder()
-		storageKey := keys.BuildSocialVerificationChallengeKey(string(req.Platform), req.UserID)
-		var encodedChallenge string
-		found, err := redis.GetCache(ctx, storageKey, &encodedChallenge)
+		open, err := openSocialChallenges(ctx, redis, string(req.Platform), req.UserID)
+		if errors.Is(err, errUnreadableSocialChallenge) {
+			reason = "invalid_verification_challenge"
+			return harukiAPIHelper.ErrorInternal(c, "failed to get verification key")
+		}
 		if err != nil {
 			harukiLogger.Errorf("Failed to get redis cache: %v", err)
 			reason = "get_verification_key_failed"
 			return harukiAPIHelper.ErrorInternal(c, "failed to get verification key")
 		}
-		if !found || strings.HasPrefix(encodedChallenge, socialVerificationPendingPrefix) {
+		if len(open) == 0 {
 			reason = "verification_key_not_found"
 			return harukiAPIHelper.ErrorBadRequest(c, "verification key expired or not found")
 		}
-		var challenge socialVerificationChallenge
-		if err := jsoncodec.Unmarshal([]byte(encodedChallenge), &challenge); err != nil || challenge.OwnerID == "" || challenge.StatusToken == "" {
-			reason = "invalid_verification_challenge"
-			return harukiAPIHelper.ErrorInternal(c, "failed to get verification key")
+		// Several users can have asked for this account. The code decides whose
+		// challenge it is, and every submission is a guess at all of them.
+		var matches []storedSocialChallenge
+		usable, exhausted := 0, false
+		for _, candidate := range open {
+			attemptKey := keys.BuildSocialVerificationChallengeAttemptKey(candidate.StatusToken)
+			count, err := redis.IncrementWithTTL(ctx, attemptKey, socialPlatformVerifyTTL)
+			if err != nil {
+				harukiLogger.Errorf("Failed to reserve social verify attempt: %v", err)
+				reason = "reserve_attempt_failed"
+				return harukiAPIHelper.ErrorInternal(c, "failed to save verification state")
+			}
+			digest := keys.SocialVerificationCodeDigest(candidate.StatusToken, req.OneTimePassword)
+			match := subtle.ConstantTimeCompare([]byte(digest), []byte(candidate.CodeDigest)) == 1
+			if count > socialPlatformVerifyMaxAttempts {
+				exhausted = exhausted || match
+				continue
+			}
+			usable++
+			if match {
+				matches = append(matches, candidate)
+			}
 		}
-		attemptKey := keys.BuildSocialVerificationChallengeAttemptKey(challenge.StatusToken)
-		count, err := redis.IncrementWithTTL(ctx, attemptKey, socialPlatformVerifyTTL)
-		if err != nil {
-			harukiLogger.Errorf("Failed to reserve social verify attempt: %v", err)
-			reason = "reserve_attempt_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to save verification state")
-		}
-		if count > socialPlatformVerifyMaxAttempts {
+		if usable == 0 || exhausted && len(matches) == 0 {
 			reason = "too_many_attempts"
 			return harukiAPIHelper.ErrorBadRequest(c, "too many verification attempts, please generate a new code")
 		}
-		digest := keys.SocialVerificationCodeDigest(challenge.StatusToken, req.OneTimePassword)
-		if subtle.ConstantTimeCompare([]byte(digest), []byte(challenge.CodeDigest)) != 1 {
+		// The same code on two challenges does not say who the account belongs to.
+		if len(matches) != 1 {
 			reason = "invalid_one_time_password"
 			return harukiAPIHelper.ErrorUnauthorized(c, "invalid one time password")
 		}
+		challenge := matches[0]
+		storageKey, encodedChallenge := challenge.key, challenge.encoded
 
 		pending := socialVerificationPendingPrefix + challenge.StatusToken
 		reserved, err := redis.ReplaceCacheStringIfValueMatches(ctx, storageKey, encodedChallenge, pending)

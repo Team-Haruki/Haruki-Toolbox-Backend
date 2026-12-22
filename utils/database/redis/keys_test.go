@@ -354,7 +354,7 @@ func TestHashExactIdentifierKeepsCaseAndWhitespace(t *testing.T) {
 func TestVerificationKeysSeparateActorsTargetsAndChallenges(t *testing.T) {
 	keys := NewKeyBuilder("fixture-secret")
 	const account, generation, code = "platform-account", "generation-fixture", "code-fixture"
-	challenge := keys.BuildSocialVerificationChallengeKey("qq", account)
+	challenge := keys.BuildSocialVerificationChallengeKey("qq", account, "owner")
 	attempt := keys.BuildSocialVerificationChallengeAttemptKey(generation)
 	digest := keys.SocialVerificationCodeDigest(generation, code)
 	for _, check := range [][2]string{
@@ -365,7 +365,10 @@ func TestVerificationKeysSeparateActorsTargetsAndChallenges(t *testing.T) {
 		}
 	}
 	for _, check := range [][2]string{
-		{challenge, keys.BuildSocialVerificationChallengeKey("discord", account)},
+		{challenge, keys.BuildSocialVerificationChallengeKey("discord", account, "owner")},
+		{challenge, keys.BuildSocialVerificationChallengeKey("qq", account, "another-owner")},
+		{challenge, keys.BuildSocialVerificationOwnersKey("qq", account)},
+		{keys.BuildSocialVerificationOwnersKey("qq", account), keys.BuildSocialVerificationOwnersKey("discord", account)},
 		{attempt, keys.BuildSocialVerificationChallengeAttemptKey("another-generation")},
 		{digest, keys.SocialVerificationCodeDigest("another-generation", code)},
 		{digest, keys.SocialVerificationCodeDigest(generation, "another-code")},

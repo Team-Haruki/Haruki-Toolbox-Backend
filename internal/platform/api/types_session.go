@@ -40,6 +40,10 @@ type SessionHandler struct {
 	KratosRequestTimeout    time.Duration
 	KratosHTTPClient        *http.Client
 
+	// trustedBrowserOrigins is empty until ConfigureTrustedBrowserOrigins: no
+	// page may then change state with the browser session.
+	trustedBrowserOrigins []string
+
 	DBClient               *postgresql.Client
 	KratosIdentityResolver func(ctx context.Context, identityID string, email string) (string, error)
 }

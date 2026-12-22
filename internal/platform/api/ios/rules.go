@@ -20,6 +20,36 @@ func getHarukiIOSMitMHostnameMapping() map[harukiUtils.SupportedDataUploadServer
 	}
 }
 
+// gameURLRegions fixes the order in which RegionForGameURL compares.
+var gameURLRegions = []harukiUtils.SupportedDataUploadServer{
+	harukiUtils.SupportedDataUploadServerJP, harukiUtils.SupportedDataUploadServerEN,
+	harukiUtils.SupportedDataUploadServerTW, harukiUtils.SupportedDataUploadServerKR,
+	harukiUtils.SupportedDataUploadServerCN,
+}
+
+// RegionForGameURL returns the region whose game API host rawURL names. It
+// knows every host that the generated modules intercept; a region without a
+// configured host matches nothing.
+func RegionForGameURL(rawURL string) (harukiUtils.SupportedDataUploadServer, bool) {
+	rawURL = strings.TrimSpace(rawURL)
+	if !strings.Contains(rawURL, "://") {
+		rawURL = "https://" + rawURL
+	}
+	name := endpointHostname(rawURL)
+	if name == "" {
+		return "", false
+	}
+	mapping := getHarukiIOSMitMHostnameMapping()
+	for _, region := range gameURLRegions {
+		for _, host := range mapping[region] {
+			if strings.EqualFold(strings.TrimSpace(host), name) {
+				return region, true
+			}
+		}
+	}
+	return "", false
+}
+
 type Rule struct {
 	Pattern     string
 	Target      string

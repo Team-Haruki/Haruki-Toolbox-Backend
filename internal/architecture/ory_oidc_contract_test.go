@@ -20,6 +20,25 @@ func TestOryOIDCProviderGatewayContract(t *testing.T) {
 		"- pairwise",
 		"same_site_mode: Lax",
 	)
+	// The integration guides promise that public clients must use PKCE; Hydra
+	// does not require it unless told to.
+	raw, err := os.ReadFile(hydraConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hydra struct {
+		OAuth2 struct {
+			PKCE struct {
+				EnforcedForPublicClients bool `yaml:"enforced_for_public_clients"`
+			} `yaml:"pkce"`
+		} `yaml:"oauth2"`
+	}
+	if err := yaml.Unmarshal(raw, &hydra); err != nil {
+		t.Fatal(err)
+	}
+	if !hydra.OAuth2.PKCE.EnforcedForPublicClients {
+		t.Error("hydra.yml does not enforce PKCE for public clients")
+	}
 	// Device authorization lives only in compose env. Hydra's schema makes the
 	// user_code entropy preset and length/character_set mutually exclusive.
 	assertFileContainsNone(t, hydraConfig, "entropy_preset", "device:", "device_authorization")

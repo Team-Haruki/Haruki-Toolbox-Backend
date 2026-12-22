@@ -60,6 +60,31 @@ func EnterCritical(runner Runner) (leave func(), ok bool) {
 // running at its deadline.
 var ErrCriticalUnfinished = errors.New("critical background work did not finish in time")
 
+// FollowUpRunner is implemented by runners that still take on work which follows
+// from their running tasks when they no longer accept anything else.
+type FollowUpRunner interface {
+	// GoFollowUp is Go, except that it also succeeds during a shutdown for as
+	// long as an admitted task is running.
+	GoFollowUp(name string, task func()) bool
+}
+
+// GoFollowUp starts task on runner, as a follow-up where runner knows them. A nil
+// runner runs it untracked. A task that must not outlive the group's limits is
+// still bound by them: the wait of a shutdown does not become longer.
+func GoFollowUp(runner Runner, name string, task func()) bool {
+	if task == nil {
+		return false
+	}
+	if runner == nil {
+		go Guard("background task "+name, task)
+		return true
+	}
+	if followUps, ok := runner.(FollowUpRunner); ok {
+		return followUps.GoFollowUp(name, task)
+	}
+	return runner.Go(name, task)
+}
+
 // PanicHandler observes a panic recovered at a task boundary. It runs on the
 // panicking goroutine, so debug.Stack() inside it still shows where the panic
 // was raised.
@@ -68,7 +93,8 @@ type PanicHandler func(name string, recovered any)
 // TaskGroup tracks process-owned background work without the Add/Wait race of
 // a WaitGroup shared between request handlers and shutdown. Admission, sealing,
 // and the active count all change under one mutex; once Shutdown seals the
-// group, no new task can increment that count.
+// group, only a follow-up of a task that is still running can increment that
+// count, so it never leaves zero again.
 type TaskGroup struct {
 	mu        sync.Mutex
 	accepting bool
@@ -106,12 +132,22 @@ func NewTaskGroup(panicHandler PanicHandler) *TaskGroup {
 // Go starts task when the group is still accepting work. The task is counted
 // before its goroutine is created, so a concurrent Shutdown cannot miss it.
 func (g *TaskGroup) Go(name string, task func()) bool {
+	return g.start(name, task, false)
+}
+
+// GoFollowUp implements FollowUpRunner. A sealed group whose tasks have all
+// finished refuses it: its shutdown is over.
+func (g *TaskGroup) GoFollowUp(name string, task func()) bool {
+	return g.start(name, task, true)
+}
+
+func (g *TaskGroup) start(name string, task func(), followUp bool) bool {
 	if g == nil || task == nil {
 		return false
 	}
 
 	g.mu.Lock()
-	if !g.accepting {
+	if !g.accepting && (!followUp || g.active == 0) {
 		g.mu.Unlock()
 		return false
 	}

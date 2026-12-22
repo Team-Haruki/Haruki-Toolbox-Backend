@@ -98,6 +98,7 @@ func handleUpsertUserGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolbox
 		}
 
 		created := false
+		suite, mysekai := payload.Suite.Value, payload.MySekai.Value
 		if existing != nil {
 			if existing.Edges.User == nil || existing.Edges.User.ID != targetUser.ID {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonBindingOwnedByOtherUser, map[string]any{
@@ -106,12 +107,15 @@ func handleUpsertUserGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolbox
 				}))
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "binding belongs to another user", nil)
 			}
+			if existing.Verified {
+				suite, mysekai = payload.Suite.Over(existing.Suite), payload.MySekai.Over(existing.Mysekai)
+			}
 
 			if err := apiHelper.DBManager.DB.ChangeGameAccountBinding(c.Context(), string(server), gameUserID, !existing.Verified, func(db *postgresql.Client) error {
 				return db.GameAccountBinding.UpdateOneID(existing.ID).Where(gameaccountbinding.HasUserWith(userSchema.IDEQ(targetUser.ID))).
 					SetVerified(true).
-					SetSuite(payload.Suite).
-					SetMysekai(payload.MySekai).
+					SetSuite(suite).
+					SetMysekai(mysekai).
 					Exec(c.Context())
 			}); err != nil {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateBindingFailed, nil))
@@ -125,8 +129,8 @@ func handleUpsertUserGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolbox
 					SetServer(string(server)).
 					SetGameUserID(gameUserID).
 					SetVerified(true).
-					SetSuite(payload.Suite).
-					SetMysekai(payload.MySekai).
+					SetSuite(suite).
+					SetMysekai(mysekai).
 					SetUserID(targetUser.ID).
 					Exec(c.Context())
 			}); err != nil {
@@ -148,8 +152,8 @@ func handleUpsertUserGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolbox
 				Server:   server,
 				UserID:   gameUserID,
 				Verified: true,
-				Suite:    payload.Suite,
-				Mysekai:  payload.MySekai,
+				Suite:    suite,
+				Mysekai:  mysekai,
 			},
 		}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{

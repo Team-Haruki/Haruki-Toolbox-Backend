@@ -52,6 +52,9 @@ type Application struct {
 	// backgroundTasks owns finite work derived from upload HTTP requests.
 	// Long-lived schedulers use stopWorkers and have a different shutdown phase.
 	backgroundTasks *harukiBackground.TaskGroup
+	// dropWaitingPushes gives up the pushes of stored uploads that have not
+	// started when the time for draining is over. It returns how many.
+	dropWaitingPushes func() int
 
 	serveMu      sync.Mutex
 	serveStarted bool
@@ -319,6 +322,11 @@ func (a *Application) drainBackgroundTasks() error {
 		}
 		if err := a.backgroundTasks.Drain(a.phaseTimeout(), a.criticalDeadline); err != nil {
 			a.taskDrainErr = fmt.Errorf("drain background tasks: %w", err)
+		}
+		if a.dropWaitingPushes != nil {
+			if dropped := a.dropWaitingPushes(); dropped > 0 && a.logger != nil {
+				a.logger.Warnf("dropped %d push(es) of stored uploads that had not started within the shutdown timeout", dropped)
+			}
 		}
 	})
 	return a.taskDrainErr

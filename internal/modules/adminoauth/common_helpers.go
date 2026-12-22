@@ -59,6 +59,7 @@ const (
 	adminFailureReasonGenerateWebhookIDFailed         = "generate_webhook_id_failed"
 	adminFailureReasonInvalidHours                    = "invalid_hours"
 	adminFailureReasonInvalidIncludeInactive          = "invalid_include_inactive"
+	adminFailureReasonBearerNeeded                    = "bearer_needed_for_new_origin"
 	adminFailureReasonInvalidCallbackURL              = "invalid_callback_url"
 	adminFailureReasonInvalidQueryFilters             = "invalid_query_filters"
 	adminFailureReasonInvalidRequestPayload           = "invalid_request_payload"

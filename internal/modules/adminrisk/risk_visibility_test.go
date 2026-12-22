@@ -243,3 +243,28 @@ func TestRiskEventMutationsEnforceReferencedUserRoleBoundary(t *testing.T) {
 		t.Fatalf("resolve event targeting current admin status = %d, want %d", status, fiber.StatusBadRequest)
 	}
 }
+
+func TestRiskRulesAreForSuperAdminsOnly(t *testing.T) {
+	helper := newAdminRiskTestHelper(t, "admin-risk-rules-roles")
+	seedAdminRiskUser(t, helper.DBManager.DB, "admin", userSchema.RoleAdmin)
+	seedAdminRiskUser(t, helper.DBManager.DB, "super", userSchema.RoleSuperAdmin)
+	for _, tc := range []struct {
+		actor, role, path string
+		want              int
+	}{
+		{"admin", "admin", "/risk/rules", http.StatusForbidden},
+		{"super", "super_admin", "/risk/rules", http.StatusOK},
+		{"admin", "admin", "/risk/events", http.StatusOK},
+	} {
+		app := newAdminRiskTestApp(tc.actor, tc.role)
+		RegisterAdminRiskRoutes(helper, app)
+		resp, err := app.Test(httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("%s reading %s got %d, want %d", tc.actor, tc.path, resp.StatusCode, tc.want)
+		}
+	}
+}

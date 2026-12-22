@@ -73,6 +73,9 @@ OIDC 客户端应从 Discovery 文档读取端点。`/api/oauth2/authorize` 是�
 > 到达登出挑战的用户正在退出，Kratos 会话可能已经失效，要求登录会让登出恰好在最需要时失败；
 > challenge 本身就是凭证）；前端 `/logout` 页面消费它们，并在确认时一并结束 Kratos 会话。
 >
+> 只有 Hydra 记住过的登录才会进入登出确认页，由部署设置「记住登录」决定，见
+> [`ory-suite-usage.zh-CN.md`](ory-suite-usage.zh-CN.md) §10.2.1。
+>
 > RP 侧需要登记 `post_logout_redirect_uri`，请求时带 `id_token_hint`。详见
 > [`oidc-provider.zh-CN.md`](oidc-provider.zh-CN.md) §5。
 
@@ -173,7 +176,14 @@ https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/authorize?response_type=
 GET https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/login?login_challenge=...
 ```
 
-返回 `{status, message, updatedData}`，login request 在 `updatedData` 中，前端应关心其中的 `challenge`、`skip`、`subject`、`client`、`requested_scope`。
+返回 `{status, message, updatedData}`，login request 在 `updatedData` 中，前端应关心其中的 `challenge`、`skip`、`subject`、`client`、`requested_scope`，以及：
+
+| 字段 | 含义 |
+| --- | --- |
+| `fresh_login_required` | 布尔值，始终返回。`true` 表示客户端用 `prompt=login` 或 `max_age` 要求重新登录，接受时会检查登录时间 |
+| `fresh_login_after` | 仅在上一项为 `true` 时返回，RFC 3339 时间。Kratos 会话的 `authenticated_at` 早于它就会被拒绝 |
+
+该端点匿名可用。**页面一打开就要调用它，并且要在让用户登录之前调用**：后端把第一次看到这个 challenge 的时间当作授权请求的时间，此后的登录才算「重新登录」。重复调用不会推后这个时间。
 
 ### 第 6 步：用户未登录则先完成 Kratos 登录
 
@@ -194,6 +204,28 @@ POST https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/login/accept
 ```
 
 返回结果的 `updatedData.redirect_to` 即跳转地址，前端执行 `window.location = redirect_to`。
+
+`remember` 与 `rememberFor` 可以省略；部署开启了「记住登录」时以后端的设置为准。
+
+**需要重新登录时**，接受请求返回 403，不会向 Hydra 发出 accept，`login_challenge` 仍然有效：
+
+```json
+{
+  "status": 403,
+  "message": "this application asks you to sign in again",
+  "updatedData": { "code": "fresh_login_required", "fresh_login_after": "2026-12-22T04:57:54Z" }
+}
+```
+
+前端按 `updatedData.code` 判断，说明「该应用要求重新登录」，再打开 Kratos 登录流程并带上 `refresh=true`，`return_to` 指回当前的 `/oauth2/login?login_challenge=...`。用户登录后回到本页，用同一个 `login_challenge` 再次接受即可。步骤：
+
+1. 第 5 步返回 `fresh_login_required: true`，且当前会话的 `authenticated_at` 早于 `fresh_login_after`：不要自动接受，直接请用户重新登录，省去一次必然失败的请求
+2. 仍要处理接受时的 403：是否通过由后端用 Kratos 的会话记录判断，浏览器提交的任何时间都不参与
+3. 用户还没有登录：走第 6 步的普通登录即可，不需要 `refresh=true`
+
+后端暂时查不到登录时间时返回 503，`updatedData.code` 为 `fresh_login_check_unavailable`，可以重试。
+
+「切换账号」把原授权请求加上 `prompt=login` 重新发起，并先结束当前会话，因此登录一定发生在新的授权请求之后，不会被要求登录两次。
 
 ### 第 8 步：浏览器进入前端 consent 页面
 
@@ -881,12 +913,14 @@ curl -X POST 'https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/revoke' \
 - 时间戳精度为 unix 秒，同一秒内的多次上传无法区分；服务端对时间戳有至多约 60 秒的短记忆，数据刚更新后的极短窗口内可能仍返回 304。**对一致性极敏感的场景请直接拉取完整数据**
 - public API 与 private token API 的同形数据读取接口同样支持该参数
 
+**并发**：public API 与 OAuth2 的数据读取共用有限的并发，按调用方分配。同一客户端最多同时处理 2 个、同一用户 1 个，public API 按来源地址（IPv6 按 /64）最多 2 个，其余排队，由各用户和地址轮流取得名额，最多等 2 秒；仍轮不到时返回 503 `game data reads are busy` 和 `Retry-After: 1`，稍后原样重试即可。命中缓存的完整响应（不带 `key`、接受 gzip）不占这些名额。批量读取时请串行或小并发，并优先使用条件拉取。
+
 ### 7.4 游戏数据上传（代理上传）
 
 - `POST /api/oauth2/game-data/:server/:data_type/:user_id`
 - 需要 scope：`game-data:write`
 
-请求体是**原始游戏负载** —— 你从游戏抓到的、未解密的原文，与 `manual` / proxy / 脚本上传接口收的是同一种东西。`Content-Type` 不限，服务端读原始 body。成功返回与手动上传一致。
+请求体是**原始游戏负载** —— 你从游戏抓到的、未解密的原文，与 `manual` / proxy / 脚本上传接口收的是同一种东西。`Content-Type` 不限，服务端读原始 body。成功返回与手动上传一致。请求体超过上限（默认 64 MiB）或解码后的规模超出限额时返回 413，不要重试；真实游戏数据远低于这两个限额。同时处理的大文档过多时返回 503 并附 `Retry-After`，数据没有写入，等待后可以重试。
 
 `mysekai_birthday_party` 的投递响应如果没有刷新采集点（游戏响应的 `isRefreshed` 不是 true），上传会被跳过：返回 200、`updatedData` 为 `{"upload_result":"skipped","reason":"birthday_party_not_refreshed"}`，响应头带 `X-Haruki-Upload-Result: skipped` 与 `X-Haruki-Upload-Reason`。跳过不是失败，已保存的数据不变。刷新了采集点却没有采集点数据的投递仍返回 400。
 
@@ -898,6 +932,8 @@ curl -X POST 'https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/revoke' \
 | --- | --- | --- | --- | --- |
 | 读取（另需读取 scope） | 允许 | 允许 | 拒绝 | 允许 |
 | 上传（另需 game-data:write） | 允许 | 拒绝 | 允许 | 允许 |
+
+授权必须带到期时间，且新设的到期时间最长为一年（366 天）。更早保存的更长授权继续有效，但只能缩短，不能延长。
 
 写授权按区服、账号及 suite/mysekai 独立判定，不隐含读取或 webhook 订阅权限。OAuth2 用户是实际上传者，数据所属用户从目标绑定解析。历史授权保持只读。
 
@@ -932,7 +968,7 @@ curl -X POST 'https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/revoke' \
 - 该 owner 对该 client 存在有效 Hydra consent session
 - consent 的 grant scope 包含 `game-data:read`
 
-满足条件时发起回调。Hydra 查询失败或回调失败**不会影响上传响应**，只记录日志。
+满足条件时发起回调。Hydra 查询失败或回调失败**不会影响上传响应**，只记录日志。回调在后台排队，可能延后，积压时等待最久的会被丢弃，不重试，见 [`webhook-integration.zh-CN.md`](webhook-integration.zh-CN.md) 的「后台调度与到达时间」。
 
 设备授权（§4A）取得的授权同样是 Hydra consent session，按上面的条件触发回调；用户按设备撤销某一台设备后，只要该用户对该 client 还有别的有效授权，回调照常。已批准却从未兑换令牌的设备授权会在代码过期约 1–2 分钟后被服务端自动撤销，不会长期留在回调范围里。
 
@@ -1048,7 +1084,7 @@ station:room:write
 | `device_write_requires_public_client` | `allowWrite=true`，但客户端不是公开客户端、没有设备授权许可或 scope 没有 `game-data:write` |
 | `invalid_device_policy` | `maxCodesPer10m` 不在 1–600 之间 |
 
-创建、编辑和列表的响应都带 `clientId`、`name`、`clientType`、`active`、`redirectUris`、`postLogoutRedirectUris`、`scopes`、`grantTypes`（Hydra 中登记的授权类型）、`deviceEnabled`（是否有设备授权许可）和 `devicePolicy`（未保存的项显示默认值）；创建保密客户端时另有只返回一次的 `clientSecret`。登记设备授权许可只是让客户端具备资格，客户端还要在全站设备授权开放时才能使用，接入方式见 §4A。
+创建、编辑和列表的响应都带 `clientId`、`name`、`clientType`、`active`、`redirectUris`、`postLogoutRedirectUris`、`scopes`、`grantTypes`（Hydra 中登记的授权类型）、`deviceEnabled`（是否有设备授权许可）和 `devicePolicy`（未保存的项显示默认值）；创建保密客户端时另有只返回一次的 `clientSecret`。列表另有只读的 `skipConsent` 与 `skipLogoutConsent`：是否在 Hydra 中设为跳过授权页、跳过登出确认，管理接口不能修改它们。登记设备授权许可只是让客户端具备资格，客户端还要在全站设备授权开放时才能使用，接入方式见 §4A。
 
 服务端创建逻辑见 [`hydra_client_handlers.go`](../internal/modules/adminoauth/hydra_client_handlers.go)。
 
@@ -1144,7 +1180,8 @@ Hydra 跳过去后 404，流程无法继续。
 
 ### 12.4 公开客户端没做 PKCE
 
-token 交换会失败。
+授权请求不带 `code_challenge` 时不会签发 `code`，回调地址收到 `error=invalid_request`。`code_challenge_method`
+只能是 `S256`。
 
 ### 12.5 `redirect_uri` 不是完全匹配
 

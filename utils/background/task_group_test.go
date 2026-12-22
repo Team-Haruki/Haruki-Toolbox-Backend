@@ -263,3 +263,54 @@ func TestEnterCriticalForRunnersWithoutTracking(t *testing.T) {
 		t.Fatal("critical section opened after the parent signalled shutdown")
 	}
 }
+
+// Work that follows from an admitted task is taken on after the group was
+// sealed, and the drain waits for it, but only while a task is still running.
+func TestTaskGroupTakesFollowUpsWhileATaskRuns(t *testing.T) {
+	t.Parallel()
+
+	group := NewTaskGroup(nil)
+	sealed, proceed := make(chan struct{}), make(chan struct{})
+	var followed atomic.Bool
+	group.Go("parent", func() {
+		<-sealed
+		if group.Go("ordinary", func() {}) {
+			t.Error("a sealed group took an ordinary task")
+		}
+		if !GoFollowUp(group, "follow-up", func() { <-proceed; followed.Store(true) }) {
+			t.Error("the follow-up of a running task was refused")
+		}
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := group.Shutdown(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Shutdown = %v, want the canceled context", err)
+	}
+	close(sealed)
+	drained := make(chan error, 1)
+	go func() { drained <- group.Shutdown(t.Context()) }()
+	close(proceed)
+	if err := <-drained; err != nil || !followed.Load() {
+		t.Fatalf("Shutdown = %v, follow-up finished = %v", err, followed.Load())
+	}
+	if GoFollowUp(group, "late", func() {}) {
+		t.Fatal("a drained group took a follow-up")
+	}
+}
+
+func TestGoFollowUpUsesPlainRunners(t *testing.T) {
+	t.Parallel()
+
+	ran := false
+	if !GoFollowUp(InlineRunner{}, "inline", func() { ran = true }) || !ran {
+		t.Fatal("inline runner did not run the task")
+	}
+	done := make(chan struct{})
+	if !GoFollowUp(nil, "untracked", func() { close(done) }) {
+		t.Fatal("untracked task refused")
+	}
+	<-done
+	if GoFollowUp(nil, "nothing", nil) {
+		t.Fatal("nil task accepted")
+	}
+}

@@ -41,6 +41,7 @@ const (
 	KeyActionUploadIngress     = "upload-ingress"
 	KeyActionBotSecurityIngest = "bot-security-ingest"
 	KeyActionInternalUpload    = "internal-upload"
+	KeyActionOAuth2Logout      = "oauth2-logout"
 
 	KeyModulePublicAPI = "public-api"
 	KeyActionCache     = "cache"
@@ -48,6 +49,8 @@ const (
 	KeyModuleBot      = "bot"
 	KeyActionRegister = "register"
 
+	// KeyModuleOAuth2Login holds the first sight of Hydra login requests.
+	KeyModuleOAuth2Login = "oauth2-login"
 	// KeyModuleOAuth2Device holds RFC 8628 device flows; KeyActionOAuth2Device is
 	// the device-flow namespace under KeyModuleRateLimit.
 	KeyModuleOAuth2Device = "oauth2-device"
@@ -102,8 +105,18 @@ func (b KeyBuilder) BuildBotSendMailRateLimitTargetKey(qq string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleBot, KeyActionSend, KeyDimensionUser, b.hashNormalizedIdentifier(qq))
 }
 
+func (b KeyBuilder) BuildBotSendMailRateLimitActorKey(actorID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleBot, KeyActionSend, "actor", b.hashExactIdentifier("bot-mail-actor", actorID))
+}
+
 func (b KeyBuilder) BuildBotRegisterRateLimitUserKey(actorID string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleBot, KeyActionRegister, KeyActionAttempt, b.hashExactIdentifier("bot-register-actor", actorID))
+}
+
+// BuildOAuth2LoginSeenKey keeps when a Hydra login request was first seen. The
+// challenge is a credential and enters the key only as a hash.
+func (b KeyBuilder) BuildOAuth2LoginSeenKey(loginChallenge string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleOAuth2Login, "seen", b.hashExactIdentifier("login-challenge", loginChallenge))
 }
 
 func (b KeyBuilder) BuildEmailVerifyKey(email string) string {
@@ -170,8 +183,16 @@ func BuildSocialPlatformVerificationIssueKey(userID string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleSocial, KeyActionVerify, "issue", userID)
 }
 
-func (b KeyBuilder) BuildSocialVerificationChallengeKey(platform, platformUserID string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleSocial, "challenge", platform, b.hashExactIdentifier("social-platform-id", platformUserID))
+// BuildSocialVerificationChallengeKey names the challenge that one user asked
+// for on a platform account, so that nobody else can replace it.
+func (b KeyBuilder) BuildSocialVerificationChallengeKey(platform, platformUserID, ownerID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleSocial, "challenge", platform, b.hashExactIdentifier("social-platform-id", platformUserID), b.hashExactIdentifier("social-challenge-owner", ownerID))
+}
+
+// BuildSocialVerificationOwnersKey names the set of users with a challenge on
+// a platform account.
+func (b KeyBuilder) BuildSocialVerificationOwnersKey(platform, platformUserID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleSocial, "challenge-owners", platform, b.hashExactIdentifier("social-platform-id", platformUserID))
 }
 
 func (b KeyBuilder) BuildSocialVerificationChallengeAttemptKey(generation string) string {
@@ -301,6 +322,19 @@ func BuildBotSecurityIngestRateLimitKey(windowUnix int64, clientIP string) strin
 		KeyPrefixHaruki,
 		KeyModuleRateLimit,
 		KeyActionBotSecurityIngest,
+		strconv.FormatInt(windowUnix, 10),
+		KeyDimensionIP,
+		clientIP,
+	)
+}
+
+// BuildOAuth2LogoutRateLimitKey counts requests to the anonymous logout
+// endpoints from one caller address in one fixed window.
+func BuildOAuth2LogoutRateLimitKey(windowUnix int64, clientIP string) string {
+	return buildKey(
+		KeyPrefixHaruki,
+		KeyModuleRateLimit,
+		KeyActionOAuth2Logout,
 		strconv.FormatInt(windowUnix, 10),
 		KeyDimensionIP,
 		clientIP,

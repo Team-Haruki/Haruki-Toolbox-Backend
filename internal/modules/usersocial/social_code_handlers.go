@@ -2,6 +2,7 @@ package usersocial
 
 import (
 	"strings"
+	"time"
 
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	userEmailModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/useremail"
@@ -73,7 +74,7 @@ func handleGenerateVerificationCode(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			return harukiAPIHelper.ErrorInternal(c, "failed to generate verification code")
 		}
 		keys := redis.KeyBuilder()
-		storageKey := keys.BuildSocialVerificationChallengeKey(string(req.Platform), req.UserID)
+		storageKey := keys.BuildSocialVerificationChallengeKey(string(req.Platform), req.UserID, userID)
 		statusToken := uuid.NewString()
 		challenge, err := encodeSocialVerificationChallenge(keys, code, userID, statusToken)
 		if err != nil {
@@ -90,6 +91,11 @@ func handleGenerateVerificationCode(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			{Key: statusTokenBindingKey, Value: socialStatusTokenBinding{Platform: string(req.Platform), UserID: req.UserID}},
 		}, socialPlatformVerifyTTL); err != nil {
 			harukiLogger.Errorf("Failed to save social verification state: %v", err)
+			reason = "save_verification_state_failed"
+			return harukiAPIHelper.ErrorInternal(c, "failed to save verification state")
+		}
+		if err := addSocialChallengeOwner(ctx, redis, string(req.Platform), req.UserID, userID, time.Now()); err != nil {
+			harukiLogger.Errorf("Failed to save social verification owner: %v", err)
 			reason = "save_verification_state_failed"
 			return harukiAPIHelper.ErrorInternal(c, "failed to save verification state")
 		}

@@ -32,9 +32,17 @@ func (r *MysekaiRestorer) Document(server string, data map[string]any) (map[stri
 	if r.Fingerprint(server) == "" {
 		return data, nil
 	}
+	fields := r.regions[server].fields
+	rows := countRecords(data[HarvestMaps], fields)
+	if updated, ok := data["updatedResources"].(map[string]any); ok {
+		rows += countRecords(updated[HarvestMaps], fields)
+	}
+	if err := checkRows(rows, r.maxRows); err != nil {
+		return nil, err
+	}
 	out := data
 	if value, ok := data[HarvestMaps]; ok {
-		restored, changed, err := restoreList(value, r.regions[server].fields, HarvestMaps)
+		restored, changed, err := restoreList(value, fields, HarvestMaps)
 		if err != nil {
 			return nil, err
 		}
@@ -45,7 +53,7 @@ func (r *MysekaiRestorer) Document(server string, data map[string]any) (map[stri
 	}
 	if updated, ok := data["updatedResources"].(map[string]any); ok {
 		if value, present := updated[HarvestMaps]; present {
-			restored, changed, err := restoreList(value, r.regions[server].fields, "updatedResources."+HarvestMaps)
+			restored, changed, err := restoreList(value, fields, "updatedResources."+HarvestMaps)
 			if err != nil {
 				return nil, err
 			}
@@ -76,7 +84,11 @@ func (r *MysekaiRestorer) JSONWithLimit(server string, raw []byte, limit int) ([
 		if err := json.UnmarshalRead(bytes.NewReader(raw), &value, jsonvalue.Numbers); err != nil {
 			return nil, err
 		}
-		restored, changed, err := restoreList(value, r.regions[server].fields, HarvestMaps)
+		fields := r.regions[server].fields
+		if err := checkRows(countRecords(value, fields), r.maxRows); err != nil {
+			return nil, err
+		}
+		restored, changed, err := restoreList(value, fields, HarvestMaps)
 		if err != nil {
 			return nil, err
 		}
@@ -157,7 +169,7 @@ func restoreRecord(value any, defs []definition, path string) (any, bool, error)
 		}
 		return out, changed, nil
 	case []any:
-		out := make(map[string]any, len(defs))
+		out := make(map[string]any, min(len(v), len(defs)))
 		for i, d := range defs {
 			if i >= len(v) {
 				if d.nullable {

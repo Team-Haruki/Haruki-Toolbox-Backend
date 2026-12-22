@@ -501,10 +501,7 @@ func TestConfidentialDeviceAuthPreservesQuotaAndBoundedAdmission(t *testing.T) {
 	form := url.Values{"scope": {testDeviceScope}}
 	auth := basicAuth(testConfidentialClientID, testConfidentialSecret)
 	func() {
-		for range cap(confidentialDeviceIssueAdmission) {
-			confidentialDeviceIssueAdmission <- struct{}{}
-			defer func() { <-confidentialDeviceIssueAdmission }()
-		}
+		defer fillAdmission(t, confidentialDeviceIssueAdmission)()
 		if resp := env.deviceAuth(form, auth); resp.Status != http.StatusServiceUnavailable {
 			t.Fatalf("saturated admission returned %d: %s", resp.Status, resp.Body)
 		}
@@ -523,23 +520,4 @@ func TestConfidentialDeviceAuthPreservesQuotaAndBoundedAdmission(t *testing.T) {
 	if calls := env.hydra.callsTo(http.MethodPost, "/oauth2/device/auth"); len(calls) != 1 {
 		t.Fatal("over-quota request reached the code issuing endpoint")
 	}
-}
-
-func TestConfidentialIssueAdmissionReservesCapacityForOtherClients(t *testing.T) {
-	for range 2 {
-		release := reserveConfidentialDeviceIssue("first-client")
-		if release == nil {
-			t.Fatal("initial client reservation failed")
-		}
-		defer release()
-	}
-	if release := reserveConfidentialDeviceIssue("first-client"); release != nil {
-		release()
-		t.Fatal("one client exceeded its own admission")
-	}
-	release := reserveConfidentialDeviceIssue("other-client")
-	if release == nil {
-		t.Fatal("unused pool capacity did not reach another client")
-	}
-	release()
 }

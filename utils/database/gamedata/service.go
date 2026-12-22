@@ -63,10 +63,13 @@ func (s *Service) Limits() Limits {
 	return s.limits
 }
 
-// SetLimits overrides the upload caps.
+// SetLimits overrides the upload caps. The column limit also applies to reads:
+// a value stored before a limit was lowered is refused, not expanded.
 func (s *Service) SetLimits(l Limits) {
 	if s != nil {
 		s.limits = l
+		s.suite.maxCompactColumns = l.MaxCompactColumns
+		s.mysekai.maxCompactColumns = l.MaxCompactColumns
 	}
 }
 

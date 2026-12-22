@@ -3,9 +3,11 @@ package upload
 import (
 	"context"
 	"errors"
+	"fmt"
 	api "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	utils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
 	database "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
 	"strings"
@@ -27,6 +29,8 @@ func TestAttemptFailureRetrySafety(t *testing.T) {
 		{uploadStageAccountPolicy, errUploadOwnershipMismatch, "upload_not_allowed", 403, false},
 		{uploadStageAccountPolicy, context.DeadlineExceeded, "temporarily_unavailable", 503, true},
 		{uploadStageDecodePayload, errors.New("malformed"), "invalid_upload_payload", 400, false},
+		{uploadStageDecodePayload, fmt.Errorf("unpack: %w", &msgpackcodec.LimitError{}), "invalid_upload_payload", 413, false},
+		{uploadStageDecodePayload, context.DeadlineExceeded, "temporarily_unavailable", 503, true},
 		{uploadStagePersist, context.DeadlineExceeded, "internal_error", 500, false},
 		{uploadStageValidateResult, errors.New("unexpected result"), "internal_error", 500, false},
 	} {

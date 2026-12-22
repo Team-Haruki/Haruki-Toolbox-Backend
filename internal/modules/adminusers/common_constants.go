@@ -55,7 +55,6 @@ const (
 	adminFailureReasonTargetUserNotFound                      = "target_user_not_found"
 	adminFailureReasonPermissionDenied                        = "permission_denied"
 	adminFailureReasonQueryTargetUserFailed                   = "query_target_user_failed"
-	adminFailureReasonQueryClientFailed                       = "query_client_failed"
 	adminFailureReasonMissingTargetUserID                     = "missing_target_user_id"
 	adminFailureReasonClientNotFound                          = "client_not_found"
 	adminFailureReasonInvalidQueryFilters                     = "invalid_query_filters"
@@ -130,4 +129,6 @@ const (
 const (
 	adminBatchResultCodeUserNotFound    = "user_not_found"
 	adminBatchResultCodeOperationFailed = "operation_failed"
+	// The user is banned, but sessions or OAuth2 grants may be left over.
+	adminBatchResultCodeCleanupFailed = "access_cleanup_failed"
 )

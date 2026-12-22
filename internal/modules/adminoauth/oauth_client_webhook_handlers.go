@@ -7,6 +7,7 @@ import (
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
+	harukiHandler "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/oauth2clientwebhookendpoint"
 
@@ -161,6 +162,11 @@ func handleUpdateHydraOAuthClientWebhook(apiHelper *harukiAPIHelper.HarukiToolbo
 			if err != nil {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientWebhookUpdate, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonInvalidCallbackURL, nil))
 				return harukiAPIHelper.ErrorBadRequest(c, "invalid callbackUrl")
+			}
+			keepsBearer := !payload.ClearBearer && payload.Bearer == nil && current.Bearer != nil && strings.TrimSpace(*current.Bearer) != ""
+			if keepsBearer && !harukiHandler.SameWebhookOrigin(current.CallbackURL, callbackURL) {
+				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientWebhookUpdate, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonBearerNeeded, map[string]any{"webhookID": webhookID}))
+				return harukiAPIHelper.ErrorBadRequest(c, harukiHandler.WebhookBearerNeededMessage)
 			}
 			update.SetCallbackURL(callbackURL)
 			changed = true

@@ -540,6 +540,32 @@ func TestRevokeAllRefusesIncompleteGrantSafetyChecks(t *testing.T) {
 	}
 }
 
+// Without the grant store these actions cannot take back what a client has. The
+// admin must read that it is a missing setting, not a failure to try again.
+func TestMissingGrantStoreIsNamed(t *testing.T) {
+	disabled := strings.Replace(confidentialBotClient, `"active": true`, `"active": false`, 1)
+	for _, tc := range []struct{ method, path, body, client string }{
+		{http.MethodPost, "/oauth-clients/bot-1/revoke", "", confidentialBotClient},
+		{http.MethodPut, "/oauth-clients/bot-1/active", `{"active":true}`, disabled},
+		{http.MethodPost, "/oauth-clients/bot-1/restore", "", disabled},
+	} {
+		hydra := newFakeHydraClients(t, tc.client)
+		adminURL, err := hydra.config.AdminEndpoint("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := platformOAuth2.NewHydraConfig(platformOAuth2.HydraConfigOptions{
+			AdminURL:         adminURL,
+			LockClientGrants: func(context.Context, string, bool) (func(), error) { return func() {}, nil },
+		})
+		app := newHydraClientHandlerTestAppAs(newAdminOAuthTestHelper(t), cfg, "super-admin-1", adminCoreModule.RoleSuperAdmin)
+		status, envelope := doAdminOAuthClientRequest(t, app, tc.method, tc.path, tc.body)
+		if status != http.StatusServiceUnavailable || envelope.Message != "oauth grant store is not configured" {
+			t.Errorf("%s: %d %s", tc.path, status, envelope.Message)
+		}
+	}
+}
+
 func TestRestoreReservesClientBeforeReadingHydra(t *testing.T) {
 	hydra := newFakeHydraClients(t, confidentialBotClient)
 	adminURL, err := hydra.config.AdminEndpoint("")

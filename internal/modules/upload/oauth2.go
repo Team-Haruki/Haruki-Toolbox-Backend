@@ -76,7 +76,7 @@ func handleOAuth2Upload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, d
 		}
 		if err != nil {
 			if mapped := mapUploadProcessingError(err); mapped != nil {
-				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, mapped.Code, mapped.Message, nil)
+				return uploadProcessingErrorResponse(c, mapped)
 			}
 			return harukiAPIHelper.ErrorBadRequest(c, "failed to process upload")
 		}
