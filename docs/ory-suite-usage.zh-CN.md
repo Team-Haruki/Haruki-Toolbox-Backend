@@ -564,12 +564,14 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 停用、撤销全部授权和删除客户端时，授权按 subject 撤销：
 
 - Hydra v25.4.0 的授权会话撤销接口（`DELETE /admin/oauth2/auth/sessions/consent`）只接受三种参数组合：只带 `consent_request_id`；`subject`+`client`；`subject`+`all=true`。按客户端整体撤销（`client=X&all=true`，或只带 `client`）返回 400，所以撤销一个客户端的授权要对每个 subject 各调用一次 `subject`+`client`
-- 清理刷新授权要直接访问 Hydra 的数据库，由 `oauth2.hydra_grant_store_url` 指定，角色只需读 `hydra_client`、`hydra_oauth2_flow` 并删除 `hydra_oauth2_refresh`。未设置时后端启动会警告；撤销全部授权、启用或恢复已停用的客户端返回 503 `oauth grant store is not configured`，停用则返回 200 且 `revocationComplete` 为 false
-- 停用或撤销全部授权时同时清理该客户端在 Hydra 中的刷新授权，覆盖没有本地账号或可枚举 consent 的历史记录。后端对本地用户的两个兼容 subject（`kratos_identity_id` 和 `users.id`）仍直接发起 consent 撤销。指定用户撤销也按该用户的 subject 直接操作，不先查授权列表：`POST /api/admin/users/:target_user_id/revoke-oauth` 带 `clientId` 时，列表里没有该客户端也照常撤销并返回 200（`revokedAuthorizations` 是撤销前列表里的数量，`revokedAuthorizationsExact` 恒为 false），只有 Hydra 不认识该客户端时才返回 404。
+- 清理刷新授权、查出哪些 subject 持有某个客户端的授权，都要直接访问 Hydra 的数据库（下称授权库），由 `oauth2.hydra_grant_store_url` 指定，角色只需读 `hydra_client`、`hydra_oauth2_flow` 并删除 `hydra_oauth2_refresh`。未设置时后端启动会警告；撤销全部授权、启用或恢复已停用的客户端返回 503 `oauth grant store is not configured`，停用则返回 200 且 `revocationComplete` 为 false
+- 停用或撤销全部授权时，先清掉该客户端在 Hydra 中的全部刷新授权和 access token（各一次调用，访问随即停止），再撤销授权会话。要撤销的 subject 从授权库的 `hydra_oauth2_flow` 查出，条件与 Hydra 自己撤销时相同，所以包括授权列表不显示的授权和没有本地账号的 subject；没有授权的用户不会被问到。未配置授权库、角色没有读 `hydra_oauth2_flow` 的权限或查询失败时，退回到对每个本地用户的两个兼容 subject（`kratos_identity_id` 和 `users.id`）各撤销一次，这时覆盖不到没有本地账号的 subject，用户多时也可能在时限内做不完
+- 撤销以 8 个并发进行。停用和撤销全程持有该客户端的独占锁，所以整个操作（从拿到锁算起）最多 30 秒；Hydra 连续 8 个请求没有应答时提前结束。没来得及处理的 subject 与撤销失败的一样计入 `failedSubjects`
+- 指定用户撤销按该用户的 subject 直接操作，不先查授权列表：`POST /api/admin/users/:target_user_id/revoke-oauth` 带 `clientId` 时，列表里没有该客户端也照常撤销并返回 200（`revokedAuthorizations` 是撤销前列表里的数量，`revokedAuthorizationsExact` 恒为 false），只有 Hydra 不认识该客户端时才返回 404。
 - 查询串用 `url.Values` 构造，subject 中的 `+` 编码为 `%2B`。未编码的 `+` 会被 Hydra 解成空格，返回 204 但什么都没删
 - 撤销授权会话会级联删除该会话签发的 access token 和 refresh token，这才是真正的撤销。`DELETE /admin/oauth2/tokens?client_id=` 只删 access token，refresh token 仍能换出新的 access token，只作补充清理
-- 停用（`PUT /api/admin/oauth-clients/:client_id/active`，`active=false`）：先改 metadata，再逐 subject 撤销，最后删 access token。metadata 改完后一律返回 200，响应带 `revokedSubjects`（Hydra 接受撤销的 subject 数）、`failedSubjects`（撤销失败、且当前管理员有权管理的用户的 subject，以及管理员本人的 subject。这几个路由只有超级管理员能访问，所以目前不会过滤掉任何 subject；按角色层级过滤是纵深防御，防止将来放宽路由守卫后普通管理员看到超级管理员的 subject）和 `revocationComplete`（任何一步失败即为 false，包括已识别但撤销失败的 subject）。停用之后界面上只剩「启用」，没撤销完的授权用「撤销全部授权」补救
-- 撤销全部授权（`POST /api/admin/oauth-clients/:client_id/revoke`，不指定用户）同样逐 subject 撤销。读取本地用户失败，或者已知授权全部无法确认撤销时，返回 500，也不再删 access token。Hydra 授权列表读取失败时仍会按本地 subject 撤销。`revokedSubjects` 包含 Hydra 已接受的空 subject 撤销，确认撤销的授权单独计数。部分撤销成功时返回 200 和上述字段。逐 subject 撤销是幂等操作，可重试失败的请求
+- 停用（`PUT /api/admin/oauth-clients/:client_id/active`，`active=false`）：先改 metadata，再清刷新授权和 access token，最后逐 subject 撤销。metadata 改完后一律返回 200，响应带 `revokedSubjects`（Hydra 接受撤销的 subject 数：从授权库查出时就是实际持有授权的 subject 数；退回到逐个尝试本地用户时，还包含没有任何授权的 subject）、`failedSubjects`（没有确认撤销的 subject：Hydra 拒绝、没有应答或时限内没轮到。只列当前管理员有权管理的用户的 subject 和管理员本人的 subject；没有本地用户的 subject 只列给超级管理员。这几个路由只有超级管理员能访问，所以目前不会过滤掉任何 subject；按角色层级过滤是纵深防御，防止将来放宽路由守卫后普通管理员看到超级管理员的 subject）和 `revocationComplete`（任何一步失败或没做完即为 false，此时 `failedSubjects` 可能为空，例如时限在查出 subject 之前就已用完）。停用之后界面上只剩「启用」，没撤销完的授权用「撤销全部授权」补救
+- 撤销全部授权（`POST /api/admin/oauth-clients/:client_id/revoke`，不指定用户）同样先清刷新授权和 access token，再逐 subject 撤销。读取本地用户失败，或者已知授权全部无法确认撤销时，返回 500，这时刷新授权和 access token 已经清理过。`revokedAuthorizations` 是撤销前从 Hydra 授权列表数出的、已确认撤销的本地用户授权数，尽力而为：列表读取失败或超过总时限的三分之一时为 0，不影响撤销。`revokedSubjects` 的含义与停用相同。部分撤销成功时返回 200 和上述字段。逐 subject 撤销是幂等操作，可重试失败的请求
 - 删除客户端时，Hydra 通过外键级联删除它的授权会话和 token，后端不再先调用撤销接口；`deletedAuthorizations` 仍按枚举到的授权数计
 
 实现主要在：
@@ -951,7 +953,7 @@ compose 总会设置 7 个 backend `OAUTH2_DEVICE_FLOW_*` 变量（空串也算�
 | 运行时总开关 `oauth2DeviceFlowEnabled` | `PUT /api/admin/config/runtime`（需二次认证） | 否，最多 1 s 后生效 | device/auth `unauthorized_client`；lookup / approve / deny 403 `feature_disabled`；兼容层对 `hdc_` 回答 `expired_token`；非设备授权许可与回收器不受影响 |
 | 启动开关 `OAUTH2_DEVICE_FLOW_ENABLED` | 改 env 后重启 backend | 是 | 同上；另外回收器不启动 |
 | 客户端允许名单 `OAUTH2_DEVICE_FLOW_CLIENT_ALLOWLIST` | 同上（CSV） | 是 | 名单外客户端 `unauthorized_client`；空 = 全部持有许可的客户端 |
-| 单个客户端的设备授权许可 / 配额；停用客户端 | 管理端（JSON Patch；停用时逐 subject 撤销） | 否 | 只影响该客户端，客户端缓存最多 5 s 后生效；停用还拦截已批准流程的兑换并撤销已有授权会话（列表找不到的授权只被拦截、不被撤销，见 §10.4） |
+| 单个客户端的设备授权许可 / 配额；停用客户端 | 管理端（JSON Patch；停用时逐 subject 撤销） | 否 | 只影响该客户端，客户端缓存最多 5 s 后生效；停用还拦截已批准流程的兑换并撤销已有授权会话（见 §10.4） |
 
 生效 = 启动开关 ∧ 运行时总开关。运行时总开关是三态：明确开；明确关（`false` **或字段缺失**）；读取出错（503）。字段缺失视为关闭，使开关在状态丢失时失败关闭：Redis 运行时键丢失时种子快照来自启动配置（没有该字段）；Redis 以 `--save 60 1` 持久化，崩溃前 60 s 内的 `PUT false` 可能丢失；旧镜像修改运行时配置时会丢掉该字段。三种情况都回到「关」，不会悄悄重新打开在钓鱼事件中关掉的开关。`Active(ctx)` 把**成功**读取的结果缓存 1 s（出错不缓存），避免匿名洪泛拖住同一把锁后面的私有 API 鉴权。已签发的设备令牌在开关关闭后仍然有效，需要时按授权会话或按客户端撤销。
 
@@ -1257,10 +1259,10 @@ done
 
 逐个 subject 撤销后仍有残余：
 
-- subject 靠枚举本地用户的授权会话得到，有两类授权找不到：没有本地用户的 subject 的授权；
-  用户在该客户端下的流程全部被 Hydra 的会话列表跳过（`consent_skip=TRUE`，或
-  `remember_for > 0` 且已过期）。客户端停用期间这些 token 被 bearer 中间件拦截，重新启用后
-  恢复有效，「撤销全部授权」也撤不到。见 §10.4
+- 响应的 `revocationComplete` 为 false：Hydra 拒绝、没有应答，或 30 秒内没有做完。用「撤销全部授权」
+  继续；subject 从授权库查出时，已撤销的不会再处理一遍
+- 没有配置授权库，或它的角色不能读 `hydra_oauth2_flow`：subject 只能从本地用户推出，没有本地用户的
+  subject 的授权会话撤不到。见 §10.4
 
 ### 12.9 Hydra 与 backend 的用户码配置不一致
 

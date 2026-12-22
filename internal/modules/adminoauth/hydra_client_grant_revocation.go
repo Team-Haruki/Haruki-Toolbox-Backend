@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
@@ -14,29 +15,39 @@ import (
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
 
+// hydraClientRevocationTimeout is the total time a change of the active flag or a
+// revoke may take, because it holds the exclusive grant lock of the client all along.
+// It leaves room below the 60 s after which the web frontend gives up and never sees
+// the outcome.
+var hydraClientRevocationTimeout = 30 * time.Second
+
 // hydraClientGrantRevocation is the outcome of revoking one client's grants subject
 // by subject.
 type hydraClientGrantRevocation struct {
-	// records are the client's consent sessions held by local users.
+	// records are the client's consent sessions held by local users, when asked for.
 	records    []hydraClientAuthorizationRecord
 	recordsErr error
-	// revoked counts the subjects whose revocation Hydra accepted, including a
-	// subject when it held nothing.
+	// revoked counts the subjects whose revocation Hydra accepted. Only the scan of
+	// all local users includes subjects that held nothing.
 	revoked int
-	// failed lists the subjects whose revocation failed.
+	// failed lists the subjects without a confirmed revocation: Hydra refused, did
+	// not answer, or time ran out before their turn.
 	failed []string
-	// Local users cover subjects omitted by the consent-session listing.
+	// users are the local users the revocation covered.
 	users []*postgresql.User
 }
 
-// Hydra v25.4.0 requires a subject for consent revocation by client. Revoke
-// directly for both subjects of every local user: the consent list omits some
-// grants whose refresh tokens are still valid, so it is for counts only.
-// Subjects with no local user are outside this sweep.
+// Hydra v25.4.0 requires a subject for consent revocation by client. The grant store
+// names the subjects that hold grants. Without it, or when it cannot be read, both
+// subjects of every local user are tried, tens of thousands of requests on a large
+// installation; subjects with no local user are then outside this sweep. The consent
+// list never decides whom to revoke: it omits some grants whose refresh tokens are
+// still valid.
 //
-// A local user lookup failure prevents the sweep. Consent counts are best effort
-// and a failed consent listing does not prevent the revocations.
-func revokeHydraClientGrantsPerSubject(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, clientID string) (hydraClientGrantRevocation, error) {
+// A local user lookup failure prevents the sweep. withRecords also collects the
+// consent sessions for the counts; that is best effort, and a failed listing does not
+// prevent the revocations.
+func revokeHydraClientGrantsPerSubject(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, clientID string, withRecords bool) (hydraClientGrantRevocation, error) {
 	clientID = strings.TrimSpace(clientID)
 	if clientID == "" {
 		// An empty client ID would revoke every client of each subject.
@@ -46,17 +57,41 @@ func revokeHydraClientGrantsPerSubject(ctx context.Context, apiHelper *harukiAPI
 	if err != nil {
 		return hydraClientGrantRevocation{}, err
 	}
-	records, recordsErr := collectHydraClientAuthorizationRecordsForUsers(ctx, hydraConfig, clientID, users, 0)
-	result := hydraClientGrantRevocation{records: records, recordsErr: recordsErr, users: users}
-	subjects := hydraClientAuthorizationSubjects(users)
-	if len(subjects) == 0 {
-		return result, nil
+	subjects, err := hydraConfig.ListGrantSubjects(ctx, clientID)
+	if err == nil {
+		users = hydraUsersWithSubjects(users, subjects)
+	} else {
+		if !errors.Is(err, harukiOAuth2.ErrGrantStoreNotConfigured) {
+			harukiLogger.Warnf("Failed to list grant subjects of oauth client %s, trying every local user: %v", clientID, err)
+		}
+		subjects = hydraClientAuthorizationSubjects(users)
 	}
-	result.revoked, result.failed, err = oauth2Module.RevokeHydraConsentSessionsForSubjects(ctx, hydraConfig, clientID, subjects)
+	result := hydraClientGrantRevocation{users: users}
+	if withRecords {
+		// Counting must not use up the time for revoking.
+		listCtx, cancel := context.WithTimeout(ctx, hydraClientRevocationTimeout/3)
+		result.records, result.recordsErr = collectHydraClientAuthorizationRecordsForUsers(listCtx, hydraConfig, clientID, users, 0)
+		cancel()
+	}
+	result.revoked, result.failed, err = oauth2Module.RevokeHydraClientConsentSessions(ctx, hydraConfig, clientID, subjects)
 	if err != nil {
 		harukiLogger.Warnf("Failed to revoke hydra consent sessions of oauth client %s: %v", clientID, err)
 	}
 	return result, nil
+}
+
+// hydraUsersWithSubjects keeps the users that one of the subjects belongs to.
+func hydraUsersWithSubjects(users []*postgresql.User, subjects []string) []*postgresql.User {
+	wanted := make(map[string]struct{}, len(subjects))
+	for _, subject := range subjects {
+		wanted[subject] = struct{}{}
+	}
+	return slices.DeleteFunc(users, func(user *postgresql.User) bool {
+		return !slices.ContainsFunc(oauth2Module.HydraSubjectsForUser(user.ID, user.KratosIdentityID), func(subject string) bool {
+			_, ok := wanted[subject]
+			return ok
+		})
+	})
 }
 
 func hydraClientAuthorizationSubjects(users []*postgresql.User) []string {
@@ -82,29 +117,34 @@ func (r hydraClientGrantRevocation) complete() bool {
 // had no failed subject. A record does not say which of its user's subjects holds
 // the session, so a grant is not counted while any subject of its user failed.
 func (r hydraClientGrantRevocation) revokedAuthorizations() int {
+	failed := make(map[string]struct{}, len(r.failed))
+	for _, subject := range r.failed {
+		failed[subject] = struct{}{}
+	}
+	subjectFailed := func(subject string) bool {
+		_, ok := failed[subject]
+		return ok
+	}
 	count := 0
 	for _, record := range r.records {
 		if record.User == nil {
 			continue
 		}
-		if !slices.ContainsFunc(oauth2Module.HydraSubjectsForUser(record.User.ID, record.User.KratosIdentityID), r.subjectFailed) {
+		if !slices.ContainsFunc(oauth2Module.HydraSubjectsForUser(record.User.ID, record.User.KratosIdentityID), subjectFailed) {
 			count++
 		}
 	}
 	return count
 }
 
-func (r hydraClientGrantRevocation) subjectFailed(subject string) bool {
-	return slices.Contains(r.failed, subject)
-}
-
 // failedSubjectsVisibleTo lists, sorted, the failed subjects of the actor and of the
-// users the actor may manage; complete() still reports the others. Today only super
-// admins reach the routes that call it (RequireSuperAdmin), and they may manage
-// everyone, so nothing is filtered in production. The filter is defense in depth:
-// admin reads about a target user must pass EnsureAdminCanManageTargetUser, so a
-// plain admin must not see a super admin's subjects if the guard is ever relaxed.
-// The result is never nil, so it encodes as [] rather than null.
+// users the actor may manage, and for a super admin also those without a local user;
+// complete() still reports the others. Today only super admins reach the routes that
+// call it (RequireSuperAdmin), and they may manage everyone, so nothing is filtered
+// in production. The filter is defense in depth: admin reads about a target user must
+// pass EnsureAdminCanManageTargetUser, so a plain admin must not see a super admin's
+// subjects if the guard is ever relaxed. The result is never nil, so it encodes as []
+// rather than null.
 func (r hydraClientGrantRevocation) failedSubjectsVisibleTo(actorUserID, actorRole string) []string {
 	visible := make([]string, 0, len(r.failed))
 	if len(r.failed) == 0 {
@@ -127,6 +167,9 @@ func (r hydraClientGrantRevocation) failedSubjectsVisibleTo(actorUserID, actorRo
 	for _, subject := range r.failed {
 		owner := owners[subject]
 		if owner == nil {
+			if adminCoreModule.NormalizeRole(actorRole) == adminCoreModule.RoleSuperAdmin {
+				visible = append(visible, subject)
+			}
 			continue
 		}
 		if owner.ID == actorUserID || adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, owner.ID, string(owner.Role)) == nil {

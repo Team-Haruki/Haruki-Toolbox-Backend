@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -20,6 +23,7 @@ import (
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/lib/pq"
 	_ "github.com/mattn/go-sqlite3"
 )
 
@@ -52,10 +56,7 @@ func TestDisableClientRevokesPerSubject(t *testing.T) {
 	if got, want := consentRevocations(t, requests), []string{"kratos-1 bot-1", "kratos-2 bot-1", "kratos-4 bot-1", "u-1 bot-1", "u-2 bot-1", "u-3 bot-1", "u-4 bot-1"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("consent revocations = %v, want %v", got, want)
 	}
-	// The access-token delete is only a supplement and comes last.
-	if last := requests[len(requests)-1]; last.Method != http.MethodDelete || last.Path != "/admin/oauth2/tokens" || last.Query.Get("client_id") != "bot-1" {
-		t.Fatalf("last request = %s %s?%s, want the access-token delete", last.Method, last.Path, last.Query.Encode())
-	}
+	assertAccessStopsBeforeSweep(t, requests, "GET /admin/clients/bot-1", "PATCH /admin/clients/bot-1")
 	assertConsentClients(t, hydra, map[string][]string{"kratos-1": {}, "u-2": {}, "u-3": {"bot-1"}, "kratos-4": {"other-1"}})
 	if active := hydra.client("bot-1")["metadata"].(map[string]any)["haruki"].(map[string]any)["active"]; active != false {
 		t.Fatalf("haruki.active = %#v, want false", active)
@@ -84,21 +85,23 @@ func TestDisableClientNeverFailsAfterMetadataPatch(t *testing.T) {
 		name            string
 		breakHydra      func(*fakeHydraClients)
 		wantRevocations []string
-		wantAuditFlag   string
+		wantAudit       map[string]any
 		wantComplete    bool
 	}{
-		{
-			name:            "grants cannot be listed",
-			breakHydra:      func(f *fakeHydraClients) { f.failConsentList = true },
-			wantRevocations: []string{"kratos-1 bot-1", "u-1 bot-1"},
-			wantAuditFlag:   "queryAuthorizationsFailed",
-			wantComplete:    true,
-		},
 		{
 			name:            "access tokens cannot be deleted",
 			breakHydra:      func(f *fakeHydraClients) { f.failTokenDelete = true },
 			wantRevocations: []string{"kratos-1 bot-1", "u-1 bot-1"},
-			wantAuditFlag:   "revokeTokensFailed",
+			wantAudit:       map[string]any{"revocationComplete": false, "revokeTokensFailed": true},
+		},
+		{
+			name: "grant store role may not read the grants",
+			breakHydra: func(f *fakeHydraClients) {
+				f.grantSubjects = func(string) ([]string, error) { return nil, &pq.Error{Code: "42501"} }
+			},
+			wantRevocations: []string{"kratos-1 bot-1", "u-1 bot-1"},
+			wantAudit:       map[string]any{"revocationComplete": true},
+			wantComplete:    true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -128,7 +131,7 @@ func TestDisableClientNeverFailsAfterMetadataPatch(t *testing.T) {
 				t.Fatalf("requests = %v, want the access-token delete attempted", requestLines(requests))
 			}
 			assertConsentClients(t, hydra, map[string][]string{"kratos-1": {}})
-			assertLatestAuditMetadata(t, helper, adminAuditActionOAuthClientActiveUpdate, map[string]any{"revocationComplete": tc.wantComplete, tc.wantAuditFlag: true})
+			assertLatestAuditMetadata(t, helper, adminAuditActionOAuthClientActiveUpdate, tc.wantAudit)
 		})
 	}
 }
@@ -188,9 +191,7 @@ func TestAdminRevokeAllPerSubject(t *testing.T) {
 		if got := consentRevocations(t, requests); !reflect.DeepEqual(got, allSubjects) {
 			t.Fatalf("consent revocations = %v, want %v", got, allSubjects)
 		}
-		if last := requests[len(requests)-1]; last.Path != "/admin/oauth2/tokens" || last.Query.Get("client_id") != "bot-1" {
-			t.Fatalf("last request = %s %s, want the access-token delete", last.Method, last.Path)
-		}
+		assertAccessStopsBeforeSweep(t, requests, "GET /admin/clients/bot-1")
 		assertConsentClients(t, hydra, map[string][]string{"kratos-1": {}, "u-2": {}, "u-3": {}, "kratos-4": {"other-1"}})
 		assertLatestAuditMetadata(t, helper, adminAuditActionOAuthClientRevoke, map[string]any{
 			"revokedSubjects": float64(7), "failedSubjects": float64(0), "revocationComplete": true, "revokedAuthorizations": float64(3),
@@ -235,9 +236,7 @@ func TestAdminRevokeAllPerSubject(t *testing.T) {
 		if got := consentRevocations(t, requests); !reflect.DeepEqual(got, allSubjects) {
 			t.Fatalf("consent revocations = %v", got)
 		}
-		if slices.ContainsFunc(requests, func(r fakeHydraRequest) bool { return r.Path == "/admin/oauth2/tokens" }) {
-			t.Fatalf("requests = %v, want no token delete after a failed revoke", requestLines(requests))
-		}
+		assertAccessStopsBeforeSweep(t, requests, "GET /admin/clients/bot-1")
 		assertLatestAuditRow(t, helper, adminAuditActionOAuthClientRevoke, systemlog.ResultFailure, map[string]any{
 			"reason": adminFailureReasonRevokeAuthorizationsFailed, "revokedSubjects": float64(0), "failedSubjects": float64(7),
 		})
@@ -261,9 +260,7 @@ func TestAdminRevokeAllPerSubject(t *testing.T) {
 		if got, want := consentRevocations(t, requests), []string{"kratos-1 bot-1", "u-1 bot-1"}; !reflect.DeepEqual(got, want) {
 			t.Fatalf("consent revocations = %v, want %v", got, want)
 		}
-		if slices.ContainsFunc(requests, func(r fakeHydraRequest) bool { return r.Path == "/admin/oauth2/tokens" }) {
-			t.Fatalf("requests = %v, want no token delete after a failed revoke", requestLines(requests))
-		}
+		assertAccessStopsBeforeSweep(t, requests, "GET /admin/clients/bot-1")
 		assertConsentClients(t, hydra, map[string][]string{"kratos-1": {"bot-1"}})
 		assertLatestAuditRow(t, helper, adminAuditActionOAuthClientRevoke, systemlog.ResultFailure, map[string]any{
 			"reason": adminFailureReasonRevokeAuthorizationsFailed, "revokedSubjects": float64(1), "failedSubjects": float64(1),
@@ -298,9 +295,7 @@ func TestAdminRevokeAllPerSubject(t *testing.T) {
 		if got, want := consentRevocations(t, requests), []string{"kratos-4 bot-1", "u-4 bot-1"}; !reflect.DeepEqual(got, want) {
 			t.Fatalf("consent revocations = %v, want %v", got, want)
 		}
-		if last := requests[len(requests)-1]; last.Path != "/admin/oauth2/tokens" || last.Query.Get("client_id") != "bot-1" {
-			t.Fatalf("last request = %s %s, want the access-token delete", last.Method, last.Path)
-		}
+		assertAccessStopsBeforeSweep(t, requests, "GET /admin/clients/bot-1")
 	})
 
 	t.Run("one target user keeps subject+client", func(t *testing.T) {
@@ -323,6 +318,307 @@ func TestAdminRevokeAllPerSubject(t *testing.T) {
 		}
 		assertConsentClients(t, hydra, map[string][]string{"u-2": {}, "kratos-1": {"bot-1"}})
 	})
+}
+
+// The grant store names the subjects that hold grants, with or without a local user.
+// Nobody else is asked about, however many users there are.
+func TestClientRevocationAsksOnlyGrantHolders(t *testing.T) {
+	holders := []string{"deleted-user bot-1", "kratos-1 bot-1", "u-2 bot-1", "u-3 bot-1"}
+	for _, tc := range []struct {
+		name, method, path, body string
+		first                    []string
+		wantLists                []string
+	}{
+		{
+			name: "disable", method: http.MethodPut, path: "/oauth-clients/bot-1/active", body: `{"active":false}`,
+			first: []string{"GET /admin/clients/bot-1", "PATCH /admin/clients/bot-1"},
+		},
+		{
+			name: "revoke all", method: http.MethodPost, path: "/oauth-clients/bot-1/revoke",
+			first:     []string{"GET /admin/clients/bot-1"},
+			wantLists: []string{"kratos-1", "kratos-2", "u-1", "u-2", "u-3"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hydra := newFakeHydraClients(t, confidentialBotClient)
+			helper := newAdminOAuthTestHelper(t)
+			seedBotGrantHolders(t, helper, hydra)
+			hydra.addConsent("deleted-user", "bot-1", "consent-5")
+			hydra.serveGrantSubjects()
+			app := newHydraClientHandlerTestAppAs(helper, hydra.config, "super-admin-1", adminCoreModule.RoleSuperAdmin)
+
+			status, envelope := doAdminOAuthClientRequest(t, app, tc.method, tc.path, tc.body)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d, body = %#v", status, envelope)
+			}
+			var resp adminOAuthClientRevokeResponse
+			decodeUpdatedData(t, envelope, &resp)
+			if resp.RevokedSubjects != 4 || len(resp.FailedSubjects) != 0 || !resp.RevocationComplete {
+				t.Fatalf("response = %#v, want the 4 holders revoked", resp)
+			}
+			// Authorizations are counted for local users, as in the authorization list.
+			if tc.wantLists != nil && resp.RevokedAuthorizations != 3 {
+				t.Fatalf("revokedAuthorizations = %d, want 3", resp.RevokedAuthorizations)
+			}
+			requests := hydra.takeRequests()
+			if got := consentRevocations(t, requests); !slices.Equal(got, holders) {
+				t.Fatalf("consent revocations = %v, want %v", got, holders)
+			}
+			var lists []string
+			for _, request := range requests {
+				if request.Method == http.MethodGet && request.Path == "/admin/oauth2/auth/sessions/consent" {
+					lists = append(lists, request.Query.Get("subject"))
+				}
+			}
+			slices.Sort(lists)
+			if !slices.Equal(lists, tc.wantLists) {
+				t.Fatalf("consent lists read = %v, want %v", lists, tc.wantLists)
+			}
+			assertAccessStopsBeforeSweep(t, requests, tc.first...)
+			assertConsentClients(t, hydra, map[string][]string{"deleted-user": {}, "kratos-1": {}, "u-2": {}, "u-3": {}, "kratos-4": {"other-1"}})
+		})
+	}
+}
+
+func setHydraClientRevocationTimeout(t *testing.T, timeout time.Duration) {
+	t.Helper()
+	previous := hydraClientRevocationTimeout
+	hydraClientRevocationTimeout = timeout
+	t.Cleanup(func() { hydraClientRevocationTimeout = previous })
+}
+
+func isFakeConsentRevocation(r *http.Request) bool {
+	return r.Method == http.MethodDelete && r.URL.Path == "/admin/oauth2/auth/sessions/consent"
+}
+
+// A Hydra that stops answering once the client is disabled must not keep the request
+// and the client's exclusive lock: the admin gets the outcome when time runs out.
+func TestDisableClientAnswersWhenHydraHangs(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		hangs      func(r *http.Request) bool
+		wantFailed int
+		wantAudit  map[string]any
+	}{
+		{
+			name:       "at the consent sessions",
+			hangs:      isFakeConsentRevocation,
+			wantFailed: 40,
+			wantAudit:  map[string]any{"revocationComplete": false, "revokedSubjects": float64(0), "failedSubjects": float64(40)},
+		},
+		{
+			// No time is left to look up the subjects, so none can be named.
+			name:      "at everything after the client update",
+			hangs:     func(r *http.Request) bool { return !strings.HasPrefix(r.URL.Path, "/admin/clients/") },
+			wantAudit: map[string]any{"revocationComplete": false, "revokeTokensFailed": true, "queryAuthorizationsFailed": true},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setHydraClientRevocationTimeout(t, time.Second)
+			hydra := newFakeHydraClients(t, confidentialBotClient)
+			helper := newAdminOAuthTestHelper(t)
+			for i := range 40 {
+				id := fmt.Sprintf("u-%02d", i)
+				seedAdminOAuthTestUser(t, helper, id, "", userSchema.RoleUser)
+				hydra.addConsent(id, "bot-1", "consent-"+id)
+			}
+			hydra.serveGrantSubjects()
+			hydra.refreshGrants["bot-1"] = []string{"u-00"}
+			hydra.holdRequests(func(r *http.Request) {
+				if tc.hangs(r) {
+					<-r.Context().Done()
+				}
+			})
+			adminURL, err := hydra.config.AdminEndpoint("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var held atomic.Bool
+			cfg := platformOAuth2.NewHydraConfig(platformOAuth2.HydraConfigOptions{
+				AdminURL:           adminURL,
+				PurgeRefreshGrants: hydra.config.PurgeRefreshGrants,
+				GrantSubjects:      hydra.config.ListGrantSubjects,
+				LockClientGrants: func(context.Context, string, bool) (func(), error) {
+					held.Store(true)
+					return func() { held.Store(false) }, nil
+				},
+			})
+			app := newHydraClientHandlerTestAppAs(helper, cfg, "super-admin-1", adminCoreModule.RoleSuperAdmin)
+
+			start := time.Now()
+			status, envelope := doAdminOAuthClientRequest(t, app, http.MethodPut, "/oauth-clients/bot-1/active", `{"active":false}`)
+			// One unanswered request alone takes the 10 s request timeout.
+			if elapsed := time.Since(start); elapsed > 8*time.Second {
+				t.Fatalf("answered after %s with a 1 s limit", elapsed)
+			}
+			if status != http.StatusOK || envelope.Message != "oauth client disabled, but some grants could not be revoked" {
+				t.Fatalf("status = %d, body = %#v", status, envelope)
+			}
+			var resp adminOAuthClientActiveResponse
+			decodeUpdatedData(t, envelope, &resp)
+			if resp.Active || resp.RevocationComplete || resp.RevokedSubjects != 0 || len(resp.FailedSubjects) != tc.wantFailed {
+				t.Fatalf("response = %#v, want inactive, incomplete, %d subjects unconfirmed", resp, tc.wantFailed)
+			}
+			if held.Load() {
+				t.Fatal("the client lock is still held")
+			}
+			requests := hydra.takeRequests()
+			assertAccessStopsBeforeSweep(t, requests, "GET /admin/clients/bot-1", "PATCH /admin/clients/bot-1")
+			hydra.mu.Lock()
+			refreshGrants := len(hydra.refreshGrants["bot-1"])
+			hydra.mu.Unlock()
+			if refreshGrants != 0 {
+				t.Fatal("the refresh grants outlived the disable")
+			}
+			assertLatestAuditMetadata(t, helper, adminAuditActionOAuthClientActiveUpdate, tc.wantAudit)
+		})
+	}
+}
+
+// With a slow Hydra the time ends in the middle of the sweep. The answer must add up,
+// and revoke-all must be able to finish the rest.
+func TestDisableClientReportsWhatASlowHydraFinished(t *testing.T) {
+	setHydraClientRevocationTimeout(t, 1500*time.Millisecond)
+	hydra := newFakeHydraClients(t, confidentialBotClient)
+	helper := newAdminOAuthTestHelper(t)
+	const holders = 400 // 5 s of work at 8 revocations per 100 ms
+	for i := range holders {
+		subject := fmt.Sprintf("subject-%03d", i)
+		hydra.addConsent(subject, "bot-1", "consent-"+subject)
+	}
+	hydra.serveGrantSubjects()
+	hydra.holdRequests(func(r *http.Request) {
+		if isFakeConsentRevocation(r) {
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
+	app := newHydraClientHandlerTestAppAs(helper, hydra.config, "super-admin-1", adminCoreModule.RoleSuperAdmin)
+
+	status, envelope := doAdminOAuthClientRequest(t, app, http.MethodPut, "/oauth-clients/bot-1/active", `{"active":false}`)
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, body = %#v", status, envelope)
+	}
+	var disabled adminOAuthClientActiveResponse
+	decodeUpdatedData(t, envelope, &disabled)
+	if disabled.Active || disabled.RevocationComplete || disabled.RevokedSubjects == 0 || disabled.RevokedSubjects+len(disabled.FailedSubjects) != holders {
+		t.Fatalf("active=%t complete=%t revoked=%d failed=%d, want a part of %d revoked and the rest listed",
+			disabled.Active, disabled.RevocationComplete, disabled.RevokedSubjects, len(disabled.FailedSubjects), holders)
+	}
+	for i := range holders {
+		subject := fmt.Sprintf("subject-%03d", i)
+		if !slices.Contains(disabled.FailedSubjects, subject) && len(hydra.consentClients(subject)) != 0 {
+			t.Fatalf("%s is reported revoked but still holds its grant", subject)
+		}
+	}
+
+	setHydraClientRevocationTimeout(t, time.Minute)
+	hydra.holdRequests(nil)
+	status, envelope = doAdminOAuthClientRequest(t, app, http.MethodPost, "/oauth-clients/bot-1/revoke", "")
+	var revoked adminOAuthClientRevokeResponse
+	decodeUpdatedData(t, envelope, &revoked)
+	if status != http.StatusOK || !revoked.RevocationComplete || revoked.RevokedSubjects > len(disabled.FailedSubjects) {
+		t.Fatalf("revoke all after a partial disable: status %d, %+v", status, revoked)
+	}
+	for i := range holders {
+		if subject := fmt.Sprintf("subject-%03d", i); len(hydra.consentClients(subject)) != 0 {
+			t.Fatalf("%s still holds its grant", subject)
+		}
+	}
+}
+
+func TestRevokeAllAnswersWhenHydraHangs(t *testing.T) {
+	setHydraClientRevocationTimeout(t, time.Second)
+	hydra := newFakeHydraClients(t, confidentialBotClient)
+	helper := newAdminOAuthTestHelper(t)
+	seedBotGrantHolders(t, helper, hydra)
+	hydra.serveGrantSubjects()
+	hydra.refreshGrants["bot-1"] = []string{"u-2"}
+	hydra.holdRequests(func(r *http.Request) {
+		if isFakeConsentRevocation(r) {
+			<-r.Context().Done()
+		}
+	})
+	app := newHydraClientHandlerTestAppAs(helper, hydra.config, "super-admin-1", adminCoreModule.RoleSuperAdmin)
+
+	start := time.Now()
+	status, envelope := doAdminOAuthClientRequest(t, app, http.MethodPost, "/oauth-clients/bot-1/revoke", "")
+	// The fake's request timeout is 5 s.
+	if elapsed := time.Since(start); elapsed > 4*time.Second {
+		t.Fatalf("answered after %s with a 1 s limit", elapsed)
+	}
+	if status != http.StatusInternalServerError || envelope.Message != "failed to revoke oauth authorizations" {
+		t.Fatalf("status = %d, body = %#v, want a failure when no grant is confirmed revoked", status, envelope)
+	}
+	assertAccessStopsBeforeSweep(t, hydra.takeRequests(), "GET /admin/clients/bot-1")
+	hydra.mu.Lock()
+	refreshGrants := len(hydra.refreshGrants["bot-1"])
+	hydra.mu.Unlock()
+	if refreshGrants != 0 {
+		t.Fatal("the refresh grants outlived the revocation")
+	}
+	assertLatestAuditRow(t, helper, adminAuditActionOAuthClientRevoke, systemlog.ResultFailure, map[string]any{
+		"reason": adminFailureReasonRevokeAuthorizationsFailed, "revokedSubjects": float64(0), "failedSubjects": float64(3),
+	})
+}
+
+// Counting the grants is a courtesy. It must neither prevent the revocations nor use
+// up their time.
+func TestRevokeAllDoesNotDependOnTheCount(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		breakHydra func(*fakeHydraClients)
+	}{
+		{"refused", func(f *fakeHydraClients) { f.failConsentList = true }},
+		{"unanswered", func(f *fakeHydraClients) {
+			f.hold = func(r *http.Request) {
+				if r.Method == http.MethodGet && r.URL.Path == "/admin/oauth2/auth/sessions/consent" {
+					<-r.Context().Done()
+				}
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setHydraClientRevocationTimeout(t, 3*time.Second)
+			hydra := newFakeHydraClients(t, confidentialBotClient)
+			helper := newAdminOAuthTestHelper(t)
+			seedBotGrantHolders(t, helper, hydra)
+			hydra.serveGrantSubjects()
+			hydra.mu.Lock()
+			tc.breakHydra(hydra)
+			hydra.mu.Unlock()
+			app := newHydraClientHandlerTestAppAs(helper, hydra.config, "super-admin-1", adminCoreModule.RoleSuperAdmin)
+
+			status, envelope := doAdminOAuthClientRequest(t, app, http.MethodPost, "/oauth-clients/bot-1/revoke", "")
+			if status != http.StatusOK {
+				t.Fatalf("status = %d, body = %#v", status, envelope)
+			}
+			var resp adminOAuthClientRevokeResponse
+			decodeUpdatedData(t, envelope, &resp)
+			if resp.RevokedSubjects != 3 || !resp.RevocationComplete || resp.RevokedAuthorizations != 0 {
+				t.Fatalf("response = %#v, want 3 subjects revoked and no count", resp)
+			}
+			assertConsentClients(t, hydra, map[string][]string{"kratos-1": {}, "u-2": {}, "u-3": {}, "kratos-4": {"other-1"}})
+			assertLatestAuditMetadata(t, helper, adminAuditActionOAuthClientRevoke, map[string]any{"queryAuthorizationsFailed": true, "revocationComplete": true})
+		})
+	}
+}
+
+func TestFailedSubjectsWithoutLocalUserAreForSuperAdmins(t *testing.T) {
+	revocation := hydraClientGrantRevocation{
+		failed: []string{"u-1", "deleted-user"},
+		users:  []*postgresql.User{{ID: "u-1", Role: userSchema.RoleUser}},
+	}
+	for role, want := range map[string][]string{
+		adminCoreModule.RoleSuperAdmin: {"deleted-user", "u-1"},
+		adminCoreModule.RoleAdmin:      {"u-1"},
+	} {
+		if got := revocation.failedSubjectsVisibleTo("actor", role); !slices.Equal(got, want) {
+			t.Errorf("%s sees %v, want %v", role, got, want)
+		}
+	}
+	if revocation.complete() {
+		t.Error("a hidden failed subject was reported as complete")
+	}
 }
 
 func TestDeleteClientDoesNotCallInvalidRevoke(t *testing.T) {
@@ -361,7 +657,7 @@ func TestDeleteClientDoesNotCallInvalidRevoke(t *testing.T) {
 
 func TestRevokeHydraClientGrantsPerSubjectRefusesEmptyClient(t *testing.T) {
 	hydra := newFakeHydraClients(t)
-	if _, err := revokeHydraClientGrantsPerSubject(t.Context(), nil, hydra.config, " "); err == nil {
+	if _, err := revokeHydraClientGrantsPerSubject(t.Context(), nil, hydra.config, " ", false); err == nil {
 		t.Fatalf("an empty client id must be refused: it would revoke every client of each subject")
 	}
 	if got := hydra.takeRequests(); len(got) != 0 {
@@ -424,6 +720,19 @@ func consentRevocations(t *testing.T, requests []fakeHydraRequest) []string {
 	}
 	slices.Sort(revocations)
 	return revocations
+}
+
+// assertAccessStopsBeforeSweep checks that the requests start with first and then the
+// access-token delete, before any request about a single subject.
+func assertAccessStopsBeforeSweep(t *testing.T, requests []fakeHydraRequest, first ...string) {
+	t.Helper()
+	want := append(first, "DELETE /admin/oauth2/tokens")
+	if got := requestLines(requests); len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+		t.Fatalf("requests = %v, want them to start with %v", got, want)
+	}
+	if clientID := requests[len(want)-1].Query.Get("client_id"); clientID != "bot-1" {
+		t.Fatalf("access tokens deleted for client %q", clientID)
+	}
 }
 
 func assertConsentClients(t *testing.T, hydra *fakeHydraClients, want map[string][]string) {

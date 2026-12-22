@@ -489,7 +489,7 @@ func doAdminOAuthClientRequest(t *testing.T, app *fiber.App, method, target, bod
 	if body != "" {
 		req.Header.Set("Content-Type", contentTypeApplicationJSON)
 	}
-	resp, err := app.Test(req)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
 	if err != nil {
 		t.Fatalf("app.Test returned error: %v", err)
 	}
@@ -541,6 +541,13 @@ type fakeHydraClients struct {
 	failRevokeSubjects map[string]bool
 	failConsentList    bool
 	failTokenDelete    bool
+
+	// grantSubjects is the grant store's list of a client's subjects; nil means that
+	// no grant store is configured. serveGrantSubjects answers from consents.
+	grantSubjects func(clientID string) ([]string, error)
+	// hold runs before a recorded request is handled, outside the lock: it can delay
+	// the answer, or block until the caller gives up (r.Context ends).
+	hold func(r *http.Request)
 }
 
 type fakeHydraConsent struct {
@@ -574,15 +581,53 @@ func newFakeHydraClients(t *testing.T, clients ...string) *fakeHydraClients {
 			delete(fake.refreshGrants, clientID)
 			return nil
 		},
+		GrantSubjects: func(_ context.Context, clientID string) ([]string, error) {
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+			if fake.grantSubjects == nil {
+				return nil, harukiOAuth2.ErrGrantStoreNotConfigured
+			}
+			return fake.grantSubjects(clientID)
+		},
 	})
 	return fake
+}
+
+// serveGrantSubjects configures a grant store that knows every consent session.
+func (f *fakeHydraClients) serveGrantSubjects() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.grantSubjects = func(clientID string) ([]string, error) {
+		var subjects []string
+		for subject, consents := range f.consents {
+			if slices.ContainsFunc(consents, func(consent fakeHydraConsent) bool { return consent.ClientID == clientID }) {
+				subjects = append(subjects, subject)
+			}
+		}
+		slices.Sort(subjects)
+		return subjects, nil
+	}
+}
+
+func (f *fakeHydraClients) holdRequests(hold func(r *http.Request)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hold = hold
 }
 
 func (f *fakeHydraClients) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.requests = append(f.requests, fakeHydraRequest{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), Body: body})
+	hold := f.hold
+	f.mu.Unlock()
+	if hold != nil {
+		if hold(r); r.Context().Err() != nil {
+			return
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 
 	clientID, isClientPath := strings.CutPrefix(r.URL.Path, "/admin/clients/")
 	switch {
