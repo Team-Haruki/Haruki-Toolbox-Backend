@@ -204,7 +204,9 @@ func handleRegisterViaKratos(
 		}
 	}
 	revokeIssuedSession := func(stage string) {
-		if revokeErr := apiHelper.SessionHandler.RevokeKratosSessionByToken(ctx, sessionToken); revokeErr != nil {
+		cleanupCtx, cancel := harukiAPIHelper.CleanupContext(ctx)
+		defer cancel()
+		if revokeErr := apiHelper.SessionHandler.RevokeKratosSessionByToken(cleanupCtx, sessionToken); revokeErr != nil {
 			harukiLogger.Warnf("Failed to revoke issued Kratos session after %s for email %s: %v", stage, req.Email, revokeErr)
 		}
 	}

@@ -25,6 +25,8 @@ func clearGlobalBindingPublicCaches(ctx context.Context, apiHelper *harukiAPIHel
 	if err != nil {
 		return
 	}
+	ctx, cancel := harukiAPIHelper.CleanupContext(ctx)
+	defer cancel()
 	_ = apiHelper.DBManager.Redis.ClearPublicGameDataCaches(ctx, server, parsedUserID)
 }
 

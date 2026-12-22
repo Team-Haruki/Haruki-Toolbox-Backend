@@ -100,6 +100,7 @@ func registerOAuth2UploadRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 	o := apiHelper.Router.Group("/api/oauth2/game-data")
 	o.Get("/upload-targets", harukiOAuth2.VerifyOAuth2Token(dependencies.HydraConfig, apiHelper.DBManager.DB, harukiOAuth2.ScopeGameDataWrite, dependencies.OAuth2ClientActiveChecker), harukiOAuth2.VerifyOAuth2Token(dependencies.HydraConfig, apiHelper.DBManager.DB, harukiOAuth2.ScopeBindingsRead, dependencies.OAuth2ClientActiveChecker), handleOAuthUploadTargets(apiHelper))
 	o.Post("/:server/:data_type/:user_id",
+		harukiAPIHelper.NoRequestDeadline,
 		harukiOAuth2.VerifyOAuth2Token(
 			dependencies.HydraConfig,
 			apiHelper.DBManager.DB,

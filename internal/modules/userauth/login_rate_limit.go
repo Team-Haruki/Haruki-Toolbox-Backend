@@ -103,7 +103,8 @@ func checkLoginRateLimit(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRo
 }
 
 func releaseLoginRateLimitReservation(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, clientIP, email string) error {
-	ctx := c.Context()
+	ctx, cancel := harukiAPIHelper.CleanupContext(c.Context())
+	defer cancel()
 	normalizedEmail := platformIdentity.NormalizeEmail(email)
 	ipKey := harukiRedis.BuildLoginRateLimitIPKey(clientIP)
 	targetKey := apiHelper.DBManager.Redis.KeyBuilder().BuildLoginRateLimitTargetKey(normalizedEmail)

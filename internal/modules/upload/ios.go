@@ -402,8 +402,8 @@ func registerIOSUploadRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		scriptUpload := handleIOSScriptUploadWithValidation(apiHelper, dependencies, logger)
 		api.Post("/script/upload", scriptUpload)
 		api.Post("/script/:upload_code/upload", scriptUpload)
-		api.Get("/proxy/:server/suite/user/:user_id", proxyGuard, handleIOSProxySuite(apiHelper, dependencies, logger))
-		api.Post("/proxy/:server/user/:user_id/mysekai", proxyGuard, handleIOSProxyMysekai(apiHelper, dependencies, logger))
-		api.Put("/proxy/:server/user/:user_id/mysekai/birthday-party/:party_id/delivery", proxyGuard, handleIOSProxyMysekaiBirthdayPartyDelivery(apiHelper, dependencies, logger))
+		api.Get("/proxy/:server/suite/user/:user_id", harukiAPIHelper.NoRequestDeadline, proxyGuard, handleIOSProxySuite(apiHelper, dependencies, logger))
+		api.Post("/proxy/:server/user/:user_id/mysekai", harukiAPIHelper.NoRequestDeadline, proxyGuard, handleIOSProxyMysekai(apiHelper, dependencies, logger))
+		api.Put("/proxy/:server/user/:user_id/mysekai/birthday-party/:party_id/delivery", harukiAPIHelper.NoRequestDeadline, proxyGuard, handleIOSProxyMysekaiBirthdayPartyDelivery(apiHelper, dependencies, logger))
 	}
 }

@@ -119,7 +119,8 @@ func checkResetPasswordSendRateLimit(c fiber.Ctx, apiHelper *harukiAPIHelper.Har
 }
 
 func releaseResetPasswordSendRateLimitReservation(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, clientIP, email string) error {
-	ctx := harukiAPIHelper.WithHTTPRequestMetadata(c.Context(), c.Get("User-Agent"), c.IP())
+	ctx, cancel := harukiAPIHelper.CleanupContext(c.Context())
+	defer cancel()
 	email = platformIdentity.NormalizeEmail(email)
 	ipKey := harukiRedis.BuildResetPasswordSendRateLimitIPKey(clientIP)
 	targetKey := apiHelper.DBManager.Redis.KeyBuilder().BuildResetPasswordSendRateLimitTargetKey(email)

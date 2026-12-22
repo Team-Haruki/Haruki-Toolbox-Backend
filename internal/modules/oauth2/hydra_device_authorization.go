@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
@@ -470,6 +471,8 @@ func handleHydraDeviceAuthorization(hydraConfig *harukiOAuth2.HydraConfig, cfg D
 }
 
 func releaseDeviceReservation(ctx context.Context, store *deviceFlowStore, counters []deviceRateCounter, logger *harukiLogger.Logger, clientID string) {
+	ctx, cancel := harukiAPIHelper.CleanupContext(ctx)
+	defer cancel()
 	if err := store.release(ctx, counters); err != nil {
 		logDeviceEvent(logger, "warn", "authorize", "", clientID, "reason=release_failed")
 	}

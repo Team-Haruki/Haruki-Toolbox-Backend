@@ -20,6 +20,8 @@ func clearManagedBindingPublicCaches(ctx context.Context, apiHelper *harukiAPIHe
 		harukiLogger.Warnf("Failed to parse managed binding game user id for cache clear: server=%s gameUserID=%s err=%v", server, gameUserID, err)
 		return
 	}
+	ctx, cancel := harukiAPIHelper.CleanupContext(ctx)
+	defer cancel()
 	if err := apiHelper.DBManager.Redis.ClearPublicGameDataCaches(ctx, server, parsedUserID); err != nil {
 		harukiLogger.Warnf("Failed to clear managed binding public caches: server=%s gameUserID=%s err=%v", server, gameUserID, err)
 	}

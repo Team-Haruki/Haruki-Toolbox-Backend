@@ -52,7 +52,9 @@ func checkSendMailRateLimit(c fiber.Ctx, helper *harukiAPIHelper.HarukiToolboxRo
 }
 
 func releaseSendMailRateLimit(c fiber.Ctx, helper *harukiAPIHelper.HarukiToolboxRouterHelpers, keys []string) {
-	_, err := helper.DBManager.Redis.Redis.Eval(c.Context(), sendMailRateLimitReleaseScript, keys).Result()
+	ctx, cancel := harukiAPIHelper.CleanupContext(c.Context())
+	defer cancel()
+	_, err := helper.DBManager.Redis.Redis.Eval(ctx, sendMailRateLimitReleaseScript, keys).Result()
 	if err != nil {
 		harukiLogger.Warnf("Failed to release send mail rate limit reservation: %v", err)
 	}

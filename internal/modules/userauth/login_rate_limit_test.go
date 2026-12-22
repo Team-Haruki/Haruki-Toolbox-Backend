@@ -1,6 +1,7 @@
 package userauth
 
 import (
+	"context"
 	json "encoding/json/v2"
 	"fmt"
 	"net/http"
@@ -156,6 +157,10 @@ func TestReleaseLoginRateLimitReservation(t *testing.T) {
 			}
 			return c.JSON(loginRateLimitProbe{Limited: limited, Key: key, Message: message})
 		case "release":
+			// A login that ran out of time gives its place back too.
+			late, cancel := context.WithCancel(c.Context())
+			cancel()
+			c.SetContext(late)
 			if err := releaseLoginRateLimitReservation(c, apiHelper, c.Query("ip"), c.Query("email")); err != nil {
 				return fiber.NewError(fiber.StatusInternalServerError, err.Error())
 			}

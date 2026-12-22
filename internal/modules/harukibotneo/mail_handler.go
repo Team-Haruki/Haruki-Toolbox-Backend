@@ -84,7 +84,9 @@ func sendMailHandler(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, send
 			// Without a reply from the mail server the message may have gone
 			// out. Its code then stays valid and the mail counts.
 			if notSent {
-				if _, delErr := apiHelper.DBManager.Redis.DeleteCacheIfValueMatches(ctx, redisKey, challenge); delErr != nil {
+				cleanupCtx, cancel := harukiAPIHelper.CleanupContext(ctx)
+				defer cancel()
+				if _, delErr := apiHelper.DBManager.Redis.DeleteCacheIfValueMatches(cleanupCtx, redisKey, challenge); delErr != nil {
 					harukiLogger.Warnf("Failed to rollback verification code for QQ %s: %v", qqStr, delErr)
 				}
 				releaseSendMailRateLimit(c, apiHelper, limitKeys)

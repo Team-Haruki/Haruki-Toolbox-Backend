@@ -59,7 +59,9 @@ func handleSendResetPassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 				return
 			}
 			if secretStored && redisKey != "" {
-				if delErr := apiHelper.DBManager.Redis.DeleteCache(ctx, redisKey); delErr != nil {
+				cleanupCtx, cancel := harukiAPIHelper.CleanupContext(ctx)
+				defer cancel()
+				if delErr := apiHelper.DBManager.Redis.DeleteCache(cleanupCtx, redisKey); delErr != nil {
 					harukiLogger.Warnf("Failed to rollback reset secret for %s: %v", payload.Email, delErr)
 				}
 			}

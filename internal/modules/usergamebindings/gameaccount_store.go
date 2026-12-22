@@ -26,6 +26,8 @@ func clearGameAccountPublicCaches(ctx context.Context, apiHelper *harukiAPIHelpe
 		harukiLogger.Warnf("Failed to parse game user id for cache clear: server=%s gameUserID=%s err=%v", serverStr, gameUserIDStr, err)
 		return
 	}
+	ctx, cancel := harukiAPIHelper.CleanupContext(ctx)
+	defer cancel()
 	if err := apiHelper.DBManager.Redis.ClearPublicGameDataCaches(ctx, serverStr, gameUserID); err != nil {
 		harukiLogger.Warnf("Failed to clear public game data caches: server=%s gameUserID=%s err=%v", serverStr, gameUserIDStr, err)
 	}
