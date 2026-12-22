@@ -1,0 +1,72 @@
+name: Identity end to end
+# The end to end test in internal/e2e: Kratos, Hydra and Oathkeeper of the version in
+# .env.example with the repository's configuration, and the backend built from the commit. Runs
+# on pull requests that touch sign-in, sessions, OAuth2 or their deployment files, and by hand;
+# not part of CI OK.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .env.example
+      - .github/workflows/identity-e2e.yml
+      - Dockerfile
+      - docker-compose.yml
+      - haruki-toolbox-configs.example.yaml
+      - external/**
+      - api/**
+      - config/**
+      - internal/bootstrap/**
+      - internal/e2e/**
+      - internal/modules/oauth2/**
+      - internal/modules/userauth/**
+      - internal/modules/usercore/**
+      - internal/modules/userinfo/**
+      - internal/modules/useroauth/**
+      - internal/platform/api/**
+      - internal/platform/authheader/**
+      - internal/platform/identity/**
+      - internal/platform/oauth2/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stack:
+    # Custom job: the shared go-ci template only offers Postgres/Redis service containers and
+    # cannot run the Ory services, so external/e2e/stack.sh starts them with Docker Compose.
+    name: Identity stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Vet
+        run: go vet -mod=readonly -tags identity_e2e ./internal/e2e
+      - name: Start the stack
+        run: external/e2e/stack.sh up
+      - name: Test with the default settings
+        run: go test -mod=readonly -tags identity_e2e -count=1 -v ./internal/e2e
+      - name: Start the stack with fresh logins enforced and logins remembered
+        env:
+          OAUTH2_ENFORCE_FRESH_LOGIN: "true"
+          OAUTH2_REMEMBER_LOGIN_SESSION: "true"
+        run: external/e2e/stack.sh up
+      - name: Test with both settings on
+        run: go test -mod=readonly -tags identity_e2e -count=1 -v ./internal/e2e
+      - name: Service logs
+        if: failure()
+        run: external/e2e/stack.sh logs
+      - name: Remove the stack
+        if: always()
+        run: external/e2e/stack.sh down

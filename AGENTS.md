@@ -35,7 +35,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `config/`
 - `data/`（suite 复原用的 Avro schema，随发布包和镜像分发）
 - `ent/`
-- `internal/`
+- `internal/`（`internal/e2e/` 是身份服务的端到端测试，它启动的整套服务在 `external/e2e/`）
 - `utils/`
 - `version/`（构建时由 `-ldflags -X` 注入版本信息）
 - `.github/copilot-instructions.md`
@@ -199,6 +199,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - 涉及 Ent schema 时：
   - Toolbox: `go generate ./ent/toolbox`
   - Bot: `go generate ./ent/bot`
+- 改登录、会话、OAuth2 或 `external/` 下的 Ory 配置时，跑身份服务的端到端测试（`internal/e2e`，build tag `identity_e2e`）：真实的 PostgreSQL、Redis、Kratos、Hydra、Oathkeeper 加当前代码构建的 backend，没有真实前端和浏览器。步骤见 `docs/ory-suite-usage.zh-CN.md` §11.3，CI 见下文 `Identity end to end`
 - 真实 Hydra 的设备授权测试（`internal/modules/oauth2/hydra_device_live_test.go`，build tag `hydra_live`）不在 `go test ./...` 里，需要真实 Hydra：本地步骤见 `docs/ory-suite-usage.zh-CN.md` §11.3，CI 见下文 `Device flow live`
 
 Ory 相关改动尤其建议关注：
@@ -345,6 +346,13 @@ The files in `.github/workflows` are thin callers:
   published with `SHA256SUMS-<tag>.txt` (`-rc` tags as pre-releases that never become
   "latest"). Manual dispatch is a dry run: it builds the binaries with the version from
   `version/version.go` and publishes nothing, also when started on a tag.
+- `identity-e2e.yml` (`Identity end to end`) runs on pull requests that touch sign-in, sessions,
+  OAuth2 or their deployment files, and by manual dispatch; it is not part of `CI OK`. A custom
+  job (the `go-ci` template cannot start the Ory services) runs `external/e2e/stack.sh`, which
+  starts `docker-compose.yml` with the override next to the script, and then the
+  `identity_e2e`-tagged tests in `internal/e2e`: once with the default settings and once with
+  `OAUTH2_ENFORCE_FRESH_LOGIN` and `OAUTH2_REMEMBER_LOGIN_SESSION` on. A service that becomes
+  part of the identity path must be added to `depends_on` in the override.
 - `device-flow-live.yml` (`Device flow live`) is manual dispatch only and not part of
   `CI OK`: a custom matrix job (the `go-ci` template cannot start Hydra) that brings up
   `external/hydra/it/docker-compose.device-it.yml` with Hydra `v25.4.0` and `v26.2.0` and runs
