@@ -155,8 +155,9 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 
 - 是不是第一方只由 `firstPartyClients.has` 判断：在名单里，并且 Hydra 确认有密钥、未停用。第三方、公开客户端和设备授权永远没有自动同意，也得不到 `seiunx_auth`
 - `seiunx_auth` 不返回给同意页；拿不准的时间宁可显得更新（`cred_changed_at`）或当作没有发生（`reauth_at`、`aal2_at` 为 0）
-- 登出结束哪个 Kratos 会话只看浏览器自己的 cookie，不看 `id_token_hint` 属于谁；不确定就返回 `skip: false`，由页面询问用户
-- 撤销一个用户的全部 Kratos 会话一律走 `SessionHandler.RevokeKratosSessionsByIdentityID`，Hydra 会话由它一并结束
+- 登出结束哪个 Kratos 会话只看浏览器自己的 cookie，不看 `id_token_hint` 属于谁；不确定就返回 `skip: false`，由页面询问用户。Kratos 不说明是哪个会话时，只有确认 `id_token_hint` 所属的会话已经结束，才结束它的其他 Hydra 登录
+- `whoami` 返回 403 表示会话还在、只差第二因素，登出时不能当作没有登录
+- 撤销一个用户的全部 Kratos 会话一律走 `SessionHandler.RevokeKratosSessionsByIdentityID`，Hydra 会话由它一并结束，没有全部结束时它返回错误。之后还要撤销授权的（封禁、删除用户），先调用它：Hydra 靠授权记录找到要通知的应用
 
 ### 7. OAuth2 设备授权（RFC 8628）由后端中介
 
