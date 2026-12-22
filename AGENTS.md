@@ -312,9 +312,9 @@ The files in `.github/workflows` are thin callers:
   dispatch:
   - `Go` (`go-ci` template, jobs `Lint` and `Test`): `gofmt`, `go mod tidy -diff`,
     `go build` / `go vet` (`-mod=readonly`), `go tool staticcheck` (the `tool` directive in
-    `go.mod`), then the tests **once**: `go test -race -count=1 ./...` with coverage and a
-    PostgreSQL 18 service container for the tests that need one. Go caches are written only
-    from `main`.
+    `go.mod`), `govulncheck`, then the tests **once**: `go test -race -count=1 ./...` with
+    coverage and a PostgreSQL 18 service container for the tests that need one. Go caches are
+    written only from `main`.
   - `Sonar` scans that coverage (skipped green on Dependabot/fork PRs); `SONAR_TOKEN` is
     only passed to the scan.
   - `Docker` does not wait for the tests. PRs build only, and only when Go sources, `data/`,

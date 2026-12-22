@@ -25,6 +25,9 @@ jobs:
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }} # only to pull postgres-image
     with:
       coverage: true # staticcheck comes from the go.mod tool directive
+      # Fails Lint on a known vulnerability that our code can reach, in a dependency or in the Go
+      # version of go.mod. A newly published one can also fail a commit that passed before.
+      govulncheck: true
       postgres-image: docker.io/library/postgres:18-alpine # the major version of docker-compose.yml
       # All DSNs can name one database: utils/database/pgtest gives every test its own schema.
       # HARUKI_TEST_REQUIRE_PG makes a test whose DSN is missing here fail instead of skip.
