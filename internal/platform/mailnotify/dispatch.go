@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
 
@@ -80,9 +81,11 @@ func (r *Reservation) Send(job func(context.Context)) {
 		for range q.workers {
 			go func() {
 				for next := range q.jobs {
-					ctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
-					next(ctx)
-					cancel()
+					harukiBackground.Guard("mail notification", func() {
+						ctx, cancel := context.WithTimeout(context.Background(), jobTimeout)
+						defer cancel()
+						next(ctx)
+					})
 					<-q.admitted
 				}
 			}()

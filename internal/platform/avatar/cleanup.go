@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
@@ -160,7 +161,8 @@ func StartCleanup(ctx context.Context, db *postgresql.Client, directory string, 
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
 		for ctx.Err() == nil {
-			if err := sweepDeletions(ctx, db, directory, logger); err != nil && ctx.Err() == nil {
+			err := harukiBackground.GuardErr("avatar cleanup", func() error { return sweepDeletions(ctx, db, directory, logger) })
+			if err != nil && ctx.Err() == nil {
 				logger.Warnf("Unable to scan pending avatar deletions: %v", err)
 			}
 			select {

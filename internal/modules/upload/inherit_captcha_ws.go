@@ -11,6 +11,7 @@ import (
 	json "encoding/json/v2"
 
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	"github.com/fasthttp/websocket"
 	"github.com/gofiber/fiber/v3"
 )
@@ -138,7 +139,8 @@ func (s *inheritService) handleCaptchaWS(c fiber.Ctx) error {
 			return
 		}
 		defer release()
-		s.serveCaptchaWS(conn, server, upstream)
+		// This runs on fasthttp's hijack goroutine, which no middleware covers.
+		harukiBackground.Guard("inherit captcha websocket", func() { s.serveCaptchaWS(conn, server, upstream) })
 	}); err != nil {
 		if pending.Stop() {
 			release()
@@ -187,30 +189,11 @@ func (s *inheritService) serveCaptchaWS(conn *websocket.Conn, server harukiUtils
 	}()
 	go func() {
 		defer close(resultDone)
-		s.relayCaptchaResult(ctx, client, service, server)
+		harukiBackground.Guard("inherit captcha result relay", func() { s.relayCaptchaResult(ctx, client, service, server) })
 	}()
 	go func() {
 		defer close(browserDone)
-		var last time.Time
-		for {
-			kind, msg, err := conn.ReadMessage()
-			if err != nil {
-				return
-			}
-			if kind != websocket.TextMessage || time.Since(last) < captchaClickInterval {
-				continue
-			}
-			// The browser may send clicks. Token acknowledgements are sent
-			// only by the backend after storing a result.
-			var message captchaStatusMessage
-			if err := json.Unmarshal(msg, &message); err != nil || message.Type != "click" {
-				continue
-			}
-			last = time.Now()
-			if service.writeRaw(msg) != nil {
-				return
-			}
-		}
+		harukiBackground.Guard("inherit captcha click relay", func() { relayCaptchaClicks(conn, service) })
 	}()
 
 	ping := time.NewTicker(wsPingInterval)
@@ -230,6 +213,31 @@ func (s *inheritService) serveCaptchaWS(conn *websocket.Conn, server harukiUtils
 			if client.control(websocket.PingMessage, nil) != nil {
 				return
 			}
+		}
+	}
+}
+
+// relayCaptchaClicks forwards the browser's clicks to the service until either
+// side is gone.
+func relayCaptchaClicks(conn *websocket.Conn, service *wsConn) {
+	var last time.Time
+	for {
+		kind, msg, err := conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		if kind != websocket.TextMessage || time.Since(last) < captchaClickInterval {
+			continue
+		}
+		// The browser may send clicks. Token acknowledgements are sent
+		// only by the backend after storing a result.
+		var message captchaStatusMessage
+		if err := json.Unmarshal(msg, &message); err != nil || message.Type != "click" {
+			continue
+		}
+		last = time.Now()
+		if service.writeRaw(msg) != nil {
+			return
 		}
 	}
 }

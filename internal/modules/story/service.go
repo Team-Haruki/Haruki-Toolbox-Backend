@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/storytranslation"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
@@ -90,7 +91,8 @@ func (s *Service) Start(ctx context.Context) func() {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		s.translateRun(ctx)
+		translate := func() { harukiBackground.Guard("story translation run", func() { s.translateRun(ctx) }) }
+		translate()
 		ticker := time.NewTicker(every)
 		defer ticker.Stop()
 		for {
@@ -101,9 +103,9 @@ func (s *Service) Start(ctx context.Context) func() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				s.translateRun(ctx)
+				translate()
 			case id := <-s.retranslate:
-				s.translateQueuedEpisode(ctx, id)
+				harukiBackground.Guard("story retranslation", func() { s.translateQueuedEpisode(ctx, id) })
 			}
 		}
 	}()
@@ -208,7 +210,8 @@ func (s *Service) translateRun(ctx context.Context) {
 					if ctx.Err() != nil || (limit > 0 && started.Add(1) > int64(limit)) {
 						break
 					}
-					if err := s.translateEpisode(ctx, c, ep); err != nil {
+					err := harukiBackground.GuardErr("story translation", func() error { return s.translateEpisode(ctx, c, ep) })
+					if err != nil {
 						s.logger.Warnf("story translation %s failed: %v", ep.ScenarioID, err)
 					}
 				}

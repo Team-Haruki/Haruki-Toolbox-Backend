@@ -13,6 +13,7 @@ import (
 	apiHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiAPIData "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api/data"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsoncodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/nuverserestore"
@@ -273,7 +274,7 @@ func runDataSyncerTargets(targets []syncTarget, userID int64, server utils.Suppo
 		sendTasks.Add(1)
 		go func() {
 			defer sendTasks.Done()
-			sender(t.url, userID, server, dataType, data, encoding, headers)
+			harukiBackground.Guard("data sync", func() { sender(t.url, userID, server, dataType, data, encoding, headers) })
 		}()
 	}
 	sendTasks.Wait()
@@ -287,7 +288,9 @@ func eligibleSyncTargets(targets []syncTarget, userID int64, server utils.Suppor
 	allowed := make([]bool, len(targets))
 	var wg sync.WaitGroup
 	for i, target := range targets {
-		wg.Go(func() { allowed[i] = checkUserExists(ctx, target, userID, server, dataType) })
+		wg.Go(func() {
+			harukiBackground.Guard("data sync check", func() { allowed[i] = checkUserExists(ctx, target, userID, server, dataType) })
+		})
 	}
 	wg.Wait()
 	out := make([]syncTarget, 0, len(targets))

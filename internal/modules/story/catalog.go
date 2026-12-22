@@ -6,8 +6,11 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
+
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 )
 
 // Episode is one playable scenario with the context the translator needs.
@@ -226,19 +229,32 @@ func kanaRatio(s *Scenario) float64 {
 // speaker harvesting).
 const fetchParallelism = 8
 
-// parallel runs fn(0..n-1) on at most `limit` goroutines and waits.
+// parallel runs fn(0..n-1) on at most `limit` goroutines and waits. A panic in
+// fn is raised again in the caller, whose guard ends the whole pass: results
+// with a hole in them must not be used.
 func parallel(n, limit int, fn func(i int)) {
 	sem := make(chan struct{}, limit)
 	var wg sync.WaitGroup
+	var failed atomic.Bool
 	for i := range n {
 		wg.Add(1)
 		sem <- struct{}{}
 		go func() {
-			defer func() { <-sem; wg.Done() }()
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					harukiBackground.LogPanic("story worker", recovered)
+					failed.Store(true)
+				}
+				<-sem
+				wg.Done()
+			}()
 			fn(i)
 		}()
 	}
 	wg.Wait()
+	if failed.Load() {
+		panic("story worker panicked")
+	}
 }
 
 // untranslatedKana is the kanaRatio above which a non-JP scenario is taken to

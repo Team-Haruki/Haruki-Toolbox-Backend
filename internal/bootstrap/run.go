@@ -3,7 +3,6 @@ package bootstrap
 import (
 	"context"
 	"fmt"
-	"runtime/debug"
 	"strings"
 	"time"
 
@@ -153,7 +152,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		StructuresFile:  cfg.RestoreSuite.StructuresFile,
 	})
 	application.backgroundTasks = harukiBackground.NewTaskGroup(func(name string, recovered any) {
-		resources.logger.Errorf("Background task %q panicked: %v\n%s", name, recovered, debug.Stack())
+		harukiBackground.LogPanic("background task "+name, recovered)
 	})
 	afdianConfig := sponsorModule.NewAfdianConfig(sponsorModule.AfdianConfigOptions{
 		UserID:         cfg.Afdian.UserID,

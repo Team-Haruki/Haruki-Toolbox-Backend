@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	harukiSekai "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
 
+	"github.com/fasthttp/websocket"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -342,5 +345,59 @@ func TestLostCredentialIsNotReportedAsSaved(t *testing.T) {
 func TestDefaultTransferDrainCoversTheTransferPhase(t *testing.T) {
 	if drain := config.DefaultTransferDrainTimeoutSeconds * time.Second; drain < inheritPhaseTimeout+45*time.Second {
 		t.Fatalf("default drain %s is too short for a phase of %s", drain, inheritPhaseTimeout)
+	}
+}
+
+// A WebSocket runs on goroutines no middleware covers. A panic in either of
+// them ends the socket, not the process, and leaves no slot or lock behind.
+func TestPanicInAJobSocketEndsOnlyTheSocket(t *testing.T) {
+	for name, trigger := range map[string]func(t *testing.T, conn *websocket.Conn){
+		"writer": func(*testing.T, *websocket.Conn) {},
+		"command reader": func(t *testing.T, conn *websocket.Conn) {
+			if snapshot := readWS(t, conn); snapshot.Type != "snapshot" {
+				t.Fatalf("first frame = %q, want snapshot", snapshot.Type)
+			}
+			if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"cancel"}`)); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newInheritTestEnv(t)
+			env.svc.confirmTimeout = time.Minute
+			// The upgrade checks the session once, the snapshot a second time and
+			// a command a third time.
+			panicAt := int32(2)
+			if name == "command reader" {
+				panicAt = 3
+			}
+			var checks atomic.Int32
+			env.svc.wsSessionActive = func(context.Context, string, string, string) bool {
+				if checks.Add(1) == panicAt {
+					panic("session check bug")
+				}
+				return true
+			}
+			base := wsTestServer(t, env)
+			id := env.createJob(validJobRequest())
+			env.waitStatus(id, "awaiting_confirm")
+			conn := dialJobWS(t, env, base, id, "")
+			trigger(t, conn)
+			for {
+				if _, _, err := conn.ReadMessage(); err != nil {
+					if e, ok := err.(net.Error); ok && e.Timeout() {
+						t.Fatal("the socket stayed open")
+					}
+					break
+				}
+			}
+			waitFor(t, func() bool {
+				env.svc.wsSlots.mu.Lock()
+				defer env.svc.wsSlots.mu.Unlock()
+				return env.svc.wsSlots.active == 0
+			})
+			env.confirmJob(id)
+			env.waitStatus(id, "succeeded")
+		})
 	}
 }

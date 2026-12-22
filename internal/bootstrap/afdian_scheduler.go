@@ -6,6 +6,7 @@ import (
 	"time"
 
 	sponsorModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/sponsor"
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	dbManager "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
@@ -54,7 +55,12 @@ func startAfdianSponsorSyncScheduler(ctx context.Context, db *dbManager.Client, 
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		runAfdianSponsorSync(ctx, db, cfg, logger, sponsorModule.SyncOptions{Full: true})
+		runSync := func(full bool) {
+			harukiBackground.Guard("afdian sponsor sync", func() {
+				runAfdianSponsorSync(ctx, db, cfg, logger, sponsorModule.SyncOptions{Full: full})
+			})
+		}
+		runSync(true)
 		if !periodic {
 			return
 		}
@@ -75,7 +81,7 @@ func startAfdianSponsorSyncScheduler(ctx context.Context, db *dbManager.Client, 
 				if full {
 					lastFull = time.Now()
 				}
-				runAfdianSponsorSync(ctx, db, cfg, logger, sponsorModule.SyncOptions{Full: full})
+				runSync(full)
 			}
 		}
 	}()

@@ -14,6 +14,7 @@ import (
 
 	apiHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	dbManager "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	harukiVersion "github.com/Team-Haruki/Haruki-Toolbox-Backend/version"
 )
@@ -279,7 +280,7 @@ func (h *DataHandler) callPublicWebhook(
 		wg.Add(1)
 		go func(u, b string) {
 			defer wg.Done()
-			h.CallbackWebhookAPI(ctx, u, b)
+			harukiBackground.Guard("webhook callback", func() { h.CallbackWebhookAPI(ctx, u, b) })
 		}(url, bearer)
 	}
 	wg.Wait()
@@ -338,7 +339,7 @@ func (h *DataHandler) CallOAuth2Webhook(
 		wg.Add(1)
 		go func(u, b string) {
 			defer wg.Done()
-			h.CallbackWebhookAPI(ctx, u, b)
+			harukiBackground.Guard("webhook callback", func() { h.CallbackWebhookAPI(ctx, u, b) })
 		}(url, bearer)
 	}
 	wg.Wait()
