@@ -239,96 +239,44 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 
 ## 7. 浏览器登录、注册、找回密码、改密为什么大量返回 410
 
-当前项目对“旧浏览器认证接口”的策略非常明确：
+这些流程由前端直接走 Kratos self-service flow，后端没有自己的实现。旧入口只为仍在调用它们的客户端保留，
+无论配置如何都返回 `410 Gone` 和统一提示
+`browser identity is managed by Ory Kratos; use Kratos self-service flows instead`：
 
-- 当项目处于 `Kratos` / managed browser auth 模式时，旧本地浏览器认证入口应被禁用
-- 前端应该直接走 Kratos self-service flow
+- `POST /api/user/login`
+- `POST /api/user/register`
+- `POST /api/user/reset-password/send`
+- `POST /api/user/reset-password`
+- `PUT /api/user/:toolbox_user_id/change-password`
 
-示例：
+处理函数是 `internal/modules/userauth/managed_identity.go` 的 `LegacyAuthDisabledHandler`，
+由 `userauth`、`userpasswordreset`、`userprofile` 三个模块各自注册。
 
-- `internal/modules/userauth/route.go`
-- `internal/modules/userpasswordreset/routes.go`、`send_handler.go`、`apply_handler.go`
-- `internal/modules/userprofile/account.go`
-- `internal/modules/userauth/managed_identity.go`
-
-禁用后的统一提示是：
-
-`browser identity is managed by Ory Kratos; use Kratos self-service flows instead`
-
-### 7.1 被禁用的典型入口
-
-在 managed browser auth 模式下，以下入口会被禁用或返回 `410 Gone`：
-
-- `/api/user/login`
-- `/api/user/register`
-- `/api/user/reset-password/send`
-- `/api/user/reset-password`
-- `/api/user/:toolbox_user_id/change-password`
-
-### 7.2 为什么代码里还保留了 Kratos 版实现
-
-虽然路由层会在 managed browser auth 模式下直接禁用旧入口，但代码里仍保留了：
-
-- `handleLoginViaKratos`
-- `handleRegisterViaKratos`
-- `handleSendResetPasswordViaKratos`
-- `handleResetPasswordViaKratos`
-- `handleChangePasswordViaKratos`
-
-这些实现的价值主要在于：
-
-- 单元测试
-- 受控兼容场景
-- 模块内统一复用 SessionHandler 能力
-
-但对当前标准浏览器接入路径来说，前端仍应直连 Kratos self-service flow。
+没有配置可以恢复本地登录：`user_system.auth_provider` 设为 `kratos` 以外的值，或缺少
+`user_system.kratos_public_url`、`user_system.kratos_admin_url` 时，后端拒绝启动
+（`internal/bootstrap/validate.go` 的 `validateUserSystemConfig`）。
 
 ## 8. Kratos 在项目里的具体使用方式
 
-### 8.1 登录
+### 8.1 从 Kratos 身份到本地用户
 
-项目里存在通过 `SessionHandler.LoginWithKratosPassword(...)` 走 Kratos 密码登录的能力。
+用户在 Kratos 登录或注册后，后端在第一个带会话的请求里把 Kratos identity 解析成本地用户
+（`SessionHandler.resolveKratosIdentityWithProfile`）：
 
-核心行为：
+- `users.kratos_identity_id` 已关联时直接使用
+- 未关联但邮箱已验证时，按 `kratos_auto_link_by_email` 关联同邮箱的旧账号，或按 `kratos_auto_provision_user` 新建账号
+- 邮箱未验证时不关联也不新建
 
-- 接收邮箱 / 密码
-- 调 Kratos 登录
-- 取得 Kratos session token
-- 再通过 session token 反查本地用户
-- 返回本地业务用户数据
+### 8.2 后端自己调用 Kratos 的地方
 
-### 8.2 注册
+除了用 `whoami` 验证会话（§6），主要有：
 
-项目里存在通过 `SessionHandler.RegisterWithKratosPassword(...)` 走 Kratos 注册的能力。
+- 校验密码（`VerifyKratosPasswordByIdentityID`）：管理员二次确认和引继码保险库。后端走一次 native 登录流程，随后撤销这次登录产生的临时会话
+- 管理员重置用户密码、修改用户邮箱
+- 撤销会话（`RevokeKratosSessionsByIdentityID`）：封禁、强制下线、管理员重置密码、管理员改邮箱。浏览器会话只存在于 Kratos
+- 删除登录身份（`DeleteKratosIdentity`）：永久删除账号
 
-核心行为：
-
-- 把邮箱 / 密码 / traits 交给 Kratos
-- 注册成功后拿到 Kratos session token
-- 通过 session token 解析本地 user
-- 继续加载本地业务用户信息
-
-也就是说，项目并不是注册完只留在 Kratos 里，而是要求注册后的 Kratos identity 能与本地业务用户关联起来。
-
-### 8.3 找回密码
-
-项目里保留了通过 `SessionHandler.StartKratosRecoveryByEmail(...)` 和 `ResetKratosPasswordByRecoveryCode(...)` 与 Kratos recovery flow 交互的能力。
-
-但浏览器标准路径仍然应使用 Kratos 自己的 recovery self-service flow。
-
-### 8.4 改密码
-
-项目里保留了：
-
-- 通过 Kratos 校验旧密码
-- 通过 Kratos 更新新密码
-- 成功后撤销 Kratos sessions
-
-的实现。
-
-但在 managed browser auth 模式下，浏览器侧标准用法仍应是 Kratos settings flow。
-
-### 8.5 邮箱验证状态
+### 8.3 邮箱验证状态
 
 项目使用 Kratos identity 上的：
 
@@ -796,7 +744,7 @@ consent accept 的请求体由 `buildHydraConsentAcceptBody` 构造，浏览器�
 
 密封：`key = HKDF-SHA256(raw32, salt=fid, info="haruki/oauth2-device/dc-wrap/v1")`；AES-256-GCM，12 字节随机 nonce，AAD = `"v1|" + fid + "|" + cid`。Redis 里只有密文 `wdc`，没有 `hdc` 解不开。
 
-`hx(d, v)` = hex(HMAC-SHA256(`user_system.session_sign_token`, d + "\x00" + v))，**不 trim、不转小写**（`hdc` 区分大小写）。设备流程启用时启动校验要求该密钥非空且 ≥ 16 字符，不接受无密钥的 SHA-256 退化（否则拿到 Redis 转储即可离线穷举 2.56×10^10 的码空间）。更换它会让进行中的设备流程（以及邮箱验证码、重置链接、QQ 验证码）失效。
+`hx(d, v)` = hex(HMAC-SHA256(`user_system.session_sign_token`, d + "\x00" + v))，**不 trim、不转小写**（`hdc` 区分大小写）。设备流程启用时启动校验要求该密钥非空且 ≥ 16 字符，不接受无密钥的 SHA-256 退化（否则拿到 Redis 转储即可离线穷举 2.56×10^10 的码空间）。更换它会让进行中的设备流程（以及邮箱验证码、QQ 验证码）失效。
 
 | Key | 类型 | 值 | TTL |
 | --- | --- | --- | --- |
@@ -942,7 +890,7 @@ compose 总会设置 7 个 backend `OAUTH2_DEVICE_FLOW_*` 变量（空串也算�
 5. `user_code_ttl` 可解析且在 1–30 min，并通过 §10.5.10 的预算公式。
 6. `user_system.session_sign_token`（env `SESSION_SIGN_TOKEN`）trim 后至少 16 个字符。
 
-**`session_sign_token` 是什么**：它**不是**会话签名密钥（`NewSessionHandler` 忽略该参数，登录会话由 Kratos 管理），现在唯一的用途是 Redis 键名里邮箱、QQ 等标识的 HMAC 化名密钥，设备流程的 `hx` 也用它。设置或更改它只会让当时进行中的邮箱验证码、重置链接、QQ 验证码与设备流程作废、限流计数归零，**不会让任何人掉登录**。所以在首次启用设备授权时生成写入，之后不再更改、不打印。
+**`session_sign_token` 是什么**：它**不是**会话签名密钥（`NewSessionHandler` 忽略该参数，登录会话由 Kratos 管理），现在唯一的用途是 Redis 键名里邮箱、QQ 等标识的 HMAC 化名密钥，设备流程的 `hx` 也用它。设置或更改它只会让当时进行中的邮箱验证码、QQ 验证码与设备流程作废、限流计数归零，**不会让任何人掉登录**，也不影响找回密码：恢复码由 Kratos 签发和保存。所以在首次启用设备授权时生成写入，之后不再更改、不打印。
 
 #### 10.6.2 开关层级与运行时总开关
 
@@ -1327,9 +1275,9 @@ done
 管理员的目标用户层级守卫，不能删除自己。
 
 删除在同一数据库事务中移除用户及外键关联的主社交绑定、授权社交账号、游戏绑定、双方数据授权、
-iOS 上传码和加密引继码保险库。提交前撤销本地会话和 Hydra 的两个兼容 subject 的授权，删除
-Kratos 登录身份（404 视为已完成，可重试），并清理保险库 Redis 暂存。清理服务失败会返回错误，
-数据库记录回滚；已撤销的会话或已删除的 Kratos 身份无法回滚，应重试删除。
+iOS 上传码和加密引继码保险库。提交前撤销 Hydra 的两个兼容 subject 的授权，删除
+Kratos 登录身份（会话随之失效；404 视为已完成，可重试），并清理保险库 Redis 暂存。清理服务失败会返回错误，
+数据库记录回滚；已撤销的授权或已删除的 Kratos 身份无法回滚，应重试删除。
 
 删除与引继任务共用账号级准入锁：存在活动引继任务时返回 409；删除过程中禁止新任务进入。
 未知 Kratos identity 自动创建工具箱账号前必须重新查询 Kratos，防止删除前已验证的延迟代理请求

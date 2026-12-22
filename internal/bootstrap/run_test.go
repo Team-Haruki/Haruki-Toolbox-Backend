@@ -432,6 +432,41 @@ func TestValidateOAuth2ProviderConfig(t *testing.T) {
 	})
 }
 
+// The routes of the former local login always answer 410, so a configuration
+// without Kratos would leave the site without any way to sign in.
+func TestValidateUserSystemConfigRequiresKratos(t *testing.T) {
+	valid := func() harukiConfig.Config {
+		var cfg harukiConfig.Config
+		cfg.UserSystem.AuthProvider = "kratos"
+		cfg.UserSystem.KratosPublicURL = "https://kratos-public.example.test"
+		cfg.UserSystem.KratosAdminURL = "https://kratos-admin.example.test"
+		cfg.UserSystem.FrontendURL = "https://toolbox.example.test"
+		return cfg
+	}
+	if err := validateUserSystemConfig(valid()); err != nil {
+		t.Fatalf("valid configuration returned %v", err)
+	}
+	for _, provider := range []string{"local", "auto", "hybrid"} {
+		cfg := valid()
+		cfg.UserSystem.AuthProvider = provider
+		if err := validateUserSystemConfig(cfg); err == nil || !strings.Contains(err.Error(), "user_system.auth_provider") {
+			t.Errorf("auth provider %q returned %v", provider, err)
+		}
+	}
+	for _, address := range []string{"", "  "} {
+		cfg := valid()
+		cfg.UserSystem.KratosPublicURL = address
+		if err := validateUserSystemConfig(cfg); err == nil || !strings.Contains(err.Error(), "user_system.kratos_public_url") {
+			t.Errorf("Kratos public URL %q returned %v", address, err)
+		}
+		cfg = valid()
+		cfg.UserSystem.KratosAdminURL = address
+		if err := validateUserSystemConfig(cfg); err == nil || !strings.Contains(err.Error(), "user_system.kratos_admin_url") {
+			t.Errorf("Kratos admin URL %q returned %v", address, err)
+		}
+	}
+}
+
 func TestValidateUserSystemConfig(t *testing.T) {
 	t.Run("auth proxy requires session header", func(t *testing.T) {
 		cfg := harukiConfig.Config{}

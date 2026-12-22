@@ -2,6 +2,11 @@ package adminusers
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -10,6 +15,7 @@ import (
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/gofiber/fiber/v3"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -37,48 +43,53 @@ func newAdminUserIntegrationSessionHelper(t *testing.T) (*harukiAPIHelper.Haruki
 	return helper, redisManager, context.Background()
 }
 
-func TestClearManagedUserSessionsClearsLocalSessions(t *testing.T) {
-	helper, redisManager, ctx := newAdminUserIntegrationSessionHelper(t)
+// Kratos alone keeps browser sessions, so whether a user was signed out depends
+// on Kratos and never on Redis, which this helper does not have.
+func TestSigningAUserOutDependsOnKratosOnly(t *testing.T) {
+	const identityID = "identity-target"
+	for _, tc := range []struct {
+		name, path, body string
+		revokeStatus     int
+		want             string
+	}{
+		{"force logout", "/target/force-logout", `{}`, http.StatusNoContent, `"clearedSessions":true`},
+		{"force logout, provider down", "/target/force-logout", `{}`, http.StatusServiceUnavailable, `"clearedSessions":false`},
+		{"password reset", "/target/reset-password", `{}`, http.StatusNoContent, `"clearedSessions":true`},
+		{"password reset, provider down", "/target/reset-password", `{}`, http.StatusServiceUnavailable, `"clearedSessions":false`},
+		{"batch", "/batch-force-logout", `{"userIds":["target"]}`, http.StatusNoContent, `"success":1`},
+		{"batch, provider down", "/batch-force-logout", `{"userIds":["target"]}`, http.StatusServiceUnavailable, `"success":0`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var revocations atomic.Int32
+			kratos := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodDelete && r.URL.Path == "/admin/identities/"+identityID+"/sessions" {
+					revocations.Add(1)
+					w.WriteHeader(tc.revokeStatus)
+				}
+			}))
+			defer kratos.Close()
+			helper := newAdminUserTicketNotificationTestHelper(t)
+			helper.SessionHandler = harukiAPIHelper.NewSessionHandler(nil, "")
+			helper.SessionHandler.KratosPublicURL = kratos.URL
+			helper.SessionHandler.KratosAdminURL = kratos.URL
+			app := newAdminUserRoutesTestApp(t, helper, func(c fiber.Ctx) error { return c.Next() })
+			helper.DBManager.DB.User.UpdateOneID("target").SetKratosIdentityID(identityID).ExecX(t.Context())
 
-	if err := redisManager.Redis.Set(ctx, "u1:s1", "1", time.Minute).Err(); err != nil {
-		t.Fatalf("seed key u1:s1 failed: %v", err)
+			req := httptest.NewRequest(http.MethodPost, "/users-test/users"+tc.path, strings.NewReader(tc.body))
+			req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+			resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			body, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), tc.want) || revocations.Load() != 1 {
+				t.Fatalf("status %d after %d revocations: %s, want %s", resp.StatusCode, revocations.Load(), body, tc.want)
+			}
+		})
 	}
-	if err := redisManager.Redis.Set(ctx, "u1:s2", "1", time.Minute).Err(); err != nil {
-		t.Fatalf("seed key u1:s2 failed: %v", err)
-	}
-	if err := redisManager.Redis.Set(ctx, "u2:s1", "1", time.Minute).Err(); err != nil {
-		t.Fatalf("seed key u2:s1 failed: %v", err)
-	}
-
-	sessionClearFailed := clearManagedUserSessions(ctx, helper, "u1", nil)
-	if sessionClearFailed {
-		t.Fatalf("sessionClearFailed = true, want false")
-	}
-
-	keys, err := redisManager.Redis.Keys(ctx, "u1:*").Result()
-	if err != nil {
-		t.Fatalf("query keys for u1 failed: %v", err)
-	}
-	if len(keys) != 0 {
-		t.Fatalf("expected u1 sessions to be cleared, got keys=%v", keys)
-	}
-
-	keys, err = redisManager.Redis.Keys(ctx, "u2:*").Result()
-	if err != nil {
-		t.Fatalf("query keys for u2 failed: %v", err)
-	}
-	if len(keys) != 1 {
-		t.Fatalf("expected u2 sessions to remain, got keys=%v", keys)
-	}
-}
-
-func TestClearManagedUserSessionsReportsFailureWhenRedisUnavailable(t *testing.T) {
-	helper := &harukiAPIHelper.HarukiToolboxRouterHelpers{
-		SessionHandler: harukiAPIHelper.NewSessionHandler(nil, "local-sign-key"),
-	}
-	sessionClearFailed := clearManagedUserSessions(context.Background(), helper, "u1", nil)
-	if !sessionClearFailed {
-		t.Fatalf("sessionClearFailed = false, want true")
+	if clearManagedUserSessions(t.Context(), &harukiAPIHelper.HarukiToolboxRouterHelpers{}, nil) {
+		t.Fatal("an account without a Kratos identity reported sessions that were not cleared")
 	}
 }
 
