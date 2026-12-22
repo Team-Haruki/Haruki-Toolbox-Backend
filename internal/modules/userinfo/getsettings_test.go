@@ -24,9 +24,14 @@ func TestUserInfoFailuresKeepTheirStatus(t *testing.T) {
 	db.User.Create().SetID("u-1").SetName("someone").SetEmail("u1@example.com").SaveX(context.Background())
 	helper := &harukiAPIHelper.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{DB: db}}
 
-	userID := ""
+	userID, sessionEmail := "", ""
 	app := fiber.New()
 	app.Use(func(c fiber.Ctx) error {
+		if sessionEmail != "" {
+			c.Locals("identityID", "identity")
+			c.Locals("kratosSessionEmail", sessionEmail)
+			c.Locals("emailVerified", sessionEmail == "u1@example.com")
+		}
 		if userID != "" {
 			c.Locals("userID", userID)
 		}
@@ -54,6 +59,12 @@ func TestUserInfoFailuresKeepTheirStatus(t *testing.T) {
 	check("user row is gone", fiber.StatusUnauthorized, `"message":"invalid user session"`)
 	userID = "u-1"
 	check("user exists", fiber.StatusOK, `"name":"someone"`)
+	// The address and its flag come from the same place, also while a changed
+	// address waits for its confirmation and the row has the previous one.
+	sessionEmail = "u1@example.com"
+	check("verified address", fiber.StatusOK, `"emailInfo":{"email":"u1@example.com","verified":true}`)
+	sessionEmail = "new@example.com"
+	check("changed address", fiber.StatusOK, `"emailInfo":{"email":"new@example.com","verified":false}`)
 	db.Close()
 	check("database is down", fiber.StatusInternalServerError, `"message":"failed to query user settings"`)
 }

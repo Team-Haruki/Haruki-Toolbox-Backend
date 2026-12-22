@@ -160,6 +160,13 @@ func checkEmailAvailability(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolbo
 		return fiber.NewError(fiber.StatusInternalServerError, "database error")
 	}
 	if userExists {
+		released, err := apiHelper.SessionHandler.ReleaseReassignedEmail(ctx, normalizedEmail)
+		if err != nil {
+			harukiLogger.Warnf("Failed to check who has a registered address: %v", err)
+		}
+		if released {
+			return nil
+		}
 		return fiber.NewError(fiber.StatusBadRequest, "email already in use")
 	}
 	return nil

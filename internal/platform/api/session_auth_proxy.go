@@ -70,7 +70,7 @@ func (s *SessionHandler) verifyAuthProxySession(ctx context.Context, c fiber.Ctx
 	if claimed := strings.TrimSpace(c.Get(s.AuthProxyUserIDHeader)); claimed != "" && claimed != userID {
 		return "", "", displayNamePtr, emailVerified, true, fmt.Errorf("%w: auth proxy user id header mismatch", errSessionUnauthorized)
 	}
-	s.syncResolvedUserProfile(ctx, userID, identityID, email, displayNamePtr, profile)
+	s.syncResolvedUserProfile(ctx, userID, identityID, verifiedAddress(email, emailVerified), displayNamePtr, profile)
 	c.Locals("kratosSessionEmail", email)
 	return userID, identityID, displayNamePtr, emailVerified, true, nil
 }

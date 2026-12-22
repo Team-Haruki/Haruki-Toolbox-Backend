@@ -106,7 +106,7 @@ func TestVerifySessionTokenKratosModeSyncsResolvedUserProfile(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"active":true,"identity":{"id":"identity-1","traits":{"email":"kratos.user@example.com","name":"kratos-display-name"}}}`))
+		_, _ = w.Write([]byte(`{"active":true,"identity":{"id":"identity-1","traits":{"email":"kratos.user@example.com","name":"kratos-display-name"},"verifiable_addresses":[{"value":"kratos.user@example.com","verified":true}]}}`))
 	}))
 	defer server.Close()
 

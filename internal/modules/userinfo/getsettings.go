@@ -45,6 +45,11 @@ func loadCurrentUserData(
 		emailVerifiedOverride = &fallback
 	}
 	ud := userDataBuilder.BuildFromDBUserWithEmailVerified(user, nil, emailVerifiedOverride)
+	// The flag describes the session's address, which is not the stored one
+	// while a change waits for its confirmation.
+	if email := userCoreModule.CurrentUserSessionEmail(c); email != "" {
+		ud.EmailInfo.Email = email
+	}
 	if displayName, ok := c.Locals("displayName").(string); ok {
 		trimmed := strings.TrimSpace(displayName)
 		if trimmed != "" {
