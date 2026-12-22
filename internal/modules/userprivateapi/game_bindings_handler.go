@@ -6,6 +6,7 @@ import (
 	"time"
 
 	harukiApiHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
@@ -35,7 +36,8 @@ func handleGetGameBindings(apiHelper *harukiApiHelper.HarukiToolboxRouterHelpers
 			directUser  *postgresql.User
 		)
 		g, gCtx := errgroup.WithContext(ctx)
-		g.Go(func() error {
+		g.Go(func() (err error) {
+			defer harukiBackground.RecoverErr("social platform lookup", &err)
 			grantQuery := apiHelper.DBManager.DB.AuthorizeSocialPlatformInfo.Query().
 				Where(
 					authorizesocialplatforminfo.PlatformEQ(platform),
@@ -57,7 +59,8 @@ func handleGetGameBindings(apiHelper *harukiApiHelper.HarukiToolboxRouterHelpers
 			mu.Unlock()
 			return nil
 		})
-		g.Go(func() error {
+		g.Go(func() (err error) {
+			defer harukiBackground.RecoverErr("social platform lookup", &err)
 			directInfo, err := apiHelper.DBManager.DB.SocialPlatformInfo.Query().
 				Where(
 					socialplatforminfo.PlatformEQ(platform),

@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
 
@@ -26,7 +27,7 @@ func StartReaper(ctx context.Context, store *Store, interval time.Duration, logg
 		defer ticker.Stop()
 		for {
 			runCtx, cancel := context.WithTimeout(ctx, time.Minute)
-			res, err := store.Reap(runCtx)
+			res, err := reapGuarded(runCtx, store)
 			cancel()
 			if err != nil && ctx.Err() == nil && logger != nil {
 				logger.Warnf("Inherit vault reaper: %v", err)
@@ -42,4 +43,10 @@ func StartReaper(ctx context.Context, store *Store, interval time.Duration, logg
 		}
 	})
 	return wg.Wait
+}
+
+// reapGuarded keeps the reaper running when one pass panics.
+func reapGuarded(ctx context.Context, store *Store) (res ReapResult, err error) {
+	defer harukiBackground.RecoverErr("inherit vault reaper", &err)
+	return store.Reap(ctx)
 }

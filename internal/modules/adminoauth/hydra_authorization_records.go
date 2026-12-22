@@ -13,6 +13,7 @@ import (
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 
@@ -111,7 +112,8 @@ func collectHydraClientAuthorizationRecordsForUsers(ctx context.Context, hydraCo
 	var scanned atomic.Int64
 
 	for i := 0; i < workerCount; i++ {
-		g.Go(func() error {
+		g.Go(func() (err error) {
+			defer harukiBackground.RecoverErr("oauth2 authorization scan", &err)
 			localRecords := make([]hydraClientAuthorizationRecord, 0, len(users)/workerCount+1)
 			for user := range userCh {
 				subjects := oauth2Module.HydraSubjectsForUser(user.ID, user.KratosIdentityID)

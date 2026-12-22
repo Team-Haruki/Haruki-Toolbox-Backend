@@ -258,6 +258,11 @@ services:
   backend:
     image: ${BACKEND_IMAGE}
     restart: unless-stopped
+    # Docker kills after 10s by default. A backend that has asked the game to
+    # execute an account transfer needs up to backend.transfer_drain_timeout_seconds
+    # (150) to store the new credential; without it the owner can lose the
+    # account. With no such transfer running the backend still stops in seconds.
+    stop_grace_period: 180s
     networks:
       - haruki-net
     depends_on:

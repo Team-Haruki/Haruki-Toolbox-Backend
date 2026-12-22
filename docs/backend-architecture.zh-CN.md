@@ -111,7 +111,18 @@ main -> bootstrap -> api -> modules -> platform
 4. 注册路由和后台任务。
 5. 返回拥有全部资源的 `Application`。
 
-`Application.Serve` 只负责运行并响应取消；`Application.Close` 幂等完成关闭。生命周期区分两类后台工作：爱发电同步、OAuth2 设备授权回收器（`oauth2.device_flow.enabled=true` 时启动，不受运行时总开关影响）与性能采样属于长期 scheduler，收到关闭信号后先取消并等待；upload audit、上传 fanout、birthday/webhook 通知及 iOS 异步组包属于请求派生的有限任务，必须先让 Fiber 停止接收请求并完成 handler drain，再封口任务组并有界等待。只有 HTTP shutdown 与 upload task drain 都成功后，才按资源获取的逆序释放连接；任一阶段超时都保留 PostgreSQL、Redis 等仍可能被使用的资源。`internal/platform/mailnotify` 当前仍使用自身的有界派发器，不属于本轮 upload task group，后续应单独迁移。不要在业务模块中自行管理进程信号或长期资源的关闭顺序。
+`Application.Serve` 只负责运行并响应取消；`Application.Close` 幂等完成关闭。收到停止信号后依次执行：
+
+1. **通知任务组**（`TaskGroup.BeginShutdown`）：立即执行，先于任何可能耗时的阶段。此后不再有任务能进入不可逆步骤（`background.EnterCritical` 返回 false），只在等待的任务（等确认、等验证码、等重试）马上结束。任务组这时仍接受新任务，因为正在收尾的请求可能还要派生后续工作。
+2. **停止长期 scheduler**：爱发电同步、OAuth2 设备授权回收器（`oauth2.device_flow.enabled=true` 时启动，不受运行时总开关影响）、性能采样等。
+3. **Fiber 停止接收请求并完成 handler drain**。
+4. **封口任务组并有界等待**（`TaskGroup.Drain`）：upload audit、上传 fanout、birthday/webhook 通知、iOS 异步组包、引继任务都属于请求派生的有限任务。
+
+第 2、3、4 步各自最多等待 `backend.shutdown_timeout_seconds`（默认 10 秒）。任何一步失败或超时都不会跳过第 4 步。唯一允许更长等待的是**关键区**：引继任务从请求游戏执行引继的前一刻起，到任务结束为止；两种存储都没有收下结果时，延续到存入为止（见 `inherit_job_runner.go`）。这期间账号的新凭据可能只存在于本进程内存，提前退出会让用户永久失去账号，所以第 4 步会一直等到关键区清空，上限是从停止信号算起的 `backend.transfer_drain_timeout_seconds`（默认 150 秒）；没有这样的任务时不会多等。容器的 `stop_grace_period` 必须大于两个超时之和（`TestBackendStopGracePeriodCoversTheTransferDrain`）。
+
+只有以上各步都成功，才按资源获取的逆序释放连接；任一阶段超时都保留 PostgreSQL、Redis 等仍可能被使用的资源。`internal/platform/mailnotify` 当前仍使用自身的有界派发器，不属于任务组，后续应单独迁移。不要在业务模块中自行管理进程信号或长期资源的关闭顺序。
+
+**panic 边界**：HTTP handler 的 panic 由 `internal/bootstrap/recover.go` 捕获，记录堆栈并返回常规 JSON 格式的 500。recover 只对自己所在的 goroutine 有效，中间件救不了 handler 启动的 goroutine、WebSocket 的 hijack goroutine 和 `errgroup`，任何一个漏网都会结束整个进程，连同其中正在进行的上传与引继任务。因此新启动的 goroutine 一律经 `utils/background` 的 `Guard` / `GuardErr` / `RecoverErr` 或任务组运行。内存或栈耗尽无法 recover，只能靠输入限额预防。
 
 ## 4. 配置所有权
 

@@ -124,6 +124,9 @@ func TestLoad(t *testing.T) {
 		if cfg.Backend.ShutdownTimeout != 10 {
 			t.Fatalf("Backend.ShutdownTimeout = %d, want %d", cfg.Backend.ShutdownTimeout, 10)
 		}
+		if cfg.Backend.TransferDrainTimeout != DefaultTransferDrainTimeoutSeconds {
+			t.Fatalf("Backend.TransferDrainTimeout = %d, want %d", cfg.Backend.TransferDrainTimeout, DefaultTransferDrainTimeoutSeconds)
+		}
 		if cfg.UserSystem.SMTP.TimeoutSeconds != 10 {
 			t.Fatalf("UserSystem.SMTP.TimeoutSeconds = %d, want %d", cfg.UserSystem.SMTP.TimeoutSeconds, 10)
 		}

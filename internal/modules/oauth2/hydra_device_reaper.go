@@ -7,6 +7,7 @@ import (
 	"time"
 
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
@@ -62,7 +63,7 @@ func StartDeviceFlowReaper(ctx context.Context, options DeviceFlowReaperOptions)
 				logger.Infof("oauth2 device flow reaper stopped")
 				return
 			case <-ticker.C:
-				reaper.runOnce(ctx)
+				harukiBackground.Guard("oauth2 device flow reaper", func() { reaper.runOnce(ctx) })
 			}
 		}
 	})

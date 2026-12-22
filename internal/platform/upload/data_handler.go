@@ -10,6 +10,7 @@ import (
 
 	apiHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
@@ -124,12 +125,7 @@ func (h *DataHandler) RunUploadFanout(raw []byte, data map[string]any, server ut
 			fanout.Add(1)
 			go func() {
 				defer fanout.Done()
-				defer func() {
-					if recovered := recover(); recovered != nil && h.Logger != nil {
-						h.Logger.Errorf("Upload fanout task %q panicked: %v", name, recovered)
-					}
-				}()
-				task()
+				harukiBackground.Guard("upload fanout task "+name, task)
 			}()
 		}
 
@@ -186,7 +182,7 @@ func (h *DataHandler) submitBackgroundTask(name string, task func()) bool {
 		return false
 	}
 	if h.BackgroundTasks == nil {
-		go task()
+		go harukiBackground.Guard("background task "+name, task)
 		return true
 	}
 	if h.BackgroundTasks.Go(name, task) {

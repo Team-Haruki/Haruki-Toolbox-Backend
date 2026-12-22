@@ -162,3 +162,104 @@ func TestShutdownSignalForRunnersWithoutShutdown(t *testing.T) {
 		t.Fatal("InlineRunner must report its parent's shutdown signal")
 	}
 }
+
+func TestTaskGroupBeginShutdownRefusesNewCriticalSectionsButNotTasks(t *testing.T) {
+	t.Parallel()
+
+	group := NewTaskGroup(nil)
+	leave, ok := group.EnterCritical()
+	if !ok || group.CriticalSections() != 1 {
+		t.Fatalf("critical section refused before shutdown (open = %d)", group.CriticalSections())
+	}
+	group.BeginShutdown()
+	select {
+	case <-ShutdownSignal(group):
+	default:
+		t.Fatal("BeginShutdown did not signal the tasks")
+	}
+	if _, ok := EnterCritical(group); ok {
+		t.Fatal("critical section opened after shutdown began")
+	}
+	done := make(chan struct{})
+	if !group.Go("follow-up of a draining request", func() { close(done) }) {
+		t.Fatal("task refused before the group was sealed")
+	}
+	<-done
+	leave()
+	leave()
+	if got := group.CriticalSections(); got != 0 {
+		t.Fatalf("open critical sections = %d, want 0 after leaving twice", got)
+	}
+}
+
+func TestTaskGroupDrainWaitsForACriticalSectionBeyondTheOrdinaryTimeout(t *testing.T) {
+	t.Parallel()
+
+	const ordinary = 30 * time.Millisecond
+	group := NewTaskGroup(nil)
+	leave, _ := group.EnterCritical()
+	var finished atomic.Bool
+	release := make(chan struct{})
+	group.Go("transfer", func() {
+		defer leave()
+		<-release
+		finished.Store(true)
+	})
+	time.AfterFunc(5*ordinary, func() { close(release) })
+	if err := group.Drain(ordinary, time.Now().Add(30*time.Second)); err != nil {
+		t.Fatalf("Drain returned error: %v", err)
+	}
+	if !finished.Load() {
+		t.Fatal("Drain returned while the critical section was open")
+	}
+}
+
+func TestTaskGroupDrainDoesNotWaitLongForOrdinaryTasks(t *testing.T) {
+	t.Parallel()
+
+	group := NewTaskGroup(nil)
+	release := make(chan struct{})
+	defer close(release)
+	group.Go("hung", func() { <-release })
+	started := time.Now()
+	err := group.Drain(20*time.Millisecond, time.Now().Add(time.Minute))
+	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrCriticalUnfinished) {
+		t.Fatalf("Drain error = %v, want the ordinary deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > 20*time.Second {
+		t.Fatalf("Drain took %s without a critical section", elapsed)
+	}
+}
+
+func TestTaskGroupDrainGivesUpAtTheCriticalDeadline(t *testing.T) {
+	t.Parallel()
+
+	group := NewTaskGroup(nil)
+	leave, _ := group.EnterCritical()
+	release := make(chan struct{})
+	defer close(release)
+	group.Go("stuck transfer", func() {
+		defer leave()
+		<-release
+	})
+	if err := group.Drain(time.Minute, time.Now().Add(20*time.Millisecond)); !errors.Is(err, ErrCriticalUnfinished) {
+		t.Fatalf("Drain error = %v, want ErrCriticalUnfinished", err)
+	}
+}
+
+func TestEnterCriticalForRunnersWithoutTracking(t *testing.T) {
+	t.Parallel()
+
+	for _, runner := range []Runner{nil, InlineRunner{}, InlineRunner{Shutdown: make(chan struct{})}} {
+		leave, ok := EnterCritical(runner)
+		if !ok {
+			t.Fatalf("critical section refused by %T without a shutdown", runner)
+		}
+		leave()
+	}
+	stopped := make(chan struct{})
+	close(stopped)
+	if _, ok := EnterCritical(InlineRunner{Shutdown: stopped}); ok {
+		t.Fatal("critical section opened after the parent signalled shutdown")
+	}
+}

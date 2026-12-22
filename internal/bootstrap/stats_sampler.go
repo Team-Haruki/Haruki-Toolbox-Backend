@@ -9,6 +9,7 @@ import (
 	"time"
 
 	handler "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/perfstats"
@@ -50,7 +51,9 @@ func startStatsSampler(ctx context.Context, interval time.Duration, sqlPools []s
 				logger.Infof("profiling stats sampler stopped")
 				return
 			case <-ticker.C:
-				sampleStats(sqlPools, gameDataPool, logger, &mem, &lastNumGC, &lastPauseTotal)
+				harukiBackground.Guard("stats sampler", func() {
+					sampleStats(sqlPools, gameDataPool, logger, &mem, &lastNumGC, &lastPauseTotal)
+				})
 			}
 		}
 	}()

@@ -8,6 +8,7 @@ import (
 
 	json "encoding/json/v2"
 
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 	"github.com/fasthttp/websocket"
 	"github.com/gofiber/fiber/v3"
@@ -112,7 +113,8 @@ func (s *inheritService) handleWS(c fiber.Ctx) error {
 			return
 		}
 		defer release()
-		s.serveWS(conn, meta, jobID, sessionActive)
+		// This runs on fasthttp's hijack goroutine, which no middleware covers.
+		harukiBackground.Guard("inherit job websocket", func() { s.serveWS(conn, meta, jobID, sessionActive) })
 	}); err != nil {
 		if pending.Stop() {
 			release()
@@ -210,27 +212,34 @@ func (s *inheritService) serveWS(conn *websocket.Conn, meta requestMeta, jobID s
 	// frame of a finished job never overtakes the reply to the command that
 	// finished it (a cancel's ack).
 	var commandMu sync.Mutex
+	handle := func(msg wsClientMessage) bool {
+		commandMu.Lock()
+		defer commandMu.Unlock()
+		if !sessionActive() {
+			return false
+		}
+		s.handleWSCommand(ws, meta, jobID, msg, sessionActive)
+		return true
+	}
 	go func() {
 		defer close(readerDone)
-		for {
-			_, body, err := conn.ReadMessage()
-			if err != nil {
-				return
+		harukiBackground.Guard("inherit job websocket reader", func() {
+			for {
+				_, body, err := conn.ReadMessage()
+				if err != nil {
+					return
+				}
+				_ = refreshReadDeadline()
+				var msg wsClientMessage
+				if json.Unmarshal(body, &msg) != nil {
+					_ = ws.write(wsMessage{Type: "error", Code: errInvalidRequest.Code, Message: errInvalidRequest.Message})
+					continue
+				}
+				if !handle(msg) {
+					return
+				}
 			}
-			_ = refreshReadDeadline()
-			var msg wsClientMessage
-			if json.Unmarshal(body, &msg) != nil {
-				_ = ws.write(wsMessage{Type: "error", Code: errInvalidRequest.Code, Message: errInvalidRequest.Message})
-				continue
-			}
-			commandMu.Lock()
-			if !sessionActive() {
-				commandMu.Unlock()
-				return
-			}
-			s.handleWSCommand(ws, meta, jobID, msg, sessionActive)
-			commandMu.Unlock()
-		}
+		})
 	}()
 	// The reader must be gone before serveWS returns: once the hijack
 	// handler returns, fasthttp pools the connection's buffers, and a reader
