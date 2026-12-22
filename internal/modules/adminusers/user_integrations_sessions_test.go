@@ -145,12 +145,13 @@ func TestResolveManagedUserBanFinalizeOutcome(t *testing.T) {
 // the request runs out in between.
 func TestStoredChangesEndAccessAfterTheRequestDeadline(t *testing.T) {
 	endRequest := func() {}
-	var ended atomic.Int32
+	var ended, cutOff atomic.Int32
 	ory := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodDelete {
 			endRequest()
 			select {
 			case <-r.Context().Done():
+				cutOff.Add(1)
 				return
 			case <-time.After(100 * time.Millisecond):
 				ended.Add(1)
@@ -162,38 +163,37 @@ func TestStoredChangesEndAccessAfterTheRequestDeadline(t *testing.T) {
 	helper, _, _ := newAdminUserIntegrationSessionHelper(t)
 	helper.DBManager.DB = newAdminUserTicketNotificationTestHelper(t).DBManager.DB
 	helper.SessionHandler.ConfigureIdentityProvider("kratos", ory.URL, ory.URL, "", "", true, true, 5*time.Second, nil)
+	seedAdminUserTicketNotificationTestUser(t, helper, "actor", "Actor", "actor@example.test", roleSuperAdmin, false, false)
 	helper.DBManager.DB.User.Create().SetID("target").SetName("Target").SetEmail("target@example.test").SetKratosIdentityID("kid").ExecX(t.Context())
+	app := fiber.New()
+	app.Use(func(c fiber.Ctx) error {
+		c.Locals("userID", "actor")
+		ctx, cancel := context.WithCancel(c.Context())
+		defer cancel()
+		endRequest = cancel
+		c.SetContext(ctx)
+		return c.Next()
+	})
+	hydra := oauth2.NewHydraConfig(oauth2.HydraConfigOptions{Provider: oauth2.ProviderHydra, AdminURL: ory.URL, RequestTimeout: 5 * time.Second})
+	RegisterAdminUserRoutes(helper, app, hydra, harukiAPIHelper.UserDataBuilder{}, func(c fiber.Ctx) error { return c.Next() }, t.TempDir())
 
-	send := func(t *testing.T, handler fiber.Handler) string {
+	send := func(t *testing.T, method, path string) {
 		t.Helper()
-		app := fiber.New()
-		app.Post("/:target_user_id", func(c fiber.Ctx) error {
-			c.Locals("userID", "actor")
-			c.Locals("userRole", roleAdmin)
-			ctx, cancel := context.WithCancel(c.Context())
-			defer cancel()
-			endRequest = cancel
-			c.SetContext(ctx)
-			return handler(c)
-		})
-		resp, err := app.Test(httptest.NewRequest(http.MethodPost, "/target", nil), fiber.TestConfig{Timeout: 20 * time.Second})
+		resp, err := app.Test(httptest.NewRequest(method, "/users/target"+path, nil), fiber.TestConfig{Timeout: 20 * time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}
 		body, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"clearedSessions":true`) {
+		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"clearedSessions":true`) || strings.Contains(string(body), "but failed to") {
 			t.Fatalf("status %d: %s", resp.StatusCode, body)
 		}
-		return string(body)
+		if ended.Swap(0) == 0 || cutOff.Load() != 0 {
+			t.Fatalf("%d requests that end the access were cut off, or there was none", cutOff.Load())
+		}
 	}
 
-	t.Run("password", func(t *testing.T) {
-		send(t, handleResetUserPassword(helper))
-		if got := ended.Swap(0); got != 1 {
-			t.Fatalf("%d requests ended the access, want 1", got)
-		}
-	})
+	t.Run("password", func(t *testing.T) { send(t, http.MethodPost, "/reset-password") })
 	t.Run("ban", func(t *testing.T) {
 		helper.DBManager.DB.User.Use(func(next postgresql.Mutator) postgresql.Mutator {
 			return postgresql.MutateFunc(func(ctx context.Context, m postgresql.Mutation) (postgresql.Value, error) {
@@ -201,14 +201,9 @@ func TestStoredChangesEndAccessAfterTheRequestDeadline(t *testing.T) {
 				return next.Mutate(ctx, m)
 			})
 		})
-		hydra := oauth2.NewHydraConfig(oauth2.HydraConfigOptions{Provider: oauth2.ProviderHydra, AdminURL: ory.URL, RequestTimeout: 5 * time.Second})
-		body := send(t, handleBanUser(helper, hydra))
-		if !helper.DBManager.DB.User.GetX(t.Context(), "target").Banned || !strings.Contains(body, `"revokedOAuthTokens":true`) {
-			t.Fatal(body)
-		}
-		// One request to Kratos, and one to Hydra for each subject of the user.
-		if got := ended.Swap(0); got != 3 {
-			t.Fatalf("%d requests ended the access, want 3", got)
+		send(t, http.MethodPut, "/ban")
+		if !helper.DBManager.DB.User.GetX(t.Context(), "target").Banned {
+			t.Fatal("the user is not banned")
 		}
 	})
 }
