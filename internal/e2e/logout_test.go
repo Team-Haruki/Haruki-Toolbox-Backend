@@ -101,16 +101,16 @@ func TestLinkedLogout(t *testing.T) {
 }
 
 // TestLogoutOfAnUnnamedSession: Kratos does not tell the backend which session the browser has.
-// Either the page has signed it out already, as today's does before it accepts, or the user has set
-// up a second factor in another browser since. The logins that came from it end all the same.
+// Either it has ended already, or the user has set up a second factor in another browser since. The
+// logins that came from it end all the same.
 func TestLogoutOfAnUnnamedSession(t *testing.T) {
 	needLinkedLogout(t)
 	for name, test := range map[string]struct {
 		change func(b, elsewhere *browser, user *account)
 		kratos int // what Kratos then says of the session here
 	}{
-		"signed out by the page": {func(b, _ *browser, _ *account) { b.signOut() }, http.StatusUnauthorized},
-		"second factor missing":  {func(_, elsewhere *browser, user *account) { elsewhere.setUpTOTP(user) }, http.StatusForbidden},
+		"signed out already":    {func(b, _ *browser, _ *account) { b.signOut() }, http.StatusUnauthorized},
+		"second factor missing": {func(_, elsewhere *browser, user *account) { elsewhere.setUpTOTP(user) }, http.StatusForbidden},
 	} {
 		t.Run(name, func(t *testing.T) {
 			app := newFirstPartyApplication(t)
@@ -146,6 +146,49 @@ func TestLogoutOfAnUnnamedSession(t *testing.T) {
 			}
 			if !elsewhere.remembered(app) {
 				t.Error("the other browser was signed out")
+			}
+		})
+	}
+}
+
+// TestLogoutOfAnEarlierSession: the application's ID token is of an earlier session of the user than
+// the browser has now, and that one has ended or not. Both go, whether or not the page signs out at
+// Kratos before it accepts.
+func TestLogoutOfAnEarlierSession(t *testing.T) {
+	needLinkedLogout(t)
+	for name, test := range map[string]struct{ ended, pageFirst bool }{
+		"ended, the page signs out first": {true, true},
+		"active, the page only accepts":   {false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := newFirstPartyApplication(t)
+			earlier, user, before, logout := signInTwice(t, app, "Earlier session")
+			if test.ended {
+				earlier.signOut()
+			}
+			b := newBrowser(t)
+			if status, _ := b.signIn(user, ""); status != http.StatusOK {
+				t.Fatalf("sign-in: %d", status)
+			}
+			b.connect(app)
+			challenge := b.openPage(logout, "/logout", "logout_challenge")
+			if status, request := b.logoutRequest(challenge); status != http.StatusOK || request.Skip {
+				t.Errorf("logout request: %d %+v, want a question", status, request)
+			}
+			if test.pageFirst {
+				b.signOut()
+			}
+			status, answer := b.acceptLogout(challenge)
+			if status != http.StatusOK || answer.Incomplete {
+				t.Fatalf("logout: %d %+v", status, answer)
+			}
+			if at := b.open(answer.RedirectTo); at.String() != appGoodbye+"?state=bye" {
+				t.Errorf("after the logout: %s", at)
+			}
+			for where, browser := range map[string]*browser{"the browser": b, "the earlier session": earlier, "its first login": before} {
+				if status, _ := browser.whoAmI(nil); status != http.StatusUnauthorized || browser.remembered(app) {
+					t.Errorf("%s: %d, or Hydra still remembers the login", where, status)
+				}
 			}
 		})
 	}

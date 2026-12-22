@@ -21,6 +21,9 @@ on:
       - ent/idp/**
       - internal/bootstrap/**
       - internal/e2e/**
+      - internal/modules/admin/**
+      - internal/modules/admincore/**
+      - internal/modules/adminusers/**
       - internal/modules/oauth2/**
       - internal/modules/userauth/**
       - internal/modules/usercore/**
