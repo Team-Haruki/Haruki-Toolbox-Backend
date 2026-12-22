@@ -218,7 +218,7 @@ func (s *inheritService) logKeyChange(meta requestMeta, action string, details m
 	default:
 		// The database may have stored the change and only its answer got
 		// lost, so this can be the only trace of it.
-		failure := map[string]any{"reason": errInternal.Code}
+		failure := map[string]any{"reason": codeInternal}
 		maps.Copy(failure, details)
 		s.writeAudit(meta, action, "failure", meta.UserID, failure)
 	}
