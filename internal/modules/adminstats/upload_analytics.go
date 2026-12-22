@@ -116,7 +116,7 @@ func handleUploadAnalytics(helper *api.HarukiToolboxRouterHelpers) fiber.Handler
 		rowErr := rows.Err()
 		_ = rows.Close()
 		if err != nil || rowErr != nil {
-			return api.ErrorInternal(c, err, "failed to read failures")
+			return api.ErrorInternal(c, errors.Join(err, rowErr), "failed to read failures")
 		}
 		if err = tx.Commit(); err != nil {
 			return api.ErrorInternal(c, err, "failed to complete statistics")

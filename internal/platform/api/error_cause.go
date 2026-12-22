@@ -12,6 +12,9 @@ import (
 
 type errorCauseKey struct{}
 
+// errNoCause in the log means that a caller was missed.
+var errNoCause = errors.New("no cause was given")
+
 // maxLoggedCauseBytes bounds a cause in the log: an error can quote the whole
 // answer of another server.
 const maxLoggedCauseBytes = 2048
@@ -35,7 +38,7 @@ func LogInternalErrors(c fiber.Ctx) error {
 	if status == fiber.StatusInternalServerError {
 		cause, _ := c.Locals(errorCauseKey{}).(error)
 		if cause == nil {
-			cause = errors.New("no cause was given")
+			cause = errNoCause
 		}
 		// The route pattern, not the path: a path can carry a credential.
 		harukiLogger.Errorf("500 %s %s: %s", c.Method(), c.Route().Path, trimAndLimit(redact.Cause(cause), maxLoggedCauseBytes))
@@ -63,12 +66,13 @@ func setErrorCause(c fiber.Ctx, cause error, message string) {
 	if _, bare := cause.(*fiber.Error); bare && c.Locals(errorCauseKey{}) != nil {
 		return
 	}
-	switch {
-	case cause == nil && message == "":
-		return
-	case cause == nil:
-		cause = errors.New(message)
-	case message != "":
+	if cause == nil {
+		if message == "" {
+			return
+		}
+		cause = errNoCause
+	}
+	if message != "" {
 		cause = fmt.Errorf("%s: %w", message, cause)
 	}
 	c.Locals(errorCauseKey{}, cause)

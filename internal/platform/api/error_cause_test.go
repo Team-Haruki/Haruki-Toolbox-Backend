@@ -35,7 +35,7 @@ func TestLogInternalErrors(t *testing.T) {
 		log     string // what follows the route; empty: no line
 	}{
 		{"ErrorInternal", func(c fiber.Ctx) error { return ErrorInternal(c, broken, "it failed") }, 500, answer, "it failed: dial tcp: connection refused"},
-		{"ErrorInternal without a cause", func(c fiber.Ctx) error { return ErrorInternal(c, nil, "it failed") }, 500, answer, "it failed"},
+		{"ErrorInternal without a cause", func(c fiber.Ctx) error { return ErrorInternal(c, nil, "it failed") }, 500, answer, "it failed: no cause was given"},
 		{"InternalError through RespondError", func(c fiber.Ctx) error {
 			return RespondError(c, InternalError(c, broken, "it failed"))
 		}, 500, answer, "it failed: dial tcp: connection refused"},
