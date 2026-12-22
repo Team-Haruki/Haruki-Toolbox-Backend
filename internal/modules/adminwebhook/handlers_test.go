@@ -15,6 +15,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsoncodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
+	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 
 	"github.com/gofiber/fiber/v3"
 	_ "github.com/mattn/go-sqlite3"
@@ -238,6 +239,79 @@ func TestAdminWebhookCRUDHandlers(t *testing.T) {
 	}
 	if deleteResp.StatusCode != fiber.StatusOK {
 		t.Fatalf("delete status code = %d, want %d", deleteResp.StatusCode, fiber.StatusOK)
+	}
+}
+
+func TestAdminWebhookAnswersKeepSecretsBack(t *testing.T) {
+	helper := newAdminWebhookTestHelper(t)
+	helper.DBManager.DB.User.Create().SetID("admin-1").SetName("admin-1").SetEmail("admin-1@example.test").SetRole(userSchema.RoleSuperAdmin).ExecX(t.Context())
+	app := newAdminWebhookTestApp()
+	reauth := http.StatusOK
+	RegisterAdminWebhookRoutes(helper, app, func(c fiber.Ctx) error {
+		if reauth != http.StatusOK {
+			return c.SendStatus(reauth)
+		}
+		return c.Next()
+	})
+	const credential, bearer = "0123456789abcdef0123456789abcdef", "partner-bearer"
+	send := func(method, path, body string, want int) (string, adminWebhookMutationResponse) {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil || resp.StatusCode != want {
+			t.Fatalf("%s %s returned %d, want %d: %s (%v)", method, body, resp.StatusCode, want, raw, err)
+		}
+		var decoded struct {
+			UpdatedData adminWebhookMutationResponse `json:"updatedData"`
+		}
+		if want == http.StatusOK {
+			if err := json.Unmarshal(raw, &decoded); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if strings.Contains(string(raw), credential) || strings.Contains(string(raw), bearer) {
+			t.Fatalf("%s %s exposes a secret: %s", method, path, raw)
+		}
+		return string(raw), decoded.UpdatedData
+	}
+
+	const create = `{"id":"partner","callbackUrl":"https://93.184.216.34/callback","credential":"` + credential + `","bearer":"` + bearer + `"}`
+	reauth = http.StatusTeapot
+	send(http.MethodPost, "/webhooks", create, http.StatusTeapot)
+	send(http.MethodPut, "/webhooks/partner", `{"enabled":false}`, http.StatusTeapot)
+	reauth = http.StatusOK
+
+	_, created := send(http.MethodPost, "/webhooks", create, http.StatusOK)
+	if created.Token == "" || !created.Webhook.BearerSet {
+		t.Fatalf("create answer = %+v", created)
+	}
+	masked := created.Webhook.Credential
+	if list, _ := send(http.MethodGet, "/webhooks", "", http.StatusOK); masked == "" || !strings.Contains(list, masked) || !strings.Contains(list, `"bearerSet":true`) {
+		t.Fatalf("list = %s", list)
+	}
+
+	// What the form sends when only the callback URL was edited.
+	_, updated := send(http.MethodPut, "/webhooks/partner", `{"callbackUrl":"https://93.184.216.34/new","credential":"`+masked+`","bearer":"","enabled":true,"clearBearer":false}`, http.StatusOK)
+	row := helper.DBManager.DB.WebhookEndpoint.GetX(t.Context(), "partner")
+	if row.Credential != credential || row.Bearer == nil || *row.Bearer != bearer || row.CallbackURL != "https://93.184.216.34/new" {
+		t.Fatalf("stored endpoint = %+v", row)
+	}
+	if updated.Token != "" {
+		t.Fatal("a save that kept the credential issued another token")
+	}
+
+	send(http.MethodPut, "/webhooks/partner", `{"credential":"abcd••••••••"}`, http.StatusBadRequest)
+	if _, rotated := send(http.MethodPut, "/webhooks/partner", `{"credential":"new-credential"}`, http.StatusOK); rotated.Token == "" {
+		t.Fatal("a new credential came without its token")
+	}
+	if _, cleared := send(http.MethodPut, "/webhooks/partner", `{"clearBearer":true}`, http.StatusOK); cleared.Webhook.BearerSet {
+		t.Fatal("clearBearer kept the bearer")
 	}
 }
 

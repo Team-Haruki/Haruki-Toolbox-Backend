@@ -71,6 +71,9 @@ func sanitizeWebhookCredential(raw string) (string, error) {
 	if credential == "" {
 		return "", fiber.NewError(fiber.StatusBadRequest, "credential is required")
 	}
+	if strings.Contains(credential, maskedCredentialSuffix) {
+		return "", fiber.NewError(fiber.StatusBadRequest, "credential must not be the masked value")
+	}
 	return credential, nil
 }
 

@@ -128,7 +128,7 @@ func handleCreateAdminWebhook(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			return harukiAPIHelper.ErrorInternal(c, "failed to create webhook")
 		}
 
-		resp := buildAdminWebhookMutationResponse(apiHelper, created)
+		resp := buildAdminWebhookMutationResponse(apiHelper, created, true)
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionCreate, adminWebhookTargetType, webhookID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
 			"generatedID":         payload.ID == nil || strings.TrimSpace(*payload.ID) == "",
 			"generatedCredential": payload.Credential == nil || strings.TrimSpace(*payload.Credential) == "",
@@ -162,7 +162,7 @@ func handleUpdateAdminWebhook(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 		}
 
 		update := apiHelper.DBManager.DB.WebhookEndpoint.UpdateOneID(webhookID)
-		changed := false
+		changed, newCredential, newBearer := false, false, false
 		if payload.CallbackURL != nil {
 			callbackURL, ok := harukiHandler.ValidateWebhookCallbackURL(*payload.CallbackURL)
 			if !ok {
@@ -172,14 +172,17 @@ func handleUpdateAdminWebhook(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			update.SetCallbackURL(callbackURL)
 			changed = true
 		}
-		if payload.Credential != nil {
+		// A form that was filled from the list sends the masked value back.
+		if payload.Credential != nil && strings.TrimSpace(*payload.Credential) != maskWebhookCredential(current.Credential) {
 			credential, err := sanitizeWebhookCredential(*payload.Credential)
 			if err != nil {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionUpdate, adminWebhookTargetType, webhookID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminWebhookFailureReasonInvalidCredential, nil))
 				return adminCoreModule.RespondFiberOrBadRequest(c, err, "invalid credential")
 			}
-			update.SetCredential(credential)
-			changed = true
+			if credential != current.Credential {
+				update.SetCredential(credential)
+				changed, newCredential = true, true
+			}
 		}
 		if payload.Enabled != nil {
 			update.SetEnabled(*payload.Enabled)
@@ -187,17 +190,15 @@ func handleUpdateAdminWebhook(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 		}
 		if payload.ClearBearer {
 			update.ClearBearer()
-			changed = true
-		} else if payload.Bearer != nil {
-			if bearer := sanitizeOptionalBearer(payload.Bearer); bearer != nil {
-				update.SetBearer(*bearer)
-			} else {
-				update.ClearBearer()
-			}
-			changed = true
+			changed, newBearer = true, true
+		} else if bearer := sanitizeOptionalBearer(payload.Bearer); bearer != nil {
+			// The stored bearer is never shown, so an empty field means the
+			// admin left it alone. Removing it takes clearBearer.
+			update.SetBearer(*bearer)
+			changed, newBearer = true, true
 		}
 		if !changed {
-			resp := buildAdminWebhookMutationResponse(apiHelper, current)
+			resp := buildAdminWebhookMutationResponse(apiHelper, current, false)
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionUpdate, adminWebhookTargetType, webhookID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
 				"noChange": true,
 			})
@@ -215,12 +216,12 @@ func handleUpdateAdminWebhook(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 		}
 
 		updated.Edges.Subscriptions = current.Edges.Subscriptions
-		resp := buildAdminWebhookMutationResponse(apiHelper, updated)
+		resp := buildAdminWebhookMutationResponse(apiHelper, updated, newCredential)
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionUpdate, adminWebhookTargetType, webhookID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
-			"updatedCredential": payload.Credential != nil,
+			"updatedCredential": newCredential,
 			"updatedCallback":   payload.CallbackURL != nil,
 			"updatedEnabled":    payload.Enabled != nil,
-			"updatedBearer":     payload.ClearBearer || payload.Bearer != nil,
+			"updatedBearer":     newBearer,
 		})
 		return harukiAPIHelper.Responses.SuccessResponse(c, "webhook updated", &resp)
 	}
