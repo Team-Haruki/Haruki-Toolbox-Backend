@@ -188,6 +188,7 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		defer reservation.Release()
 		existing, err = reservation.Binding(ctx)
 		if err != nil {
+			harukiLogger.Errorf("Failed to query existing binding: %v", err)
 			return harukiAPIHelper.ErrorInternal(c, "failed to query existing binding")
 		}
 		if bindingOwnerID(existing) != ownerID {
