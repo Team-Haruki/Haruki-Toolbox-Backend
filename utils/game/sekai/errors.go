@@ -12,6 +12,10 @@ var (
 	ErrMaintenance     = errors.New("feature is under maintenance")
 	ErrInvalidServer   = errors.New("invalid or unsupported server")
 	ErrInvalidDataType = errors.New("invalid or unsupported data type")
+	// ErrTransferNotSent marks an Execute failure that happened before the
+	// executing request was sent, so the transfer code is certainly unused.
+	// Every other failure without a definite answer leaves that open.
+	ErrTransferNotSent = errors.New("the inherit request was not sent")
 )
 
 type APIError struct {

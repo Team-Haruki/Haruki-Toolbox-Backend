@@ -3,6 +3,7 @@ package upload
 import (
 	"context"
 	"errors"
+	"runtime/debug"
 	"time"
 
 	json "encoding/json/v2"
@@ -26,7 +27,9 @@ type jobOutcome struct {
 func (s *inheritService) run(rt *jobRuntime, breakerToken uint64) {
 	started := time.Now()
 	server := harukiUtils.SupportedInheritUploadServer(rt.job.Server)
-	outcome := s.runPhases(rt, server, breakerToken)
+	stopHeartbeat := s.startHeartbeat(rt.job.ID)
+	defer stopHeartbeat()
+	outcome := s.runRecovered(rt, server, breakerToken)
 
 	rt.mu.Lock()
 	rt.code = harukiSekai.InheritCode{}
@@ -53,8 +56,24 @@ func (s *inheritService) run(rt *jobRuntime, breakerToken uint64) {
 		rt.job.ID, rt.job.Server, rt.job.UploadType, outcome.finalStep, outcome.status, outcome.code, time.Since(started).Milliseconds())
 }
 
+// runRecovered is runPhases with a panic turned into a failed job. Otherwise
+// the job would stay in the registry as running, and its owner could neither
+// learn what happened to the code nor start another job.
+func (s *inheritService) runRecovered(rt *jobRuntime, server harukiUtils.SupportedInheritUploadServer, breakerToken uint64) (outcome jobOutcome) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			rt.mu.Lock()
+			step := rt.job.CurrentStep
+			rt.mu.Unlock()
+			s.logger.Errorf("inherit job panicked job=%s step=%s: %v\n%s", rt.job.ID, step, recovered, debug.Stack())
+			outcome = s.end(rt, step, jobStatusFailed, codeInternal)
+		}
+	}()
+	return s.runPhases(rt, server, breakerToken)
+}
+
 func (s *inheritService) end(rt *jobRuntime, step string, status inheritJobStatus, code string) jobOutcome {
-	s.finish(rt, status, code)
+	code = s.finish(rt, status, code)
 	return jobOutcome{finalStep: step, status: status, code: code}
 }
 
@@ -78,7 +97,7 @@ func (s *inheritService) runPhases(rt *jobRuntime, server harukiUtils.SupportedI
 		return outcome
 	}
 
-	// Phase 2: from the executing call on, the code is used up.
+	// Phase 2: from the executing call on, the code may be used up.
 	return s.runTransferPhase(rt, server, game, preview.UserID, conf)
 }
 
@@ -171,7 +190,11 @@ func (s *inheritService) runPreviewPhase(rt *jobRuntime, server harukiUtils.Supp
 		if harukiSekai.IsCaptchaRequired(err) {
 			s.captchaRefused(rt, server)
 		}
-		return nil, nil, s.failStep(rt, stepPreview, gameFailureCode(err)), true
+		failure := gameFailureCode(err)
+		if failure == codeInheritInvalid {
+			s.updateLocal(rt, nil, func(j *inheritJob) { j.CodeState = codeStateRejected })
+		}
+		return nil, nil, s.failStep(rt, stepPreview, failure), true
 	}
 	view := &jobPreview{Nickname: preview.Name, Rank: preview.Rank, GameUserIDMasked: inheritvault.MaskGameUserID(preview.UserID)}
 	if r := preview.Restriction; r != nil {
@@ -252,8 +275,9 @@ func (s *inheritService) confirmed(rt *jobRuntime, conf confirmation) (confirmat
 	return conf, jobOutcome{}, false
 }
 
-// acquireSlot waits up to slotWait for a concurrency slot on server.
-func (s *inheritService) acquireSlot(server harukiUtils.SupportedInheritUploadServer) bool {
+// acquireSlot waits up to slotWait for a concurrency slot on server, or until
+// the process begins to stop.
+func (s *inheritService) acquireSlot(server harukiUtils.SupportedInheritUploadServer, shutdown <-chan struct{}) bool {
 	deadline := time.Now().Add(s.slotWait)
 	for {
 		if s.limiter.acquire(server) {
@@ -262,7 +286,11 @@ func (s *inheritService) acquireSlot(server harukiUtils.SupportedInheritUploadSe
 		if time.Now().After(deadline) {
 			return false
 		}
-		time.Sleep(250 * time.Millisecond)
+		select {
+		case <-time.After(250 * time.Millisecond):
+		case <-shutdown:
+			return false
+		}
 	}
 }
 
@@ -306,6 +334,13 @@ func (s *inheritService) runTransferPhase(rt *jobRuntime, server harukiUtils.Sup
 
 	// execute
 	s.setStep(rt, stepExecute, stepRunning, "")
+	// The key may have been reset between the confirmation and the owner lock;
+	// a credential sealed to the old one could not be stored.
+	if key, err := s.vault.KeyInfo(ctx, job.OwnerUserID); err != nil {
+		return s.failStep(rt, stepExecute, codeStoreUnavailable)
+	} else if key.KeyVersion != conf.keyVersion {
+		conf = confirmation{publicKey: key.PublicKey, keyVersion: key.KeyVersion}
+	}
 	if err := s.requireActiveLease(ctx, job); err != nil {
 		return s.failStep(rt, stepExecute, codeJobInterrupted)
 	}
@@ -314,6 +349,20 @@ func (s *inheritService) runTransferPhase(rt *jobRuntime, server harukiUtils.Sup
 		rt.recoveryReserved = true
 	default:
 		return s.failStep(rt, stepExecute, codeServerBusy)
+	}
+	// The point of no return. A process that is stopping does not cross it;
+	// one that has crossed it is not stopped before the job has ended, because
+	// until the credential or a new code is stored, the only way back into the
+	// account is in this process's memory. The section spans the rest of the
+	// job: during some events a transfer cannot be repeated, so the data is
+	// worth the few seconds it takes.
+	leaveCritical, admitted := harukiBackground.EnterCritical(s.runner)
+	if !admitted {
+		return s.failStep(rt, stepExecute, codeJobInterrupted)
+	}
+	defer leaveCritical()
+	if err := s.markExecuting(rt); err != nil {
+		return s.failStep(rt, stepExecute, codeStoreUnavailable)
 	}
 	credential, err := game.Execute(ctx, code)
 	rt.mu.Lock()
@@ -324,40 +373,65 @@ func (s *inheritService) runTransferPhase(rt *jobRuntime, server harukiUtils.Sup
 		if harukiSekai.IsCaptchaRequired(err) {
 			s.captchaRefused(rt, server)
 		}
-		failure := gameFailureCode(err)
-		if failure == codeGameUnavailable {
-			// The request may have reached the game: the code is possibly used.
-			failure = codeExecuteUncertain
-		}
+		failure, state := executeFailure(err)
+		s.updateLocal(rt, nil, func(j *inheritJob) { j.CodeState = state })
 		return s.failStep(rt, stepExecute, failure)
 	}
-	s.setStep(rt, stepExecute, stepOK, "")
 
-	// vault_store_credential: committed before any further network call.
-	entryID := inheritvault.NewEntryID()
-	s.setStep(rt, stepVaultStoreCredential, stepRunning, "")
-	location, err := s.vault.PutCredential(context.WithoutCancel(ctx), inheritvault.CredentialInput{
-		EntryID: entryID, UserID: job.OwnerUserID, Server: job.Server, GameUserID: gameUserID, JobID: job.ID,
-		KeyVersion: conf.keyVersion, PublicKey: conf.publicKey, Credential: []byte(credential),
-	})
-	credentialStored := err == nil
-	switch {
-	case err != nil:
+	// vault_store_credential: committed before anything else that can take
+	// time, a job record write to a slow Redis included. The record still says
+	// "unknown" meanwhile, and settleInterrupted finds the entry by its job ID.
+	s.setStepLocal(rt, stepExecute, stepOK, "", func(j *inheritJob) { j.CodeState = codeStateUsed })
+	s.setStepLocal(rt, stepVaultStoreCredential, stepRunning, "", nil)
+	entryID, location := "", inheritvault.Location("")
+	storeCredential := func() bool {
+		id := inheritvault.NewEntryID()
+		loc, err := s.vault.PutCredential(context.WithoutCancel(ctx), inheritvault.CredentialInput{
+			EntryID: id, UserID: job.OwnerUserID, Server: job.Server, GameUserID: gameUserID, JobID: job.ID,
+			KeyVersion: conf.keyVersion, PublicKey: conf.publicKey, Credential: []byte(credential),
+		})
+		if err != nil {
+			return false
+		}
+		entryID, location = id, loc
+		if loc == inheritvault.LocationFallback {
+			s.addWarning(rt, codeVaultFallback)
+		}
+		s.update(rt, nil, func(j *inheritJob) { j.VaultEntryID = id })
+		s.setStep(rt, stepVaultStoreCredential, stepOK, "")
+		return true
+	}
+	auditStore := func(stored bool) {
+		s.writeAudit(requestMeta{UserID: job.OwnerUserID}, "inherit.vault.store", auditResult(stored), entryID, map[string]any{
+			"job_id": job.ID, "server": job.Server, "game_user_id_masked": inheritvault.MaskGameUserID(gameUserID), "location": string(location),
+		})
+	}
+	credentialStored := storeCredential()
+	if !credentialStored {
 		// Both PostgreSQL and Redis refused it. Stopping here would lose the
 		// account for certain (the original device is already logged out),
 		// so the job goes on to issue a new code the owner can copy.
 		s.setStep(rt, stepVaultStoreCredential, stepFailed, codeVaultStoreFailed)
 		s.addWarning(rt, codeVaultStoreFailed)
-	case location == inheritvault.LocationFallback:
-		s.addWarning(rt, codeVaultFallback)
-		fallthrough
-	default:
-		s.update(rt, nil, func(j *inheritJob) { j.VaultEntryID = entryID })
-		s.setStep(rt, stepVaultStoreCredential, stepOK, "")
 	}
-	s.writeAudit(requestMeta{UserID: job.OwnerUserID}, "inherit.vault.store", auditResult(credentialStored), entryID, map[string]any{
-		"job_id": job.ID, "server": job.Server, "game_user_id_masked": inheritvault.MaskGameUserID(gameUserID), "location": string(location),
-	})
+	auditStore(credentialStored)
+	// rescueCredential is the last resort when no new code can be issued
+	// either: this process holds the only way back into the account, so it
+	// keeps trying to store it.
+	rescueCredential := func() bool {
+		releaseGame()
+		deadline := time.Now().Add(s.rescueWindow)
+		for time.Now().Before(deadline) {
+			time.Sleep(s.rescuePause)
+			if storeCredential() {
+				s.removeWarning(rt, codeVaultStoreFailed)
+				auditStore(true)
+				return true
+			}
+		}
+		s.logger.Errorf("inherit job could not store the credential of an executed transfer anywhere job=%s server=%s", job.ID, job.Server)
+		return false
+	}
 
 	// login
 	s.setStep(rt, stepLogin, stepRunning, "")
@@ -366,6 +440,9 @@ func (s *inheritService) runTransferPhase(rt *jobRuntime, server harukiUtils.Sup
 		// login_failed keeps its meaning (credential saved, re-issue later);
 		// the warning says why.
 		s.warnIfVersionOutdated(rt, err)
+		if !credentialStored && !rescueCredential() {
+			return s.failStep(rt, stepLogin, codeCredentialLost)
+		}
 		return s.failStep(rt, stepLogin, codeLoginFailed)
 	}
 	s.setStep(rt, stepLogin, stepOK, "")
@@ -389,6 +466,12 @@ func (s *inheritService) runTransferPhase(rt *jobRuntime, server harukiUtils.Sup
 	}, newPassword)
 	if err != nil {
 		gameErr = err
+		if !credentialStored {
+			if !rescueCredential() {
+				return s.failStep(rt, stepIssueNewCode, codeCredentialLost)
+			}
+			credentialStored = true
+		}
 		s.setStep(rt, stepIssueNewCode, stepFailed, codeIssueCodeFailed)
 		s.addWarning(rt, codeIssueCodeFailed)
 		s.warnIfVersionOutdated(rt, err)

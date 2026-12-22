@@ -408,6 +408,30 @@ func TestLoginStopsDuringBeforeLoginPause(t *testing.T) {
 	}
 }
 
+// Only a failure before the executing request was sent may be reported as "not
+// sent"; an answer that cannot be read may stand for a finished transfer.
+func TestExecuteSaysWhenTheTransferWasNotSent(t *testing.T) {
+	g, srv := newFakeGame(t)
+	s := newTestSession(t, ServerEN, srv.URL, nil)
+	s.pacing.AfterInheritCheck = time.Hour
+	s.previewedAt = time.Now()
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(20*time.Millisecond, cancel)
+	if _, err := s.Execute(ctx, testCode); !errors.Is(err, ErrTransferNotSent) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("Execute = %v, want ErrTransferNotSent", err)
+	}
+	if len(g.snapshot()) != 0 {
+		t.Fatalf("calls after cancellation: %q", g.snapshot())
+	}
+
+	garbled := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("garbled")) }))
+	defer garbled.Close()
+	s = newTestSession(t, ServerEN, garbled.URL, nil)
+	if _, err := s.Execute(context.Background(), testCode); err == nil || errors.Is(err, ErrTransferNotSent) {
+		t.Fatalf("Execute with an unreadable answer = %v", err)
+	}
+}
+
 func TestSuiteFollowupStopsAtDeadline(t *testing.T) {
 	g, srv := newFakeGame(t)
 	s := newTestSession(t, ServerEN, srv.URL, nil)

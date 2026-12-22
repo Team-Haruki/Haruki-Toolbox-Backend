@@ -274,8 +274,8 @@ return 0
 // and its owner. A job in this process counts as running until it is
 // finished or has been cancelled before executing: a cancelled job can never
 // execute, so the owner may start the next one while it winds down. A job
-// known only from the store counts as running while the lease is present and
-// the shared job is unfinished.
+// known only from the store counts as running while the lease is present, the
+// shared job is unfinished and its process still sends heartbeats.
 func (s *inheritService) activeHolder(ctx context.Context, holder string) (running bool, owner string) {
 	if strings.HasPrefix(holder, harukiRedis.AccountDeletionLockPrefix) {
 		return true, ""
@@ -294,7 +294,11 @@ func (s *inheritService) activeHolder(ctx context.Context, holder string) (runni
 	if err != nil || previous == nil {
 		return true, ""
 	}
-	return !previous.Status.terminal(), previous.OwnerUserID
+	if previous.Status.terminal() {
+		return false, previous.OwnerUserID
+	}
+	gone, err := s.abandoned(ctx, previous)
+	return err != nil || !gone, previous.OwnerUserID
 }
 
 const renewActiveLeaseScript = `
