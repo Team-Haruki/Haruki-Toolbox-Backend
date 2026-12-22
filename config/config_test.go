@@ -92,6 +92,7 @@ func TestLoad(t *testing.T) {
 		}
 
 		t.Setenv("BACKEND_PORT", "4000")
+		t.Setenv("BACKEND_INTERNAL_PORT", "4001")
 		t.Setenv("REDIS_PASSWORD", "from-env")
 
 		cfg, err := Load(cfgPath)
@@ -100,6 +101,9 @@ func TestLoad(t *testing.T) {
 		}
 		if cfg.Backend.Port != 4000 {
 			t.Fatalf("Backend.Port = %d, want %d", cfg.Backend.Port, 4000)
+		}
+		if cfg.Backend.InternalPort != 4001 {
+			t.Fatalf("Backend.InternalPort = %d, want %d", cfg.Backend.InternalPort, 4001)
 		}
 		if cfg.Redis.Password != "from-env" {
 			t.Fatalf("Redis.Password = %q, want %q", cfg.Redis.Password, "from-env")
@@ -120,6 +124,9 @@ func TestLoad(t *testing.T) {
 		}
 		if cfg.Backend.AutoMigrate {
 			t.Fatalf("Backend.AutoMigrate = %v, want %v", cfg.Backend.AutoMigrate, false)
+		}
+		if cfg.Backend.InternalPort != 0 {
+			t.Fatalf("Backend.InternalPort = %d, want the port to be off", cfg.Backend.InternalPort)
 		}
 		if cfg.Backend.ShutdownTimeout != 10 {
 			t.Fatalf("Backend.ShutdownTimeout = %d, want %d", cfg.Backend.ShutdownTimeout, 10)

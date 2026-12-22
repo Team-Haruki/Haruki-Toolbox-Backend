@@ -231,6 +231,9 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		Story:            storyService,
 		InheritVault:     inheritVault,
 	})
+	if resources.internalApp != nil {
+		harukiAPI.RegisterIdentityRoutes(resources.internalApp)
+	}
 
 	schedulerCtx, stopSchedulers := context.WithCancel(context.Background())
 	waitAfdianScheduler := startAfdianSponsorSyncScheduler(schedulerCtx, resources.toolboxClient, afdianConfig, resources.logger)
@@ -279,6 +282,8 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	application.fiberApp = resources.fiberApp
 	application.logger = resources.logger
 	application.address = fmt.Sprintf("%s:%d", cfg.Backend.Host, cfg.Backend.Port)
+	application.internalApp = resources.internalApp
+	application.internalAddress = fmt.Sprintf("%s:%d", cfg.Backend.Host, cfg.Backend.InternalPort)
 	application.serverType = "HTTP"
 	application.listenConfig = fiber.ListenConfig{DisableStartupMessage: true}
 	if cfg.Backend.SSL {

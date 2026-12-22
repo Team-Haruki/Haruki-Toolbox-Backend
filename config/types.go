@@ -126,8 +126,12 @@ type UserSystemConfig struct {
 }
 
 type BackendConfig struct {
-	Host            string `yaml:"host"`
-	Port            int    `yaml:"port"`
+	Host string `yaml:"host"`
+	Port int    `yaml:"port"`
+	// InternalPort is a second port on Host for the routes that only the
+	// identity services call. It speaks plain HTTP and must never be published.
+	// Zero opens no second port.
+	InternalPort    int    `yaml:"internal_port"`
 	SSL             bool   `yaml:"ssl"`
 	SSLCert         string `yaml:"ssl_cert"`
 	SSLKey          string `yaml:"ssl_key"`

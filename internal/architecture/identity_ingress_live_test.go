@@ -53,6 +53,7 @@ const (
 type ingressOptions struct {
 	kratos     string // upstream address; empty: nothing listens there
 	oathkeeper string
+	backend    string
 	mode       string // IDENTITY_INGRESS_ORIGIN_CHECK; empty: not set
 	origins    string // IDENTITY_INGRESS_ALLOWED_ORIGINS; empty: the usual two
 }
@@ -60,6 +61,7 @@ type ingressOptions struct {
 type ingressProcess struct {
 	kratos     string // listener addresses
 	oathkeeper string
+	relay      string
 	directory  string // the copy of external/identity-ingress it runs from
 	env        []string
 	output     *ingressOutput
@@ -165,7 +167,7 @@ func prepareIngress(t *testing.T, options ingressOptions) *ingressProcess {
 	if err := os.Symlink(ingressCaddy(t), filepath.Join(bin, "caddy")); err != nil {
 		t.Fatal(err)
 	}
-	for _, upstream := range []*string{&options.kratos, &options.oathkeeper} {
+	for _, upstream := range []*string{&options.kratos, &options.oathkeeper, &options.backend} {
 		if *upstream == "" {
 			*upstream = "127.0.0.1:" + freeIngressPort(t)
 		}
@@ -173,10 +175,11 @@ func prepareIngress(t *testing.T, options ingressOptions) *ingressProcess {
 	if options.origins == "" {
 		options.origins = ingressOrigin + " " + ingressOtherOrigin
 	}
-	kratosPort, oathkeeperPort := freeIngressPort(t), freeIngressPort(t)
+	kratosPort, oathkeeperPort, relayPort := freeIngressPort(t), freeIngressPort(t), freeIngressPort(t)
 	p := &ingressProcess{
 		kratos:     "127.0.0.1:" + kratosPort,
 		oathkeeper: "127.0.0.1:" + oathkeeperPort,
+		relay:      "127.0.0.1:" + relayPort,
 		directory:  directory,
 		output:     &ingressOutput{},
 	}
@@ -187,8 +190,10 @@ func prepareIngress(t *testing.T, options ingressOptions) *ingressProcess {
 		"IDENTITY_INGRESS_ADMIN=127.0.0.1:" + freeIngressPort(t),
 		"IDENTITY_INGRESS_KRATOS_PORT=" + kratosPort,
 		"IDENTITY_INGRESS_OATHKEEPER_PORT=" + oathkeeperPort,
+		"IDENTITY_INGRESS_RELAY_PORT=" + relayPort,
 		"IDENTITY_INGRESS_KRATOS_UPSTREAM=" + options.kratos,
 		"IDENTITY_INGRESS_OATHKEEPER_UPSTREAM=" + options.oathkeeper,
+		"IDENTITY_INGRESS_BACKEND_UPSTREAM=" + options.backend,
 		"IDENTITY_INGRESS_ALLOWED_ORIGINS=" + options.origins,
 	}
 	if options.mode != "" {
@@ -235,7 +240,7 @@ func (p *ingressProcess) start(t *testing.T, extraEnv ...string) {
 		}
 	})
 	deadline := time.Now().Add(ingressTimeout)
-	for _, address := range []string{p.kratos, p.oathkeeper} {
+	for _, address := range []string{p.kratos, p.oathkeeper, p.relay} {
 		for {
 			conn, err := net.Dial("tcp", address)
 			if err == nil {
@@ -463,6 +468,52 @@ func TestIdentityIngressPassesEverythingThrough(t *testing.T) {
 			t.Errorf("the upstream saw %v", header)
 		}
 	})
+}
+
+// The identity services reach the backend's internal port through the relay,
+// and through nothing else; the relay leads to nothing else.
+func TestIdentityIngressRelay(t *testing.T) {
+	t.Parallel()
+	backend, public := startIngressUpstream(t), startIngressUpstream(t)
+	p := startIngress(t, ingressOptions{kratos: public.address, oathkeeper: public.address, backend: backend.address})
+
+	call := rawIngressRequest("POST", "/internal/identity/test?flow=1", `{"a":1}`, "Authorization: Bearer token", "Content-Type: application/json")
+	sendIngress(t, backend.address, call)
+	want := backend.take()
+	if response := sendIngress(t, p.relay, call); response.Status != http.StatusSeeOther || response.Body != "stub answer" {
+		t.Errorf("the identity service saw %+v", response)
+	}
+	if got := backend.take(); !reflect.DeepEqual(got, want) {
+		t.Errorf("the backend saw\n%+v\nand without the ingress\n%+v", got, want)
+	}
+
+	for _, target := range []string{
+		"/", "/health/", "/api/user/me", "/internal/", "/internal/identity", "/internal/identityx/test", "/internal/other",
+		"/internal/identity/../other", "/internal/identity/%2e%2e/other", "/internal/identity/..%2fother", "/internal/identity/a/../../other",
+	} {
+		if response := sendIngress(t, p.relay, rawIngressRequest("GET", target, "")); response.Status != http.StatusNotFound {
+			t.Errorf("relay: %s: status %d", target, response.Status)
+		}
+	}
+	for _, address := range []string{p.kratos, p.oathkeeper} {
+		sendIngress(t, address, call)
+	}
+	if got := backend.take(); len(got) != 0 {
+		t.Errorf("the backend saw %+v", got)
+	}
+	if got := public.take(); len(got) != 2 {
+		t.Errorf("the services with a public port saw %+v", got)
+	}
+
+	// As long as the backend has no internal port.
+	const secret = "S3CRET"
+	off := startIngress(t, ingressOptions{})
+	if response := sendIngress(t, off.relay, rawIngressRequest("POST", "/internal/identity/"+secret+"?a="+secret, secret, "Authorization: Bearer "+secret)); response.Status != http.StatusBadGateway {
+		t.Errorf("status %d without an internal port", response.Status)
+	}
+	if strings.Contains(off.output.String(), secret) {
+		t.Error("the log contains the secret")
+	}
 }
 
 // ingressOriginCases drives both modes: what enforce refuses, log passes and

@@ -510,6 +510,17 @@ func TestValidateBackendConfigRequiresExactTrustedProxyAddresses(t *testing.T) {
 	})
 }
 
+func TestValidateBackendConfigInternalPort(t *testing.T) {
+	for port, valid := range map[int]bool{0: true, 16667: true, 65535: true, 16666: false, -1: false, 65536: false} {
+		cfg := harukiConfig.Config{}
+		cfg.Backend.Port = 16666
+		cfg.Backend.InternalPort = port
+		if err := validateBackendConfig(cfg); (err == nil) != valid {
+			t.Errorf("internal port %d next to 16666: %v", port, err)
+		}
+	}
+}
+
 func validDeviceFlowTestConfig(t *testing.T) harukiConfig.Config {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "cfg.yaml")

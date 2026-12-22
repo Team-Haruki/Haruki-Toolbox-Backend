@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -210,5 +211,56 @@ func TestInternalUploadRouteRegistration(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("status %d, want 404 while the internal upload is not configured", resp.StatusCode)
+	}
+}
+
+// What only the identity services call is served on the internal port and
+// nowhere else, and the internal port serves nothing else.
+func TestIdentityRoutesOnlyOnTheInternalPort(t *testing.T) {
+	status := func(app *fiber.App, method, path string) int {
+		t.Helper()
+		resp, err := app.Test(httptest.NewRequest(method, path, nil))
+		if err != nil {
+			t.Fatalf("app.Test: %v", err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	public := newRoutesAppWith(t, testInternalAPIConfig(t), testBotSecurityIngestConfig(t))
+	for _, route := range public.GetRoutes(true) {
+		if strings.HasPrefix(strings.ToLower(route.Path), IdentityRoutePrefix) {
+			t.Errorf("%s %s is registered on the public port", route.Method, route.Path)
+		}
+	}
+
+	internal := fiber.New()
+	RegisterIdentityRoutes(internal)
+	routes := internal.GetRoutes(true)
+	if len(routes) == 0 {
+		t.Fatal("the internal port serves nothing")
+	}
+	for _, route := range routes {
+		if !strings.HasPrefix(route.Path, IdentityRoutePrefix+"/") {
+			t.Errorf("%s %s is not below %s, so the ingress does not relay it", route.Method, route.Path, IdentityRoutePrefix)
+		}
+		if got := status(public, route.Method, route.Path); got != http.StatusNotFound {
+			t.Errorf("%s %s on the public port: %d", route.Method, route.Path, got)
+		}
+	}
+	if got := status(internal, http.MethodGet, IdentityRoutePrefix+"/health"); got != http.StatusNoContent {
+		t.Errorf("health on the internal port: %d", got)
+	}
+	for _, path := range []string{"/api/health", "/api/user/me", oauth2Module.InternalIntrospectPath} {
+		if got := status(internal, http.MethodGet, path); got != http.StatusNotFound {
+			t.Errorf("%s on the internal port: %d", path, got)
+		}
+	}
+
+	caddyfile, err := os.ReadFile("../external/identity-ingress/Caddyfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "\n\t@identity path " + IdentityRoutePrefix + "/*\n"; !strings.Contains(string(caddyfile), want) {
+		t.Errorf("the ingress does not relay %s/*", IdentityRoutePrefix)
 	}
 }

@@ -85,6 +85,19 @@ func newFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
 	return app, closeAccessLogFile, nil
 }
 
+// newInternalFiberApp builds the app of backend.internal_port. It is set up like
+// the public one, but every body is small: what takes more is not served there.
+func newInternalFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
+	app, closeAccessLogFile, err := newFiberApp(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	app.Server().HeaderReceived = func(*fasthttp.RequestHeader) fasthttp.RequestConfig {
+		return fasthttp.RequestConfig{MaxRequestBodySize: defaultRequestBodyLimit}
+	}
+	return app, closeAccessLogFile, nil
+}
+
 // refuseEncodedBody answers 415 to a request body with a coding other than
 // identity. Fiber's c.Body() and c.Bind().Body() decode Content-Encoding on
 // their own, so BodyLimit and the per-route limits, which count bytes on the
