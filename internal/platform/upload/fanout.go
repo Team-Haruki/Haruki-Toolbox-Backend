@@ -1,6 +1,7 @@
 package upload
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -17,8 +18,10 @@ import (
 // runs a few at a time and keeps the rest waiting in order, within a limit of
 // pushes and bytes. When a lane is full, the push that has waited longest is
 // dropped to make room, and its receivers learn of the account again with its
-// next upload. A push that has started is never interrupted. Every drop is
-// logged and counted (FanoutStats, stats sampler).
+// next upload. A user who has more than a quarter of the room makes room first,
+// so that a few large uploads do not cost everybody else their pushes. A push
+// that has started is never interrupted. Every drop is logged and counted
+// (FanoutStats, stats sampler).
 //
 // The lanes are separate, so that slow webhook receivers do not hold up the
 // data providers, and neither delays a birthday notification.
@@ -97,6 +100,8 @@ type push struct {
 	logger *harukiLogger.Logger
 	// about names the upload in the log line of a drop: its server and type.
 	about string
+	// owner is the user the push counts for, or the game account without one.
+	owner string
 	// holds is what the push holds while it waits, needs what it is expected to
 	// hold once it runs; run corrects needs through resize.
 	holds, needs int64
@@ -138,7 +143,7 @@ func (l *fanoutLane) add(p *push) {
 	ready := l.takeReady()
 	var dropped []*push
 	for len(l.queue) > 1 && (len(l.queue) > l.limits.waiting || l.stats.WaitingBytes > l.limits.waitingBytes) {
-		dropped = append(dropped, l.takeOldest())
+		dropped = append(dropped, l.take(l.surplus()))
 		l.stats.Dropped++
 	}
 	l.stats.PeakWaiting = max(l.stats.PeakWaiting, len(l.queue))
@@ -150,13 +155,31 @@ func (l *fanoutLane) add(p *push) {
 	l.start(ready)
 }
 
-// takeOldest removes the head of the queue. The caller holds mu.
-func (l *fanoutLane) takeOldest() *push {
-	p := l.queue[0]
-	l.queue[0] = nil
-	l.queue = l.queue[1:]
+// take removes a push from the queue. The caller holds mu.
+func (l *fanoutLane) take(i int) *push {
+	p := l.queue[i]
+	l.queue = slices.Delete(l.queue, i, i+1)
 	l.stats.WaitingBytes -= p.holds
 	return p
+}
+
+// surplus picks the push that makes room in a full lane: the oldest one of those
+// who have more than a quarter of the room, or else the oldest one of all. The
+// caller holds mu.
+func (l *fanoutLane) surplus() int {
+	type part struct {
+		pushes int
+		bytes  int64
+	}
+	parts := make(map[string]part)
+	for _, p := range l.queue {
+		own := parts[p.owner]
+		parts[p.owner] = part{own.pushes + 1, own.bytes + p.holds}
+	}
+	return max(0, slices.IndexFunc(l.queue, func(p *push) bool {
+		own := parts[p.owner]
+		return own.pushes > l.limits.waiting/4 || own.bytes > l.limits.waitingBytes/4
+	}))
 }
 
 // takeReady moves as many pushes as there is room for from the queue to the
@@ -164,7 +187,7 @@ func (l *fanoutLane) takeOldest() *push {
 func (l *fanoutLane) takeReady() (ready []*push) {
 	for len(l.queue) > 0 && l.stats.Active < l.limits.running &&
 		(l.stats.Active == 0 || l.stats.ActiveBytes+l.queue[0].needs <= l.limits.runningBytes) {
-		p := l.takeOldest()
+		p := l.take(0)
 		l.stats.Active++
 		l.stats.ActiveBytes += p.needs
 		l.stats.PeakActive = max(l.stats.PeakActive, l.stats.Active)

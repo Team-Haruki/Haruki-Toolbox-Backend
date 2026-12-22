@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -144,6 +145,58 @@ func TestFanoutLaneDropsTheOldestWaitingPush(t *testing.T) {
 	}
 	if got := logs.String(); !strings.Contains(got, "Dropped the test push of a stored upload before it started: too many pushes are waiting (server=jp dataType=suite waited=") {
 		t.Fatalf("log = %s", got)
+	}
+}
+
+// One user cannot push the others out of a full lane: whoever has more than a
+// quarter of the room is dropped first, oldest push first.
+func TestFanoutLaneMakesRoomAtTheExpenseOfWhoHasTheMost(t *testing.T) {
+	names := func(prefix string, n int) (list []string) {
+		for i := range n {
+			list = append(list, prefix+strconv.Itoa(i))
+		}
+		return list
+	}
+	const mib = 1 << 20
+	for _, tc := range []struct {
+		name        string
+		lane        *fanoutLane
+		others      int
+		otherBytes  int64
+		large       int
+		largeBytes  int64
+		wantDropped []string
+	}{
+		{"one large push", NewFanout().sync, 50, mib, 1, 63 * mib, []string{"large0"}},
+		{"several of one user", NewFanout().sync, 40, mib, 5, 10 * mib, []string{"large0", "large1", "large2"}},
+		{"many small ones", NewFanout().webhook, 300, 0, 215, 0, names("large", 3)},
+		{"nobody has too much", NewFanout().sync, 60, mib, 1, 6 * mib, []string{"other0", "other1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.lane.limits.running = 1
+			var pushes heldPushes
+			add := func(name, owner string, bytes int64) {
+				p := pushes.push(name, bytes)
+				p.owner = owner
+				tc.lane.add(p)
+			}
+			add("running", "", 0)
+			for i, name := range names("other", tc.others) {
+				add(name, "user"+strconv.Itoa(i), tc.otherBytes)
+			}
+			for _, name := range names("large", tc.large) {
+				add(name, "somebody", tc.largeBytes)
+			}
+			if _, discarded := pushes.lists(); !slices.Equal(discarded, tc.wantDropped) {
+				t.Errorf("dropped %v, want %v", discarded, tc.wantDropped)
+			}
+			if st := tc.lane.snapshot(); st.Waiting != tc.others+tc.large-len(tc.wantDropped) || st.WaitingBytes > tc.lane.limits.waitingBytes {
+				t.Errorf("lane = %+v", st)
+			}
+			tc.lane.close()
+			pushes.let("running")
+			waitLane(t, tc.lane, "idle", func(st LaneStats) bool { return st.Active == 0 })
+		})
 	}
 }
 

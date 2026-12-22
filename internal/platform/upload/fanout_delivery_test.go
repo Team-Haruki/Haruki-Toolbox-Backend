@@ -75,6 +75,13 @@ func TestFanoutSlowProviderHoldsUpNoUpload(t *testing.T) {
 	if st := h.Fanout.Stats().DataSync; st.Active != 4 || st.ActiveBytes != 4<<20 || st.Waiting != 2 || st.WaitingBytes != 2<<20 {
 		t.Fatalf("unexpected admitted work: %+v", st)
 	}
+	h.Fanout.sync.mu.Lock()
+	for _, p := range h.Fanout.sync.queue {
+		if p.owner != settings.OwnerID {
+			t.Errorf("a push counts for %q, want the owner of the account", p.owner)
+		}
+	}
+	h.Fanout.sync.mu.Unlock()
 	unblock()
 	if err := group.Shutdown(t.Context()); err != nil {
 		t.Fatal(err)

@@ -2,6 +2,7 @@ package upload
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -135,8 +136,9 @@ func (h *DataHandler) RunUploadFanout(raw []byte, data map[string]any, server ut
 	if fanout == nil {
 		fanout = defaultFanout
 	}
+	owner := cmp.Or(settings.OwnerID, fmt.Sprintf("%s/%d", server, userID))
 	newPush := func(run func(resize func(int64))) *push {
-		return &push{runner: h.BackgroundTasks, logger: h.Logger, about: fmt.Sprintf("server=%s dataType=%s", server, dataType), run: run}
+		return &push{runner: h.BackgroundTasks, logger: h.Logger, about: fmt.Sprintf("server=%s dataType=%s", server, dataType), owner: owner, run: run}
 	}
 
 	if targets := buildSyncTargets(h.DataSync.providers, dataType, settings); len(targets) > 0 {
