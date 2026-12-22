@@ -1082,7 +1082,7 @@ station:room:write
 | `device_write_requires_public_client` | `allowWrite=true`，但客户端不是公开客户端、没有设备授权许可或 scope 没有 `game-data:write` |
 | `invalid_device_policy` | `maxCodesPer10m` 不在 1–600 之间 |
 
-创建、编辑和列表的响应都带 `clientId`、`name`、`clientType`、`active`、`redirectUris`、`postLogoutRedirectUris`、`scopes`、`grantTypes`（Hydra 中登记的授权类型）、`deviceEnabled`（是否有设备授权许可）和 `devicePolicy`（未保存的项显示默认值）；创建保密客户端时另有只返回一次的 `clientSecret`。登记设备授权许可只是让客户端具备资格，客户端还要在全站设备授权开放时才能使用，接入方式见 §4A。
+创建、编辑和列表的响应都带 `clientId`、`name`、`clientType`、`active`、`redirectUris`、`postLogoutRedirectUris`、`scopes`、`grantTypes`（Hydra 中登记的授权类型）、`deviceEnabled`（是否有设备授权许可）和 `devicePolicy`（未保存的项显示默认值）；创建保密客户端时另有只返回一次的 `clientSecret`。列表另有只读的 `skipConsent` 与 `skipLogoutConsent`：是否在 Hydra 中设为跳过授权页、跳过登出确认，管理接口不能修改它们。登记设备授权许可只是让客户端具备资格，客户端还要在全站设备授权开放时才能使用，接入方式见 §4A。
 
 服务端创建逻辑见 [`hydra_client_handlers.go`](../internal/modules/adminoauth/hydra_client_handlers.go)。
 

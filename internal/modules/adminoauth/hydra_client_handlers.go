@@ -86,6 +86,8 @@ func handleListHydraOAuthClients(apiHelper *harukiAPIHelper.HarukiToolboxRouterH
 				GrantTypes:             grantTypes,
 				DeviceEnabled:          deviceEnabled,
 				DevicePolicy:           devicePolicy,
+				SkipConsent:            client.SkipConsent,
+				SkipLogoutConsent:      client.SkipLogoutConsent,
 				Usage:                  adminOAuthClientUsageStats{},
 			})
 		}

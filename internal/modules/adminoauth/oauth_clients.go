@@ -59,6 +59,8 @@ type adminOAuthClientListItem struct {
 	GrantTypes             []string                     `json:"grantTypes"`
 	DeviceEnabled          bool                         `json:"deviceEnabled"`
 	DevicePolicy           adminOAuthClientDevicePolicy `json:"devicePolicy"`
+	SkipConsent            bool                         `json:"skipConsent"`
+	SkipLogoutConsent      bool                         `json:"skipLogoutConsent"`
 	Usage                  adminOAuthClientUsageStats   `json:"usage"`
 }
 

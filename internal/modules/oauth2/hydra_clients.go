@@ -70,6 +70,10 @@ type HydraOAuthClient struct {
 	ResponseTypes           []string       `json:"response_types,omitempty"`
 	Scope                   string         `json:"scope,omitempty"`
 	Metadata                map[string]any `json:"metadata,omitempty"`
+	// SkipConsent and SkipLogoutConsent let the client through without asking
+	// the user. They are only set in Hydra itself; nothing here writes them.
+	SkipConsent       bool `json:"skip_consent,omitzero"`
+	SkipLogoutConsent bool `json:"skip_logout_consent,omitzero"`
 	CreatedAt               *time.Time     `json:"created_at,omitzero"`
 }
 
