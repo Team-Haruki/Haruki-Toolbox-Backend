@@ -12,9 +12,6 @@ import (
 )
 
 const (
-	sessionRedisOperationTimeout = 2 * time.Second
-	clearUserSessionsTimeout     = 10 * time.Second
-
 	sessionProviderKratos = "kratos"
 
 	defaultAuthProxyTrustedHeader       = "X-Auth-Proxy-Secret"
