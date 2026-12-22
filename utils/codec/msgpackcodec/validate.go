@@ -42,6 +42,8 @@ type structureValidator struct {
 	genericKeys bool
 	values      int
 	maps        int
+	memory      int
+	restored    int
 }
 
 func validateStructure(data []byte, maxDepth int, genericKeys bool) (Size, error) {
@@ -50,7 +52,10 @@ func validateStructure(data []byte, maxDepth int, genericKeys bool) (Size, error
 	if err == nil && d.off != len(data) {
 		err = fmt.Errorf("trailing bytes at offset %d", d.off)
 	}
-	return Size{Bytes: len(data), Values: d.values, Maps: d.maps}, err
+	return Size{
+		Bytes: len(data), Values: d.values, Maps: d.maps,
+		Memory: len(data) + d.memory, Restored: d.restored,
+	}, err
 }
 
 func (d *structureValidator) validateValue(depth int, mapKey bool) error {
@@ -62,6 +67,7 @@ func (d *structureValidator) validateValue(depth int, mapKey bool) error {
 		return fmt.Errorf("read type byte: %w", err)
 	}
 	d.values++
+	d.memory += scalarHeapBytes
 	if mapKey && d.genericKeys && unsupportedGenericMapKey(b, depth) {
 		return fmt.Errorf("unsupported generic map key type at offset %d", d.off-1)
 	}
@@ -185,6 +191,8 @@ func (d *structureValidator) validateArray(n, depth int) error {
 	if n < 0 || n > len(d.data)-d.off {
 		return fmt.Errorf("array length %d exceeds remaining bytes %d", n, len(d.data)-d.off)
 	}
+	d.memory += sliceHeapBytes + n*slotHeapBytes
+	d.restored += mapHeapBytes(min(n, maxRowColumns))
 	for range n {
 		if err := d.validateValue(depth, false); err != nil {
 			return err
@@ -198,6 +206,7 @@ func (d *structureValidator) validateMap(n, depth int) error {
 		return fmt.Errorf("map length %d exceeds remaining bytes %d", n, d.remaining())
 	}
 	d.maps++
+	d.memory += mapHeapBytes(n)
 	for range n {
 		if err := d.validateValue(depth, true); err != nil {
 			return err

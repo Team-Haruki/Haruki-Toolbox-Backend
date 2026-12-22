@@ -67,7 +67,7 @@ func TestFanoutSlowHTTPPreservesCopiedPayloadAndDrains(t *testing.T) {
 		callers.Go(func() {
 			raw := bytes.Repeat([]byte{0x41}, 1<<20)
 			id := int64(123)
-			h.RunUploadFanout(raw, nil, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &id, settings, false)
+			h.RunUploadFanout(raw, nil, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &id, settings, false, func() {})
 			// Mimic the HTTP body being reused immediately after the handler returns.
 			clear(raw)
 		})
@@ -128,7 +128,7 @@ func TestFanoutRechecksSharingAfterProviderLookup(t *testing.T) {
 		EndpointSakura: server.URL + "/deliver", CheckEnabledSakura: true, CheckURLSakura: server.URL + "/check",
 	})
 	id := gameID
-	h.RunUploadFanout([]byte("raw"), nil, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &id, settings, true)
+	h.RunUploadFanout([]byte("raw"), nil, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &id, settings, true, func() {})
 	if len(runner.tasks) != 1 {
 		t.Fatal("fanout not queued")
 	}

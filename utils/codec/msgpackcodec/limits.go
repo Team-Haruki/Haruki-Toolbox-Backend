@@ -39,6 +39,38 @@ func (l Limits) OrDefault() Limits {
 // Size is what a document would decode into.
 type Size struct {
 	Bytes, Values, Maps int
+	// Memory estimates the live heap bytes of the decoded document. Restored
+	// estimates what its arrays take on top if every one of them is a positional
+	// row and becomes a map (package nuverserestore), so it is an upper bound.
+	Memory, Restored int
+}
+
+// Heap bytes of the generic values. The estimate only has to be right enough to
+// decide how many documents are decoded side by side.
+const (
+	scalarHeapBytes = 16 // a boxed number or string header; string data is in Size.Bytes
+	sliceHeapBytes  = 24 // a boxed slice header
+	slotHeapBytes   = 18 // one element of a []any, rounded up to a size class
+
+	// maxRowColumns caps the map a row becomes, which is never wider than its
+	// schema; the widest record of the game has 27 columns.
+	maxRowColumns = 64
+)
+
+// mapHeapBytes estimates a map[string]any with room for n entries: groups of
+// eight slots of 32 bytes, as many as a power of two, at most 7/8 full.
+func mapHeapBytes(n int) int {
+	switch {
+	case n == 0:
+		return 48
+	case n <= 8:
+		return 336
+	}
+	slots := 16
+	for slots*7/8 < n {
+		slots *= 2
+	}
+	return 112 + slots*36
 }
 
 // LimitError reports a well-formed document over the limits. It holds counts

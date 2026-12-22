@@ -78,11 +78,25 @@ func HandleUpload(
 		return result, err
 	}
 
-	select {
-	case uploadSemaphore <- struct{}{}:
-		defer func() { <-uploadSemaphore }()
-	case <-ctx.Done():
-		return fail(uploadStageAccountPolicy, nil, ctx.Err())
+	placeHeld := false
+	takePlace := func() error {
+		select {
+		case uploadSemaphore <- struct{}{}:
+			placeHeld = true
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	leavePlace := func() {
+		if placeHeld {
+			placeHeld = false
+			<-uploadSemaphore
+		}
+	}
+	defer leavePlace()
+	if err := takePlace(); err != nil {
+		return fail(uploadStageAccountPolicy, nil, err)
 	}
 
 	authorize := func() error {
@@ -140,8 +154,17 @@ func HandleUpload(
 		return fail(uploadStageAccountPolicy, nil, err)
 	}
 
-	unpackedMap, releaseDocument, result, err := handler.DecodeUploadData(ctx, data, uploadCtx.Server)
-	defer releaseDocument()
+	// A large document waits for room without its place, so that ordinary
+	// uploads get past it. Whoever holds a place never waits for room, so the
+	// place comes back.
+	unpackedMap, releaseDocument, result, err := handler.DecodeUploadData(ctx, data, uploadCtx.Server, func(wait func() error) error {
+		leavePlace()
+		if err := wait(); err != nil {
+			return err
+		}
+		return takePlace()
+	})
+	defer func() { releaseDocument() }()
 	if err != nil {
 		return fail(uploadStageDecodePayload, result, err)
 	}
@@ -206,6 +229,8 @@ func HandleUpload(
 	if err = helper.DBManager.Redis.ClearUploadedGameDataCaches(ctx, string(uploadCtx.DataType), string(uploadCtx.Server), uploadCtx.ExpectedGameUserID); err != nil {
 		handler.Logger.Warnf("Failed to clear redis cache: %v", err)
 	}
-	handler.RunUploadFanout(data, processedData, uploadCtx.Server, uploadCtx.DataType, &uploadCtx.ExpectedGameUserID, uploadCtx.Settings, uploadCtx.AllowPublicAPI)
+	document := releaseDocument
+	releaseDocument = func() {}
+	handler.RunUploadFanout(data, processedData, uploadCtx.Server, uploadCtx.DataType, &uploadCtx.ExpectedGameUserID, uploadCtx.Settings, uploadCtx.AllowPublicAPI, document)
 	return result, nil
 }

@@ -128,6 +128,12 @@ func (s *SuiteRestoreService) Restore(
 	return restored, report, nil
 }
 
+// restoresRows reports whether anything turns the positional rows of server
+// into maps.
+func (s *SuiteRestoreService) restoresRows(server utils.SupportedDataUploadServer) bool {
+	return s != nil && (s.restorers[string(server)] != nil || s.mysekaiRestorer.Fingerprint(string(server)) != "")
+}
+
 func normalizeSuiteRestorePurpose(purpose SuiteRestorePurpose) SuiteRestorePurpose {
 	switch purpose {
 	case SuiteRestorePurposeDatabase, SuiteRestorePurposeSync:

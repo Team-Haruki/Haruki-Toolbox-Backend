@@ -46,6 +46,7 @@ func applyEnvOverrides(cfg *Config) error {
 		"UPLOAD_MAX_RESTORED_ROWS":  &cfg.UploadLimits.MaxRestoredRows,
 
 		"UPLOAD_MAX_COMPACT_COLUMNS": &cfg.UploadLimits.MaxCompactColumns,
+		"UPLOAD_LARGE_DOCUMENTS_MIB": &cfg.UploadLimits.LargeDocumentsMiB,
 	} {
 		if err := overrideInt(target, key); err != nil {
 			return err

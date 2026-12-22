@@ -229,6 +229,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 				MaxMaps:   cfg.UploadLimits.MaxDecodedMaps,
 			},
 		}),
+		UploadDocumentBudget:     harukiHandler.NewDocumentBudget(int64(cfg.UploadLimits.LargeDocumentsMiB) << 20),
 		UploadProxy:              cfg.Proxy,
 		InheritPacing:            harukiSekai.InheritPacingFromConfig(cfg.SekaiClient.InheritPacing),
 		SekaiClient:              cfg.SekaiClient,

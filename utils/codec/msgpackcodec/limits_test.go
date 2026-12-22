@@ -22,6 +22,7 @@ func TestValidateGenericDecodeCountsEverythingThatIsDecoded(t *testing.T) {
 		"map32 and array32": {[]byte{0xdf, 0, 0, 0, 1, 0x01, 0xdd, 0, 0, 0, 1, 0x80}, 4, 2},
 	} {
 		size, err := ValidateGenericDecode(tc.data, Limits{})
+		size.Memory, size.Restored = 0, 0 // see TestDocumentCostCoversTheDecodedDocument
 		if want := (Size{Bytes: len(tc.data), Values: tc.values, Maps: tc.maps}); err != nil || size != want {
 			t.Errorf("%s: size %+v, %v, want %+v", name, size, err, want)
 		}

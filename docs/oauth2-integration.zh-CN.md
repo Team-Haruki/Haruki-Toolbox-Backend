@@ -918,7 +918,7 @@ curl -X POST 'https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/revoke' \
 - `POST /api/oauth2/game-data/:server/:data_type/:user_id`
 - 需要 scope：`game-data:write`
 
-请求体是**原始游戏负载** —— 你从游戏抓到的、未解密的原文，与 `manual` / proxy / 脚本上传接口收的是同一种东西。`Content-Type` 不限，服务端读原始 body。成功返回与手动上传一致。请求体超过上限（默认 64 MiB）或解码后的规模超出限额时返回 413，不要重试；真实游戏数据远低于这两个限额。
+请求体是**原始游戏负载** —— 你从游戏抓到的、未解密的原文，与 `manual` / proxy / 脚本上传接口收的是同一种东西。`Content-Type` 不限，服务端读原始 body。成功返回与手动上传一致。请求体超过上限（默认 64 MiB）或解码后的规模超出限额时返回 413，不要重试；真实游戏数据远低于这两个限额。同时处理的大文档过多时返回 503 并附 `Retry-After`，数据没有写入，等待后可以重试。
 
 `mysekai_birthday_party` 的投递响应如果没有刷新采集点（游戏响应的 `isRefreshed` 不是 true），上传会被跳过：返回 200、`updatedData` 为 `{"upload_result":"skipped","reason":"birthday_party_not_refreshed"}`，响应头带 `X-Haruki-Upload-Result: skipped` 与 `X-Haruki-Upload-Reason`。跳过不是失败，已保存的数据不变。刷新了采集点却没有采集点数据的投递仍返回 400。
 

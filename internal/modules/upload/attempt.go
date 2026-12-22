@@ -47,8 +47,8 @@ func classifyAttemptFailure(a *platform.Attempt, stage string, err error) {
 	case platform.DocumentTooLarge(err):
 		a.HTTPStatus = 413
 	case stage == uploadStageAccountPolicy,
-		// Decoding only waits for a slot (see platform.DocumentTooLarge).
-		stage == uploadStageDecodePayload && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)):
+		// Decoding only waits for others (platform.DocumentBudget).
+		stage == uploadStageDecodePayload && (errors.Is(err, platform.ErrLargeDocumentsBusy) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)):
 		a.ErrorCode = "temporarily_unavailable"
 		a.HTTPStatus = 503
 		a.Retryable = true

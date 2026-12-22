@@ -21,6 +21,7 @@ func newUploadDataHandler(helper *harukiAPIHelper.HarukiToolboxRouterHelpers, de
 		BirthdaySubscription:    dependencies.BirthdaySubscription,
 		SuiteRestoreService:     dependencies.SuiteRestoreService,
 		ServerCryptor:           dependencies.ServerCryptor,
+		DocumentBudget:          dependencies.DocumentBudget,
 		WebhookAllowed: func(ctx context.Context) bool {
 			snapshot, err := helper.CurrentRuntimeConfig(ctx)
 			return (err == nil || errors.Is(err, runtimeconfig.ErrRefreshBusy)) &&

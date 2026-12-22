@@ -3,38 +3,114 @@ package upload
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
+	"time"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/nuverserestore"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/perfstats"
+
+	"golang.org/x/sync/semaphore"
 )
 
 // The decode limits leave a wide margin over real documents, so one upload may
-// still take hundreds of MiB and several of them run side by side. A document
-// over a quarter of a limit, which is about twice the largest real one, has to
-// get one of a few slots first and keeps it until its data is stored. Ordinary
-// uploads never wait here.
+// still take hundreds of MiB, and several uploads run side by side. What they
+// take together is bounded by the estimated size of the decoded and restored
+// document, which is known before anything is allocated:
+//
+//   - an ordinary document, up to ordinaryDocumentBytes, never waits here; the
+//     upload concurrency bounds how many there are
+//   - larger ones share a budget and keep their part of it until their data is
+//     stored. A document over the whole budget is admitted alone.
+//
+// The largest real suites are around the boundary. The estimate is of live
+// memory: the garbage collector lets the process grow to about twice that.
 const (
-	largeDocumentSlots = 2
-	largeDocumentShare = 4
+	ordinaryDocumentBytes = 64 << 20
+
+	// DefaultLargeDocumentBudgetBytes holds three to five of the largest real
+	// suites, by region.
+	DefaultLargeDocumentBudgetBytes = 512 << 20
+
+	// largeDocumentWait bounds the wait of a request, whose context has no
+	// deadline. A caller with a deadline of its own waits that long.
+	largeDocumentWait = 30 * time.Second
 )
 
-var largeDocuments = make(chan struct{}, largeDocumentSlots)
+// ErrLargeDocumentsBusy refuses a large document that found no room in time. It
+// says nothing about the document: the same upload can be sent again.
+var ErrLargeDocumentsBusy = errors.New("too many large documents are being processed")
 
-func isLargeDocument(size msgpackcodec.Size, limits msgpackcodec.Limits) bool {
-	return size.Maps > limits.MaxMaps/largeDocumentShare || size.Values > limits.MaxValues/largeDocumentShare
+// DocumentBudget is the memory all large documents of the process share.
+type DocumentBudget struct {
+	total    int64
+	ordinary int64
+	wait     time.Duration
+	room     *semaphore.Weighted
 }
 
-func admitDocument(ctx context.Context, size msgpackcodec.Size, limits msgpackcodec.Limits) (release func(), err error) {
-	if !isLargeDocument(size, limits) {
+// NewDocumentBudget returns a budget of total estimated bytes; a total that is
+// not positive means DefaultLargeDocumentBudgetBytes.
+func NewDocumentBudget(total int64) *DocumentBudget {
+	if total <= 0 {
+		total = DefaultLargeDocumentBudgetBytes
+	}
+	return &DocumentBudget{total: total, ordinary: ordinaryDocumentBytes, wait: largeDocumentWait, room: semaphore.NewWeighted(total)}
+}
+
+var defaultDocumentBudget = NewDocumentBudget(0)
+
+// ParkFunc runs a wait that may take long. The caller gives up what others need
+// meanwhile, such as its place among the running uploads. Nil just waits.
+type ParkFunc func(wait func() error) error
+
+// admit waits for room for a document of the given cost. Call release once the
+// document is no longer needed; it may be called repeatedly.
+func (b *DocumentBudget) admit(ctx context.Context, cost int64, park ParkFunc) (release func(), err error) {
+	if cost <= b.ordinary {
 		return func() {}, nil
 	}
-	select {
-	case largeDocuments <- struct{}{}:
-		return func() { <-largeDocuments }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	share := min(cost, b.total)
+	release = sync.OnceFunc(func() { b.room.Release(share) })
+	if b.room.TryAcquire(share) {
+		return release, nil
 	}
+	if park == nil {
+		park = func(wait func() error) error { return wait() }
+	}
+	admitted := false
+	err = park(func() error {
+		defer perfstats.Track(perfstats.DocumentAdmission)()
+		waitCtx, cancel := ctx, context.CancelFunc(func() {})
+		if _, bounded := ctx.Deadline(); !bounded {
+			waitCtx, cancel = context.WithTimeout(ctx, b.wait)
+		}
+		defer cancel()
+		if err := b.room.Acquire(waitCtx, share); err != nil {
+			return fmt.Errorf("%w: no room for a document of about %d MiB in a budget of %d MiB: %w", ErrLargeDocumentsBusy, cost>>20, b.total>>20, err)
+		}
+		admitted = true
+		return nil
+	})
+	if err != nil {
+		if admitted {
+			release()
+		}
+		return nil, err
+	}
+	return release, nil
+}
+
+// documentCost estimates what a document takes until it is stored. Arrays count
+// as rows only where something restores them.
+func documentCost(size msgpackcodec.Size, restores bool) int64 {
+	cost := int64(size.Memory)
+	if restores {
+		cost += int64(size.Restored)
+	}
+	return cost
 }
 
 // DocumentTooLarge reports an upload refused for what it would take in memory,

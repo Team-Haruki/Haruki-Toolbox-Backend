@@ -90,6 +90,7 @@ type Dependencies struct {
 	BirthdaySubscription     harukiHandler.BirthdaySubscriptionConfig
 	SuiteRestoreService      *harukiHandler.SuiteRestoreService
 	ServerCryptor            harukiSekai.ServerCryptor
+	UploadDocumentBudget     *harukiHandler.DocumentBudget
 	UploadProxy              string
 	InheritPacing            harukiSekai.InheritPacing
 	SekaiClient              harukiConfig.SekaiClientConfig
@@ -124,6 +125,7 @@ func RegisterRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, depen
 		SuiteRestoreService:       dependencies.SuiteRestoreService,
 		DataSync:                  dependencies.DataSync,
 		ServerCryptor:             dependencies.ServerCryptor,
+		DocumentBudget:            dependencies.UploadDocumentBudget,
 		Proxy:                     dependencies.UploadProxy,
 		InheritPacing:             dependencies.InheritPacing,
 		InheritVault:              dependencies.InheritVault,

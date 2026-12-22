@@ -30,7 +30,10 @@ type Dependencies struct {
 	BirthdaySubscription      harukiDataHandler.BirthdaySubscriptionConfig
 	SuiteRestoreService       *harukiDataHandler.SuiteRestoreService
 	ServerCryptor             harukiSekai.ServerCryptor
-	Proxy                     string
+	// DocumentBudget bounds the memory of large uploads in progress; nil means
+	// the default budget of the process.
+	DocumentBudget *harukiDataHandler.DocumentBudget
+	Proxy          string
 	// SekaiClient holds the game endpoints, headers and inherit signing
 	// secrets used by inherit jobs.
 	SekaiClient harukiConfig.SekaiClientConfig

@@ -27,8 +27,8 @@ func (h *DataHandler) HandleAndUpdateData(
 	expectedUserID *int64,
 	settings apiHelper.HarukiToolboxGameAccountPrivacySettings,
 ) (*utils.HandleDataResult, error) {
-	unpackedMap, release, result, err := h.DecodeUploadData(ctx, raw, server)
-	defer release()
+	unpackedMap, release, result, err := h.DecodeUploadData(ctx, raw, server, nil)
+	defer func() { release() }()
 	if err != nil || result != nil {
 		return result, err
 	}
@@ -43,14 +43,16 @@ func (h *DataHandler) HandleAndUpdateData(
 	if err := h.PersistUploadData(ctx, data, server, dataType, expectedUserID); err != nil {
 		return nil, err
 	}
-	h.RunUploadFanout(raw, data, server, dataType, expectedUserID, settings, isPublicAPI)
+	document := release
+	release = func() {}
+	h.RunUploadFanout(raw, data, server, dataType, expectedUserID, settings, isPublicAPI, document)
 	return &utils.HandleDataResult{UserID: expectedUserID}, nil
 }
 
-// DecodeUploadData decrypts and decodes one payload. Call release, which is
-// never nil, once the decoded document is no longer needed: it may hold one of
-// the slots for large documents.
-func (h *DataHandler) DecodeUploadData(ctx context.Context, raw []byte, server utils.SupportedDataUploadServer) (decoded map[string]any, release func(), result *utils.HandleDataResult, err error) {
+// DecodeUploadData decrypts and decodes one payload. A large document first
+// waits for its share of the DocumentBudget, inside park. Call release, which is
+// never nil, once the decoded document is no longer needed.
+func (h *DataHandler) DecodeUploadData(ctx context.Context, raw []byte, server utils.SupportedDataUploadServer, park ParkFunc) (decoded map[string]any, release func(), result *utils.HandleDataResult, err error) {
 	release = func() {}
 	defer func() {
 		if err != nil {
@@ -58,8 +60,12 @@ func (h *DataHandler) DecodeUploadData(ctx context.Context, raw []byte, server u
 			release = func() {}
 		}
 	}()
+	budget := h.DocumentBudget
+	if budget == nil {
+		budget = defaultDocumentBudget
+	}
 	decoded, result, err = h.decodeUploadData(raw, server, func(size msgpackcodec.Size) error {
-		admitted, err := admitDocument(ctx, size, h.ServerCryptor.DecodeLimits())
+		admitted, err := budget.admit(ctx, documentCost(size, h.SuiteRestoreService.restoresRows(server)), park)
 		if err == nil {
 			release = admitted
 		}
@@ -102,7 +108,24 @@ func (h *DataHandler) PersistUploadData(ctx context.Context, data map[string]any
 	return h.writeGameData(ctx, data, server, dataType, *expectedUserID)
 }
 
-func (h *DataHandler) RunUploadFanout(raw []byte, data map[string]any, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, expectedUserID *int64, settings apiHelper.HarukiToolboxGameAccountPrivacySettings, isPublicAPI bool) {
+// RunUploadFanout starts what follows a stored upload. It works from raw. Only a
+// birthday party upload needs the document too, until its subscription has been
+// served; any other gives it back before the wait for a fanout slot.
+// RunUploadFanout takes releaseDocument over and always calls it.
+func (h *DataHandler) RunUploadFanout(raw []byte, data map[string]any, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, expectedUserID *int64, settings apiHelper.HarukiToolboxGameAccountPrivacySettings, isPublicAPI bool, releaseDocument func()) {
+	transferred := false
+	defer func() {
+		if !transferred {
+			releaseDocument()
+		}
+	}()
+	// A normal upload must not retain the DB-preprocessed object in its closure.
+	var birthdayData map[string]any
+	if dataType == utils.UploadDataTypeMysekaiBirthdayParty {
+		birthdayData = data
+	} else {
+		releaseDocument()
+	}
 	if h == nil || expectedUserID == nil {
 		return
 	}
@@ -115,24 +138,18 @@ func (h *DataHandler) RunUploadFanout(raw []byte, data map[string]any, server ut
 	stopWait := perfstats.Track(perfstats.FanoutAdmission)
 	release := uploadFanoutLimit.acquire(inputBytes)
 	stopWait()
-	transferred := false
 	defer func() {
 		if !transferred {
 			release()
 		}
 	}()
-	// A normal upload must not retain the DB-preprocessed object in its closure.
-	var birthdayData map[string]any
-	if dataType == utils.UploadDataTypeMysekaiBirthdayParty {
-		birthdayData = data
-	}
 
 	var syncBody []byte
 	if len(targets) > 0 {
 		if dataType != utils.UploadDataTypeMysekaiBirthdayParty {
 			syncBody = append([]byte(nil), raw...)
 		} else {
-			packedBody, err := h.ServerCryptor.Pack(data, server)
+			packedBody, err := h.ServerCryptor.Pack(birthdayData, server)
 			if err != nil {
 				h.Logger.Errorf("pack birthday party data failed: %v", err)
 			} else {
@@ -154,6 +171,7 @@ func (h *DataHandler) RunUploadFanout(raw []byte, data map[string]any, server ut
 
 		if dataType == utils.UploadDataTypeMysekaiBirthdayParty {
 			start("birthday-subscription", func() {
+				defer releaseDocument()
 				h.processBirthdaySubscription(userID, server, birthdayData)
 			})
 		}

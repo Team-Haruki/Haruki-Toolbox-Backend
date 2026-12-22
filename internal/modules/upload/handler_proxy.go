@@ -131,7 +131,7 @@ func HandleProxyUpload(
 			_, code := uploadFailure(attempt)
 			setProxyUploadResult(c, proxyUploadFailed, code)
 			if mapped := mapUploadProcessingError(err); mapped != nil {
-				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, mapped.Code, mapped.Message, nil)
+				return uploadProcessingErrorResponse(c, mapped)
 			}
 			harukiLogger.Warnf("Proxy upload persist failed for %s/%s/%s: %v", serverStr, userIDStr, dataType, err)
 			return fiber.NewError(fiber.StatusInternalServerError, "failed to process uploaded data")

@@ -479,6 +479,10 @@ type UploadLimitsConfig struct {
 	// MaxCompactColumns counts the columns of one compact value, when it is
 	// stored and when it is read back.
 	MaxCompactColumns int `yaml:"max_compact_columns"`
+	// LargeDocumentsMiB is the memory all large uploads in progress may take
+	// together, estimated from their content. A larger one is processed alone;
+	// the others wait. Uploads of ordinary size do not count.
+	LargeDocumentsMiB int `yaml:"large_documents_mib"`
 }
 
 // InheritVaultConfig points at the inherit vault master key. The key is read
