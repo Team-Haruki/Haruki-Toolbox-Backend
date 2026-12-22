@@ -40,7 +40,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `version/`（构建时由 `-ldflags -X` 注入版本信息）
 - `.github/copilot-instructions.md`
 - `docs/`（架构说明、Ory 文档、API 对接文档）
-- `external/`（Kratos / Hydra / Oathkeeper 配置；`external/oathkeeper/` 含 access rules，`external/hydra/it/` 是真实 Hydra 集成测试用的 compose；`external/identity-ingress/` 是尚未启用的身份入口代理的 Caddy 配置）
+- `external/`（Kratos / Hydra / Oathkeeper 配置；`external/oathkeeper/` 含 access rules，`external/hydra/it/` 是真实 Hydra 集成测试用的 compose；`external/identity-ingress/` 是 Kratos public 与 Oathkeeper 前面的身份入口代理的 Caddy 配置）
 
 请不要在没有明确需求的情况下重新引入以下类型的内容：
 
@@ -149,7 +149,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - Hydra 与 backend 的用户码字符集、长度、TTL 只来自 `.env` 的 `DEVICE_FLOW_USER_CODE_*`，不设 Hydra 的 user_code 熵预设
 - 运行时总开关 `oauth2DeviceFlowEnabled` 字段缺失视为关闭，不要改成缺省开启
 - 原始用户码、`hdc_…`、`ory_dc_…`、`dfh_…` 不进入 Redis 键名与日志：键名经 `KeyBuilder` 用 `user_system.session_sign_token` 做 HMAC，日志经 `utils/redact` 脱敏
-- `/internal/*` 下供自有服务调用的内部路由只在 backend 端口上、不加 Oathkeeper 规则（`TestInternalAPINotRoutedByOathkeeper`）；它们的说明只放在私有运维文档中，不写进本仓库的任何文档
+- `/internal/*` 下供自有服务调用的内部路由只在 backend 端口上、不加 Oathkeeper 规则（`TestInternalAPINotRoutedByOathkeeper`）。只有身份服务（Kratos、Hydra、Oathkeeper）调用的内部路由例外：用 `api.RegisterIdentityRoutes` 注册，只在可选的 `backend.internal_port` 上，经身份入口的中继到达；这个端口和中继端口都不得发布，路由自己校验调用方（`TestIdentityRoutesOnlyOnTheInternalPort`、`TestInternalPortsAreNotPublished`）。两类路由的说明都只放在私有运维文档中，不写进本仓库的任何文档
 
 ## 安全不变量
 
@@ -196,7 +196,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
   - `go test ./internal/modules/userauth ./internal/platform/api`
 - 涉及 Ory 会话、OAuth2、Auth Proxy 的跨模块改动时：
   - `go test ./...`
-- 改登录、会话、OAuth2 或 `external/` 下的 Ory 配置时，跑身份服务的端到端测试（`internal/e2e`，build tag `identity_e2e`）：真实的 PostgreSQL、Redis、Kratos、Hydra、Oathkeeper 加当前代码构建的 backend，没有真实前端和浏览器。步骤见 `docs/ory-suite-usage.zh-CN.md` §11.3，CI 见下文 `Identity end to end`
+- 改登录、会话、OAuth2 或 `external/` 下的 Ory 配置时，跑身份服务的端到端测试（`internal/e2e`，build tag `identity_e2e`）：真实的 PostgreSQL、Redis、Kratos、Hydra、Oathkeeper 与身份入口，加当前代码构建的 backend，没有真实前端和浏览器。步骤见 `docs/ory-suite-usage.zh-CN.md` §11.3，CI 见下文 `Identity end to end`
 - 涉及 Ent schema 时：
   - Toolbox: `go generate ./ent/toolbox`
   - Bot: `go generate ./ent/bot`
@@ -253,7 +253,7 @@ Ory 相关改动尤其建议关注：
 - `docs/inherit-jobs.md` — 引继任务与引继码保险库的前后端接口契约（前端上线后删除）
 - `external/oathkeeper/access-rules.yml` — Oathkeeper 访问规则
 - `external/oathkeeper/oathkeeper.yml` — Oathkeeper auth-proxy header mutator 约定
-- `external/identity-ingress/README.md` — 身份入口（尚未启用）的规则、环境变量、重新加载与测试
+- `external/identity-ingress/README.md` — 身份入口的规则、环境变量、启用与回滚步骤、重新加载与测试
 
 ## 提交前检查清单
 
@@ -353,8 +353,9 @@ The files in `.github/workflows` are thin callers:
   job (the `go-ci` template cannot start the Ory services) runs `external/e2e/stack.sh`, which
   starts `docker-compose.yml` with the override next to the script, and then the
   `identity_e2e`-tagged tests in `internal/e2e`: once with the default settings and once with
-  `OAUTH2_ENFORCE_FRESH_LOGIN` and `OAUTH2_REMEMBER_LOGIN_SESSION` on. A service that becomes
-  part of the identity path must be added to `depends_on` in the override.
+  `OAUTH2_ENFORCE_FRESH_LOGIN` and `OAUTH2_REMEMBER_LOGIN_SESSION` on and
+  `IDENTITY_INGRESS_ORIGIN_CHECK=enforce`. A service that becomes part of the identity path must
+  be added to `depends_on` in the override or, like the ingress, to the `up` in the script.
 - `device-flow-live.yml` (`Device flow live`) is manual dispatch only and not part of
   `CI OK`: a custom matrix job (the `go-ci` template cannot start Hydra) that brings up
   `external/hydra/it/docker-compose.device-it.yml` with Hydra `v26.2.0` (`ORY_VERSION` in
@@ -365,7 +366,7 @@ The files in `.github/workflows` are thin callers:
   `external/identity-ingress/`, its test or the workflow, and is not part of `CI OK`: a custom
   job (the `go-ci` template has no build tags and no Caddy) that downloads the pinned Caddy
   release, checks its SHA-512 and runs the `ingress_live`-tagged test. Change the version and
-  the checksum together, and deploy that version.
+  the checksum together with the image in `docker-compose.yml`.
 - Dockerfile: modules are downloaded in their own layer; `VERSION`, `GIT_SHA` and
   `BUILD_DATE` are declared right before `go build` (and after the runtime stage's `RUN`),
   so their per-commit values no longer invalidate the earlier layers; the builder

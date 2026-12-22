@@ -115,7 +115,7 @@ main -> bootstrap -> api -> modules -> platform
 
 1. **通知任务组**（`TaskGroup.BeginShutdown`）：立即执行，先于任何可能耗时的阶段。此后不再有任务能进入不可逆步骤（`background.EnterCritical` 返回 false），只在等待的任务（等确认、等验证码、等重试）马上结束。任务组这时仍接受新任务，因为正在收尾的请求可能还要派生后续工作。
 2. **停止长期 scheduler**：爱发电同步、OAuth2 设备授权回收器（`oauth2.device_flow.enabled=true` 时启动，不受运行时总开关影响）、性能采样等。
-3. **Fiber 停止接收请求并完成 handler drain**。
+3. **Fiber 停止接收请求并完成 handler drain**。配置了 `backend.internal_port` 时，两个端口同时进行。
 4. **封口任务组并有界等待**（`TaskGroup.Drain`）：upload audit、上传 fanout、birthday/webhook 通知、iOS 异步组包、引继任务都属于请求派生的有限任务。
 
 第 2、3、4 步各自最多等待 `backend.shutdown_timeout_seconds`（默认 10 秒）。任何一步失败或超时都不会跳过第 4 步。唯一允许更长等待的是**关键区**：引继任务从请求游戏执行引继的前一刻起，到任务结束为止；两种存储都没有收下结果时，延续到存入为止（见 `inherit_job_runner.go`）。这期间账号的新凭据可能只存在于本进程内存，提前退出会让用户永久失去账号，所以第 4 步会一直等到关键区清空，上限是从停止信号算起的 `backend.transfer_drain_timeout_seconds`（默认 150 秒）；没有这样的任务时不会多等。容器的 `stop_grace_period` 必须大于两个超时之和（`TestBackendStopGracePeriodCoversTheTransferDrain`）。
