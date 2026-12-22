@@ -9,6 +9,7 @@
 - `Kratos`：负责浏览器身份、自助认证流程、邮箱验证、找回密码、设置流、浏览器 session
 - `Oathkeeper`：负责浏览器受保护 API 的反向代理与会话鉴权，把可信 header 注入给后端
 - `Hydra`：负责 OAuth2 / OIDC 客户端、授权码流程、设备授权的底层机制、token / revoke / consent / login challenge
+- 身份入口：Kratos public 与 Oathkeeper 前面的反向代理，不属于 Ory，除来源检查外原样转发（§11.4）
 - `Backend`：负责本地业务数据、用户映射、管理员能力、OAuth2 兼容入口（含设备授权的端点、令牌端点兼容层与服务端代驱链，§10.5）、Kratos/Hydra 与业务数据库之间的桥接
 
 代码入口：
@@ -97,7 +98,7 @@ Hydra 在当前项目里负责：
 
 后端不是另起一套 OAuth2 server，而是提供一层兼容 / 编排逻辑，把业务用户状态和 Hydra 的授权流程拼接起来。
 
-设备授权是这种编排最重的一处：Hydra v25.4.0 的设备流程不限流、不保证单次批准、不把拒绝和过期告诉设备、也不清理过期的设备码行，所以 Hydra 自己的 `/oauth2/device/auth`、`/oauth2/device/verify`、`/oauth2/fallbacks/device` 不经 Oathkeeper 对外（公网 404）。设备调用后端的 `POST /api/oauth2/device/auth` 并轮询令牌端点兼容层 `POST /api/oauth2/token`；用户在前端 `/device` 页输入用户码，后端在 approve 请求内代替浏览器走完 Hydra 的 verify → login → consent 链。两份发现文档（`/.well-known/openid-configuration` 与 `/.well-known/oauth-authorization-server`）的 `device_authorization_endpoint` 和 `token_endpoint` 都由 Hydra 环境变量覆盖为后端地址（§11.3）。过期设备码行由 compose 中的 `hydra-device-janitor` 每小时分批删除。设备流程的端点见 §10.1，架构见 §10.5，配置与开关见 §10.6。
+设备授权是这种编排最重的一处：Hydra v26.2.0 的设备流程不限流、不保证单次批准、不把拒绝和过期告诉设备、也不清理过期的设备码行，所以 Hydra 自己的 `/oauth2/device/auth`、`/oauth2/device/verify`、`/oauth2/fallbacks/device` 不经 Oathkeeper 对外（公网 404）。设备调用后端的 `POST /api/oauth2/device/auth` 并轮询令牌端点兼容层 `POST /api/oauth2/token`；用户在前端 `/device` 页输入用户码，后端在 approve 请求内代替浏览器走完 Hydra 的 verify → login → consent 链。两份发现文档（`/.well-known/openid-configuration` 与 `/.well-known/oauth-authorization-server`）的 `device_authorization_endpoint` 和 `token_endpoint` 都由 Hydra 环境变量覆盖为后端地址（§11.3）。过期设备码行由 compose 中的 `hydra-device-janitor` 每小时分批删除。设备流程的端点见 §10.1，架构见 §10.5，配置与开关见 §10.6。
 
 相关入口：
 
@@ -514,7 +515,7 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 
 停用、撤销全部授权和删除客户端时，授权按 subject 撤销：
 
-- Hydra v25.4.0 的授权会话撤销接口（`DELETE /admin/oauth2/auth/sessions/consent`）只接受三种参数组合：只带 `consent_request_id`；`subject`+`client`；`subject`+`all=true`。按客户端整体撤销（`client=X&all=true`，或只带 `client`）返回 400，所以撤销一个客户端的授权要对每个 subject 各调用一次 `subject`+`client`
+- Hydra v26.2.0 的授权会话撤销接口（`DELETE /admin/oauth2/auth/sessions/consent`）只接受三种参数组合：只带 `consent_request_id`；`subject`+`client`；`subject`+`all=true`。按客户端整体撤销（`client=X&all=true`，或只带 `client`）返回 400，所以撤销一个客户端的授权要对每个 subject 各调用一次 `subject`+`client`
 - 清理刷新授权、查出哪些 subject 持有某个客户端的授权，都要直接访问 Hydra 的数据库（下称授权库），由 `oauth2.hydra_grant_store_url` 指定，角色只需读 `hydra_client`、`hydra_oauth2_flow` 并删除 `hydra_oauth2_refresh`。未设置时后端启动会警告；撤销全部授权、启用或恢复已停用的客户端返回 503 `oauth grant store is not configured`，停用则返回 200 且 `revocationComplete` 为 false
 - 停用或撤销全部授权时，先清掉该客户端在 Hydra 中的全部刷新授权和 access token（各一次调用，访问随即停止），再撤销授权会话。要撤销的 subject 从授权库的 `hydra_oauth2_flow` 查出，条件与 Hydra 自己撤销时相同，所以包括授权列表不显示的授权和没有本地账号的 subject；没有授权的用户不会被问到。未配置授权库、角色没有读 `hydra_oauth2_flow` 的权限、授权库里没有这个客户端或查询失败时，退回到对每个本地用户的两个兼容 subject（`kratos_identity_id` 和 `users.id`）各撤销一次，这时覆盖不到没有本地账号的 subject，用户多时也可能在时限内做不完。每次退回扫描都从随机的用户开始。授权库已配置但读不到时，重复「撤销全部授权」能逐步覆盖所有人，但只要一次做不完，`revocationComplete` 就一直是 false；解决办法是让授权库可读。未配置授权库时只有停用会扫描，撤销全部授权返回 503，要先配置授权库
 - 撤销以 8 个并发进行。停用和撤销全程持有该客户端的独占锁，所以整个操作（从拿到锁算起）最多 30 秒；Hydra 连续 8 个请求没有应答时提前结束。授权库没有应答时也按时结束：停用时清刷新授权、查出 subject 两步各最多占时限的三分之一，不影响其余由 Hydra 完成的步骤。没来得及处理的 subject 与撤销失败的一样计入 `failedSubjects`
@@ -543,7 +544,7 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 
 #### 10.5.1 Hydra 的缺口与后端的补偿
 
-目标 Hydra 版本为 v25.4.0（`ORY_VERSION`），不打补丁；下表在 v26.2.0 上同样成立（源码对照）。每一项都由真实 Hydra 集成测试复核（§11.3「真实 Hydra 集成测试」），测试失败消息以「§10.5.1」开头。
+目标 Hydra 版本为 v26.2.0（`ORY_VERSION`），不打补丁；下表在上一个版本 v25.4.0 上同样成立。每一项都由真实 Hydra 集成测试复核（§11.3「真实 Hydra 集成测试」），测试失败消息以「§10.5.1」开头。
 
 | Hydra 的行为 | 后端的做法 |
 | --- | --- |
@@ -569,7 +570,7 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 
 | 角色 | 地址 | 说明 |
 | --- | --- | --- |
-| API（后端 + Hydra issuer） | `https://toolbox-api-direct.haruki.seiunx.com` | 链路 边缘 WAF → Oathkeeper → `backend:16666` / `hydra:4444`（仓库 compose 的服务名）；OAuth 与设备流程一律不走 `toolbox-api-cdn` |
+| API（后端 + Hydra issuer） | `https://toolbox-api-direct.haruki.seiunx.com` | 链路 边缘 WAF → 身份入口 → Oathkeeper → `backend:16666` / `hydra:4444`（仓库 compose 的服务名）；OAuth 与设备流程一律不走 `toolbox-api-cdn` |
 | 前端 SPA | `https://haruki.seiunx.com` | `/device`、`/device/done`；`/device` 的请求固定发往 direct 端点 |
 | Hydra 内部地址 | public `http://hydra:4444`，admin `http://hydra:4445` | 只有后端访问 |
 | 设备（如 Haruki-Client） | 运行者的主机 | 只调用 device/auth、token、revoke 与 `/api/oauth2/user/profile` |
@@ -1105,7 +1106,7 @@ Toolbox 使用公开 API 基址（`backend.backend_url`）作为 Hydra access to
 
 #### 整套身份服务的端到端测试
 
-`internal/e2e`（build tag `identity_e2e`，普通 `go test ./...` 不编译它）对着真实运行的整套服务测试登录与授权：PostgreSQL、Redis、Kratos、Hydra、Oathkeeper（版本取自 `.env.example` 的 `ORY_VERSION`）和用当前代码构建的 backend。
+`internal/e2e`（build tag `identity_e2e`，普通 `go test ./...` 不编译它）对着真实运行的整套服务测试登录与授权：PostgreSQL、Redis、Kratos、Hydra、Oathkeeper（版本取自 `.env.example` 的 `ORY_VERSION`）、它们前面的身份入口（§11.4）和用当前代码构建的 backend。
 
 ```bash
 external/e2e/stack.sh up      # 全新的数据库与随机密钥，构建 backend 并启动
@@ -1113,7 +1114,7 @@ go test -tags identity_e2e -count=1 ./internal/e2e
 external/e2e/stack.sh down    # 失败时先用 stack.sh logs 看各服务日志
 ```
 
-需要 Docker Compose 2.24.4 以上。`stack.sh` 启动的就是仓库的 `docker-compose.yml`，配置文件、环境变量和启动命令都不另写一份；`external/e2e/docker-compose.e2e.yml` 只去掉出站代理、换成临时数据库、加一个收验证码的邮箱（Mailpit），并把几个端口开在 `127.0.0.1` 上。域名都用 `.test`，测试程序代替边缘反向代理，把它们转到这些端口，其他主机一律拒绝，不会碰到真实环境。
+需要 Docker Compose 2.24.4 以上。`stack.sh` 启动的就是仓库的 `docker-compose.yml`，配置文件、环境变量和启动命令都不另写一份；`external/e2e/docker-compose.e2e.yml` 只去掉出站代理、换成临时数据库、加一个收验证码的邮箱（Mailpit），并把几个端口开在 `127.0.0.1` 上。域名都用 `.test`，测试程序代替边缘反向代理，把它们转到身份入口的端口，其他主机一律拒绝，不会碰到真实环境；不是经身份入口返回的响应会让测试失败。
 
 覆盖的场景：
 
@@ -1123,12 +1124,14 @@ external/e2e/stack.sh down    # 失败时先用 stack.sh logs 看各服务日志
 - 授权码加 PKCE 的完整流程（登录、同意、换令牌、校验 ID Token）、刷新、用 access token 读取资源
 - 撤销授权后 access token 和 refresh token 都失效
 - RP 发起的登出，以及已登录时的 `prompt=login`
+- 从其他页面、或不带来源提交登录表单
+- 只供身份服务使用的内部路由在所有公开和已发布的端口上都不可达
 
-后两项的结果取决于 `OAUTH2_REMEMBER_LOGIN_SESSION`（§10.2.1）和 `OAUTH2_ENFORCE_FRESH_LOGIN`（§10.2）。`stack.sh up` 从环境变量读取它们（当前 shell 导出的其他部署变量一律忽略），测试按实际启动的值判断；`prompt=login` 的预期集中写在 `TestPromptLogin` 开头，规则变了只改那里。
+登出与 `prompt=login` 的结果取决于 `OAUTH2_REMEMBER_LOGIN_SESSION`（§10.2.1）和 `OAUTH2_ENFORCE_FRESH_LOGIN`（§10.2），来源一项取决于 `IDENTITY_INGRESS_ORIGIN_CHECK`（§11.4）。`stack.sh up` 从环境变量读取它们（当前 shell 导出的其他部署变量一律忽略），测试按实际启动的值判断；`prompt=login` 的预期集中写在 `TestPromptLogin` 开头，规则变了只改那里。
 
 **没有真实前端，也没有真实浏览器。** 测试程序保存 cookie、跟随跳转，并发出前端页面会发的请求。因此 `SameSite`、CORS、前端页面本身、passkey、安全密钥和社交登录都不在覆盖范围内；设备授权见下一节。
 
-GitHub Actions 的 `Identity end to end`（`.github/workflows/identity-e2e.yml`）在改动相关路径的 PR 上自动运行，也可以手动触发，默认设置和两个开关都打开各跑一遍；它不属于 `CI OK`。修改 `.env.example` 的 `ORY_VERSION` 也会触发它，用新版本运行。
+GitHub Actions 的 `Identity end to end`（`.github/workflows/identity-e2e.yml`）在改动相关路径的 PR 上自动运行，也可以手动触发，默认设置跑一遍，两个开关都打开并且来源检查为 `enforce` 时再跑一遍；它不属于 `CI OK`。修改 `.env.example` 的 `ORY_VERSION` 也会触发它，用新版本运行。
 
 #### 真实 Hydra 集成测试（升级门禁）
 
@@ -1147,9 +1150,15 @@ done
 
 单遍约 80 秒（子测试并行，耗时取决于等待过期的两项）。`HYDRA_IT_VERSION` 设置时测试会核对 Hydra `/version`，避免测到旧容器；其余 `HYDRA_IT_*` 变量（地址、DSN、issuer、前端地址、用户码寿命）默认值与 IT compose 一致，只在改端口时需要设置。GitHub Actions 的 `Device flow live`（`.github/workflows/device-flow-live.yml`，只能手动触发、不是必需检查）对两个版本各跑一遍；上线前与修改 `ORY_VERSION` 前都要在待部署的 commit 上跑通。
 
-### 11.4 身份入口（尚未启用）
+### 11.4 身份入口
 
-`external/identity-ingress/` 是 Kratos public 与 Oathkeeper 前面的一层 Caddy 反向代理的配置：Kratos 一侧检查改状态请求的 `Origin`（默认只记录、不拦截），其余原样通过。仓库的 `docker-compose.yml` 没有接入它，Kratos 与 Oathkeeper 仍然自己发布端口，本文描述的请求路径都不经过它。规则、环境变量与测试见 [身份入口](../external/identity-ingress/README.md)。
+身份入口（compose 服务 `identity-ingress`，配置在 `external/identity-ingress/`）是 Kratos public 与 Oathkeeper 前面的一层 Caddy 反向代理。它持有两者的宿主机端口 `KRATOS_PUBLIC_PORT` 与 `OATHKEEPER_PROXY_PORT`，公网请求都是 边缘代理 → 身份入口 → Kratos 或 Oathkeeper。compose 网络内的调用（Oathkeeper 与 backend 查询 Kratos session、backend 调用 Hydra）仍然直连，不经过它。
+
+- Kratos 一侧检查改状态请求的 `Origin`，允许的来源默认是 `FRONTEND_PUBLIC_URL`。`IDENTITY_INGRESS_ORIGIN_CHECK` 默认为 `log`，只记录、不拦截。这与后端自己的来源检查（§6.3）互不替代：后者不看发给 Kratos 的请求
+- 其余原样通过，`X-Forwarded-*` 不追加这一跳，§11.2 的可信代理设置不用改
+- backend 可以另开一个只供身份服务使用的端口（`backend.internal_port`，环境变量 `BACKEND_INTERNAL_PORT`），缺省不开。它与身份入口的 4480 端口一样只在 compose 网络内使用，任何情况下都不得发布；Kratos 配有出站代理，它的 `NO_PROXY` 必须包含 `identity-ingress`
+
+在已有部署中启用、回滚、切换为 `enforce` 的步骤，以及规则、环境变量与测试见 [身份入口](../external/identity-ingress/README.md)。
 
 ## 12. 当前架构下的常见坑
 

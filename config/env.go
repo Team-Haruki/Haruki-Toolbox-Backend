@@ -150,6 +150,9 @@ func applyEnvOverrides(cfg *Config) error {
 	if err := overrideInt(&cfg.Backend.Port, "BACKEND_PORT"); err != nil {
 		return err
 	}
+	if err := overrideInt(&cfg.Backend.InternalPort, "BACKEND_INTERNAL_PORT"); err != nil {
+		return err
+	}
 	if err := overrideBool(&cfg.Backend.SSL, "BACKEND_SSL"); err != nil {
 		return err
 	}

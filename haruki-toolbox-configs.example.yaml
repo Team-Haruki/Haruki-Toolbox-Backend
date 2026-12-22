@@ -161,6 +161,9 @@ oauth2:
 backend:
   host: "0.0.0.0"
   port: 6666
+  # A second port on the same host for what only the identity services call, in
+  # plain HTTP. 0 opens none. Never publish it.
+  internal_port: 0
   ssl: false
   ssl_cert: "fullchain.cer"
   ssl_key: "com.key"

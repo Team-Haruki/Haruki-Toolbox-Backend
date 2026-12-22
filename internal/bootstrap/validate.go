@@ -82,14 +82,17 @@ func validateOAuth2ProviderConfig(cfg harukiConfig.Config) error {
 }
 
 func validateBackendConfig(cfg harukiConfig.Config) error {
+	if port := cfg.Backend.InternalPort; port < 0 || port > 65535 || (port != 0 && port == cfg.Backend.Port) {
+		return fmt.Errorf("backend.internal_port must be 0 (off) or a port other than backend.port")
+	}
 	if cfg.Backend.SSL {
 		if strings.TrimSpace(cfg.Backend.SSLCert) == "" || strings.TrimSpace(cfg.Backend.SSLKey) == "" {
 			return fmt.Errorf("backend.ssl_cert and backend.ssl_key are required when backend.ssl=true")
 		}
 	}
 	// The diagnostics listener may be open before the server's own.
-	if port := cfg.Backend.DiagnosticsPort; port < 0 || port > math.MaxUint16 || port != 0 && port == cfg.Backend.Port {
-		return fmt.Errorf("backend.diagnostics_port must be a port other than backend.port")
+	if port := cfg.Backend.DiagnosticsPort; port < 0 || port > math.MaxUint16 || port != 0 && (port == cfg.Backend.Port || port == cfg.Backend.InternalPort) {
+		return fmt.Errorf("backend.diagnostics_port must be a port other than backend.port and backend.internal_port")
 	}
 	if cfg.Backend.EnableTrustProxy {
 		if strings.TrimSpace(cfg.Backend.ProxyHeader) == "" {

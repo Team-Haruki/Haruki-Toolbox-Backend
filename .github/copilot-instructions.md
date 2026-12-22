@@ -17,7 +17,7 @@
 - 启用 auth proxy 时保留 trusted header 校验与 `user_system.auth_proxy_session_header`；管理员敏感操作用代理会话级标识，不要只靠 `user_id` 或 `kratos_identity_id`
 - 不破坏 Hydra subject 兼容（优先 `kratos_identity_id`，兼容旧 `users.id`）
 - 设备授权（RFC 8628）由后端中介：Hydra 的 `/oauth2/device/*` 不加 Oathkeeper 规则；`/api/oauth2/token` 对非设备授权许可逐字节转发；用户码配置只来自 `DEVICE_FLOW_USER_CODE_*`；`oauth2DeviceFlowEnabled` 缺失即关闭；原始用户码与 `hdc_…`、`ory_dc_…`、`dfh_…` 不进 Redis 键名与日志
-- `/internal/*` 内部路由不加 Oathkeeper 规则，不写进本仓库的任何文档
+- `/internal/*` 内部路由不加 Oathkeeper 规则，不写进本仓库的任何文档；只有身份服务调用的内部路由用 `api.RegisterIdentityRoutes` 注册，只在 `backend.internal_port` 上，这个端口不得发布
 
 ## 安全不变量（不得回退）
 

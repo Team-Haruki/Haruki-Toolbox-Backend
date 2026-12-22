@@ -123,9 +123,7 @@ services:
       mihomo:
         condition: service_healthy
     command: serve -c /etc/config/kratos/kratos.yml all --watch-courier
-    ports:
-      - "127.0.0.1:${KRATOS_PUBLIC_PORT}:4433"
-      - "${TAILSCALE_IP}:${KRATOS_PUBLIC_PORT}:4433"
+    ports: # the public port is published by identity-ingress
       - "127.0.0.1:${KRATOS_ADMIN_PORT}:4434"
     environment:
       DSN: postgres://${KRATOS_DB_USER}:${KRATOS_DB_PASSWORD}@postgres:5432/kratos?sslmode=disable&max_conns=20&max_idle_conns=4
@@ -193,7 +191,10 @@ services:
       COURIER_TEMPLATE_OVERRIDE_PATH: /etc/config/kratos/courier-templates
       HTTP_PROXY: "http://haruki-mihomo:7890"
       HTTPS_PROXY: "http://haruki-mihomo:7890"
-      NO_PROXY: "localhost,127.0.0.1,0.0.0.0,192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,.sock,::1"
+      # The networks do not cover service names: Go does not resolve a name
+      # before it compares it. Without identity-ingress here, what Kratos sends
+      # to the backend would go to the outbound proxy.
+      NO_PROXY: "localhost,127.0.0.1,0.0.0.0,192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,.sock,::1,identity-ingress"
     volumes:
       - ${STACK_HOST_ROOT}/kratos/kratos.yml:/etc/config/kratos/kratos.yml:ro
       - ${STACK_HOST_ROOT}/kratos/identity.schema.json:/etc/config/kratos/identity.schema.json:ro
@@ -311,6 +312,9 @@ services:
       OAUTH2_DEVICE_FLOW_USER_CODE_TTL: ${DEVICE_FLOW_USER_CODE_TTL:-10m}
       BACKEND_HOST: 0.0.0.0
       BACKEND_PORT: "16666"
+      # A second port for what only the identity services call, reached through
+      # the relay of identity-ingress. Empty opens none. Never add it to `ports`.
+      BACKEND_INTERNAL_PORT: "${BACKEND_INTERNAL_PORT:-0}"
       BACKEND_PROFILING_ENABLED: ${BACKEND_PROFILING_ENABLED:-false}
       BACKEND_PROFILING_INTERVAL_SECONDS: ${BACKEND_PROFILING_INTERVAL_SECONDS:-30}
       BACKEND_AUTO_MIGRATE: "${BACKEND_AUTO_MIGRATE:-true}"
@@ -395,9 +399,6 @@ services:
       mihomo:
         condition: service_healthy
     command: serve proxy -c /etc/config/oathkeeper/oathkeeper.yml
-    ports:
-      - "127.0.0.1:${OATHKEEPER_PROXY_PORT}:4455"
-      - "${TAILSCALE_IP}:${OATHKEEPER_PROXY_PORT}:4455"
     environment:
       LOG_LEVEL: info
       SERVE_PROXY_CORS_ALLOWED_ORIGINS_0: ${FRONTEND_PUBLIC_URL}
@@ -406,6 +407,38 @@ services:
     volumes:
       - ${STACK_HOST_ROOT}/oathkeeper/oathkeeper.yml:/etc/config/oathkeeper/oathkeeper.yml:ro
       - ${STACK_HOST_ROOT}/oathkeeper/access-rules.yml:/etc/config/oathkeeper/access-rules.yml:ro
+
+  # In front of Kratos' public port and Oathkeeper, whose published ports it
+  # holds, so all public traffic of both passes through it. See
+  # external/identity-ingress/README.md, also for the first start.
+  #
+  # Deliberately without depends_on: it starts whatever the state of the others.
+  # 4480, its relay for the identity services, must never be published.
+  identity-ingress:
+    # The version .github/workflows/identity-ingress.yml tests; change both.
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    networks:
+      - haruki-net
+    ports:
+      - "127.0.0.1:${KRATOS_PUBLIC_PORT}:4433"
+      - "${TAILSCALE_IP}:${KRATOS_PUBLIC_PORT}:4433"
+      - "127.0.0.1:${OATHKEEPER_PROXY_PORT}:4455"
+      - "${TAILSCALE_IP}:${OATHKEEPER_PROXY_PORT}:4455"
+    environment:
+      IDENTITY_INGRESS_ALLOWED_ORIGINS: ${IDENTITY_INGRESS_ALLOWED_ORIGINS:-${FRONTEND_PUBLIC_URL}}
+      IDENTITY_INGRESS_ORIGIN_CHECK: ${IDENTITY_INGRESS_ORIGIN_CHECK:-log}
+      IDENTITY_INGRESS_BACKEND_UPSTREAM: backend:${BACKEND_INTERNAL_PORT:-16667}
+    volumes:
+      # The whole directory: a mount of the single file keeps the old content
+      # when the file is replaced, and a reload would load that.
+      - ${STACK_HOST_ROOT}/identity-ingress:/etc/caddy:ro
+    healthcheck:
+      # Answered by Caddy itself, whatever the state of the services behind it.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4480/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   kratos-admin:
     # Built 2026-02-07 (tag 64bff69be80f...). It can read and change every

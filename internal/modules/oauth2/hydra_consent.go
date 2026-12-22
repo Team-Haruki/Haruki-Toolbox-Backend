@@ -315,7 +315,7 @@ func RevokeHydraConsentSessionByID(ctx context.Context, hydraConfig *harukiOAuth
 
 // RevokeHydraConsentSessionsForSubjects revokes consent sessions one subject at a
 // time: subject+client when clientID is set, subject+all=true (every client of the
-// subject) when it is empty. Hydra v25.4.0 rejects client without subject, with or
+// subject) when it is empty. Hydra v26.2.0 rejects client without subject, with or
 // without all=true; RevokeHydraClientConsentSessions is for a whole client. Revoking
 // a consent session also invalidates the access and refresh tokens issued under it.
 //
