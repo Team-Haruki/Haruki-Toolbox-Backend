@@ -137,7 +137,7 @@ main -> bootstrap -> api -> modules -> platform
 - 缺省值不合适的新路由（长时间处理、流式响应、长连接）在注册处显式声明，并加进 `TestRoutesWithADeadlineOfTheirOwn` 的清单
 - 这个 context 在请求结束时取消。响应之后继续的工作（任务组、通知、引继任务、升级后的 WebSocket）不得使用它，要从 `context.Background()` 取得自己的期限
 - 期限已过也必须完成的收尾（审计日志、归还限流名额、清除缓存、撤销刚签发的会话）使用 `CleanupContext`
-- 改动已经写入、后续步骤必须做完而 `CleanupContext` 的 5 秒不够时（改密码或封禁后撤销旧会话、已经开始的设备授权批准），用 `context.WithoutCancel` 脱离请求的期限，但每一步都要有自己的时限
+- 改动已经写入、后续步骤必须做完而 `CleanupContext` 的 5 秒不够时（改密码或封禁后撤销旧会话、已经开始的设备授权批准、用设备码换取令牌），用 `context.WithoutCancel` 脱离请求的期限，但每一步都要有自己的时限
 
 ## 4. 配置所有权
 

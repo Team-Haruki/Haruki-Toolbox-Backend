@@ -269,6 +269,9 @@ func (s *deviceTokenShim) handle(c fiber.Ctx, form url.Values) error {
 	if authorization := strings.TrimSpace(c.Get(fiber.HeaderAuthorization)); authorization != "" {
 		header.Set(fiber.HeaderAuthorization, authorization)
 	}
+	// Hydra gives tokens for a device code only once. From here on the work no
+	// longer ends with the request: every step has a time limit of its own.
+	ctx = context.WithoutCancel(ctx)
 	resp, _, err := forwardHydraPublicRequest(ctx, s.hydraConfig, http.MethodPost, deviceHydraTokenEndpointPath, "", []byte(hydraBody.Encode()), header)
 	if err != nil {
 		logDeviceEvent(s.logger(), "error", "poll", flowID, client.ClientID, "stage=H12", "reason=hydra_unavailable")
@@ -309,7 +312,7 @@ func (s *deviceTokenShim) handle(c fiber.Ctx, form url.Values) error {
 		}
 	}
 	if err != nil || settled.Action == deviceSettleCheckClient {
-		return s.respondSettleFailure(c, flowID, client.ClientID, result, poll, clientActive, resp)
+		return s.respondSettleFailure(ctx, c, flowID, client.ClientID, result, poll, clientActive, resp)
 	}
 
 	switch settled.Action {
@@ -367,7 +370,7 @@ func (s *deviceTokenShim) settle(ctx context.Context, flowID, wrappedDeviceCode,
 // out (settle_failed): the flow stays in the unredeemed set, so the reaper
 // revokes them at exp + grace and the device has to bind again. Otherwise no
 // token is handed out.
-func (s *deviceTokenShim) respondSettleFailure(c fiber.Ctx, flowID, clientID, result string, poll devicePollResult, clientActive string, resp *hydraPublicResponse) error {
+func (s *deviceTokenShim) respondSettleFailure(ctx context.Context, c fiber.Ctx, flowID, clientID, result string, poll devicePollResult, clientActive string, resp *hydraPublicResponse) error {
 	if result != deviceHydraResultOK {
 		return respondDeviceUnavailable(c)
 	}
@@ -375,7 +378,7 @@ func (s *deviceTokenShim) respondSettleFailure(c fiber.Ctx, flowID, clientID, re
 	if isDeviceFlowApprovedClass(poll.State) && clientActive == "1" {
 		return respondDeviceHydraPassthrough(c, resp)
 	}
-	s.revokeWithheldTokens(c.Context(), flowID, clientID, poll.ConsentRequestID)
+	s.revokeWithheldTokens(ctx, flowID, clientID, poll.ConsentRequestID)
 	if poll.State == deviceFlowStateDenied || clientActive == "0" {
 		return respondDeviceOAuthError(c, fiber.StatusBadRequest, oauthErrorAccessDenied, deviceAccessDeniedText)
 	}
