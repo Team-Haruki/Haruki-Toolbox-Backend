@@ -41,7 +41,8 @@ const maxLoggedMismatches = 20
 // warnAboutMismatches logs what the schema of the region does not cover, in one
 // line without any content. A line for every upload means that the game changed
 // and the schema file is due for an update. That is urgent if the line names a
-// history: its rows are not stored, and the game may stop sending them.
+// history: its positional rows are not stored, and the game may stop sending
+// them.
 func (r SuiteRestoreReport) warnAboutMismatches(logger *harukiLogger.Logger) {
 	if len(r.Mismatches) == 0 {
 		return
@@ -55,7 +56,7 @@ func (r SuiteRestoreReport) warnAboutMismatches(logger *harukiLogger.Logger) {
 	}
 	consequence := "lists with rows that do not fit are stored as sent"
 	if histories := r.histories(); len(histories) > 0 {
-		consequence += fmt.Sprintf(", except that the rows of %s are not added to the saved history", strings.Join(histories, ", "))
+		consequence += fmt.Sprintf(", except that the positional rows of %s are not added to the saved history", strings.Join(histories, ", "))
 	}
 	cmp.Or(logger, harukiLogger.DefaultLogger).Warnf(
 		"Suite upload does not match the schema: server=%s fields=%d [%s]; %s; values after the last known column are dropped",
@@ -63,7 +64,7 @@ func (r SuiteRestoreReport) warnAboutMismatches(logger *harukiLogger.Logger) {
 }
 
 // histories names the lists left as arrays that the database accumulates. The
-// merge takes records only, so it ignores their rows.
+// merge takes records only, so it ignores their positional rows.
 func (r SuiteRestoreReport) histories() []string {
 	var names []string
 	for _, field := range r.FailedFields {

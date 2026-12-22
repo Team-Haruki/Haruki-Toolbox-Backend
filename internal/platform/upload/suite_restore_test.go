@@ -396,7 +396,7 @@ func TestUploadThatDoesNotMatchTheSchemaLeavesTheHistoriesAlone(t *testing.T) {
 			if want := []any{map[string]any{"stampId": int64(31), "obtainedAt": int64(1700000000)}}; !reflect.DeepEqual(data["userStamps"], want) {
 				t.Errorf("userStamps = %v, want %v", data["userStamps"], want)
 			}
-			_, named, _ := strings.Cut(logs[0], ", except that the rows of ")
+			_, named, _ := strings.Cut(logs[0], ", except that the positional rows of ")
 			named, _, _ = strings.Cut(named, " are not added to the saved history")
 			if named != test.skipped {
 				t.Errorf("the warning names %q, want %q: %s", named, test.skipped, logs[0])
