@@ -516,6 +516,27 @@ func TestIdentityIngressRelay(t *testing.T) {
 	}
 }
 
+// The health check of docker-compose.yml, except that the port differs here.
+func TestIdentityIngressHealthCheck(t *testing.T) {
+	t.Parallel()
+	check := loadComposeServices(t, filepath.Join(repositoryRoot(t), "docker-compose.yml"))["identity-ingress"].Healthcheck.Test
+	if len(check) == 0 {
+		t.Fatal("the service has no health check")
+	}
+	path, ok := strings.CutPrefix(check[len(check)-1], "http://127.0.0.1:4480")
+	if !ok {
+		t.Fatalf("the health check %q does not ask the relay listener", check)
+	}
+	p := startIngress(t, ingressOptions{}) // healthy without any upstream
+	before := p.output.String()
+	if response := sendIngress(t, p.relay, rawIngressRequest("GET", path, "")); response.Status != http.StatusOK {
+		t.Errorf("status %d", response.Status)
+	}
+	if after := p.output.String(); after != before {
+		t.Errorf("every health check is logged:\n%s", strings.TrimPrefix(after, before))
+	}
+}
+
 // ingressOriginCases drives both modes: what enforce refuses, log passes and
 // reports.
 var ingressOriginCases = []struct {

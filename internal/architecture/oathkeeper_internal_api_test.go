@@ -89,6 +89,7 @@ func internalAPIProbeURLs() []string {
 		"/internal/upload/jp/123/suite",
 		"/internal/upload/cn/123/mysekai",
 		"/internal/upload/en/123/suite",
+		"/internal/identity/health",
 	}
 	var probes []string
 	for _, scheme := range []string{"http", "https"} {
