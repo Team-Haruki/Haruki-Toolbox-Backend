@@ -175,7 +175,7 @@ func TestBatchAuditNamesTheAffectedUsers(t *testing.T) {
 	}
 }
 
-// Without Hydra the grants of a banned user cannot be revoked. The ban itself
+// Without Redis the sessions of a banned user cannot be ended. The ban itself
 // holds, but neither the answer nor the log may call the action complete.
 func TestBatchBanReportsLeftoverAccess(t *testing.T) {
 	helper := newAdminUserTicketNotificationTestHelper(t)

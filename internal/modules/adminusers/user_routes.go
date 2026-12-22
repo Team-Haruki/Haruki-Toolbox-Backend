@@ -19,7 +19,7 @@ func RegisterAdminUserRoutes(
 	users := adminGroup.Group("/users", adminCoreModule.RequireAdmin(apiHelper))
 
 	users.Get("", handleListUsers(apiHelper))
-	users.Post("/batch-ban", handleBatchBanUsers(apiHelper, hydraConfig))
+	users.Post("/batch-ban", handleBatchBanUsers(apiHelper))
 	users.Post("/batch-unban", handleBatchUnbanUsers(apiHelper))
 	users.Post("/batch-force-logout", handleBatchForceLogoutUsers(apiHelper))
 	users.Post("/batch-role", adminCoreModule.RequireSuperAdmin(apiHelper), requireReauth, handleBatchUpdateUserRole(apiHelper))
@@ -43,7 +43,7 @@ func RegisterAdminUserRoutes(
 	users.Delete("/:target_user_id/authorized-social-platforms/:platform_id", handleDeleteUserAuthorizedSocialPlatform(apiHelper))
 	users.Post("/:target_user_id/ios-upload-code/regenerate", requireReauth, handleRegenerateUserIOSUploadCode(apiHelper))
 	users.Delete("/:target_user_id/ios-upload-code", handleClearUserIOSUploadCode(apiHelper))
-	users.Put("/:target_user_id/ban", handleBanUser(apiHelper, hydraConfig))
+	users.Put("/:target_user_id/ban", handleBanUser(apiHelper))
 	users.Put("/:target_user_id/unban", handleUnbanUser(apiHelper))
 	// A distinct endpoint prevents a new frontend from invoking the old soft
 	// delete implementation during a rolling upgrade or rollback.
