@@ -159,6 +159,9 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.OAuth2.LinkedLogout {
+		sessionHandler.SessionsRevoked = oauth2Module.EndHydraSessionsOfIdentity(hydraConfig, resources.identityStore)
+	}
 	storyService, err := storyModule.New(cfg.Story, resources.toolboxClient, harukiLogger.NewLoggerFromGlobal("Story"))
 	if err != nil {
 		return nil, err

@@ -23,6 +23,11 @@ var (
 		PrimaryKey: []*schema.Column{HydraSessionsColumns[0]},
 		Indexes: []*schema.Index{
 			{
+				Name:    "hydrasession_identity_id",
+				Unique:  false,
+				Columns: []*schema.Column{HydraSessionsColumns[1]},
+			},
+			{
 				Name:    "hydrasession_session_id",
 				Unique:  false,
 				Columns: []*schema.Column{HydraSessionsColumns[2]},

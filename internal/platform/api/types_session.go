@@ -44,6 +44,10 @@ type SessionHandler struct {
 	// page may then change state with the browser session.
 	trustedBrowserOrigins []string
 
+	// SessionsRevoked, when set, is told the identity whose sessions
+	// RevokeKratosSessionsByIdentityID has ended.
+	SessionsRevoked func(ctx context.Context, identityID string)
+
 	DBClient               *postgresql.Client
 	KratosIdentityResolver func(ctx context.Context, identityID string, email string) (string, error)
 }

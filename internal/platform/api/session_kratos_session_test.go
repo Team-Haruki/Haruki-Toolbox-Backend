@@ -1,8 +1,11 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -74,5 +77,23 @@ func TestBrowserKratosSession(t *testing.T) {
 	}
 	if _, _, err := handler.BrowserKratosSession(t.Context(), "kratos-is-down"); !IsIdentityProviderUnavailableError(err) {
 		t.Errorf("Kratos is down: %v", err)
+	}
+}
+
+func TestSessionsRevokedIsToldWhenNoneIsLeft(t *testing.T) {
+	status := map[string]int{"signed-in": http.StatusNoContent, "signed-out": http.StatusNotFound, "kratos-is-down": http.StatusBadGateway}
+	handler := newKratosSessionTestHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		identity, _ := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/admin/identities/"), "/sessions")
+		w.WriteHeader(status[identity])
+	})
+	var told []string
+	handler.SessionsRevoked = func(_ context.Context, identityID string) { told = append(told, identityID) }
+	for _, identity := range []string{"signed-in", "signed-out", "kratos-is-down"} {
+		if err := handler.RevokeKratosSessionsByIdentityID(t.Context(), identity); (err == nil) != (status[identity] == http.StatusNoContent) {
+			t.Errorf("%s: %v", identity, err)
+		}
+	}
+	if want := []string{"signed-in", "signed-out"}; !slices.Equal(told, want) {
+		t.Errorf("told of %v, want %v", told, want)
 	}
 }

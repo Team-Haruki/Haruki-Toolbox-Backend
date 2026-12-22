@@ -167,6 +167,24 @@ func TestAnotherSitesPageCannotSignOut(t *testing.T) {
 	env.wantSignedOut("another site's page", nil, nil)
 }
 
+func TestRevokedSessionsEndTheApplicationsLogins(t *testing.T) {
+	env := newLinkedLogoutEnv(t)
+	revoked := EndHydraSessionsOfIdentity(env.pages.hydra, env.store)
+	env.hydra.failing = map[string]int{hydraLoginEndCall: http.StatusBadGateway}
+	revoked(t.Context(), "alice")
+	env.wantSignedOut("without Hydra", nil, nil)
+	env.hydra.failing = nil
+	revoked(t.Context(), "alice") // finds what is left
+	env.wantSignedOut("alice was signed out", []string{fakeHydraLoginSessionID, "sid-elsewhere", "sid-here-2", "sid-here-3"}, nil)
+	revoked(t.Context(), "alice")
+	if ended := env.hydra.endedSessions(); len(ended) != 4 {
+		t.Errorf("ended again: %v", ended)
+	}
+	_ = env.db.Close()
+	revoked(t.Context(), "bob") // no panic, only a log line
+}
+
+// The switch decides which logout the routes serve.
 func TestLinkedLogoutIsOffByDefault(t *testing.T) {
 	for _, linked := range []bool{false, true} {
 		env := newLinkedLogoutEnv(t)

@@ -225,6 +225,12 @@ func TestHydraSessionsOfAKratosSession(t *testing.T) {
 	sids := must[[]string](t)(store.HydraSessions(t.Context(), "session-1"))
 	slices.Sort(sids)
 	if !slices.Equal(sids, []string{"sid-1", "sid-3"}) {
+		t.Errorf("sessions of session-1: %v", sids)
+	}
+	link("sid-4", Account{IdentityID: "alice", SessionID: "session-4"})
+	sids = must[[]string](t)(store.HydraSessionsOfIdentity(t.Context(), "alice"))
+	slices.Sort(sids)
+	if !slices.Equal(sids, []string{"sid-1", "sid-3", "sid-4"}) {
 		t.Errorf("sessions of alice: %v", sids)
 	}
 	replaced := Account{IdentityID: "alice", SessionID: "session-3"}
@@ -272,10 +278,11 @@ func TestAMissingDatabaseIsUnavailable(t *testing.T) {
 	_, factorErr := store.SecondFactorAt(t.Context(), "s")
 	_, sessionErr := store.HydraSession(t.Context(), "sid")
 	_, sessionsErr := store.HydraSessions(t.Context(), "s")
+	_, identityErr := store.HydraSessionsOfIdentity(t.Context(), "alice")
 	_, loginsErr := store.Logins(t.Context(), Session{})
 	for name, err := range map[string]error{
 		"begin": beginErr, "answer": answerErr, "signed in": signedInErr, "second factor": factorErr, "session": sessionErr, "sessions": sessionsErr,
-		"logins": loginsErr,
+		"sessions of a user": identityErr, "logins": loginsErr,
 		"record": store.RecordLogin(t.Context(), Login{IdentityID: "alice", AssuranceLevel: FirstFactor}),
 		"link":   store.LinkHydraSession(t.Context(), "sid", Account{IdentityID: "alice", SessionID: "s"}),
 		"reopen": store.Reopen(t.Context(), "t"),

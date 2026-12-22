@@ -142,3 +142,18 @@ func endHydraSessions(ctx context.Context, hydraConfig *harukiOAuth2.HydraConfig
 	}
 	return nil
 }
+
+// EndHydraSessionsOfIdentity returns what linked logout does after all Kratos
+// sessions of a user were revoked. The user is signed out by then, so a failure
+// is only logged.
+func EndHydraSessionsOfIdentity(hydraConfig *harukiOAuth2.HydraConfig, store *idp.Store) func(ctx context.Context, identityID string) {
+	return func(ctx context.Context, identityID string) {
+		sids, err := store.HydraSessionsOfIdentity(ctx, identityID)
+		if err == nil {
+			err = endHydraSessions(ctx, hydraConfig, store, sids)
+		}
+		if err != nil {
+			harukiLogger.Errorf("Applications may still be signed in for a user whose sessions were revoked: %v", err)
+		}
+	}
+}

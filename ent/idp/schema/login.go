@@ -99,6 +99,7 @@ func (HydraSession) Fields() []ent.Field {
 
 func (HydraSession) Indexes() []ent.Index {
 	return []ent.Index{
+		index.Fields("identity_id"),
 		index.Fields("session_id"),
 		index.Fields("updated_at"),
 	}

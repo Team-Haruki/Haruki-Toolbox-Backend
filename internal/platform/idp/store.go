@@ -348,6 +348,15 @@ func (s *Store) HydraSessions(ctx context.Context, sessionID string) ([]string, 
 	return sids, unavailable("list Hydra sessions", err)
 }
 
+// HydraSessionsOfIdentity returns the Hydra sessions that came from any Kratos
+// session of a user.
+func (s *Store) HydraSessionsOfIdentity(ctx context.Context, identityID string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	sids, err := s.client.HydraSession.Query().Where(hydrasession.IdentityID(identityID)).IDs(ctx)
+	return sids, unavailable("list Hydra sessions", err)
+}
+
 // MoveHydraSessions links the Hydra sessions of a Kratos session to the one that
 // took its place.
 func (s *Store) MoveHydraSessions(ctx context.Context, sessionID string, to Account) error {
