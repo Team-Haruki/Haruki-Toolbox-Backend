@@ -10,7 +10,7 @@ import (
 //
 // These exist because removing MongoDB removes the only upper bound the system
 // had on attacker-influenced growth. Mongo refuses a document over 16 MB;
-// PostgreSQL accepts 1 GB in a single field and Fiber's BodyLimit is 100 MB, so
+// PostgreSQL accepts 1 GB in a single field and an upload may be 64 MiB, so
 // without explicit caps a single upload could store two orders of magnitude more
 // than anything the game produces.
 //

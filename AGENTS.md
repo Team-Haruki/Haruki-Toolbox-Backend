@@ -79,7 +79,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `internal/platform/inheritvault/` — 引继码保险库：用户密钥对（私钥先经 Argon2id 由 Toolbox 密码或保险库 PIN 包裹、再经服务端主密钥包裹）、按用户公钥密封的游戏登录凭据与新引继码、PostgreSQL 写入失败时的 Redis 暂存与回填、回收器。引继任务与保险库的接口在 `internal/modules/upload/inherit_*.go`，契约见 `docs/inherit-jobs.md`
 - `utils/game/sekai/` 的 `InheritSession` — 一次引继会话（HTTP client、请求头、会话 token、按步骤调用；JP/EN 的差异只在 `inheritRegions`）。它不写日志，进度经 `Progress` 回调交给任务层
 - `internal/platform/mailtemplate/` — 所有邮件的统一版式：每封邮件是一个 `mailtemplate.Email`（数据，构造函数在 `emails.go`），`Render` 用同一份数据生成 HTML 与纯文本两部分，经 `smtp.HarukiSMTPClient.SendMessage` 以 multipart/alternative 发出。新邮件只加构造函数和测试样例，不要另写 HTML；邮件里不得出现引继码、密码或任何凭据，时间用 `FormatTime`（北京时间）。Kratos 的邮件模板（`external/kratos/courier-templates/`）也由这里生成，改版式或文案后按 `kratos.go` 顶部说明重新生成
-- `utils/codec/msgpackcodec/` — 面向不可信上传数据的有界 MessagePack 解码与 JSON 转换（`ValidateMaxDepth` 校验深度、按长度封顶）；`utils/orderedmap/` 是其 OrderedMap 存储
+- `utils/codec/msgpackcodec/` — 面向不可信上传数据的有界 MessagePack 解码与 JSON 转换（`ValidateGenericDecode` 在解码前校验深度与规模，限额见 `docs/backend-architecture.zh-CN.md` 的「上传限额」）；`utils/orderedmap/` 是其 OrderedMap 存储
 
 优先复用 `SessionHandler`、`admincore`、`usercore` 与 `internal/platform/oauth2/`，不要另起平行 helper。
 
@@ -158,11 +158,13 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - **Auth Proxy 身份只信 Oathkeeper 注入的 subject 头，不信客户端头。** auth-proxy 模式下身份必须经 `resolveKratosIdentity` 从 `X-Kratos-Identity-Id` 解析；**绝不**把客户端自带的 `X-User-Id` 当权威——若存在必须等于解析结果，否则拒绝。后端**只能**经 Oathkeeper 访问（不要把后端端口发布到公网，绑内网/Tailscale 接口可以）。信任密钥是整个身份伪造边界：用 `crypto/subtle.ConstantTimeCompare` 比较；启动时拒绝占位值或 <16 字符；oathkeeper mutator 必须注入全部信任头（含会话 id）并清除 `X-User-Id`。
 - **所有密钥常量时间比较。** 共享密钥、token、OTP、验证码一律 `crypto/subtle.ConstantTimeCompare`，禁用 `==`/`!=`。
 - **对象级鉴权（防 IDOR）。** 每个 per-user 对象的读写都要 scope 到已认证本人或由数据解析出的属主，绝不信 body/param 里的 id。管理员对目标用户的**读取和**写入都必须过 `admincore.EnsureAdminCanManageTargetUser`（角色层级）——读取也要（detail/role/activity/system-logs）。绕过 Oathkeeper 的 token 网关端点（`/api/private/*`、harukiproxy、社交验证、`/internal/*`）每请求自鉴权，是最高价值攻击面。
-- **不可信上传解析。** 上传体用**公开**的 Project Sekai 客户端密钥解密，解出的内容即攻击者可控：解码前校验嵌套深度（`msgpackcodec.ValidateMaxDepth`），按剩余长度封顶分配；写入游戏数据库前拒绝含 `.`/`$`、NUL 或非法 UTF-8 的字段名（`gamedata.ValidateUploadFieldNames`，MongoDB 退役后仍保留），并按 `gamedata.Limits` 限制单键与整行大小。Go 栈溢出是 fatal，`recover()` 救不了。
+- **不可信上传解析。** 上传体用**公开**的 Project Sekai 客户端密钥解密，解出的内容即攻击者可控：解码前校验嵌套深度和解码后的规模（`msgpackcodec.ValidateGenericDecode`，配置 `upload_limits`），按剩余长度封顶分配，按位置数组还原前先计数；写入游戏数据库前拒绝含 `.`/`$`、NUL 或非法 UTF-8 的字段名（`gamedata.ValidateUploadFieldNames`，MongoDB 退役后仍保留），并按 `gamedata.Limits` 限制单键与整行大小。Go 栈溢出和内存耗尽是 fatal，`recover()` 救不了。请求体在登录检查前就已读入内存，只有接收游戏数据的路由允许大请求体（`internal/bootstrap/fiber.go`）。
 - **限流/计数原子化。** attempt 计数与限流用原子 `IncrementWithTTL`，禁用 GetCache 后 SetCache（竞态会绕过上限）。`c.IP()` 只在 `EnableIPValidation` 开启且 `trusted_proxies` 收窄到真实边缘代理时才可信。
 - **SSRF。** 对用户提供 URL 的出站请求（webhook 回调）必须在 **dial 时**重新解析并拒绝私网/链路本地 IP、pin 已校验 IP，而不只是事前校验 DNS（防 rebinding）。
 - **OAuth2 bearer。** introspection 固定 `access_token` 类型，拒绝已禁用 client 的 token，禁用 client 时要真正吊销其 token/consent（不只改 metadata）。
 - **公开响应/枚举。** 公开端点不暴露付费金额、PII、凭据；错误信息或时序不得区分「不存在」与「无权限」。
+- **引继执行不可重来。** `Execute` 可能已到达游戏时，引继码就可能已作废：发送前必须先把 `code_state=unknown` 写进任务记录并进入停机排空的临界区，之后任何失败都不得声称「引继码仍然有效」（`docs/inherit-jobs.md`）。
+- **goroutine 不得裸跑。** recover 只对自己所在的 goroutine 有效，一个漏网的 panic 会结束整个进程，包括进行中的引继；新 goroutine 经 `utils/background` 的 `Guard` 系列或任务组启动。
 - **引继材料只进加密保险库。** 引继 ID、引继密码、游戏登录凭据和新签发的引继码只允许以三种形式存在：请求处理与任务运行期间的内存；`inherit_vault_entries` 中按属主公钥密封的字段（凭据最多保留 7 天，引继码 24 小时，属主可随时销毁，回收器硬删除）；PostgreSQL 不可用时同样密封后暂存的 Redis 记录（7 天 TTL，属主绑定，之后回填）。唯一的例外是任务进行中展示给属主的新引继码：仅用服务端主密钥密封在任务记录里，随任务记录 1 小时过期。它们不进日志、错误信息、system log 元数据、Redis 键名或任何明文存储；每次存入、查看、重新签发、销毁和密钥创建/迁移/重置都写 system log（只含 ID、服务器和打码后的游戏用户 ID）。解开私钥必须每次由属主提供密码或 PIN，用完即清除，不得缓存。主密钥只从文件读取，不得打印。
 
 ## 数据与模型规则
