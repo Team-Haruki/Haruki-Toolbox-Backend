@@ -15,9 +15,9 @@ func (FriendLink) Fields() []ent.Field {
 			Unique().
 			Immutable(),
 		field.String("name").
-			MaxLen(100),
+			MaxRuneLen(100),
 		field.String("description").
-			MaxLen(300),
+			MaxRuneLen(300),
 		field.String("avatar").
 			MaxLen(500),
 		field.String("url").
