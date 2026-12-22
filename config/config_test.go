@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -107,6 +108,19 @@ func TestLoad(t *testing.T) {
 		}
 		if cfg.Redis.Password != "from-env" {
 			t.Fatalf("Redis.Password = %q, want %q", cfg.Redis.Password, "from-env")
+		}
+	})
+
+	// Falling back to "off" would leave the identity services without the port
+	// and nobody told.
+	t.Run("reject an internal port that is no number", func(t *testing.T) {
+		cfgPath := filepath.Join(t.TempDir(), "cfg.yaml")
+		if err := os.WriteFile(cfgPath, []byte("{}\n"), 0600); err != nil {
+			t.Fatalf("WriteFile failed: %v", err)
+		}
+		t.Setenv("BACKEND_INTERNAL_PORT", "16667/tcp")
+		if _, err := Load(cfgPath); err == nil || !strings.Contains(err.Error(), "BACKEND_INTERNAL_PORT") {
+			t.Fatalf("Load error = %v, want one that names BACKEND_INTERNAL_PORT", err)
 		}
 	})
 

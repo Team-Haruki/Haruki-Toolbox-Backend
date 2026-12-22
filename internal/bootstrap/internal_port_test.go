@@ -155,6 +155,33 @@ func TestApplicationStopsTheInternalPortWhenTheOtherFails(t *testing.T) {
 	assertNothingListens(t, internalAddress)
 }
 
+// A backend that no longer hears the identity services must not go on as if
+// nothing had happened: Serve ends with an error, so that it is restarted.
+func TestApplicationStopsWhenTheInternalServerEnds(t *testing.T) {
+	address, internalAddress := freeTestAddress(t), freeTestAddress(t)
+	application := newTwoPortApplication(address, internalAddress)
+	served := make(chan error, 1)
+	go func() { served <- application.Serve(t.Context()) }()
+	for _, listening := range []string{address, internalAddress} {
+		getTestAnswer(t, listening, "/")
+	}
+	if err := application.internalApp.ShutdownWithTimeout(5 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-served:
+		if err == nil || !strings.Contains(err.Error(), "internal HTTP server stopped") {
+			t.Errorf("Serve: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the backend goes on without its internal port")
+	}
+	if err := application.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+	assertNothingListens(t, address)
+}
+
 func TestInternalPortIsOffByDefault(t *testing.T) {
 	for port, want := range map[int]bool{0: false, 16667: true} {
 		cfg := harukiConfig.Config{}
