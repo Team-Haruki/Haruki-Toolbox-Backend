@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // RequireEnv makes a missing DSN fail the test instead of skipping it. CI sets
@@ -28,7 +29,8 @@ const timeout = 30 * time.Second
 // Schema creates an empty schema in the database that the DSN in dsnEnv points
 // to and returns a DSN that sees only this schema: unqualified table names
 // resolve to it, and nothing outside it is touched. It is dropped when the test
-// ends. Tables must not be named with an explicit schema.
+// ends; a test run that is killed leaves its haruki_test_* schema behind. Tables
+// must not be named with an explicit schema.
 //
 // Without a DSN the test is skipped, or fails when RequireEnv is set.
 func Schema(t testing.TB, dsnEnv string) string {
@@ -78,21 +80,25 @@ func withSearchPath(dsn, schema string) (string, error) {
 	if !strings.HasPrefix(dsn, "postgres://") && !strings.HasPrefix(dsn, "postgresql://") {
 		return dsn + " search_path=" + schema, nil // keyword/value form: the last value wins
 	}
-	u, err := url.Parse(dsn)
+	// url.Parse would reject several hosts and socket directories, which PostgreSQL URLs may have.
+	rest, rawQuery, _ := strings.Cut(dsn, "?")
+	query, err := url.ParseQuery(rawQuery)
 	if err != nil {
-		return "", errors.New("the DSN is not a valid URL") // err would quote the password
+		return "", errors.New("the DSN has an invalid query") // err could quote a password
 	}
-	query := u.Query()
 	query.Set("search_path", schema)
-	u.RawQuery = query.Encode()
-	return u.String(), nil
+	return rest + "?" + query.Encode(), nil
 }
 
 // run does not use the test's context, which is already canceled in cleanups.
 func run(dsn string, do func(context.Context, *pgx.Conn) error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	conn, err := pgx.Connect(ctx, dsn)
+	cfg, err := pgxpool.ParseConfig(dsn) // unlike pgx.Connect, knows the pool_* options
+	if err != nil {
+		return err
+	}
+	conn, err := pgx.ConnectConfig(ctx, cfg.ConnConfig)
 	if err != nil {
 		return err
 	}
