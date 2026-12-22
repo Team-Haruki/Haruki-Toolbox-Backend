@@ -35,7 +35,6 @@ type heldPushes struct {
 	started   []string
 	discarded []string
 	leave     map[string]chan struct{}
-	left      sync.WaitGroup
 }
 
 func (h *heldPushes) push(name string, bytes int64) *push {

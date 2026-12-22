@@ -22,10 +22,9 @@ import (
 )
 
 type publishedEnv struct {
-	app    *fiber.App
-	cache  *miniredis.Miniredis
-	load   func(c fiber.Ctx) (string, error)
-	reader func(c fiber.Ctx) PublishedReader
+	app   *fiber.App
+	cache *miniredis.Miniredis
+	load  func(c fiber.Ctx) (string, error)
 }
 
 // newPublishedEnv serves /:surface/:client/:caller?doc= from the cache entry
