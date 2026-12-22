@@ -137,8 +137,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	application.backgroundTasks = harukiBackground.NewTaskGroup(func(name string, recovered any) {
 		harukiBackground.LogPanic("background task "+name, recovered)
 	})
-	uploadFanout := harukiHandler.NewFanout()
-	application.dropWaitingPushes = uploadFanout.Close
+	uploadFanout := application.newUploadFanout()
 	afdianConfig := sponsorModule.NewAfdianConfig(sponsorModule.AfdianConfigOptions{
 		UserID:         cfg.Afdian.UserID,
 		APIToken:       cfg.Afdian.APIToken,
@@ -290,6 +289,14 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 
 	buildComplete = true
 	return application, nil
+}
+
+// newUploadFanout returns the queues for what follows stored uploads. The
+// shutdown gives up what is left in them once its time for draining is over.
+func (a *Application) newUploadFanout() *harukiHandler.Fanout {
+	fanout := harukiHandler.NewFanout()
+	a.dropWaitingPushes = fanout.Close
+	return fanout
 }
 
 // newInheritVaultStore loads the inherit vault master key. A missing or
