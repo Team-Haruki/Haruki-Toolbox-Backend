@@ -165,6 +165,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - **公开响应/枚举。** 公开端点不暴露付费金额、PII、凭据；错误信息或时序不得区分「不存在」与「无权限」。
 - **引继执行不可重来。** `Execute` 可能已到达游戏时，引继码就可能已作废：发送前必须先把 `code_state=unknown` 写进任务记录并进入停机排空的临界区，之后任何失败都不得声称「引继码仍然有效」（`docs/inherit-jobs.md`）。
 - **goroutine 不得裸跑。** recover 只对自己所在的 goroutine 有效，一个漏网的 panic 会结束整个进程，包括进行中的引继；新 goroutine 经 `utils/background` 的 `Guard` 系列或任务组启动。
+- **请求的 context 有期限，并在请求结束时取消。** 需要更长时间或自行限时的路由在注册处用 `RequestDeadline` / `NoRequestDeadline` 声明；响应之后继续的工作使用自己的 context，期限已过也要完成的收尾用 `CleanupContext`（`docs/backend-architecture.zh-CN.md` §3「请求期限」）。
 - **引继材料只进加密保险库。** 引继 ID、引继密码、游戏登录凭据和新签发的引继码只允许以三种形式存在：请求处理与任务运行期间的内存；`inherit_vault_entries` 中按属主公钥密封的字段（凭据最多保留 7 天，引继码 24 小时，属主可随时销毁，回收器硬删除）；PostgreSQL 不可用时同样密封后暂存的 Redis 记录（7 天 TTL，属主绑定，之后回填）。唯一的例外是任务进行中展示给属主的新引继码：仅用服务端主密钥密封在任务记录里，随任务记录 1 小时过期。它们不进日志、错误信息、system log 元数据、Redis 键名或任何明文存储；每次存入、查看、重新签发、销毁和密钥创建/迁移/重置都写 system log（只含 ID、服务器和打码后的游戏用户 ID）。解开私钥必须每次由属主提供密码或 PIN，用完即清除，不得缓存。主密钥只从文件读取，不得打印。
 
 ## 数据与模型规则

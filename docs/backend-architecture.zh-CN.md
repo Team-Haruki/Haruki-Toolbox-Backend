@@ -124,6 +124,20 @@ main -> bootstrap -> api -> modules -> platform
 
 **panic 边界**：HTTP handler 的 panic 由 `internal/bootstrap/recover.go` 捕获，记录堆栈并返回常规 JSON 格式的 500。recover 只对自己所在的 goroutine 有效，中间件救不了 handler 启动的 goroutine、WebSocket 的 hijack goroutine 和 `errgroup`，任何一个漏网都会结束整个进程，连同其中正在进行的上传与引继任务。因此新启动的 goroutine 一律经 `utils/background` 的 `Guard` / `GuardErr` / `RecoverErr` 或任务组运行。内存或栈耗尽无法 recover，只能靠输入限额预防。
 
+**请求期限**：每个请求的 `c.Context()` 都有期限，数据库或 Ory 失去响应时请求按该 handler 已有的错误结束，不会一直占着连接（`internal/platform/api/request_deadline.go`）。
+
+| 范围 | 期限 | 声明位置 |
+| --- | --- | --- |
+| 所有路由的缺省值 | 30 秒 | `newFiberApp` |
+| 管理员接口，含日志导出与统计 | 60 秒 | `admincore.AdminRootGroup` |
+| 逐个处理许多用户、绑定、授权或订单的管理员操作 | 10 分钟 | 注册路由处的 `RequestDeadline(AdminBulkTimeout)` |
+| 接收整份游戏数据的上传、WebSocket | 无，由 handler 自己限制（上传 2 分钟） | 注册路由处的 `NoRequestDeadline` |
+| 封禁与管理员角色检查；会话与 bearer 检查 | 3 秒；5 秒 | 检查自身，超时返回 503 |
+
+- 缺省值不合适的新路由（长时间处理、流式响应、长连接）在注册处显式声明，并加进 `TestRoutesWithADeadlineOfTheirOwn` 的清单
+- 这个 context 在请求结束时取消。响应之后继续的工作（任务组、通知、引继任务、升级后的 WebSocket）不得使用它，要从 `context.Background()` 取得自己的期限
+- 期限已过也必须完成的收尾（审计日志、归还限流名额、清除缓存、撤销刚签发的会话）使用 `CleanupContext`
+
 ## 4. 配置所有权
 
 配置分为两个明确平面：
@@ -151,6 +165,15 @@ main -> bootstrap -> api -> modules -> platform
 - 不为每张表预先创建通用 repository；只为具体用例抽取最小接口。
 - `owner_user_id` 等名字相似的字段不构成跨数据库外键，禁止据此合库。
 - schema 或数据语义变化独立于结构重构，使用 expand、backfill、switch、contract 的数据库演进流程。
+
+### PostgreSQL 连接的时限
+
+由 `internal/bootstrap/database.go` 设置，不需要改数据库 URL；URL 里写明的 `connect_timeout`、`statement_timeout`、`lock_timeout` 优先。
+
+- 建立连接最多 5 秒，Toolbox 与 Bot 的连接池都适用
+- Toolbox 的会话带 `statement_timeout`（60 秒）与 `lock_timeout`（15 秒），引继锁与 Hydra 授权锁的连接也一样；后者不短于启动迁移一步的时间，也长于代码里等待 advisory lock 的时间。两个值作为启动参数发送：经 PgBouncer 连接时，要把它们加进它的 `ignore_startup_parameters`，否则连接会被拒绝
+- 不要设置 `idle_in_transaction_session_timeout`：引继任务和 Hydra 授权锁靠空闲的事务持有 advisory lock，被服务器结束会让锁提前失效
+- lib/pq 在 context 结束后只请求服务器取消查询，仍然等待回答。`postgres_conn.go` 在 context 结束 1 秒后让这条连接的读写失败，连接随即被丢弃
 
 ### 游戏数据存储约束
 
@@ -216,7 +239,9 @@ alternate route（统计、审计、风险、OAuth、工单等），并为普通
 - 超限返回 413，`error_code` 仍是 `invalid_upload_payload`，不可重试。日志与上传审计只记录规模（字节数、值数、map 数、待还原行数、列数）和限额，不记录内容；真实文档被误拒时按日志里的规模调高限额
 - 读取已存的 compact 值时，展开耗时与输入输出成正比，并随请求的 context 结束；公开接口遇到超限的值返回 422
 - 单个文档的限额挡不住同时上传的多个文档，所以解码前还要估算它解码并还原后占用的内存（`msgpackcodec.Size`；有结构文件的区服把数组也按还原后的 map 计入）。估算不超过 64 MiB 的是普通文档，从不为此等待，数量由上传并发数（10）限制；更大的共享 `large_documents_mib`，数据写入后立即归还，单个超过总额时独占处理（`internal/platform/upload/decode_admission.go`）。普通上传不会被大文档挡住：大文档等待时让出上传并发名额
-- 大文档的请求最多等 30 秒，之后返回 503（`temporarily_unavailable`，可重试；浏览器和 OAuth2 上传接口附 `Retry-After`）；引继任务和 iOS 脚本上传有自己的期限，等到期限为止
+- 同时处理的上传最多 10 个。其余的排队，最多等 10 秒，等待的也最多 32 个，超出就返回 503：每个等待者都占着整个请求体的内存。引继任务的上传不受这两个限制，因为它的数据没有别的副本
+- 大文档的请求最多等 30 秒，之后返回 503；引继任务和 iOS 脚本上传有自己的期限，等到期限为止
+- 上传处理返回的 503 在每个上传接口上都可重试并附 `Retry-After`（错误码 `temporarily_unavailable`）；数据库暂时不可用时也是如此，不会当成载荷错误返回 400
 - 估算的是存活内存，按默认 GC 设置进程可能占到两倍左右。数据同步在后台另行解码，最多同时 2 份，不计入这个总额
 - 请求体在进入 handler 和登录检查之前就已读入内存，而且 fasthttp 读完请求头就按 `Content-Length` 一次分配，不等请求体到达。所以大请求体只对接收整份游戏数据的路由开放，iOS 脚本的分块路由为 12 MiB（分块最大 10 MiB），名单在 `upload.GameDataBodyLimit`，按完整路径匹配；其他路由、未知路径和其他方法一律 1 MiB 或更小，见 `internal/bootstrap/fiber.go` 的 `requestBodyLimit`。新路由默认取小限额，需要更大时在那里显式声明
 
