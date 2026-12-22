@@ -202,8 +202,8 @@ func nextKeyVersion() int {
 }
 
 // CreateKey sets up the user's key pair protected by secret. It fails if a
-// key already exists. Nothing can fail after the key is stored, so the caller
-// learns of every key it has to log.
+// key already exists. Nothing can fail after the database has confirmed the
+// new key.
 func (s *Store) CreateKey(ctx context.Context, userID, kind string, secret []byte) (*Unlocked, error) {
 	if !s.Available() {
 		return nil, ErrUnavailable
@@ -262,29 +262,35 @@ func (s *Store) Unlock(ctx context.Context, userID string, secret []byte) (*Unlo
 	return &Unlocked{UserID: userID, KeyVersion: k.KeyVersion, PublicKey: k.PublicKey, SecretKind: string(row.SecretKind), priv: priv}, nil
 }
 
-// Rewrap opens the key with oldSecret and protects it with newSecret from
-// then on. It is how a changed Toolbox password is carried over; the kind of
-// the secret stays the same. ErrDecrypt means that oldSecret does not open
-// the key, and ErrNoKey that there is none, or that another call changed it
-// meanwhile; nothing is overwritten then.
-func (s *Store) Rewrap(ctx context.Context, userID string, oldSecret, newSecret []byte) (*Unlocked, error) {
+// Rewrap opens a password based key with oldPassword and protects it with
+// newPassword from then on. It is how a changed Toolbox password is carried
+// over.
+//
+// ErrDecrypt means that oldPassword does not open the key. ErrNoKey means
+// that there is no password based key, or none any more because another call
+// changed it meanwhile; nothing is overwritten then.
+func (s *Store) Rewrap(ctx context.Context, userID string, oldPassword, newPassword []byte) (*Unlocked, error) {
+	return s.rewrapPasswordKey(ctx, userID, oldPassword, newPassword, inheritvaultkey.SecretKindPassword)
+}
+
+// rewrapPasswordKey opens a password based key with oldPassword and protects
+// it with newSecret, of the given kind, from then on. The key pair and its
+// version do not change, so entries stay readable. Nothing can fail after the
+// database has confirmed the change. A PIN based key is left alone, whatever
+// opens it: only its PIN may protect it.
+func (s *Store) rewrapPasswordKey(ctx context.Context, userID string, oldPassword, newSecret []byte, kind inheritvaultkey.SecretKind) (*Unlocked, error) {
 	row, err := s.loadKeyRow(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	return s.rewrapRow(ctx, row, oldSecret, newSecret, row.SecretKind)
-}
-
-// rewrapRow opens the key in row with oldSecret and protects it with
-// newSecret, of the given kind, from then on. The key pair and its version do
-// not change, so entries stay readable. Nothing can fail after the key is
-// stored, so the caller learns of every change it has to log.
-func (s *Store) rewrapRow(ctx context.Context, row *postgresql.InheritVaultKey, oldSecret, newSecret []byte, kind inheritvaultkey.SecretKind) (*Unlocked, error) {
+	if row.SecretKind != inheritvaultkey.SecretKindPassword {
+		return nil, ErrNoKey
+	}
 	k, err := wrappedFromRow(row)
 	if err != nil {
 		return nil, err
 	}
-	priv, err := unwrapPrivateKeyContext(ctx, s.master, k, oldSecret)
+	priv, err := unwrapPrivateKeyContext(ctx, s.master, k, oldPassword)
 	if err != nil {
 		return nil, err
 	}

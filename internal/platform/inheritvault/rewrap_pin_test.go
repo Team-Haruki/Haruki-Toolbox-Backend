@@ -83,15 +83,16 @@ func TestRewrapToPIN(t *testing.T) {
 			t.Fatalf("second move with %q: %v", secret, err)
 		}
 	}
-	// Rewrap keeps the kind it found.
-	again, err := env.store.Rewrap(ctx, "u1", []byte("pin-12345678"), []byte("pin-87654321"))
-	if err != nil || again.SecretKind != SecretKindPIN {
-		t.Fatalf("Rewrap of a PIN key = %+v, %v", again, err)
+	// Rewrap carries over a password only. It must not put one on a PIN key,
+	// not even when the PIN is what it was given as the old password.
+	if _, err := env.store.Rewrap(ctx, "u1", []byte("pin-12345678"), []byte("pw-changed")); !errors.Is(err, ErrNoKey) {
+		t.Fatalf("Rewrap of a PIN key: %v", err)
 	}
-	again.Close()
-	if info, err := env.store.KeyInfo(ctx, "u1"); err != nil || info.SecretKind != SecretKindPIN {
-		t.Fatalf("kind after Rewrap = %+v, %v", info, err)
+	last, err := env.store.Unlock(ctx, "u1", []byte("pin-12345678"))
+	if err != nil || last.SecretKind != SecretKindPIN {
+		t.Fatalf("PIN after the refused calls = %+v, %v", last, err)
 	}
+	last.Close()
 }
 
 // A move that fails before or at the write leaves the password based key as

@@ -564,6 +564,36 @@ func TestCarryOverThatLosesTheDatabaseRaceCanBeRepeated(t *testing.T) {
 	expectOK(t, "the accepted PIN", env.reveal(entryID, pinOnly(testOtherPIN)))
 }
 
+// The move can also come earlier, before the carry over reads the key, and to
+// a PIN that equals the old password. The key then opens with the old
+// password, but it must not be protected by the new one: it is marked as PIN
+// based, and its owner would type the PIN.
+func TestCarryOverDoesNotReplaceAPIN(t *testing.T) {
+	env := newInheritTestEnv(t)
+	_, job := env.runToSuccess()
+	entryID := job["vault_entry_id"].(string)
+	env.password[testOwner] = testChangedPW
+	verify, moved := env.svc.verifyPassword, false
+	env.svc.verifyPassword = func(ctx context.Context, identityID, password string) error {
+		if !moved {
+			moved = true
+			u, err := env.svc.vault.RewrapToPIN(ctx, testOwner, []byte(testOwnerPassword), []byte(testOwnerPassword))
+			if err != nil {
+				t.Errorf("the move: %v", err)
+			}
+			u.Close()
+		}
+		return verify(ctx, identityID, password)
+	}
+	carryOver := map[string]any{"password": testChangedPW, "previous_password": testOwnerPassword}
+	expectCode(t, "late carry over", env.reveal(entryID, carryOver), errStoreUnavailable)
+	if n := env.auditCount(rewrapAction, "success"); n != 0 {
+		t.Fatalf("%d system log entries for a change that was not stored", n)
+	}
+	expectCode(t, "repeat", env.reveal(entryID, carryOver), errPINRequired)
+	expectOK(t, "the PIN", env.reveal(entryID, pinOnly(testOwnerPassword)))
+}
+
 // A key that was stored always gets its system log entry, whatever happens to
 // the server in the next moment. Here the key table cannot be read any more
 // from then on.
