@@ -56,7 +56,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `api/`（`api/route.go`）只负责注册路由，不承载业务逻辑。
 - `internal/bootstrap/` 负责启动装配、依赖初始化、配置校验、Fiber 设置。
 - `internal/modules/<name>/` 放业务处理逻辑（handler 与模块内逻辑）。
-- `internal/platform/...` 放跨模块复用但偏业务的平台能力（`api`、`authheader`、`filtering`、`identity`、`mailnotify`、`mailtemplate`、`oauth2`、`pagination`、`runtimeconfig`、`timeutil`、`upload`）。
+- `internal/platform/...` 放跨模块复用但偏业务的平台能力（`api`、`authheader`、`filtering`、`identity`、`idp`、`mailnotify`、`mailtemplate`、`oauth2`、`pagination`、`runtimeconfig`、`timeutil`、`upload`）。
 - `utils/...` 放基础设施、通用 helper、外部系统适配器；`utils/codec/` 放通用编解码，`utils/game/` 放游戏协议和结构复原。
 - `internal/platform/api`、`upload`、`oauth2` 分别承载共享 API/会话能力、上传编排和 OAuth2 集成；`utils` 不得反向依赖平台层（`internal/architecture` 的 `TestUtilsDoNotImportPlatform`）。
 - handler 保持薄，复杂逻辑下沉到模块或 helper。
@@ -69,8 +69,10 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `utils/database/` — `HarukiToolboxDBManager`，汇总下列客户端
 - `utils/database/postgresql/` — Toolbox 主库 Ent 客户端（生成）
 - `utils/database/neopg/` — Bot 数据库 Ent 客户端（生成）
+- `utils/database/idppg/` — 身份状态库 Ent 客户端（生成），只由 `internal/platform/idp` 与启动装配使用
 - `utils/database/gamedata/` — suite / mysekai 游戏数据的独立 PostgreSQL pool 与读写（含上传字段名校验和大小上限）
 - `utils/database/redis/` — Redis 客户端与 `KeyBuilder`
+- `internal/platform/idp/` — 身份状态（登录事务、Kratos 报告的登录、Hydra 会话与 Kratos 会话的对应）。这部分以后会整体移出后端：不得引用工具箱的表、用户 ID 或概念，工具箱代码也不得直接查它的表
 - `internal/modules/admincore/` — 管理端共享逻辑（含角色层级守卫 `EnsureAdminCanManageTargetUser`、`CurrentAdminActor`）
 - `internal/modules/usercore/` — 用户端共享逻辑
 - `internal/modules/harukibotneo/` — HarukiBot NEO 注册与凭据重置（状态、发信、注册/重置）
@@ -140,7 +142,16 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 
 避免在各业务模块里复制一套会话解析、Kratos whoami 查询、header 信任逻辑。
 
-### 6. OAuth2 设备授权（RFC 8628）由后端中介
+### 6. 登录事务与登录钩子
+
+`oauth2.login_transactions`（默认关闭，`internal/modules/oauth2/hydra_login_transaction.go`、`hydra_login_hook.go`，规则见 `docs/ory-suite-usage.zh-CN.md` §10.2.2）打开后，通用登录端点按 Kratos 会话与 Kratos 报告的登录判断。改动时保持：
+
+- 关闭时行为不变；查不到记录一律当作没有登录过，不放行
+- 是否真的登录过、是否用过第二因素只看登录钩子写入的记录；Kratos 的会话记录不是登录日志，不能代替它
+- 每个 `login_challenge` 只向 Hydra 回答一次；challenge 与 `__Host-idp_txn` 的值只存哈希，不进日志
+- 新增 Kratos 登录方式时在 `docker-compose.yml` 里同时加上它的钩子（`TestKratosReportsEverySignInMethod`）
+
+### 7. OAuth2 设备授权（RFC 8628）由后端中介
 
 设备授权的代码集中在 `internal/modules/oauth2`（`hydra_device_*.go`、`hydra_token_endpoint.go`），架构见 `docs/ory-suite-usage.zh-CN.md` §10.5，配置与开关见 §10.6。改动时保持：
 
@@ -169,14 +180,15 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 
 ## 数据与模型规则
 
-项目使用两个独立的 Ent 数据库：
+项目使用三个独立的 Ent 数据库：
 
 | 数据库 | Schema 目录 | 生成命令 | 生成产物 |
 |--------|------------|---------|---------|
 | Toolbox（主库） | `ent/toolbox/schema/` | `go generate ./ent/toolbox` | `utils/database/postgresql/` |
 | Bot（HarukiBot NEO） | `ent/bot/schema/` | `go generate ./ent/bot` | `utils/database/neopg/` |
+| 身份状态（idp） | `ent/idp/schema/` | `go generate ./ent/idp` | `utils/database/idppg/` |
 
-- Bot 数据库使用独立的 DSN（配置项 `haruki_bot.db_url`）
+- Bot 数据库使用独立的 DSN（配置项 `haruki_bot.db_url`），身份状态库也是（`idp.db_url`，可以不配置）
 - 不要手改生成文件，除非任务明确要求
 
 ## 日志规则
@@ -200,6 +212,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - 涉及 Ent schema 时：
   - Toolbox: `go generate ./ent/toolbox`
   - Bot: `go generate ./ent/bot`
+  - 身份状态: `go generate ./ent/idp`
 - 真实 Hydra 的设备授权测试（`internal/modules/oauth2/hydra_device_live_test.go`，build tag `hydra_live`）不在 `go test ./...` 里，需要真实 Hydra：本地步骤见 `docs/ory-suite-usage.zh-CN.md` §11.3，CI 见下文 `Device flow live`
 - 改 `external/identity-ingress/` 时跑身份入口测试（`internal/architecture/identity_ingress_live_test.go`，build tag `ingress_live`），需要真实 Caddy：步骤见 `external/identity-ingress/README.md`，CI 见下文 `Identity ingress`
 
@@ -352,9 +365,10 @@ The files in `.github/workflows` are thin callers:
   OAuth2 or their deployment files, and by manual dispatch; it is not part of `CI OK`. A custom
   job (the `go-ci` template cannot start the Ory services) runs `external/e2e/stack.sh`, which
   starts `docker-compose.yml` with the override next to the script, and then the
-  `identity_e2e`-tagged tests in `internal/e2e`: once with the default settings and once with
+  `identity_e2e`-tagged tests in `internal/e2e`: once with the default settings, once with
   `OAUTH2_ENFORCE_FRESH_LOGIN` and `OAUTH2_REMEMBER_LOGIN_SESSION` on and
-  `IDENTITY_INGRESS_ORIGIN_CHECK=enforce`. A service that becomes part of the identity path must
+  `IDENTITY_INGRESS_ORIGIN_CHECK=enforce`, and once with `OAUTH2_LOGIN_TRANSACTIONS` and
+  `OAUTH2_REMEMBER_LOGIN_SESSION` on. A service that becomes part of the identity path must
   be added to `depends_on` in the override or, like the ingress, to the `up` in the script.
 - `device-flow-live.yml` (`Device flow live`) is manual dispatch only and not part of
   `CI OK`: a custom matrix job (the `go-ci` template cannot start Hydra) that brings up

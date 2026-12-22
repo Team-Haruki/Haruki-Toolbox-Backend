@@ -182,6 +182,7 @@ GET https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/login?login_challeng
 | --- | --- |
 | `fresh_login_required` | 布尔值，始终返回。`true` 表示客户端用 `prompt=login` 或 `max_age` 要求重新登录，接受时会检查登录时间 |
 | `fresh_login_after` | 仅在上一项为 `true` 时返回，RFC 3339 时间。Kratos 会话的 `authenticated_at` 早于它就会被拒绝 |
+| `redirect_to` | 只在启用了登录事务的部署上、不需要显示页面时返回：这个 challenge 已经用过，或客户端要求 `prompt=none` 而没有人登录。前端应直接跳转过去；不认识它的前端照常显示页面，用户接受时也会得到下一步的地址 |
 
 该端点匿名可用。**页面一打开就要调用它，并且要在让用户登录之前调用**：后端把第一次看到这个 challenge 的时间当作授权请求的时间，此后的登录才算「重新登录」。重复调用不会推后这个时间。
 
@@ -207,7 +208,7 @@ POST https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/login/accept
 
 `remember` 与 `rememberFor` 可以省略；部署开启了「记住登录」时以后端的设置为准。
 
-**需要重新登录时**，接受请求返回 403，不会向 Hydra 发出 accept，`login_challenge` 仍然有效：
+**没有启用登录事务的部署**，需要重新登录时接受请求返回 403，不会向 Hydra 发出 accept，`login_challenge` 仍然有效：
 
 ```json
 {
@@ -224,6 +225,31 @@ POST https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/login/accept
 3. 用户还没有登录：走第 6 步的普通登录即可，不需要 `refresh=true`
 
 后端暂时查不到登录时间时返回 503，`updatedData.code` 为 `fresh_login_check_unavailable`，可以重试。
+
+**启用了登录事务的部署**不返回上面两个错误码。用户还差一步时接受请求返回 200，`redirect_to` 指向 Kratos，完成后回到登录页，再接受一次即可：
+
+```json
+{
+  "status": 200,
+  "message": "please sign in again to continue",
+  "updatedData": {
+    "redirect_to": "https://<Kratos 公开地址>/self-service/login/browser?refresh=true&return_to=...",
+    "code": "login_step_required",
+    "step": "reauthenticate"
+  }
+}
+```
+
+`step` 为 `reauthenticate`（重新输入凭据）或 `second_factor`（验证第二因素）。前端可以直接跳转，也可以先说明原因，并在 `reauthenticate` 时提供「使用其他账号」。自己发起 Kratos 登录流程时，`return_to` 必须是带 `login_challenge` 的当前登录页，否则这次登录不算对本次请求的回应。其他响应：
+
+| 状态 | `updatedData.code` | 含义 |
+| --- | --- | --- |
+| 200 | 无 | `redirect_to` 是下一步的地址。同一个 challenge 已经用过时，它是原授权请求的地址，流程从头开始 |
+| 403 | `second_factor_setup_required` | 应用要求第二因素而用户没有设置。请用户先去设置，再从应用重新发起 |
+| 403 | `login_other_browser` | 登录页是在另一个浏览器打开的，请用户从应用重新发起。第 5 步的查询也可能返回它 |
+| 503 | `login_state_unavailable` | 暂时无法核对登录状态，可以重试。第 5 步的查询也可能返回它 |
+
+这些部署用 cookie `__Host-idp_txn` 识别浏览器，由第 5 步的响应设置，所以两个请求都要带凭据（`credentials: "include"`），并且发往同一个 API 主机。
 
 「切换账号」把原授权请求加上 `prompt=login` 重新发起，并先结束当前会话，因此登录一定发生在新的授权请求之后，不会被要求登录两次。
 

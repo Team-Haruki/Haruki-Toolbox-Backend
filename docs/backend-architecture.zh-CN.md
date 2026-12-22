@@ -16,6 +16,7 @@ utils/                           数据库、HTTP、邮件等基础设施与外�
 ent/                             Ent schema 与代码生成入口
 utils/database/postgresql/       Toolbox Ent 生成产物（迁移期保持位置不变）
 utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不变）
+utils/database/idppg/            身份状态 Ent 生成产物
 ```
 
 小模块可以保持少量平铺文件；只有当职责已经明确并且文件数量足够多时，才拆成 `transport`、`service`、`store` 或 `adapter` 子目录。目录层级不应先于实际依赖边界出现。
@@ -38,6 +39,7 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | `utils/database` | 数据库连接、游戏数据存储、Redis 及 Ent 生成代码 |
 | `utils/{http,smtp,cloudflare,logger,background,perfstats,perfdebug,redact}` | 网络、邮件、外部适配、日志、日志脱敏与运行期基础设施 |
 | `utils/circuitbreaker` | 按 key（通常是游戏服务器）独立计数的上游熔断器，供引继上传与 SekaiAPI 资料查询使用 |
+| `internal/platform/idp` | 身份状态：登录事务、Kratos 报告的登录、Hydra 会话与 Kratos 会话的对应，以及清理。独立数据库，不得引用工具箱的数据或概念，以便整体移出 |
 | `internal/platform/inheritvault` | 引继码保险库：用户密钥对的生成、包裹与迁移，凭据与引继码的密封、Redis 暂存与回填，回收器 |
 
 ### 引继任务与保险库的代码落点
@@ -146,7 +148,7 @@ main -> bootstrap -> api -> modules -> platform
 
 ## 6. 数据访问与生成代码
 
-- Toolbox 与 Bot 数据库保持独立 DSN、独立 Ent schema 和独立生成目标。
+- Toolbox、Bot 与身份状态（idp）数据库保持独立 DSN、独立 Ent schema 和独立生成目标。
 - 当前迁移阶段不移动 Ent 生成目录，也不手工修改生成文件。
 - 不为每张表预先创建通用 repository；只为具体用例抽取最小接口。
 - `owner_user_id` 等名字相似的字段不构成跨数据库外键，禁止据此合库。

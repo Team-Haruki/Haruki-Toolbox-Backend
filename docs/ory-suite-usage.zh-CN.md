@@ -475,8 +475,8 @@ Hydra 需要 subject。项目里的策略是：
 通用 login / consent 端点另有三条 Hydra 自己不做的校验（`internal/modules/oauth2/hydra_device_challenge.go`、`hydra_consent_routes.go`）：
 
 - **拒绝设备授权模式的 challenge**：Hydra 的 login / consent 请求不带设备授权标记，只能靠 `request_url` 识别（路径以 `/oauth2/device/verify` 结尾）。查询、接受、拒绝（含旧版 `authorize/consent` 的两个分支）一律返回 403（`updatedData.code` 为 `device_flow_challenge`），不向 Hydra 发出 accept / reject。设备授权的 challenge 只由设备授权专用端点处理，即使泄漏也不能从通用端点接受或拒绝。为此 login accept / reject 会先 GET 一次 login request。consent 端点先校验请求主体：不属于当前用户的请求仍返回原有的主体不符错误，不暴露它是不是设备授权流程。
-- **不转发浏览器提交的 `acr`**：login accept 只发送 `subject`、`remember`、`remember_for`，用户不能自报 id_token 里的认证强度。
-- **登录时间检查**（`oauth2.enforce_fresh_login`，默认关闭，`hydra_login_freshness.go`）：Hydra 收到 `prompt=login` 或过期的 `max_age` 时只会重新要一次 login accept，并把 accept 的时刻记为 `auth_time`；用户是否真的重新登录过，只有 Kratos 知道。开启后，accept 从 `request_url` 读取这两个参数，再用 Oathkeeper 注入的会话 ID 向 Kratos admin API 查该会话的 `authenticated_at`：早于授权请求的时间（`max_age` 则为早于 `现在 - max_age` 且早于授权请求）就返回 403 `fresh_login_required`，不发出 accept。查不到时返回 503，不放行。浏览器提交的时间一律不看。
+- **不转发浏览器提交的 `acr`**：login accept 只发送 `subject`、`remember`、`remember_for`，用户不能自报 id_token 里的认证强度。只有开启登录事务（§10.2.2）后才发送 `acr`，值由后端按登录记录得出。
+- **登录时间检查**（`oauth2.enforce_fresh_login`，默认关闭，`hydra_login_freshness.go`；开启登录事务后由 §10.2.2 代替）：Hydra 收到 `prompt=login` 或过期的 `max_age` 时只会重新要一次 login accept，并把 accept 的时刻记为 `auth_time`；用户是否真的重新登录过，只有 Kratos 知道。开启后，accept 从 `request_url` 读取这两个参数，再用 Oathkeeper 注入的会话 ID 向 Kratos admin API 查该会话的 `authenticated_at`：早于授权请求的时间（`max_age` 则为早于 `现在 - max_age` 且早于授权请求）就返回 403 `fresh_login_required`，不发出 accept。查不到时返回 503，不放行。浏览器提交的时间一律不看。
   - Hydra 的 login request 不包含 `requested_at`（v26.2.0 实测），所以用后端第一次看到该 challenge 的时间代替，存于 Redis `haruki:oauth2-login:seen:{hash}`，2 小时过期。登录页在用户登录之前就会查询 login request，因此未登录的用户只登录一次。记录丢失的后果是多登录一次，不会放过旧会话
   - 只认查询串里的参数。Hydra 对 `POST` 表单里的 `prompt`、`max_age` 同样照办，但 `request_url` 只记录查询串，后端看不到（v26.2.0 实测，`TestHydraLoginLive`），重走授权请求时也会丢失。这一限制写在给接入方的 [`oidc-provider.zh-CN.md`](oidc-provider.zh-CN.md) 里；没有把 `/oauth2/auth` 限制为 `GET`，因为 OIDC 要求授权端点支持 `POST`
   - `prompt=none` 且会话过旧时不能展示页面，后端直接 reject 为 `login_required`，返回的 `redirect_to` 照常跳转
@@ -524,6 +524,43 @@ RP 带 id_token_hint 请求 /oauth2/sessions/logout
 
 一个实现细节：`reject` 不能复用 `sendHydraAdminJSON`。Hydra 对它返回 204 空 body，而那个
 helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —— 用户取消登出反而收到 500。
+
+### 10.2.2 登录事务（`oauth2.login_transactions`，默认关闭）
+
+通用登录端点（`GET /api/oauth2/login`、`POST /api/oauth2/login/accept`、`/reject`）的另一套判断，代码在 `internal/modules/oauth2/hydra_login_transaction.go`。关闭时行为与 §10.2 完全相同。原则是 **Kratos 会话与 Kratos 报告的登录是唯一依据，Hydra 的 `skip` 只是提示**。
+
+**登录钩子。** Kratos 的会话记录不是登录日志，看不出某次登录是为哪个请求、第二因素是什么时候用的。所以由 Kratos 的登录后钩子逐次报告登录（`hydra_login_hook.go`；请求体由 `external/kratos/hooks/login.jsonnet` 生成）。绑定第二因素、注册和找回账号都不是登录，不会报告。登录发生时的 `return_to` 是带 `login_challenge` 的登录页时，这次登录就算作对该请求的回应。后端自己校验密码用的 API 流程不记录。
+
+**身份状态库。** 上述记录放在独立的 PostgreSQL 数据库（`idp.db_url`，schema 在 `ent/idp/`，读写在 `internal/platform/idp`），有自己的角色，不含任何工具箱概念，以后可以整体移交给别的服务。内容只有三张表：登录事务（2 小时）、登录记录与 Hydra 会话对应关系（30 天），每小时清理一次。challenge 与浏览器标识只存 SHA-256。
+
+第一次查询某个 `login_challenge` 时建立登录事务，记下时间和当时已登录的账号，并用 cookie `__Host-idp_txn` 绑定浏览器。接受时按下表判断：
+
+| 请求 | 处理 |
+| --- | --- |
+| 普通请求 | 有 Kratos 会话就接受 |
+| `prompt=login` | 必须有回应本次请求的登录，已有会话、为别的目的登录、只输入第二因素都不算 |
+| `max_age=<秒>` | 按 Kratos 会话的 `authenticated_at`，规则与 §10.2 相同 |
+| `acr_values` 含 `aal2` | 12 小时内在本会话的登录流程中用过第二因素；刚绑定、没用过的不算 |
+| 要求 `aal2` 但用户没有第二因素 | 403 `second_factor_setup_required`，本次请求作废，设置后重新发起 |
+| `prompt=none` 且不满足 | 向 Hydra 拒绝为 `login_required`，不显示页面 |
+| 登录的账号与事务开始时、或 Hydra 记住的账号不同 | 新账号满足要求后，先结束原账号由该会话产生的全部 Hydra 会话，再撤销它在本浏览器的 Kratos 会话，然后继续；其他设备不受影响 |
+| 同一个 challenge 已经回答过 | 返回原授权请求的地址，从头开始 |
+| 从另一个浏览器打开 | 403 `login_other_browser` |
+
+- 需要重新登录或补第二步时返回 200，`updatedData` 为 `redirect_to`、`code: "login_step_required"` 与 `step`。`redirect_to` 指向 Kratos，完成后回到登录页，因此只会跳转的前端也能走完
+- 接受时 `remember_for` 不超过 Kratos 会话的剩余时间；`remember` 仍由 `oauth2.remember_login_session` 或浏览器决定。`acr` 为 `aal2`（12 小时内用过第二因素）或 `aal1`
+- 用户在 `prompt=login` 途中改为注册或找回账号时，之后还要再登录一次
+- 设备授权链（§10.5）不经过这些端点，不受影响
+
+**故障时的行为。** 身份状态库查不到时登录端点返回 503 `login_state_unavailable`，不放行；**钩子报告失败时 Kratos 会重试，随后拒绝这次登录**。也就是说，设置了 `idp.login_hook_token` 之后，backend 或身份状态库停止服务期间无法新登录，已登录的用户不受影响。数据库在 backend 启动时不可用不会阻止启动，表会在恢复后自动建立。
+
+**启用顺序**（每一步都可以单独停留或回退）：
+
+1. 建立数据库和角色，设置 `IDP_DB_URL`
+2. 设置 `IDP_LOGIN_HOOK_TOKEN`（同一个值同时交给 Kratos 与 backend，只能含字母、数字、`-`、`_`，至少 16 个字符）并开启身份入口与 `BACKEND_INTERNAL_PORT`（§11.4）。先重建 backend，再重建 Kratos。此后只记录登录，不影响判断
+3. 设置 `OAUTH2_LOGIN_TRANSACTIONS=true`。第 2 步之前登录的会话没有第二因素记录，`acr_values=aal2` 会让这些用户再验证一次
+
+回退按相反的顺序。`docker-compose.yml` 为 Kratos 的每一种登录方式各配置一份钩子，因为设置了单独钩子的方式不再执行全局钩子；增加登录方式时必须同时增加（`TestKratosReportsEverySignInMethod`）。需要 Docker Compose 2.24 以上，更旧的版本会把这个值展开成无效的 JSON。
 
 ### 10.3 Token Introspection
 
@@ -990,6 +1027,9 @@ compose 总会设置 7 个 backend `OAUTH2_DEVICE_FLOW_*` 变量（空串也算�
 - `KRATOS_SESSION_COOKIE`
 - `KRATOS_AUTO_LINK_BY_EMAIL`
 - `KRATOS_AUTO_PROVISION_USER`
+- `KRATOS_BROWSER_URL`（`user_system.kratos_browser_url`，浏览器访问 Kratos 的地址，只用于登录事务；compose 设为 `KRATOS_PUBLIC_BASE_URL`）
+
+登录后钩子只在 compose 里配置（`SELFSERVICE_FLOWS_LOGIN_AFTER_*`），不写在 `kratos.yml` 中，见 §10.2.2。
 
 改密码（`selfservice.flows.settings.after.password.hooks`）和找回账号（`selfservice.flows.recovery.after.hooks`）都带 `revoke_active_sessions`：完成后该账号在其他设备上的 Kratos session 全部失效，当前会话保留。找回账号在验证码通过时就会执行，早于设置新密码。这只影响浏览器和直接使用 Kratos session 的客户端；已授权的 OAuth2 客户端仍用各自的令牌，要断开需在授权管理里撤销。这两段是 Kratos 自己的配置，更新后端不会改变已部署的 `kratos.yml`。
 
@@ -1089,6 +1129,7 @@ backend 位于 Oathkeeper 之后，`c.IP()` 取到的是 Oathkeeper 的地址而
 - `oauth2.hydra_grant_store_url`（见下）
 - `oauth2.enforce_fresh_login`（§10.2）
 - `oauth2.remember_login_session`（§10.2.1）
+- `oauth2.login_transactions`、`idp.db_url`、`idp.login_hook_token`（§10.2.2）
 
 环境变量覆盖项：
 
@@ -1103,6 +1144,8 @@ backend 位于 Oathkeeper 之后，`c.IP()` 取到的是 Oathkeeper 的地址而
 - `HYDRA_GRANT_STORE_URL`
 - `OAUTH2_ENFORCE_FRESH_LOGIN`（compose 总会设置，默认 `false`）
 - `OAUTH2_REMEMBER_LOGIN_SESSION`（同上）
+- `OAUTH2_LOGIN_TRANSACTIONS`（同上）
+- `IDP_DB_URL`、`IDP_LOGIN_HOOK_TOKEN`（空串视为未设置）
 
 #### 公开客户端强制 PKCE
 
@@ -1170,14 +1213,15 @@ external/e2e/stack.sh down    # 失败时先用 stack.sh logs 看各服务日志
 - 授权码加 PKCE 的完整流程（登录、同意、换令牌、校验 ID Token）、刷新、用 access token 读取资源
 - 撤销授权后 access token 和 refresh token 都失效
 - RP 发起的登出，以及已登录时的 `prompt=login`
+- 登录事务（§10.2.2）：`prompt=login`、`max_age`、`acr_values=aal2` 与 `prompt=none`，换账号，绑定 TOTP 不算登录，登录页打开两次或在另一个浏览器打开，身份状态库不可用
 - 从其他页面、或不带来源提交登录表单
 - 只供身份服务使用的内部路由在所有公开和已发布的端口上都不可达
 
-登出与 `prompt=login` 的结果取决于 `OAUTH2_REMEMBER_LOGIN_SESSION`（§10.2.1）和 `OAUTH2_ENFORCE_FRESH_LOGIN`（§10.2），来源一项取决于 `IDENTITY_INGRESS_ORIGIN_CHECK`（§11.4）。`stack.sh up` 从环境变量读取它们（当前 shell 导出的其他部署变量一律忽略），测试按实际启动的值判断；`prompt=login` 的预期集中写在 `TestPromptLogin` 开头，规则变了只改那里。
+登出与 `prompt=login` 的结果取决于 `OAUTH2_REMEMBER_LOGIN_SESSION`（§10.2.1）和 `OAUTH2_ENFORCE_FRESH_LOGIN`（§10.2），来源一项取决于 `IDENTITY_INGRESS_ORIGIN_CHECK`（§11.4）。登录事务的测试只在 `OAUTH2_LOGIN_TRANSACTIONS=true` 时执行，`stack.sh` 这时会一并打开身份状态库与登录钩子。`stack.sh up` 从环境变量读取这些开关（当前 shell 导出的其他部署变量一律忽略），测试按实际启动的值判断；`prompt=login` 的预期集中写在 `TestPromptLogin` 开头，规则变了只改那里。
 
 **没有真实前端，也没有真实浏览器。** 测试程序保存 cookie、跟随跳转，并发出前端页面会发的请求。因此 `SameSite`、CORS、前端页面本身、passkey、安全密钥和社交登录都不在覆盖范围内；设备授权见下一节。
 
-GitHub Actions 的 `Identity end to end`（`.github/workflows/identity-e2e.yml`）在改动相关路径的 PR 上自动运行，也可以手动触发，默认设置跑一遍，两个开关都打开并且来源检查为 `enforce` 时再跑一遍；它不属于 `CI OK`。修改 `.env.example` 的 `ORY_VERSION` 也会触发它，用新版本运行。
+GitHub Actions 的 `Identity end to end`（`.github/workflows/identity-e2e.yml`）在改动相关路径的 PR 上自动运行，也可以手动触发，默认设置跑一遍，登录时间检查与记住登录都打开并且来源检查为 `enforce` 时再跑一遍，登录事务打开时跑第三遍；它不属于 `CI OK`。修改 `.env.example` 的 `ORY_VERSION` 也会触发它，用新版本运行。
 
 #### 真实 Hydra 集成测试（升级门禁）
 

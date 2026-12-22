@@ -8,7 +8,7 @@
 - `internal/modules/<name>/` 放业务逻辑，handler 保持薄；`internal/platform/...` 放跨模块平台能力；`utils/...` 放基础设施与外部系统适配，`utils` 不得 import `internal/platform`
 - 优先复用 `internal/platform/api/session_*.go`（`SessionHandler`）、`internal/platform/oauth2/...`、`admincore`、`usercore`，不要另起平行 helper
 - 不要重新引入部署快照（如 `deploy/`）、一次性迁移脚本目录、本地构建产物或临时导出目录
-- 不要手改 Ent 生成代码（`utils/database/postgresql/`、`utils/database/neopg/`），改 `ent/*/schema/` 后 `go generate`
+- 不要手改 Ent 生成代码（`utils/database/postgresql/`、`utils/database/neopg/`、`utils/database/idppg/`），改 `ent/*/schema/` 后 `go generate`
 
 ## Ory
 
