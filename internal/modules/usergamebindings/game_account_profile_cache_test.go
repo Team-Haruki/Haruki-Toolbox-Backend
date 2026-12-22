@@ -14,6 +14,7 @@ import (
 	"time"
 
 	api "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/gamebindings"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
@@ -339,7 +340,7 @@ func TestBindingTransferRechecksARecentlyBannedOwner(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden || !env.redis.Exists(key) {
 		t.Fatalf("transfer after previous-owner ban returned %d or consumed its code", resp.StatusCode)
 	}
-	binding, err := queryExistingBinding(t.Context(), env.helper, "tw", "123")
+	binding, err := gamebindings.Find(t.Context(), env.helper.DBManager.DB, "tw", "123")
 	if err != nil || bindingOwnerID(binding) != "owner" {
 		t.Fatalf("the rejected transfer changed ownership: %v", err)
 	}

@@ -11,6 +11,7 @@ import (
 
 	harukiSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/gamebindings"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
@@ -109,6 +110,67 @@ func TestDefaultBindingUpdateRollsBackWhenTargetIsNoLongerVerified(t *testing.T)
 	}
 }
 
+// Two requests of one user name different game accounts, so only the user's own
+// lock keeps them from both leaving a default behind. Turning sharing off does
+// not touch the default and must work while the user's lock is taken.
+func TestOnlyDefaultChangesWaitForTheUsersOtherChanges(t *testing.T) {
+	helper, db, ctx := newDefaultBindingTestHelper(t, t.Name())
+	createDefaultBindingTestUser(t, db, ctx, "owner")
+	for _, id := range []string{"111", "222"} {
+		createBindingViaSave(t, helper, ctx, "jp", id, "owner")
+	}
+	app := fiber.New()
+	app.Use(func(c fiber.Ctx) error { c.Locals("userID", "owner"); return c.Next() })
+	app.Put("/:server/:game_user_id", handleCreateGameAccountBinding(helper))
+	app.Patch("/:server/:game_user_id", handleUpdateGameAccountBinding(helper))
+	app.Delete("/:server/:game_user_id", handleDeleteGameAccountBinding(helper))
+	for _, tc := range []struct {
+		method, body string
+		waits        bool
+	}{
+		{http.MethodPatch, `{"suite":null}`, false},
+		{http.MethodPut, `{"suite":null}`, false},
+		{http.MethodPatch, `{"isDefault":true}`, true},
+		{http.MethodDelete, ``, true},
+	} {
+		release, err := db.LockUserMutations(ctx, "owner")
+		if err != nil {
+			t.Fatal(err)
+		}
+		status := make(chan int, 1)
+		go func() {
+			req := httptest.NewRequest(tc.method, "/jp/222", strings.NewReader(tc.body))
+			req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+			resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
+			if err != nil {
+				status <- 0
+				return
+			}
+			_ = resp.Body.Close()
+			status <- resp.StatusCode
+		}()
+		// A request that must not wait gets the time a slow machine needs. A
+		// blocked one would give up after five seconds.
+		limit := 100 * time.Millisecond
+		if !tc.waits {
+			limit = 4 * time.Second
+		}
+		var got int
+		early := true
+		select {
+		case got = <-status:
+			release()
+		case <-time.After(limit):
+			early = false
+			release()
+			got = <-status
+		}
+		if got != http.StatusOK || early == tc.waits {
+			t.Errorf("%s %s = %d, answered during the user's other change: %v", tc.method, tc.body, got, early)
+		}
+	}
+}
+
 func createDefaultBindingTestUser(t *testing.T, client *postgresql.Client, ctx context.Context, id string) {
 	t.Helper()
 	if _, err := client.User.Create().
@@ -120,9 +182,19 @@ func createDefaultBindingTestUser(t *testing.T, client *postgresql.Client, ctx c
 	}
 }
 
+func reserveAndSave(t *testing.T, helper *harukiAPIHelper.HarukiToolboxRouterHelpers, existing *postgresql.GameAccountBinding, server, gameUserID, userID string, req harukiAPIHelper.CreateGameAccountBindingPayload) (*gameAccountBindingSaveResult, error) {
+	t.Helper()
+	reservation, err := gamebindings.Reserve(t.Context(), helper.DBManager, server, gameUserID, userID, bindingOwnerID(existing))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reservation.Release()
+	return saveGameAccountBinding(t.Context(), reservation, existing, userID, req)
+}
+
 func createBindingViaSave(t *testing.T, helper *harukiAPIHelper.HarukiToolboxRouterHelpers, ctx context.Context, server, gameUserID, owner string) {
 	t.Helper()
-	if _, err := saveGameAccountBinding(ctx, helper, nil, server, gameUserID, owner, harukiAPIHelper.CreateGameAccountBindingPayload{
+	if _, err := reserveAndSave(t, helper, nil, server, gameUserID, owner, harukiAPIHelper.CreateGameAccountBindingPayload{
 		Suite:   harukiAPIHelper.SubmitSwitches(harukiSchema.SuiteDataPrivacySettings{}),
 		MySekai: harukiAPIHelper.SubmitSwitches(harukiSchema.MysekaiDataPrivacySettings{}),
 	}); err != nil {
@@ -175,7 +247,7 @@ func TestTransferredBindingDropsPreviousOwnersDefaultFlag(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query existing binding returned error: %v", err)
 	}
-	if _, err := saveGameAccountBinding(ctx, helper, existing, "jp", "111", "new-owner", harukiAPIHelper.CreateGameAccountBindingPayload{
+	if _, err := reserveAndSave(t, helper, existing, "jp", "111", "new-owner", harukiAPIHelper.CreateGameAccountBindingPayload{
 		Suite:   harukiAPIHelper.SubmitSwitches(harukiSchema.SuiteDataPrivacySettings{}),
 		MySekai: harukiAPIHelper.SubmitSwitches(harukiSchema.MysekaiDataPrivacySettings{}),
 	}); err != nil {
@@ -204,7 +276,7 @@ func TestTransferredBindingBecomesDefaultWhenNewOwnerHasNone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query existing binding returned error: %v", err)
 	}
-	if _, err := saveGameAccountBinding(ctx, helper, existing, "jp", "111", "new-owner", harukiAPIHelper.CreateGameAccountBindingPayload{
+	if _, err := reserveAndSave(t, helper, existing, "jp", "111", "new-owner", harukiAPIHelper.CreateGameAccountBindingPayload{
 		Suite:   harukiAPIHelper.SubmitSwitches(harukiSchema.SuiteDataPrivacySettings{}),
 		MySekai: harukiAPIHelper.SubmitSwitches(harukiSchema.MysekaiDataPrivacySettings{}),
 	}); err != nil {
