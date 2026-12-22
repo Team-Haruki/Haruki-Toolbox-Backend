@@ -1149,6 +1149,33 @@ Toolbox 使用公开 API 基址（`backend.backend_url`）作为 Hydra access to
 
 仓库的 `docker-compose.yml`、`external/hydra/hydra.yml` 与 `external/oathkeeper/access-rules.yml` 是部署配置的参考来源。同步到实际部署时，Hydra 与 backend 的字符集 / 长度变量必须在同一次 `up -d hydra backend` 中生效。
 
+#### 整套身份服务的端到端测试
+
+`internal/e2e`（build tag `identity_e2e`，普通 `go test ./...` 不编译它）对着真实运行的整套服务测试登录与授权：PostgreSQL、Redis、Kratos、Hydra、Oathkeeper（版本取自 `.env.example` 的 `ORY_VERSION`）和用当前代码构建的 backend。
+
+```bash
+external/e2e/stack.sh up      # 全新的数据库与随机密钥，构建 backend 并启动
+go test -tags identity_e2e -count=1 ./internal/e2e
+external/e2e/stack.sh down    # 失败时先用 stack.sh logs 看各服务日志
+```
+
+需要 Docker Compose 2.24.4 以上。`stack.sh` 启动的就是仓库的 `docker-compose.yml`，配置文件、环境变量和启动命令都不另写一份；`external/e2e/docker-compose.e2e.yml` 只去掉出站代理、换成临时数据库、加一个收验证码的邮箱（Mailpit），并把几个端口开在 `127.0.0.1` 上。域名都用 `.test`，测试程序代替边缘反向代理，把它们转到这些端口，其他主机一律拒绝，不会碰到真实环境。
+
+覆盖的场景：
+
+- 注册、邮箱验证码、密码登录与退出，经 Oathkeeper 访问受保护接口
+- 没有会话、伪造身份头（经 Oathkeeper，以及直接访问 backend 端口）
+- 开启 TOTP 后只输入密码不能访问，补上第二因素后可以
+- 授权码加 PKCE 的完整流程（登录、同意、换令牌、校验 ID Token）、刷新、用 access token 读取资源
+- 撤销授权后 access token 和 refresh token 都失效
+- RP 发起的登出，以及已登录时的 `prompt=login`
+
+后两项的结果取决于 `OAUTH2_REMEMBER_LOGIN_SESSION`（§10.2.1）和 `OAUTH2_ENFORCE_FRESH_LOGIN`（§10.2）。`stack.sh up` 从环境变量读取它们，测试按实际启动的值判断；`prompt=login` 的预期集中写在 `TestPromptLogin` 开头，规则变了只改那里。
+
+**没有真实前端，也没有真实浏览器。** 测试程序保存 cookie、跟随跳转，并发出前端页面会发的请求。因此 `SameSite`、CORS、前端页面本身、passkey、安全密钥和社交登录都不在覆盖范围内；设备授权见下一节。
+
+GitHub Actions 的 `Identity end to end`（`.github/workflows/identity-e2e.yml`）在改动相关路径的 PR 上自动运行，也可以手动触发，默认设置和两个开关都打开各跑一遍；它不属于 `CI OK`。修改 `.env.example` 的 `ORY_VERSION` 也会触发它，用新版本运行。
+
 #### 真实 Hydra 集成测试（升级门禁）
 
 `internal/modules/oauth2/hydra_device_live_test.go`（build tag `hydra_live`，普通 `go test ./...` 不编译它）在真实的 non-dev Hydra + Postgres 18 上走完整个设备流程，并复核 §10.5.1 记录的 Hydra 行为（失败消息以「§10.5.1」开头）。后端在测试进程内按正式路由表启动（Redis 用 miniredis、用户库用 SQLite），只有 Hydra 与它的 Postgres 是真的。`external/hydra/it/docker-compose.device-it.yml` 与仓库 `docker-compose.yml` 同构（https issuer + 明文 http、仓库的 `hydra.yml`、同一组设备环境变量），差别只有：用户码 1 分钟过期（让过期类子测试一分钟内跑完）、没有清理服务（测试从 `docker-compose.yml` 提取清理 SQL 自己执行）。端口只绑 `127.0.0.1`（14444 / 14445 / 15432）。子测试 `GoXOAuth2Sample` 运行的就是 [OAuth2 / OIDC 接入](oauth2-integration.zh-CN.md) §4A.8 的 Go 示例，并注入一次 503 验证外层退避；普通 `go test` 里的 `TestIntegrationDocGoSampleMatchesLiveTest` 保证文档与测试代码一致。 `hydra_login_live_test.go`（`TestHydraLoginLive`）用同一个 Hydra 复核 §10.2.1 依赖的登录会话与登出行为。
