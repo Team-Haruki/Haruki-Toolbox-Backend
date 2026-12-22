@@ -119,11 +119,7 @@ func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 		if resp.Failed > 0 {
 			resultState = harukiAPIHelper.SystemLogResultFailure
 		}
-		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBatchPrefix+action, adminAuditTargetTypeUser, "", resultState, map[string]any{
-			"total":   resp.Total,
-			"success": resp.Success,
-			"failed":  resp.Failed,
-		})
+		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBatchPrefix+action, adminAuditTargetTypeUser, "", resultState, batchAuditMetadata(&resp))
 		return harukiAPIHelper.Responses.SuccessResponse(c, "success", &resp)
 	}
 }

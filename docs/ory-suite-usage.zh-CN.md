@@ -174,7 +174,7 @@ Hydra 在当前项目里负责：
 - `X-Kratos-Identity-Id` 用于定位 Kratos identity
 - `X-Auth-Proxy-Session-Id` 用于管理员敏感操作的“会话级重认证标记”
 
-管理员角色变更、代重置密码、代撤销用户 OAuth 授权、轮换 OAuth 客户端密钥和修改 webhook 签名设置前，需先在当前会话完成管理员重认证。
+管理员角色变更、代重置密码、更改用户邮箱、删除用户、重新生成用户的 iOS 上传码、代撤销用户 OAuth 授权、轮换 OAuth 客户端密钥和修改 webhook 签名设置前，需先在当前会话完成管理员重认证。更改邮箱后，原邮箱会收到一封通知邮件。
 
 Toolbox 和 Event Tracker 的受保护路由使用独立的代理凭据。运维资料另行维护。
 

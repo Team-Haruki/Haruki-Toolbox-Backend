@@ -156,6 +156,10 @@ func handleGetUserDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 			CreatedAt:       createdAt,
 			ActivitySummary: activitySummary,
 		}
+		// The read itself hands out personal data and possibly a credential.
+		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserDetailQuery, adminAuditTargetTypeUser, dbUser.ID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
+			"iosUploadCodeShown": dbUser.Edges.IosScriptCode != nil,
+		})
 		return harukiAPIHelper.Responses.SuccessResponse(c, "success", &resp)
 	}
 }
