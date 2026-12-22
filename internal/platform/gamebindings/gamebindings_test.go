@@ -1,6 +1,7 @@
 package gamebindings
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
@@ -241,6 +242,8 @@ func TestEveryChangeClearsThePublicAnswers(t *testing.T) {
 	defer client.Close()
 	cache := &redisManager.HarukiRedisManager{Redis: client}
 	f.manager.Redis = cache
+	late, cancel := context.WithCancel(t.Context())
+	cancel()
 	for _, step := range []struct {
 		name string
 		run  func()
@@ -250,6 +253,7 @@ func TestEveryChangeClearsThePublicAnswers(t *testing.T) {
 		{"transfer", func() { f.transfer("1", "b") }},
 		{"take over", func() { f.bind("1", "a") }},
 		{"unbind", func() { f.unbind("1") }},
+		{"a change whose request has ended", func() { ClearPublicCaches(late, f.manager, "jp", "1") }},
 	} {
 		if err := cache.SetGameDataBodyCache(t.Context(), "jp", "suite", 1, "public-body", "body", time.Hour); err != nil {
 			t.Fatal(err)

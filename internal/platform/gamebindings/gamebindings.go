@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -238,11 +239,14 @@ func ownerID(binding *postgresql.GameAccountBinding) string {
 }
 
 // ClearPublicCaches drops the public API answers about an account. They follow
-// from the owner's switches, so every change of a binding makes them stale.
+// from the owner's switches, so every change of a binding makes them stale. The
+// change is stored by now, so this happens even when ctx has ended.
 func ClearPublicCaches(ctx context.Context, manager *database.HarukiToolboxDBManager, server, gameUserID string) {
 	if manager == nil || manager.Redis == nil {
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 	id, err := strconv.ParseInt(gameUserID, 10, 64)
 	if err == nil {
 		err = manager.Redis.ClearPublicGameDataCaches(ctx, server, id)
