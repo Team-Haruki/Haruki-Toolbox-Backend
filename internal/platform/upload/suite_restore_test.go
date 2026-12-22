@@ -1,12 +1,17 @@
 package upload
 
 import (
+	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
 
 func TestSuiteRestoreServiceLoadStatusTracksFailures(t *testing.T) {
@@ -258,5 +263,128 @@ func TestZeroValueSuiteRestoreServiceFailsClosed(t *testing.T) {
 	loaded, failures := service.LoadStatus()
 	if loaded != 0 || len(failures) != 1 {
 		t.Fatalf("zero-value service status = (%d, %#v), want one degraded failure", loaded, failures)
+	}
+}
+
+func preHandleSuite(t *testing.T, service *SuiteRestoreService, fields map[string]any) (map[string]any, []string) {
+	t.Helper()
+	var logs bytes.Buffer
+	h := &DataHandler{SuiteRestoreService: service, Logger: harukiLogger.NewLogger("suite-test", "DEBUG", &logs)}
+	fields["userGamedata"] = map[string]any{"userId": int64(987654321)}
+	userID := int64(987654321)
+	data, err := h.PreHandleData(fields, &userID, &userID, harukiUtils.SupportedDataUploadServerTW, harukiUtils.UploadDataTypeSuite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data, strings.FieldsFunc(logs.String(), func(r rune) bool { return r == '\n' })
+}
+
+func TestSuiteUploadWarnsOnceAboutASchemaThatIsBehind(t *testing.T) {
+	service := NewSuiteRestoreService(SuiteRestoreServiceOptions{StructuresFile: map[string]string{"tw": "../../../data/suite_user.avsc"}})
+	matching := func() map[string]any {
+		return map[string]any{"userStamps": []any{[]any{int64(31), int64(1700000000)}}}
+	}
+	if _, logs := preHandleSuite(t, service, matching()); len(logs) != 0 {
+		t.Fatalf("a matching upload was logged: %v", logs)
+	}
+
+	upload := matching()
+	upload["userHonors"] = []any{[]any{int64(41), int64(1), int64(1700000000), "secret-honor"}, []any{int64(42), int64(1), int64(1700000000)}}
+	upload["userActionSets"] = []any{[]any{int64(51), int64(52), "secret-status"}}
+	data, logs := preHandleSuite(t, service, upload)
+	if len(logs) != 1 {
+		t.Fatalf("want one line for the upload, got %d: %v", len(logs), logs)
+	}
+	for _, part := range []string{"WARN", "server=tw", "fields=2", "userActionSets (1 not fitting of 1 rows)", "userHonors (1 longer of 2 rows)"} {
+		if !strings.Contains(logs[0], part) {
+			t.Errorf("%q is missing in %s", part, logs[0])
+		}
+	}
+	for _, value := range []string{"secret", "987654321", "1700000000", "userStamps"} {
+		if strings.Contains(logs[0], value) {
+			t.Errorf("%q must not be in %s", value, logs[0])
+		}
+	}
+	// Consumers get the fields they know, or the list the game sent.
+	honor := func(id int64) map[string]any {
+		return map[string]any{"honorId": id, "level": int64(1), "obtainedAt": int64(1700000000)}
+	}
+	if want := []any{honor(41), honor(42)}; !reflect.DeepEqual(data["userHonors"], want) {
+		t.Errorf("userHonors = %v, want %v", data["userHonors"], want)
+	}
+	if want := []any{[]any{int64(51), int64(52), "secret-status"}}; !reflect.DeepEqual(data["userActionSets"], want) {
+		t.Errorf("userActionSets = %v, want %v", data["userActionSets"], want)
+	}
+}
+
+// The uploader decides how many fields do not match.
+func TestSuiteMismatchWarningIsBounded(t *testing.T) {
+	var fields []string
+	upload := map[string]any{}
+	for i := range 3 * maxLoggedMismatches {
+		name := fmt.Sprintf("field%02d", i)
+		fields = append(fields, fmt.Sprintf(`{"name":%q,"msgpack_key":%q,"type":{"type":"array","items":{"type":"record","name":"R%d","fields":[{"name":"id","type":"int","msgpack_key":0}]}}}`, name, name, i))
+		upload[name] = []any{[]any{"x"}}
+	}
+	path := filepath.Join(t.TempDir(), "wide.avsc")
+	if err := os.WriteFile(path, []byte(`{"type":"record","name":"SuiteUser","fields":[`+strings.Join(fields, ",")+`]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service := NewSuiteRestoreService(SuiteRestoreServiceOptions{StructuresFile: map[string]string{"tw": path}})
+	_, logs := preHandleSuite(t, service, upload)
+	if len(logs) != 1 || strings.Count(logs[0], "not fitting") != maxLoggedMismatches || !strings.Contains(logs[0], "fields=60") || !strings.Contains(logs[0], ", 40 more]") {
+		t.Fatalf("logs %v", logs)
+	}
+}
+
+// The data sync decodes the same upload a second time.
+func TestDataSyncDoesNotRepeatTheMismatchWarning(t *testing.T) {
+	service := NewSuiteRestoreService(SuiteRestoreServiceOptions{StructuresFile: map[string]string{"tw": writeTestSuiteSchema(t, t.TempDir())}})
+	previous := harukiLogger.DefaultLogger
+	t.Cleanup(func() { harukiLogger.SetDefaultLogger(previous) })
+	var logs bytes.Buffer
+	harukiLogger.SetDefaultLogger(harukiLogger.NewLogger("default", "DEBUG", &logs))
+	raw, err := msgpackcodec.Marshal(map[string]any{"userCards": []any{[]any{1, 2, 3}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := processRestoredMsgpack(raw, harukiUtils.SupportedDataUploadServerTW, service, msgpackcodec.Limits{}); err != nil || logs.Len() != 0 {
+		t.Fatalf("err %v, logs %q", err, logs.String())
+	}
+}
+
+// A region with a partly broken schema stays loaded: without a restorer all of
+// its lists would be stored as arrays.
+func TestSuiteRestoreServiceKeepsARegionWithABrokenRecord(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gap.avsc")
+	schema := strings.Replace(string(testStructToolSuiteSchema()), `"fields": [
+	    {`, `"fields": [
+	    {"name": "userGaps", "msgpack_key": "userGaps", "type": {"type": "array", "items": {"type": "record", "name": "UserGap", "fields": [
+	      {"name": "a", "type": "int", "msgpack_key": 0}, {"name": "b", "type": "int", "msgpack_key": 2}]}}},
+	    {`, 1)
+	if err := os.WriteFile(path, []byte(schema), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	previous := harukiLogger.DefaultLogger
+	t.Cleanup(func() { harukiLogger.SetDefaultLogger(previous) })
+	var logs bytes.Buffer
+	harukiLogger.SetDefaultLogger(harukiLogger.NewLogger("default", "DEBUG", &logs))
+
+	service := NewSuiteRestoreService(SuiteRestoreServiceOptions{StructuresFile: map[string]string{"tw": path}})
+	if loaded, failures := service.LoadStatus(); loaded != 1 || len(failures) != 0 {
+		t.Fatalf("status = (%d, %v)", loaded, failures)
+	}
+	if got := logs.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "ERROR") || !strings.Contains(got, "rows of UserGap are not restored") {
+		t.Fatalf("logs %q", got)
+	}
+	data, report, err := service.Restore(harukiUtils.SupportedDataUploadServerTW, map[string]any{
+		"userGaps":  []any{[]any{int64(1), int64(2), int64(3)}},
+		"userCards": []any{[]any{int64(100), int64(30)}},
+	}, SuiteRestoreOptions{})
+	if err != nil || !reflect.DeepEqual(report.FailedFields, []string{"userGaps"}) || report.RestoredFields != 1 {
+		t.Fatalf("report %+v, err %v", report, err)
+	}
+	if !reflect.DeepEqual(data["userGaps"], []any{[]any{int64(1), int64(2), int64(3)}}) || !reflect.DeepEqual(data["userCards"], []any{map[string]any{"cardId": int64(100), "level": int64(30)}}) {
+		t.Fatalf("restored %v", data)
 	}
 }
