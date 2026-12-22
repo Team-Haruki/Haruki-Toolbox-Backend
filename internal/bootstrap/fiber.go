@@ -84,10 +84,11 @@ func newFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
 	return app, closeAccessLogFile, nil
 }
 
-// refuseEncodedBody answers 415 to a compressed request body. Fiber's
-// c.Body() and c.Bind().Body() decode Content-Encoding, nested codings
-// included, up to BodyLimit: 200 bytes on the wire became 100 MiB in memory
-// on routes that need no login. No documented client compresses its requests.
+// refuseEncodedBody answers 415 to a request body with a coding other than
+// identity. Fiber's c.Body() and c.Bind().Body() decode Content-Encoding on
+// their own, so BodyLimit and the per-route limits, which count bytes on the
+// wire, would not bound what a handler receives. No documented client
+// compresses its requests.
 func refuseEncodedBody(c fiber.Ctx) error {
 	if !harukiAPIHelper.RequestBodyIsPlain(c) {
 		return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusUnsupportedMediaType, "content encoding is not supported", nil)

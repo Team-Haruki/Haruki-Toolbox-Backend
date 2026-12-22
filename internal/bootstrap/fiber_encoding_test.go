@@ -25,8 +25,8 @@ func gzipped(t *testing.T, body []byte) []byte {
 	return out.Bytes()
 }
 
-// A few hundred bytes of nested gzip decode to the whole BodyLimit, so an
-// encoded body has to be refused before any handler can ask for it.
+// Reading an encoded body decodes it, so it has to be refused before any
+// handler can ask for it.
 func TestEncodedRequestBodyIsRefusedBeforeHandlers(t *testing.T) {
 	app, closeLog, err := newFiberApp(harukiConfig.Config{})
 	if err != nil {
@@ -41,7 +41,7 @@ func TestEncodedRequestBodyIsRefusedBeforeHandlers(t *testing.T) {
 	for _, path := range []string{"/ios/proxy/x", "/api/ios/script/x/upload", "/api/other"} {
 		app.All(path, handler)
 	}
-	bomb := gzipped(t, gzipped(t, make([]byte, 1<<20)))
+	nested := gzipped(t, gzipped(t, make([]byte, 1<<20)))
 	plain := []byte("plain body")
 
 	for name, tc := range map[string]struct {
@@ -49,8 +49,8 @@ func TestEncodedRequestBodyIsRefusedBeforeHandlers(t *testing.T) {
 		body      []byte
 		refused   bool
 	}{
-		"nested in one field":       {[]string{"gzip, gzip"}, bomb, true},
-		"nested in repeated fields": {[]string{"gzip", "gzip"}, bomb, true},
+		"nested in one field":       {[]string{"gzip, gzip"}, nested, true},
+		"nested in repeated fields": {[]string{"gzip", "gzip"}, nested, true},
 		"hidden behind identity":    {[]string{"identity", "gzip"}, gzipped(t, plain), true},
 		"upper case":                {[]string{"GZIP"}, gzipped(t, plain), true},
 		"unknown coding":            {[]string{"zstd"}, plain, true},
@@ -79,7 +79,7 @@ func TestEncodedRequestBodyIsRefusedBeforeHandlers(t *testing.T) {
 			}
 		}
 	}
-	if !strings.HasPrefix(string(bomb), "\x1f\x8b") {
+	if !strings.HasPrefix(string(nested), "\x1f\x8b") {
 		t.Fatal("the test body is not gzip")
 	}
 }
