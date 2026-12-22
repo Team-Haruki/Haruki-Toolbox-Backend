@@ -128,6 +128,29 @@ func validateInheritWAFSolverConfig(cfg harukiConfig.Config) error {
 	return nil
 }
 
+// maxLogRetentionDays keeps a typing error from becoming a date that
+// PostgreSQL cannot represent.
+const maxLogRetentionDays = 36500
+
+// validateLogRetentionConfig refuses a negative period: read as "forever" or as
+// "everything", it could only be a guess, and deleted rows do not come back.
+func validateLogRetentionConfig(cfg harukiConfig.Config) error {
+	for _, period := range []struct {
+		name string
+		days int
+	}{
+		{"upload_logs_days", cfg.LogRetention.UploadLogsDays},
+		{"system_logs_upload_days", cfg.LogRetention.SystemLogsUploadDays},
+		{"system_logs_days", cfg.LogRetention.SystemLogsDays},
+		{"risk_events_days", cfg.LogRetention.RiskEventsDays},
+	} {
+		if period.days < 0 || period.days > maxLogRetentionDays {
+			return fmt.Errorf("log_retention.%s must be between 0 (keep forever) and %d", period.name, maxLogRetentionDays)
+		}
+	}
+	return nil
+}
+
 func validateBotRegistrationConfig(cfg harukiConfig.Config) error {
 	if cfg.HarukiBot.EnableRegistration && strings.TrimSpace(cfg.HarukiBot.CredentialSignToken) == "" {
 		return fmt.Errorf("haruki_bot.credential_sign_token is required when haruki_bot.enable_registration=true")

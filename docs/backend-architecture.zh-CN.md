@@ -39,6 +39,7 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | `utils/{http,smtp,cloudflare,logger,background,perfstats,perfdebug,redact}` | 网络、邮件、外部适配、日志、日志脱敏与运行期基础设施 |
 | `utils/circuitbreaker` | 按 key（通常是游戏服务器）独立计数的上游熔断器，供引继上传与 SekaiAPI 资料查询使用 |
 | `internal/platform/inheritvault` | 引继码保险库：用户密钥对的生成、包裹与迁移，凭据与引继码的密封、Redis 暂存与回填，回收器 |
+| `internal/platform/logretention` | `upload_logs`、`system_logs`、`risk_events` 的保留期：每天小批量删除过期的行，同一时间只有一个实例执行；天数在 `log_retention`，0 表示永久保留 |
 
 ### 引继任务与保险库的代码落点
 
@@ -114,7 +115,7 @@ main -> bootstrap -> api -> modules -> platform
 `Application.Serve` 只负责运行并响应取消；`Application.Close` 幂等完成关闭。收到停止信号后依次执行：
 
 1. **通知任务组**（`TaskGroup.BeginShutdown`）：立即执行，先于任何可能耗时的阶段。此后不再有任务能进入不可逆步骤（`background.EnterCritical` 返回 false），只在等待的任务（等确认、等验证码、等重试）马上结束。任务组这时仍接受新任务，因为正在收尾的请求可能还要派生后续工作。
-2. **停止长期 scheduler**：爱发电同步、OAuth2 设备授权回收器（`oauth2.device_flow.enabled=true` 时启动，不受运行时总开关影响）、性能采样等。
+2. **停止长期 scheduler**：爱发电同步、OAuth2 设备授权回收器（`oauth2.device_flow.enabled=true` 时启动，不受运行时总开关影响）、日志保留期清理、性能采样等。
 3. **Fiber 停止接收请求并完成 handler drain**。
 4. **封口任务组并有界等待**（`TaskGroup.Drain`）：upload audit、上传 fanout、birthday/webhook 通知、iOS 异步组包、引继任务都属于请求派生的有限任务。
 
