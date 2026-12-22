@@ -214,6 +214,42 @@ func TestRestoreDoesNotGuessThePositionsOfNamedColumns(t *testing.T) {
 	}
 }
 
+// One row that does not fit shows that the schema is behind for the record, also
+// where the other rows happen to fit.
+func TestRestoreJudgesAllListsAtOnePathTogether(t *testing.T) {
+	document := func() map[string]any {
+		return map[string]any{"cards": []any{
+			[]any{int64(1), []any{[]any{int64(5), []any{"level"}}}},
+			[]any{int64(2), []any{[]any{int64(6), []any{true}}}},
+		}}
+	}
+	sent := document()["cards"].([]any)
+	data := document()
+	_, report := cardSuite(t).RestoreFieldsWithReport(data)
+	want := map[string]any{"cards": []any{
+		map[string]any{"cardId": int64(1), "episodes": sent[0].([]any)[1]},
+		map[string]any{"cardId": int64(2), "episodes": sent[1].([]any)[1]},
+	}}
+	if !reflect.DeepEqual(data, want) {
+		t.Errorf("restored %v\nwant %v", data, want)
+	}
+	if got := fmt.Sprint(report.Mismatches); got != "[cards.episodes (1 not fitting of 2 rows)]" {
+		t.Errorf("mismatches %s", got)
+	}
+}
+
+func TestRowsOfARecordWithoutNamedColumnsStayArrays(t *testing.T) {
+	r := suiteOf(t, map[string]string{"cards": `{"name":"cardId","type":"int","msgpack_key":0},{"name":"extras","msgpack_key":1,"type":` + recordsOf("Extra", "") + `}`})
+	data := map[string]any{"cards": []any{[]any{int64(1), []any{[]any{int64(7)}}}}}
+	_, report := r.RestoreFieldsWithReport(data)
+	if want := []any{map[string]any{"cardId": int64(1), "extras": []any{[]any{int64(7)}}}}; !reflect.DeepEqual(data["cards"], want) {
+		t.Errorf("restored %v, want %v", data["cards"], want)
+	}
+	if !slices.Equal(report.FailedFields, []string{"cards.extras"}) || len(r.BrokenRecords()) != 0 {
+		t.Errorf("failed fields %v, broken records %v", report.FailedFields, r.BrokenRecords())
+	}
+}
+
 func TestBrokenKeysDisableOnlyTheirRecord(t *testing.T) {
 	columns := func(keys ...string) string {
 		var out []string

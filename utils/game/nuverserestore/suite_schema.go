@@ -170,6 +170,9 @@ func (g *schemaGenerator) recordDef(record map[string]any) *recordDef {
 		}
 		rec.fields = append(rec.fields, def)
 	}
+	if len(rec.fields) == 0 {
+		rec.positional = false // its rows would become empty maps
+	}
 	if integerKeys && !rec.positional {
 		name, _ := stringValue(record["name"])
 		g.broken[name] = true

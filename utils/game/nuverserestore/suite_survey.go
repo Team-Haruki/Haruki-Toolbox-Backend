@@ -11,7 +11,9 @@ import (
 // writes every column, nil included.
 //
 //   - A value of another type: the columns moved. The whole list is left as the
-//     game sent it, so nobody reads a value under the wrong name.
+//     game sent it, so nobody reads a value under the wrong name. The lists at
+//     one path, such as the episodes of all cards, hold the same record, so they
+//     are left together: a row that fits by chance is not better than the rest.
 //   - A longer row: the game appended a column. The known columns are restored
 //     and the values after them dropped. Those have no name to be read by, and
 //     the next upload brings them again once the schema knows them.
@@ -115,7 +117,8 @@ func (s survey) count(items []any, rec *recordDef) {
 	}
 }
 
-// restorable counts the rows that restoring turns into maps.
+// restorable counts the rows that restoring turns into maps. It is an upper
+// bound: rows nested in a list that stays an array are counted as well.
 func (s survey) restorable() int {
 	rows := 0
 	for _, count := range s {
