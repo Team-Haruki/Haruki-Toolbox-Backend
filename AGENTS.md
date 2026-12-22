@@ -199,6 +199,10 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - 涉及 Ent schema 时：
   - Toolbox: `go generate ./ent/toolbox`
   - Bot: `go generate ./ent/bot`
+- 需要真实 PostgreSQL 的测试用 `pgtest.Schema(t, "<DSN 变量名>")`（`utils/database/pgtest`）取得 DSN，不要自己读环境变量再 `t.Skip`：
+  - 每个测试得到一个独立的空 schema，结束时删除，所以所有变量可以指向同一个库，各包照常并行；测试里的表名不要写 schema 前缀
+  - 本地没有设置变量时跳过；CI 设置了 `HARUKI_TEST_REQUIRE_PG`，缺少变量会直接失败。新增 DSN 变量时，同时加进 `ci.yml` 中 `go` job 的 `env`
+  - 本地运行示例：`GAMEDATA_WRITE_TEST_PG='postgres://user:pass@localhost:5432/test?sslmode=disable' go test ./utils/database/gamedata`
 - 真实 Hydra 的设备授权测试（`internal/modules/oauth2/hydra_device_live_test.go`，build tag `hydra_live`）不在 `go test ./...` 里，需要真实 Hydra：本地步骤见 `docs/ory-suite-usage.zh-CN.md` §11.3，CI 见下文 `Device flow live`
 
 Ory 相关改动尤其建议关注：
@@ -312,8 +316,9 @@ The files in `.github/workflows` are thin callers:
   dispatch:
   - `Go` (`go-ci` template, jobs `Lint` and `Test`): `gofmt`, `go mod tidy -diff`,
     `go build` / `go vet` (`-mod=readonly`), `go tool staticcheck` (the `tool` directive in
-    `go.mod`), then the tests **once**: `go test -race -count=1 ./...` with coverage. Go
-    caches are written only from `main`.
+    `go.mod`), `govulncheck`, then the tests **once**: `go test -race -count=1 ./...` with
+    coverage and a PostgreSQL 18 service container for the tests that need one. Go caches are
+    written only from `main`.
   - `Sonar` scans that coverage (skipped green on Dependabot/fork PRs); `SONAR_TOKEN` is
     only passed to the scan.
   - `Docker` does not wait for the tests. PRs build only, and only when Go sources, `data/`,

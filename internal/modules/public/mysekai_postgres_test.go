@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"reflect"
 	"strconv"
 	"testing"
@@ -13,13 +12,11 @@ import (
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata/catalog"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgtest"
 )
 
 func TestPublicMysekaiFieldSelectionFromPostgres(t *testing.T) {
-	dsn := os.Getenv("GAMEDATA_PUBLIC_TEST_PG")
-	if dsn == "" {
-		t.Skip("set GAMEDATA_PUBLIC_TEST_PG to a disposable database")
-	}
+	dsn := pgtest.Schema(t, "GAMEDATA_PUBLIC_TEST_PG")
 	ctx := t.Context()
 	pool, err := gamedata.NewPool(ctx, gamedata.PoolConfig{URL: dsn, MaxConns: 2})
 	if err != nil {
