@@ -1,6 +1,7 @@
 package upload
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -150,6 +151,33 @@ func (env *inheritTestEnv) expectNoSecrets(secrets ...string) {
 			}
 		}
 	}
+}
+
+// With another master key the old password cannot open the key either. The
+// move must not call it wrong, change the key or use up an attempt.
+func TestMoveWithAnotherMasterKeyIsNotBlamedOnThePassword(t *testing.T) {
+	env := newInheritTestEnv(t)
+	_, job := env.runToSuccess()
+	entryID := job["vault_entry_id"].(string)
+	right, before := env.svc.vault, env.keyInfo()
+	other, err := inheritvault.NewMasterKey(bytes.Repeat([]byte{77}, 32), right.Master().Version())
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.svc.vault = inheritvault.NewStore(env.vaultClient, env.svc.redis, other)
+	for range unlockAttemptLimit + 1 {
+		env.redis.Del(unlockWorkPrefix + testOwner)
+		expectCode(t, "move with another master key", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)), errVaultUnavailable)
+	}
+	if n := env.auditCount(rewrapAction, "success") + env.auditCount(rewrapAction, "failure"); n != 0 {
+		t.Fatalf("a refused move wrote %d key change entries", n)
+	}
+	env.svc.vault = right
+	env.redis.Del(unlockWorkPrefix + testOwner)
+	if info := env.keyInfo(); info.SecretKind != inheritvault.SecretKindPassword || !info.UpdatedAt.Equal(before.UpdatedAt) {
+		t.Fatalf("a refused move changed the key: %+v", info)
+	}
+	expectOK(t, "move with the right master key", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)))
 }
 
 func TestReissueMovesTheKeyToAPIN(t *testing.T) {
