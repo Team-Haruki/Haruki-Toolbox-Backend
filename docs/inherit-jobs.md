@@ -314,7 +314,7 @@ Unlock errors: `password_required`, `vault_pin_required`, `vault_pin_invalid_for
 
 ### 6.1 A PIN instead of the password
 
-The vault is moving from the Toolbox password to a PIN of its own. A request asks for a PIN based key by sending `vault_pin` and **no `password`**. Moving a key works wherever the unlock body goes: confirm (HTTP and WebSocket), reveal and re-issue. Creating one works in the HTTP confirm (§4.3); the WebSocket command does not take `create_key` yet.
+The vault is moving from the Toolbox password to a PIN of its own. A request asks for a PIN based key by sending `vault_pin` and **no `password`**. Moving a key works wherever the unlock body goes: confirm (HTTP and WebSocket), reveal and re-issue. Creating one works in the HTTP confirm (§4.3) only: the WebSocket command does not take `create_key` yet and answers `password_required` to owners with a password. Send the confirm that creates a PIN based key over HTTP, also while the socket is open.
 
 | Key (§5.1) | Send | Result |
 | --- | --- | --- |
@@ -325,7 +325,7 @@ The vault is moving from the Toolbox password to a PIN of its own. A request ask
 | `kind: pin` | `vault_pin` | The key is opened; a `previous_password` is ignored |
 
 - Send `create_key` only with a PIN that the owner has just typed twice. It is ignored when there is a key already, so the request can be repeated.
-- `password_required` in answer to a `vault_pin` means that the page is out of date: the key is password based, or it was reset meanwhile. Load `GET /api/inherit/vault/key` again and ask for what the table says.
+- `password_required` in answer to a `vault_pin` means that the page is out of date (apart from a WebSocket command with `create_key`, see above): the key is password based, or it was reset meanwhile. Load `GET /api/inherit/vault/key` again and ask for what the table says.
 - `previous_password` is the password the vault was last protected with: the Toolbox password, or the one from before if it was changed and the vault was never carried over. Opening the key is the only check; the current password is not asked for. A wrong one gets `403 previous_password_invalid`.
 - The key changes in the unlock step. It is PIN based from then on, even if the same request fails afterwards for another reason (`code_not_available`, `game_degraded`, …). Entries stay readable and `key_version` stays the same. There is no way back to the password except a reset (§5.6).
 - When the answer was lost or was a `5xx`, the same unlock body can be sent again: a key that is already PIN based opens with `vault_pin`.
