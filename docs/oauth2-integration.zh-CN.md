@@ -407,7 +407,7 @@ loop:
 - 刷新令牌只存在本机，与其他凭据分开保存：文件权限 0600，或系统密钥库。例如 Haruki-Client 存在工作目录下单独的 `toolbox_oauth.json`（0600），与 Haruki Cloud 凭据、`configs.yaml` 分开。令牌与 `device_code` 都不写日志。
 - 同一时刻最多一个刷新请求在途：刷新令牌每次刷新都会轮换，并有重用检测，重复使用旧的刷新令牌会让整条授权链上的令牌全部作废。
 - 刷新与授权码令牌相同（§5.3，公开客户端带 `client_id`，保密客户端用 Basic）。
-- 访问令牌返回 401 时，先串行刷新一次；刷新仍失败（如 `invalid_grant`）就重新发起设备授权（4A.2）。
+- 访问令牌返回 401 时，先串行刷新一次；刷新仍失败（如 `invalid_grant`）就重新发起设备授权（4A.2）。刷新成功但新令牌仍返回 401 时停止重试并提示用户：账号可能已被封禁（§5.5）。
 - 用户可以在「已授权应用」里按设备撤销；撤销后访问令牌立即失效，刷新得到 `invalid_grant`，按上一条重新发起。
 - 停用该功能或卸载程序时，用刷新令牌调 `POST /api/oauth2/revoke`（§6），然后删除本地记录。
 
@@ -855,6 +855,8 @@ curl -X POST 'https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/token' \
 | `invalid_grant` | `code` 已使用、已过期，或 `redirect_uri` 不匹配；刷新时：refresh token 已被使用过（重用会作废整条链）、已撤销或已过期 |
 
 设备授权轮询的错误码（`authorization_pending`、`slow_down`、`access_denied`、`expired_token` 等）见 §4A.4。
+
+用户在 Toolbox 被封禁时，已有的授权不会被撤销：刷新照常成功，但 §7 的资源接口对该用户的令牌一律返回 401，也不再发送 §8 的回调。解封后原有授权恢复可用，无需重新授权。因此刷新成功后仍得到 401 时不要循环刷新。
 
 ---
 

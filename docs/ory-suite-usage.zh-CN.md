@@ -83,6 +83,8 @@ Oathkeeper 在当前项目里不是 OAuth2 server，也不是用户数据库，�
 
 其中 `auth_proxy_session_header` 现在是强制项，原因是后台某些敏感操作不只需要知道“是谁”，还需要知道“是哪个浏览器会话完成了重认证”。
 
+更换代理密钥时，可以用 `auth_proxy_previous_trusted_value` 暂时保留旧值：backend 同时接受两个值，Oathkeeper 与 backend 不必在同一时刻切换。对应的环境变量是 `AUTH_PROXY_PREVIOUS_TRUSTED_VALUE` 或 `OATHKEEPER_PREVIOUS_SHARED_SECRET`（仓库自带的 compose 从 `.env` 传入后者），非空时覆盖 YAML 中的值，为空时 YAML 中的值仍然生效。设置期间每次启动都会记录一条警告，更换完成后两处都必须清空，否则旧值仍能冒充任何用户。
+
 ### 3.3 Hydra
 
 Hydra 在当前项目里负责：
@@ -999,6 +1001,7 @@ Kratos 通过 `courier.template_override_path`（compose 中为 `COURIER_TEMPLAT
 - `user_system.auth_proxy_enabled`
 - `user_system.auth_proxy_trusted_header`
 - `user_system.auth_proxy_trusted_value`
+- `user_system.auth_proxy_previous_trusted_value`（只在更换密钥期间设置，见 §3.2）
 - `user_system.auth_proxy_subject_header`
 - `user_system.auth_proxy_name_header`
 - `user_system.auth_proxy_email_header`
@@ -1293,6 +1296,10 @@ Kratos 登录身份（会话随之失效；404 视为已完成，可重试），
 
 原有 `[soft_deleted]` 记录不会被自动清除，仍可通过 `/restore` 恢复，也可由管理员明确确认后永久
 删除。封禁仍只限制访问并保留绑定，与永久删除是不同操作。
+
+封禁结束该用户的登录会话，但不撤销其 OAuth2 授权：其他应用里已有的登录不受影响，解封后原有授权
+照常可用。工具箱自己的会话路由（包括登录与授权确认，所以封禁期间不能批准新的授权）、bearer 资源接口、
+令牌校验和 OAuth2 回调每次都检查封禁状态并拒绝。
 
 管理员用户列表 `GET /api/admin/users?q=...` 同时搜索工具箱 ID、用户名、邮箱、主社交账号 ID 和
 授权社交账号 ID；包含 QQ、官方 Bot QID 等。社交匹配使用关联存在查询，不会因多条授权重复返回

@@ -84,6 +84,42 @@ func TestAdminAssuranceRequiresTrustedAAL2(t *testing.T) {
 	}
 }
 
+// While the proxy secret is being changed both values open the door; without the
+// second one the replaced secret is refused.
+func TestVerifySessionTokenAcceptsThePreviousProxySecret(t *testing.T) {
+	const current, previous = "proxy-secret-new", "proxy-secret-old"
+	for _, tc := range []struct {
+		name, current, previous, sent string
+		want                          int
+	}{
+		{"current secret", current, previous, current, 204},
+		{"previous secret", current, previous, previous, 204},
+		{"another secret", current, previous, "proxy-secret-xyz", 401},
+		{"no secret", current, previous, "", 401},
+		{"replaced secret after the change", current, "", previous, 401},
+		{"no secret after the change", current, "", "", 401},
+		{"previous secret alone", "", previous, previous, 401},
+	} {
+		s := NewSessionHandler(nil, "")
+		s.ConfigureAuthProxy(true, "", tc.current, "", "", "", "", "")
+		s.ConfigureAuthProxyPreviousTrustedValue(" " + tc.previous + " ")
+		s.KratosIdentityResolver = func(context.Context, string, string) (string, error) { return "user", nil }
+		app := fiber.New()
+		app.Get("/", s.VerifySessionToken, func(c fiber.Ctx) error { return c.SendStatus(204) })
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("X-Auth-Proxy-Secret", tc.sent)
+		req.Header.Set("X-Kratos-Identity-Id", "identity")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("%s: %d, want %d", tc.name, resp.StatusCode, tc.want)
+		}
+	}
+}
+
 func TestVerifySessionTokenUsesTrustedAuthProxyHeaders(t *testing.T) {
 	handler := NewSessionHandler(nil, "")
 	handler.ConfigureAuthProxy(true, "X-Auth-Proxy-Secret", "proxy-secret", "X-Kratos-Identity-Id", "X-User-Name", "X-User-Email", "X-User-Email-Verified", "X-User-Id")

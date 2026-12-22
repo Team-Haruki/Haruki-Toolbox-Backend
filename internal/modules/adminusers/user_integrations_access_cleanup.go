@@ -34,22 +34,13 @@ func revokeManagedUserOAuthTokens(ctx context.Context, apiHelper *harukiAPIHelpe
 	return true
 }
 
-func cleanupManagedUserAccessAfterBan(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, targetUserID string, kratosIdentityID *string) (sessionClearFailed bool, oauthRevokeFailed bool) {
-	sessionClearFailed = clearManagedUserSessions(ctx, apiHelper, kratosIdentityID)
-	// Each Hydra request has a time limit of its own.
-	oauthRevokeFailed = revokeManagedUserOAuthTokens(context.WithoutCancel(ctx), apiHelper, hydraConfig, targetUserID, kratosIdentityID)
-	return sessionClearFailed, oauthRevokeFailed
-}
-
-func resolveManagedUserBanFinalizeOutcome(sessionClearFailed, oauthRevokeFailed bool) (message string, success bool) {
-	if sessionClearFailed && oauthRevokeFailed {
-		return "user banned, but failed to clear user sessions and revoke oauth tokens", false
-	}
-	if sessionClearFailed {
+// cleanupManagedUserAccessAfterBan ends the sessions of a banned user and
+// returns the message for the admin. It leaves the OAuth2 grants alone: a ban
+// closes Toolbox, not the applications the user has signed in to with this
+// account. Toolbox itself refuses the tokens of a banned user.
+func cleanupManagedUserAccessAfterBan(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, kratosIdentityID *string) (message string, sessionClearFailed bool) {
+	if clearManagedUserSessions(ctx, apiHelper, kratosIdentityID) {
 		return "user banned, but failed to clear user sessions", true
 	}
-	if oauthRevokeFailed {
-		return "user banned, but failed to revoke oauth tokens", true
-	}
-	return "user banned", true
+	return "user banned", false
 }

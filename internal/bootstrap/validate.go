@@ -13,6 +13,7 @@ import (
 	botSecurityModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/botsecurity"
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	platformAuthHeader "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/authheader"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 )
 
@@ -46,10 +47,15 @@ func validateUserSystemConfig(cfg harukiConfig.Config) error {
 		if trustedValue == "" {
 			return fmt.Errorf("user_system.auth_proxy_trusted_value is required when auth_proxy_enabled=true")
 		}
-		// This single secret is the entire identity-forging trust boundary, so refuse
-		// to start with the shipped placeholder or an obviously weak value.
+		// This secret is the entire identity-forging trust boundary, so refuse
+		// to start with the shipped placeholder or an obviously weak value. The
+		// one being replaced opens the same door while it is set.
 		if harukiConfig.IsExampleCredential(trustedValue) || len(trustedValue) < 16 {
 			return fmt.Errorf("user_system.auth_proxy_trusted_value must be changed from the placeholder and be at least 16 characters")
+		}
+		if previousValue := strings.TrimSpace(cfg.UserSystem.AuthProxyPreviousTrustedValue); previousValue != "" &&
+			(harukiConfig.IsExampleCredential(previousValue) || len(previousValue) < 16) {
+			return fmt.Errorf("user_system.auth_proxy_previous_trusted_value must be empty, or at least 16 characters and not a placeholder")
 		}
 		if strings.TrimSpace(cfg.UserSystem.AuthProxySubjectHeader) == "" {
 			return fmt.Errorf("user_system.auth_proxy_subject_header is required when auth_proxy_enabled=true")
@@ -386,4 +392,10 @@ func internalAPISettings(cfg harukiConfig.Config) oauth2Module.InternalAPISettin
 func validateBotSecurityConfig(cfg harukiConfig.Config) error {
 	_, err := botSecurityModule.ParseIngestConfig(cfg.BotSecurity.IngestTokenSHA256)
 	return err
+}
+
+// eventTrackerBindingCheckToken parses event_tracker.binding_check_token_sha256:
+// empty disables the binding check; otherwise it must be 64 hex characters.
+func eventTrackerBindingCheckToken(cfg harukiConfig.Config) (platformAuthHeader.TokenHash, error) {
+	return platformAuthHeader.ParseTokenHash("event_tracker.binding_check_token_sha256", cfg.EventTracker.BindingCheckTokenSHA256)
 }

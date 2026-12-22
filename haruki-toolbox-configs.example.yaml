@@ -16,6 +16,7 @@ user_system:
   auth_proxy_enabled: false # enable when backend is behind Oathkeeper
   auth_proxy_trusted_header: "X-Auth-Proxy-Secret"
   auth_proxy_trusted_value: ""
+  auth_proxy_previous_trusted_value: "" # env AUTH_PROXY_PREVIOUS_TRUSTED_VALUE or OATHKEEPER_PREVIOUS_SHARED_SECRET when not empty; also accepted; set only while the secret is being changed (a warning at startup)
   auth_proxy_subject_header: "X-Kratos-Identity-Id"
   auth_proxy_name_header: "X-User-Name"
   auth_proxy_email_header: "X-User-Email"
@@ -340,6 +341,11 @@ haruki_bot:
 # (printf %s "$TOKEN" | sha256sum). Admins read the alerts under /api/admin.
 bot_security:
   ingest_token_sha256: "" # env BOT_SECURITY_INGEST_TOKEN_SHA256; 64 hex characters; empty = ingest disabled
+
+# Event Tracker asks with a token of its own whether a user has bound a game
+# account; the token opens nothing else. Store only its SHA-256 here.
+event_tracker:
+  binding_check_token_sha256: "" # env EVENT_TRACKER_BINDING_CHECK_TOKEN_SHA256; 64 hex characters; empty = check disabled
 
 internal_upload:
   token_sha256_file: "" # env INTERNAL_UPLOAD_TOKEN_SHA256_FILE; file with the 64-hex SHA-256 of the service token; empty = endpoint disabled

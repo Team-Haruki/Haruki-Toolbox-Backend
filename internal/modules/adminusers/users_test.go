@@ -14,7 +14,6 @@ import (
 
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 
@@ -60,10 +59,13 @@ func TestHandleListUsersScopesResultsBeforePagination(t *testing.T) {
 	}
 }
 
-func TestBatchBanGuardMissSkipsAccessRevocation(t *testing.T) {
-	helper := newAdminUserTicketNotificationTestHelper(t)
+func TestBatchBanGuardMissKeepsTheSessions(t *testing.T) {
+	helper, _, ctx := newAdminUserIntegrationSessionHelper(t)
+	helper.DBManager.DB = newAdminUserTicketNotificationTestHelper(t).DBManager.DB
 	db := helper.DBManager.DB
+	kratos := newFakeKratos(t, helper)
 	seedAdminUserTicketNotificationTestUser(t, helper, "target", "target", "target@example.com", roleUser, false, false)
+	db.User.UpdateOneID("target").SetKratosIdentityID("identity-target").ExecX(ctx)
 	db.User.Use(func(next ent.Mutator) ent.Mutator {
 		return ent.MutateFunc(func(ctx context.Context, mutation ent.Mutation) (ent.Value, error) {
 			if banned, ok := mutation.(*postgresql.UserMutation).Banned(); mutation.Op().Is(ent.OpUpdate) && ok && banned {
@@ -72,19 +74,12 @@ func TestBatchBanGuardMissSkipsAccessRevocation(t *testing.T) {
 			return next.Mutate(ctx, mutation)
 		})
 	})
-	var revocations atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		revocations.Add(1)
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	t.Cleanup(server.Close)
-	hydra := oauth2.NewHydraConfig(oauth2.HydraConfigOptions{Provider: oauth2.ProviderHydra, AdminURL: server.URL})
 	app := fiber.New()
 	app.Post("/", func(c fiber.Ctx) error {
 		c.Locals("userID", "actor")
 		c.Locals("userRole", roleAdmin)
 		return c.Next()
-	}, handleBatchBanUsers(helper, hydra))
+	}, handleBatchBanUsers(helper))
 	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"userIds":["target"]}`))
 	req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
 	response, err := app.Test(req)
@@ -99,7 +94,7 @@ func TestBatchBanGuardMissSkipsAccessRevocation(t *testing.T) {
 	if response.StatusCode != http.StatusOK || payload.UpdatedData == nil || payload.UpdatedData.Failed != 1 || payload.UpdatedData.Success != 0 {
 		t.Fatalf("status = %d, batch = %+v", response.StatusCode, payload.UpdatedData)
 	}
-	if revocations.Load() != 0 || db.User.GetX(t.Context(), "target").Banned {
+	if kratos.sessionsEnded.Load() != 0 || db.User.GetX(t.Context(), "target").Banned {
 		t.Fatal("a missed ban mutation changed the target's access")
 	}
 }
@@ -501,7 +496,7 @@ func TestOrdinaryAdminCannotDistinguishProtectedAndMissingTargets(t *testing.T) 
 	app.Get("/role/:target_user_id", handleGetUserRole(helper))
 	app.Get("/detail/:target_user_id", handleGetUserDetail(helper, harukiAPIHelper.UserDataBuilder{}))
 	app.Get("/activity/:target_user_id", handleGetUserActivity(helper))
-	app.Post("/batch", handleBatchBanUsers(helper, nil))
+	app.Post("/batch", handleBatchBanUsers(helper))
 	app.Post("/password/:target_user_id", handleResetUserPassword(helper))
 	release, err := db.LockUserMutations(t.Context(), "hidden")
 	if err != nil {
@@ -560,7 +555,7 @@ func TestVisibleAccountLifecycleStillWorksForOrdinaryAdmin(t *testing.T) {
 		c.Locals("userRole", roleAdmin)
 		return c.Next()
 	})
-	app.Put("/ban/:target_user_id", handleBanUser(helper, nil))
+	app.Put("/ban/:target_user_id", handleBanUser(helper))
 	app.Put("/unban/:target_user_id", handleUnbanUser(helper))
 	app.Post("/restore/:target_user_id", handleRestoreUser(helper))
 	app.Post("/batch", handleBatchUpdateUserAllowCNMysekai(helper))

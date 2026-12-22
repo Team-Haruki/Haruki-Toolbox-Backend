@@ -273,6 +273,25 @@ func TestLoad(t *testing.T) {
 			t.Fatalf("UserSystem.AuthProxySessionHeader = %q, want %q", cfg.UserSystem.AuthProxySessionHeader, "X-Auth-Proxy-Session-Id")
 		}
 	})
+
+	t.Run("previous auth proxy secret", func(t *testing.T) {
+		cfgPath := filepath.Join(t.TempDir(), "cfg.yaml")
+		if err := os.WriteFile(cfgPath, []byte("user_system:\n  auth_proxy_previous_trusted_value: from-yaml\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if cfg, err := Load(cfgPath); err != nil || cfg.UserSystem.AuthProxyPreviousTrustedValue != "from-yaml" {
+			t.Fatalf("yaml value = %q, err %v", cfg.UserSystem.AuthProxyPreviousTrustedValue, err)
+		}
+		t.Setenv("OATHKEEPER_PREVIOUS_SHARED_SECRET", "from-env")
+		if cfg, err := Load(cfgPath); err != nil || cfg.UserSystem.AuthProxyPreviousTrustedValue != "from-env" {
+			t.Fatalf("env value = %q, err %v", cfg.UserSystem.AuthProxyPreviousTrustedValue, err)
+		}
+		// docker-compose.yml passes the variable on empty when .env leaves it out.
+		t.Setenv("AUTH_PROXY_PREVIOUS_TRUSTED_VALUE", "")
+		if cfg, err := Load(cfgPath); err != nil || cfg.UserSystem.AuthProxyPreviousTrustedValue != "from-yaml" {
+			t.Fatalf("with an empty env value = %q, err %v, want the yaml value", cfg.UserSystem.AuthProxyPreviousTrustedValue, err)
+		}
+	})
 }
 
 func TestLoadGlobalFromEnvOrDefault(t *testing.T) {

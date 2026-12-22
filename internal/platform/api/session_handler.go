@@ -129,6 +129,12 @@ func (s *SessionHandler) ConfigureAuthProxySessionHeader(sessionHeader string) {
 	s.AuthProxySessionHeader = strings.TrimSpace(sessionHeader)
 }
 
+// ConfigureAuthProxyPreviousTrustedValue sets the secret that is accepted
+// besides the current one while the secret is being changed.
+func (s *SessionHandler) ConfigureAuthProxyPreviousTrustedValue(previousValue string) {
+	s.AuthProxyPreviousTrustedValue = strings.TrimSpace(previousValue)
+}
+
 func (s *SessionHandler) UsesAuthProxy() bool {
 	return s != nil && s.AuthProxyEnabled && strings.TrimSpace(s.AuthProxyTrustedHeader) != "" && strings.TrimSpace(s.AuthProxyTrustedValue) != ""
 }

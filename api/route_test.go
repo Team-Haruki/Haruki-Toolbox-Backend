@@ -105,6 +105,8 @@ func newManifestApp(t *testing.T) *fiber.App {
 		BotSecurityIngest: testBotSecurityIngestConfig(t),
 		// And the internal upload.
 		InternalUpload: testInternalUploadConfig(t),
+		// And the binding check of Event Tracker.
+		BindingCheckToken: testBindingCheckToken(t),
 	})
 	return app
 }

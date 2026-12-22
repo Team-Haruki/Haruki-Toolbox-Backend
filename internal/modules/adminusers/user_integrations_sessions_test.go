@@ -95,52 +95,66 @@ func TestSigningAUserOutDependsOnKratosOnly(t *testing.T) {
 	}
 }
 
-func TestResolveManagedUserBanFinalizeOutcome(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name               string
-		sessionClearFailed bool
-		oauthRevokeFailed  bool
-		wantMessage        string
-		wantSuccess        bool
-	}{
-		{
-			name:        "all cleanup succeeded",
-			wantMessage: "user banned",
-			wantSuccess: true,
-		},
-		{
-			name:               "session clear failed",
-			sessionClearFailed: true,
-			wantMessage:        "user banned, but failed to clear user sessions",
-			wantSuccess:        true,
-		},
-		{
-			name:              "oauth revoke failed",
-			oauthRevokeFailed: true,
-			wantMessage:       "user banned, but failed to revoke oauth tokens",
-			wantSuccess:       true,
-		},
-		{
-			name:               "all cleanup failed",
-			sessionClearFailed: true,
-			oauthRevokeFailed:  true,
-			wantMessage:        "user banned, but failed to clear user sessions and revoke oauth tokens",
-			wantSuccess:        false,
-		},
-	}
-
-	for _, tc := range tests {
-		tc := tc
+// A ban closes Toolbox only: the grants of the user, which other applications
+// sign in with, stay as they are and work again when the ban is lifted.
+func TestBanEndsSessionsAndLeavesOAuthGrantsAlone(t *testing.T) {
+	for _, tc := range []struct{ name, method, path, body, action string }{
+		{"one user", http.MethodPut, "/target/ban", `{"reason":"spam"}`, adminAuditActionUserBan},
+		{"batch", http.MethodPost, "/batch-ban", `{"userIds":["target"]}`, adminAuditActionUserBatchPrefix + adminBatchActionBan},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			gotMessage, gotSuccess := resolveManagedUserBanFinalizeOutcome(tc.sessionClearFailed, tc.oauthRevokeFailed)
-			if gotMessage != tc.wantMessage {
-				t.Fatalf("message = %q, want %q", gotMessage, tc.wantMessage)
+			helper, _, ctx := newAdminUserIntegrationSessionHelper(t)
+			db := newAdminUserTicketNotificationTestHelper(t).DBManager.DB
+			helper.DBManager.DB = db
+			kratos := newFakeKratos(t, helper)
+			var hydraCalls atomic.Int32
+			hydra := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				hydraCalls.Add(1)
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			t.Cleanup(hydra.Close)
+			seedAdminUserTicketNotificationTestUser(t, helper, "actor", "Actor", "actor@example.test", roleSuperAdmin, false, false)
+			db.User.Create().SetID("target").SetName("Target").SetEmail("target@example.test").SetKratosIdentityID("identity-target").ExecX(ctx)
+			app := fiber.New()
+			app.Use(func(c fiber.Ctx) error { c.Locals("userID", "actor"); return c.Next() })
+			RegisterAdminUserRoutes(helper, app.Group("/admin"), oauth2.NewHydraConfig(oauth2.HydraConfigOptions{Provider: oauth2.ProviderHydra, AdminURL: hydra.URL}),
+				harukiAPIHelper.UserDataBuilder{}, func(c fiber.Ctx) error { return c.Next() }, t.TempDir())
+
+			ban := func() string {
+				t.Helper()
+				req := httptest.NewRequest(tc.method, "/admin/users"+tc.path, strings.NewReader(tc.body))
+				req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+				resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer resp.Body.Close()
+				body, _ := io.ReadAll(resp.Body)
+				if resp.StatusCode != fiber.StatusOK || !db.User.GetX(ctx, "target").Banned {
+					t.Fatalf("status %d, not banned: %s", resp.StatusCode, body)
+				}
+				if hydraCalls.Load() != 0 {
+					t.Fatal("the ban reached for the OAuth2 grants")
+				}
+				if strings.Contains(strings.ToLower(string(body)), "oauth") {
+					t.Fatalf("the answer speaks of grants: %s", body)
+				}
+				return string(body)
 			}
-			if gotSuccess != tc.wantSuccess {
-				t.Fatalf("success = %v, want %v", gotSuccess, tc.wantSuccess)
+			if body := ban(); strings.Contains(body, "failed to") || strings.Contains(body, adminBatchResultCodeCleanupFailed) {
+				t.Fatalf("a complete ban reports leftovers: %s", body)
+			}
+			if ended := kratos.sessionsEnded.Load(); ended != 1 {
+				t.Fatalf("the sessions of the banned user were ended %d times, want once", ended)
+			}
+			if row := onlySystemLog(t, helper, tc.action); row.Result != "success" {
+				t.Fatalf("audit = %s %v", row.Result, row.Metadata)
+			}
+
+			// Without Kratos the ban holds, and says what is left.
+			kratos.status.Store(http.StatusServiceUnavailable)
+			if body := ban(); !strings.Contains(body, "user banned, but failed to clear user sessions") {
+				t.Fatalf("the answer hides the sessions left over: %s", body)
 			}
 		})
 	}

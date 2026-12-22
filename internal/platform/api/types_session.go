@@ -31,6 +31,10 @@ type SessionHandler struct {
 	AuthProxyUserIDHeader        string
 	AuthProxySessionHeader       string
 
+	// AuthProxyPreviousTrustedValue is accepted besides AuthProxyTrustedValue
+	// while the secret is being changed; empty otherwise.
+	AuthProxyPreviousTrustedValue string
+
 	KratosPublicURL         string
 	KratosAdminURL          string
 	KratosSessionHeader     string

@@ -128,6 +128,6 @@ const (
 const (
 	adminBatchResultCodeUserNotFound    = "user_not_found"
 	adminBatchResultCodeOperationFailed = "operation_failed"
-	// The user is banned, but sessions or OAuth2 grants may be left over.
+	// The user is banned, but sessions may be left over.
 	adminBatchResultCodeCleanupFailed = "access_cleanup_failed"
 )

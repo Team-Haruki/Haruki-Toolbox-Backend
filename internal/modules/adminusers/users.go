@@ -5,7 +5,6 @@ import (
 
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
-	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	platformPagination "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/pagination"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
@@ -81,7 +80,7 @@ func handleListUsers(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fibe
 	}
 }
 
-func handleBanUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig) fiber.Handler {
+func handleBanUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		targetUserID := strings.TrimSpace(c.Params("target_user_id"))
 		if targetUserID == "" {
@@ -174,25 +173,15 @@ func handleBanUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraC
 			Banned:    true,
 			BanReason: reason,
 		}
-		sessionClearFailed, oauthRevokeFailed := cleanupManagedUserAccessAfterBan(c.Context(), apiHelper, hydraConfig, targetUser.ID, targetUser.KratosIdentityID)
+		message, sessionClearFailed := cleanupManagedUserAccessAfterBan(c.Context(), apiHelper, targetUser.KratosIdentityID)
 		clearedSessions := !sessionClearFailed
-		revokedOAuthTokens := !oauthRevokeFailed
 		resp.ClearedSessions = &clearedSessions
-		resp.RevokedOAuthTokens = &revokedOAuthTokens
 
-		message, success := resolveManagedUserBanFinalizeOutcome(sessionClearFailed, oauthRevokeFailed)
-		metadata := map[string]any{
+		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBan, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
 			"hasReason":          reason != nil,
 			"clearedSessions":    clearedSessions,
-			"revokedOAuthTokens": revokedOAuthTokens,
 			"sessionClearFailed": sessionClearFailed,
-			"oauthRevokeFailed":  oauthRevokeFailed,
-		}
-		resultState := harukiAPIHelper.SystemLogResultSuccess
-		if !success {
-			resultState = harukiAPIHelper.SystemLogResultFailure
-		}
-		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBan, adminAuditTargetTypeUser, targetUser.ID, resultState, metadata)
+		})
 		return harukiAPIHelper.Responses.SuccessResponse(c, message, &resp)
 	}
 }
