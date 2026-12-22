@@ -32,8 +32,8 @@ type identityStack struct {
 	mailbox             string // Mailpit
 	hosts               map[string]string
 	// What the backend was started with; some expectations depend on it.
-	enforceFreshLogin, rememberLogin bool
-	enforceOrigin                    bool // of the ingress
+	enforceFreshLogin, rememberLogin, loginTransactions bool
+	enforceOrigin                                       bool // of the ingress
 }
 
 var stack *identityStack
@@ -78,6 +78,7 @@ func loadStack(path string) (*identityStack, error) {
 		},
 		enforceFreshLogin: env["OAUTH2_ENFORCE_FRESH_LOGIN"] == "true",
 		rememberLogin:     env["OAUTH2_REMEMBER_LOGIN_SESSION"] == "true",
+		loginTransactions: env["OAUTH2_LOGIN_TRANSACTIONS"] == "true",
 		enforceOrigin:     env["IDENTITY_INGRESS_ORIGIN_CHECK"] == "enforce",
 	}, nil
 }

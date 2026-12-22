@@ -114,12 +114,14 @@ func (app *application) refresh(token *oauth2.Token) (*oauth2.Token, error) {
 	return app.TokenSource(app.context(), &oauth2.Token{RefreshToken: token.RefreshToken}).Token()
 }
 
-// checkIDToken verifies the ID token of an answer with the published keys and returns its subject.
-func (app *application) checkIDToken(token *oauth2.Token, nonce string) (subject string) {
+// checkIDToken verifies the ID token of an answer with the published keys and returns its subject
+// and how strongly the user signed in, if the token tells.
+func (app *application) checkIDToken(token *oauth2.Token, nonce string) (subject, acr string) {
 	app.t.Helper()
 	var claims struct {
 		jwt.RegisteredClaims
 		Nonce string `json:"nonce"`
+		ACR   string `json:"acr"`
 	}
 	raw, _ := token.Extra("id_token").(string)
 	_, err := jwt.ParseWithClaims(raw, &claims, app.signingKey, jwt.WithValidMethods([]string{"RS256"}),
@@ -130,7 +132,7 @@ func (app *application) checkIDToken(token *oauth2.Token, nonce string) (subject
 	if claims.Nonce != nonce {
 		app.t.Errorf("ID token: nonce %q, want %q", claims.Nonce, nonce)
 	}
-	return claims.Subject
+	return claims.Subject, claims.ACR
 }
 
 func (app *application) signingKey(token *jwt.Token) (any, error) {
@@ -196,6 +198,8 @@ func (b *browser) openPage(address, page, parameter string) string {
 type decision struct {
 	RedirectTo string `json:"redirect_to"`
 	Code       string `json:"code"`
+	// Step is what the user has to do at RedirectTo first, with login transactions.
+	Step string `json:"step"`
 }
 
 func (b *browser) acceptLogin(challenge string) (status int, answer decision) {
@@ -244,6 +248,13 @@ type loginRequest struct {
 	Client struct {
 		Name string `json:"client_name"`
 	} `json:"client"`
+	// RedirectTo is set when there is nothing to show, with login transactions.
+	RedirectTo string `json:"redirect_to"`
+}
+
+// loginPage is the address of the login page for a challenge.
+func loginPage(challenge string) string {
+	return stack.frontend + "/oauth2/login?" + url.Values{"login_challenge": {challenge}}.Encode()
 }
 
 func (b *browser) loginRequest(challenge string) (request loginRequest) {
@@ -275,7 +286,7 @@ func TestAuthorizationCode(t *testing.T) {
 		t.Fatalf("accepting the login: %d %+v", status, login)
 	}
 	token := authorization.redeem(b.consent(login.RedirectTo))
-	if subject := app.checkIDToken(token, authorization.nonce); subject != user.identityID {
+	if subject, _ := app.checkIDToken(token, authorization.nonce); subject != user.identityID {
 		t.Errorf("subject %q, want the Kratos identity %q", subject, user.identityID)
 	}
 
@@ -379,7 +390,9 @@ func TestLogoutByApplication(t *testing.T) {
 // block is the whole expectation: whether that old session is good enough.
 func TestPromptLogin(t *testing.T) {
 	wantStatus, wantCode := http.StatusOK, ""
-	if stack.enforceFreshLogin {
+	if stack.loginTransactions {
+		wantCode = "login_step_required"
+	} else if stack.enforceFreshLogin {
 		wantStatus, wantCode = http.StatusForbidden, "fresh_login_required"
 	}
 
@@ -392,11 +405,11 @@ func TestPromptLogin(t *testing.T) {
 	if status != wantStatus || answer.Code != wantCode {
 		t.Fatalf("accepting the login with the old session: %d %q, want %d %q", status, answer.Code, wantStatus, wantCode)
 	}
-	if status != http.StatusOK {
-		if status, _ := b.signIn(user, "?refresh=true"); status != http.StatusOK {
+	if wantCode != "" {
+		if status, _ := b.signIn(user, "?"+url.Values{"refresh": {"true"}, "return_to": {loginPage(challenge)}}.Encode()); status != http.StatusOK {
 			t.Fatalf("signing in again: %d", status)
 		}
-		if status, answer = b.acceptLogin(challenge); status != http.StatusOK {
+		if status, answer = b.acceptLogin(challenge); status != http.StatusOK || answer.Code != "" {
 			t.Fatalf("accepting the login with the new session: %d %+v", status, answer)
 		}
 	}

@@ -5,12 +5,14 @@
 #
 #   external/e2e/stack.sh up      start it, replacing a running one: empty databases, new secrets
 #   external/e2e/stack.sh logs    print the logs of its services
+#   external/e2e/stack.sh idp off make the identity state database refuse everybody; on: undo it
 #   external/e2e/stack.sh down    remove it
 #
-# OAUTH2_ENFORCE_FRESH_LOGIN and OAUTH2_REMEMBER_LOGIN_SESSION (true or false) and
-# IDENTITY_INGRESS_ORIGIN_CHECK (log or enforce) are taken from the environment of `up`; the test
-# reads them back from the .env written here and expects the behaviour that belongs to them. Every
-# other setting exported there is ignored.
+# OAUTH2_ENFORCE_FRESH_LOGIN, OAUTH2_REMEMBER_LOGIN_SESSION and OAUTH2_LOGIN_TRANSACTIONS (true or
+# false) and IDENTITY_INGRESS_ORIGIN_CHECK (log or enforce) are taken from the environment of `up`;
+# the test reads them back from the .env written here and expects the behaviour that belongs to
+# them. Every other setting exported there is ignored. OAUTH2_LOGIN_TRANSACTIONS=true also turns on
+# what it needs, the identity state database and the login hook of Kratos.
 set -eu
 cd "$(dirname "$0")/../.."
 env_file=external/e2e/.env
@@ -32,6 +34,11 @@ up() {
   # On top of .env.example. The .test domains lead nowhere: the test sends requests for them to
   # the ports below.
   gamedata_password=$(secret)
+  idp_db_url='' login_hook_token=''
+  if [ "${OAUTH2_LOGIN_TRANSACTIONS:-false}" = true ]; then
+    idp_db_url="postgres://idp:$gamedata_password@postgres:5432/idp?sslmode=disable"
+    login_hook_token=$(secret)
+  fi
   cat >"$env_file" <<ENV
 STACK_HOST_ROOT=./external
 BACKEND_IMAGE=haruki-toolbox-backend:e2e
@@ -53,6 +60,9 @@ KRATOS_PASSKEY_RP_ID=haruki.e2e.test
 KRATOS_PASSKEY_RP_ORIGIN=https://haruki.e2e.test
 OAUTH2_ENFORCE_FRESH_LOGIN=${OAUTH2_ENFORCE_FRESH_LOGIN:-false}
 OAUTH2_REMEMBER_LOGIN_SESSION=${OAUTH2_REMEMBER_LOGIN_SESSION:-false}
+OAUTH2_LOGIN_TRANSACTIONS=${OAUTH2_LOGIN_TRANSACTIONS:-false}
+IDP_DB_URL=$idp_db_url
+IDP_LOGIN_HOOK_TOKEN=$login_hook_token
 IDENTITY_INGRESS_ORIGIN_CHECK=${IDENTITY_INGRESS_ORIGIN_CHECK:-log}
 SMTP_CONNECTION_URI=smtp://mailpit:1025/?disable_starttls=true
 SMTP_FROM_ADDRESS=no-reply@haruki.e2e.test
@@ -82,6 +92,17 @@ ENV
   compose up -d --build --wait identity-ingress oathkeeper
 }
 
+idp() {
+  case "$1" in
+  on) allow=true ;;
+  off) allow=false ;;
+  *) echo "usage: $0 idp on|off" >&2 && exit 2 ;;
+  esac
+  compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -q -o /dev/null \
+    -c "ALTER DATABASE idp ALLOW_CONNECTIONS $allow" \
+    -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'idp'"
+}
+
 down() {
   compose down -v
   rm "$env_file"
@@ -91,8 +112,9 @@ case "${1:-}" in
 up) up ;;
 down) down ;;
 logs) compose logs --no-color ;;
+idp) idp "${2:-}" ;;
 *)
-  echo "usage: $0 up|logs|down" >&2
+  echo "usage: $0 up|logs|idp on|idp off|down" >&2
   exit 2
   ;;
 esac

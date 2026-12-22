@@ -18,6 +18,7 @@ on:
       - external/**
       - api/**
       - config/**
+      - ent/idp/**
       - internal/bootstrap/**
       - internal/e2e/**
       - internal/modules/oauth2/**
@@ -28,7 +29,9 @@ on:
       - internal/platform/api/**
       - internal/platform/authheader/**
       - internal/platform/identity/**
+      - internal/platform/idp/**
       - internal/platform/oauth2/**
+      - utils/database/idppg/**
   workflow_dispatch:
 
 permissions:
@@ -44,7 +47,7 @@ jobs:
     # cannot run the Ory services, so external/e2e/stack.sh starts them with Docker Compose.
     name: Identity stack
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,6 +71,14 @@ jobs:
           SMTP_CONNECTION_URI: smtp://deployment.invalid:25
         run: external/e2e/stack.sh up
       - name: Test with all of these on
+        run: go test -mod=readonly -tags identity_e2e -count=1 -v ./internal/e2e
+      - name: Start the stack with login transactions and remembered logins
+        env:
+          OAUTH2_LOGIN_TRANSACTIONS: "true"
+          OAUTH2_REMEMBER_LOGIN_SESSION: "true"
+          IDENTITY_INGRESS_ORIGIN_CHECK: enforce
+        run: external/e2e/stack.sh up
+      - name: Test the login transactions
         run: go test -mod=readonly -tags identity_e2e -count=1 -v ./internal/e2e
       - name: Service logs
         if: failure()
