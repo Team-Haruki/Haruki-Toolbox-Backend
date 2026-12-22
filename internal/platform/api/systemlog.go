@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/redact"
 	"github.com/gofiber/fiber/v3"
 )
@@ -90,5 +91,9 @@ func WriteSystemLog(ctx context.Context, apiHelper *HarukiToolboxRouterHelpers, 
 	}
 
 	_, err := builder.Save(ctx)
+	if err != nil {
+		// Most callers ignore the error.
+		harukiLogger.Errorf("Failed to write system log %s: %s", action, redact.Cause(err))
+	}
 	return err
 }
