@@ -178,6 +178,40 @@ func TestOryDeviceFlowDeploymentContract(t *testing.T) {
 	assertHydraDeviceJanitor(t, services)
 }
 
+// TestLiveHydraTestCoversOryVersion keeps the Hydra that the live test starts, by default and
+// in CI, on the version of .env.example.
+func TestLiveHydraTestCoversOryVersion(t *testing.T) {
+	root := repositoryRoot(t)
+	_, rest, _ := strings.Cut(readRepositoryFile(t, filepath.Join(root, ".env.example")), "\nORY_VERSION=")
+	version, _, _ := strings.Cut(rest, "\n")
+	if version == "" {
+		t.Fatal(".env.example does not set ORY_VERSION")
+	}
+	services := loadComposeServices(t, filepath.Join(root, "external", "hydra", "it", "docker-compose.device-it.yml"))
+	for _, name := range []string{"hydra-migrate", "hydra"} {
+		if want := "oryd/hydra:${HYDRA_IT_VERSION:-" + version + "}"; services[name].Image != want {
+			t.Errorf("live test service %s runs %q, want %q", name, services[name].Image, want)
+		}
+	}
+	var workflow struct {
+		Jobs struct {
+			Live struct {
+				Strategy struct {
+					Matrix struct {
+						Hydra []string `yaml:"hydra"`
+					} `yaml:"matrix"`
+				} `yaml:"strategy"`
+			} `yaml:"live"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepositoryFile(t, filepath.Join(root, ".github", "workflows", "device-flow-live.yml"))), &workflow); err != nil {
+		t.Fatal(err)
+	}
+	if versions := workflow.Jobs.Live.Strategy.Matrix.Hydra; !slices.Contains(versions, version) {
+		t.Errorf("device-flow-live.yml tests Hydra %v, not ORY_VERSION %s", versions, version)
+	}
+}
+
 func assertComposeEnv(t *testing.T, service string, got, want map[string]string) {
 	t.Helper()
 	for key, value := range want {
