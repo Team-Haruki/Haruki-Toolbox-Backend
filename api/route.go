@@ -51,6 +51,8 @@ import (
 	harukiSekai "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
 	harukiHttp "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/http"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
+
+	"github.com/gofiber/fiber/v3"
 )
 
 type TurnstileVerifier interface {
@@ -161,6 +163,21 @@ func RegisterRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, depen
 	userGameBindingsModule.RegisterBindingCheckRoute(apiHelper, userGameBindingsModule.BindingCheckRouteOptions{
 		Token: dependencies.BindingCheckToken,
 	})
+}
+
+// IdentityRoutePrefix is the path of the routes that only the identity services
+// call. external/identity-ingress relays nothing else to the backend.
+const IdentityRoutePrefix = "/internal/identity"
+
+// RegisterIdentityRoutes registers them on the app of backend.internal_port,
+// which is never published. They must not go into RegisterRoutes: other nodes
+// reach that port, unlike this one. The port alone is no authentication, so a
+// route that does more than answer checks its caller itself.
+func RegisterIdentityRoutes(router fiber.Router, loginHook oauth2Module.LoginHookOptions) {
+	group := router.Group(IdentityRoutePrefix)
+	// Tells whether a request gets from an identity service to the backend.
+	group.Get("/health", func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNoContent) })
+	oauth2Module.RegisterLoginHookRoute(group, loginHook)
 }
 
 // oauth2DeviceFlowRuntimeGate reads the runtime switch oauth2DeviceFlowEnabled.

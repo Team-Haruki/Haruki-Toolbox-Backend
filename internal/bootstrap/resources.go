@@ -8,9 +8,11 @@ import (
 
 	entsql "entgo.io/ent/dialect/sql"
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/idp"
 	harukiDatabaseManager "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	harukiGameData "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata"
 	gamedataCatalog "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata/catalog"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg"
 	neopgManager "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/neopg"
 	dbManager "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
@@ -40,8 +42,11 @@ type applicationResources struct {
 	gameDataService *harukiGameData.Service
 	smtpClient      *harukiSMTP.HarukiSMTPClient
 	fiberApp        *fiber.App
+	internalApp     *fiber.App // nil without backend.internal_port
 	databaseManager *harukiDatabaseManager.HarukiToolboxDBManager
 	botSQLDB        *sql.DB
+	identitySQLDB   *sql.DB
+	identityStore   *idp.Store // nil without idp.db_url
 }
 
 // acquireApplicationResources opens the long-lived resources needed before
@@ -229,7 +234,8 @@ func prepareToolboxDatabase(cfg harukiConfig.Config, entClient *dbManager.Client
 	return nil
 }
 
-// acquireHTTPResources constructs Fiber and owns the optional access-log file.
+// acquireHTTPResources constructs the Fiber apps and owns the optional
+// access-log file, which each of them opens for itself.
 func (r *applicationResources) acquireHTTPResources(cfg harukiConfig.Config, owner *Application) error {
 	app, closeAccessLogFile, err := newFiberApp(cfg)
 	if err != nil {
@@ -237,6 +243,14 @@ func (r *applicationResources) acquireHTTPResources(cfg harukiConfig.Config, own
 	}
 	r.fiberApp = app
 	owner.addResourceCloser("access log file", closeAccessLogFile)
+	if cfg.Backend.InternalPort == 0 {
+		return nil
+	}
+	r.internalApp, closeAccessLogFile, err = newInternalFiberApp(cfg)
+	if err != nil {
+		return err
+	}
+	owner.addResourceCloser("access log file of the internal port", closeAccessLogFile)
 	return nil
 }
 
@@ -264,6 +278,35 @@ func (r *applicationResources) acquireBotDatabase(cfg harukiConfig.Config, owner
 		r.logger.Infof("bot schema migration completed")
 	}
 	r.databaseManager.BotDB = botClient
+	return nil
+}
+
+// acquireIdentityStore opens the identity state database when configured. Only
+// sign-ins need it, so the backend also starts while it does not answer; the
+// maintenance worker then prepares the tables. A database that answers and still
+// cannot be prepared stays that way until somebody repairs it. If Kratos reports
+// sign-ins, all of them would fail until then, so the backend refuses to start.
+func (r *applicationResources) acquireIdentityStore(cfg harukiConfig.Config, owner *Application) error {
+	dbURL := strings.TrimSpace(cfg.IDP.DBURL)
+	if dbURL == "" {
+		return nil
+	}
+	db, err := openTunedSQLDB(cfg.UserSystem.DBType, dbURL, 10, 2)
+	if err != nil {
+		return fmt.Errorf("init identity state PostgreSQL: %w", err)
+	}
+	r.identitySQLDB = db
+	client := idppg.NewClient(idppg.Driver(entsql.OpenDB(cfg.UserSystem.DBType, db)))
+	owner.addResourceCloser("identity state PostgreSQL", client.Close)
+	r.identityStore = idp.NewStore(client, cfg.Backend.AutoMigrate)
+	ctx, cancel := startupContext()
+	defer cancel()
+	if err := r.identityStore.Migrate(ctx); err != nil {
+		if cfg.IDP.LoginHookToken != "" && db.PingContext(ctx) == nil {
+			return fmt.Errorf("prepare the tables of ent/idp in idp.db_url (backend.auto_migrate=%t): %w", cfg.Backend.AutoMigrate, err)
+		}
+		r.logger.Errorf("Sign-ins will not be recorded until this works: %v", err)
+	}
 	return nil
 }
 

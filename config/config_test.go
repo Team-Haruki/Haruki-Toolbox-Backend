@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -92,6 +93,7 @@ func TestLoad(t *testing.T) {
 		}
 
 		t.Setenv("BACKEND_PORT", "4000")
+		t.Setenv("BACKEND_INTERNAL_PORT", "4001")
 		t.Setenv("REDIS_PASSWORD", "from-env")
 
 		cfg, err := Load(cfgPath)
@@ -101,8 +103,24 @@ func TestLoad(t *testing.T) {
 		if cfg.Backend.Port != 4000 {
 			t.Fatalf("Backend.Port = %d, want %d", cfg.Backend.Port, 4000)
 		}
+		if cfg.Backend.InternalPort != 4001 {
+			t.Fatalf("Backend.InternalPort = %d, want %d", cfg.Backend.InternalPort, 4001)
+		}
 		if cfg.Redis.Password != "from-env" {
 			t.Fatalf("Redis.Password = %q, want %q", cfg.Redis.Password, "from-env")
+		}
+	})
+
+	// Falling back to "off" would leave the identity services without the port
+	// and nobody told.
+	t.Run("reject an internal port that is no number", func(t *testing.T) {
+		cfgPath := filepath.Join(t.TempDir(), "cfg.yaml")
+		if err := os.WriteFile(cfgPath, []byte("{}\n"), 0600); err != nil {
+			t.Fatalf("WriteFile failed: %v", err)
+		}
+		t.Setenv("BACKEND_INTERNAL_PORT", "16667/tcp")
+		if _, err := Load(cfgPath); err == nil || !strings.Contains(err.Error(), "BACKEND_INTERNAL_PORT") {
+			t.Fatalf("Load error = %v, want one that names BACKEND_INTERNAL_PORT", err)
 		}
 	})
 
@@ -120,6 +138,9 @@ func TestLoad(t *testing.T) {
 		}
 		if cfg.Backend.AutoMigrate {
 			t.Fatalf("Backend.AutoMigrate = %v, want %v", cfg.Backend.AutoMigrate, false)
+		}
+		if cfg.Backend.InternalPort != 0 {
+			t.Fatalf("Backend.InternalPort = %d, want the port to be off", cfg.Backend.InternalPort)
 		}
 		if cfg.Backend.ShutdownTimeout != 10 {
 			t.Fatalf("Backend.ShutdownTimeout = %d, want %d", cfg.Backend.ShutdownTimeout, 10)
@@ -480,16 +501,23 @@ func TestUploadLimitsKeepTheirDefaultsUntilSet(t *testing.T) {
 
 func TestOAuth2LoginPolicyIsOffUntilSwitchedOn(t *testing.T) {
 	cfg := defaultConfig()
-	if cfg.OAuth2.EnforceFreshLogin || cfg.OAuth2.RememberLoginSession {
-		t.Fatal("the live frontend needs both switches off by default")
+	if cfg.OAuth2.EnforceFreshLogin || cfg.OAuth2.RememberLoginSession || cfg.OAuth2.LoginTransactions || cfg.IDP != (IDPConfig{}) {
+		t.Fatal("the live frontend needs the switches off by default")
 	}
 	t.Setenv("OAUTH2_ENFORCE_FRESH_LOGIN", "true")
 	t.Setenv("OAUTH2_REMEMBER_LOGIN_SESSION", "true")
+	t.Setenv("OAUTH2_LOGIN_TRANSACTIONS", "true")
+	t.Setenv("KRATOS_BROWSER_URL", "https://auth.example.com")
+	t.Setenv("IDP_DB_URL", "postgres://idp@db.example.test/idp")
+	t.Setenv("IDP_LOGIN_HOOK_TOKEN", "a-token")
 	if err := applyEnvOverrides(&cfg); err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.OAuth2.EnforceFreshLogin || !cfg.OAuth2.RememberLoginSession {
+	if !cfg.OAuth2.EnforceFreshLogin || !cfg.OAuth2.RememberLoginSession || !cfg.OAuth2.LoginTransactions {
 		t.Fatalf("oauth2 = %+v", cfg.OAuth2)
+	}
+	if want := (IDPConfig{DBURL: "postgres://idp@db.example.test/idp", LoginHookToken: "a-token"}); cfg.IDP != want || cfg.UserSystem.KratosBrowserURL != "https://auth.example.com" {
+		t.Fatalf("idp = %+v, kratos_browser_url = %q", cfg.IDP, cfg.UserSystem.KratosBrowserURL)
 	}
 }
 

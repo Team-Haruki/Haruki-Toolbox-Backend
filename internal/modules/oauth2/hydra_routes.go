@@ -37,10 +37,15 @@ func registerHydraOAuth2Routes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 	}
 
 	freshness := loginFreshness{apiHelper: apiHelper, enforce: login.EnforceFreshLogin}
-	apiHelper.Router.Get("/api/oauth2/login", handleHydraGetLoginRequest(hydraConfig, freshness))
-	loginAcceptHandler, loginAcceptRest := authenticatedUser(handleHydraAcceptLogin(hydraConfig, freshness, login.RememberSession))
+	getLogin, acceptLogin := handleHydraGetLoginRequest(hydraConfig, freshness), handleHydraAcceptLogin(hydraConfig, freshness, login.RememberSession)
+	transactions := newLoginTransactions(hydraConfig, apiHelper.SessionHandler, login)
+	if transactions != nil {
+		getLogin, acceptLogin = transactions.handleGet, transactions.handleAccept
+	}
+	apiHelper.Router.Get("/api/oauth2/login", getLogin)
+	loginAcceptHandler, loginAcceptRest := authenticatedUser(acceptLogin)
 	apiHelper.Router.Post("/api/oauth2/login/accept", loginAcceptHandler, loginAcceptRest...)
-	loginRejectHandler, loginRejectRest := authenticatedUser(handleHydraRejectLogin(hydraConfig))
+	loginRejectHandler, loginRejectRest := authenticatedUser(handleHydraRejectLogin(hydraConfig, transactions))
 	apiHelper.Router.Post("/api/oauth2/login/reject", loginRejectHandler, loginRejectRest...)
 
 	// Anonymous, unlike consent: see the comment on handleHydraGetLogoutRequest.

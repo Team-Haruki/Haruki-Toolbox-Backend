@@ -222,7 +222,7 @@ func TestConsentRejectRefusesDeviceChallenge(t *testing.T) {
 				app := newGenericOAuth2TestApp()
 				app.Post("/api/oauth2/consent/reject", handleHydraRejectConsent(hydraConfig))
 				app.Post("/api/oauth2/authorize/consent", handleHydraLegacyConsentDecision(apiHelper, hydraConfig))
-				app.Post("/api/oauth2/login/reject", handleHydraRejectLogin(hydraConfig))
+				app.Post("/api/oauth2/login/reject", handleHydraRejectLogin(hydraConfig, nil))
 
 				resp := doGenericOAuth2Request(t, app, http.MethodPost, route.target, route.body)
 				if flow.wantRefusal {

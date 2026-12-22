@@ -81,15 +81,7 @@ func TestForgedIdentity(t *testing.T) {
 
 func TestSecondFactor(t *testing.T) {
 	b, user := newUser(t, "TOTP user")
-	settings := b.form("settings/browser")
-	for _, node := range settings.UI.Nodes {
-		if node.Attributes.ID == "totp_secret_key" {
-			user.totpSecret = node.Attributes.Text.Text
-		}
-	}
-	if status, _ := b.submit(settings, map[string]any{"method": "totp", "totp_code": totpCode(t, user.totpSecret)}); status != http.StatusOK {
-		t.Fatalf("setting up the second factor: %d", status)
-	}
+	b.setUpTOTP(user)
 
 	elsewhere := newBrowser(t)
 	status, answer := elsewhere.signIn(user, "")

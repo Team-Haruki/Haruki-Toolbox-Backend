@@ -16,6 +16,7 @@ utils/                           数据库、HTTP、邮件等基础设施与外�
 ent/                             Ent schema 与代码生成入口
 utils/database/postgresql/       Toolbox Ent 生成产物（迁移期保持位置不变）
 utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不变）
+utils/database/idppg/            身份状态 Ent 生成产物
 ```
 
 小模块可以保持少量平铺文件；只有当职责已经明确并且文件数量足够多时，才拆成 `transport`、`service`、`store` 或 `adapter` 子目录。目录层级不应先于实际依赖边界出现。
@@ -39,6 +40,7 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | `utils/database` | 数据库连接、游戏数据存储、Redis 及 Ent 生成代码 |
 | `utils/{http,smtp,cloudflare,logger,background,perfstats,perfdebug,redact}` | 网络、邮件、外部适配、日志、日志脱敏与运行期基础设施 |
 | `utils/circuitbreaker` | 按 key（通常是游戏服务器）独立计数的上游熔断器，供引继上传与 SekaiAPI 资料查询使用 |
+| `internal/platform/idp` | 身份状态：登录事务、Kratos 报告的登录、Hydra 会话与 Kratos 会话的对应，以及清理。独立数据库，不得引用工具箱的数据或概念，以便整体移出 |
 | `internal/platform/inheritvault` | 引继码保险库：用户密钥对的生成、包裹与迁移，凭据与引继码的密封、Redis 暂存与回填，回收器 |
 | `internal/platform/logretention` | `upload_logs`、`system_logs`、`risk_events` 的保留期：每天小批量删除过期的行，同一时间只有一个实例执行；天数在 `log_retention`，0 表示永久保留 |
 
@@ -117,7 +119,7 @@ main -> bootstrap -> api -> modules -> platform
 
 1. **通知任务组**（`TaskGroup.BeginShutdown`）：立即执行，先于任何可能耗时的阶段。此后不再有任务能进入不可逆步骤（`background.EnterCritical` 返回 false），只在等待的任务（等确认、等验证码、等重试）马上结束。任务组这时仍接受新任务，因为正在收尾的请求可能还要派生后续工作。
 2. **停止长期 scheduler**：爱发电同步、OAuth2 设备授权回收器（`oauth2.device_flow.enabled=true` 时启动，不受运行时总开关影响）、日志保留期清理、性能采样、诊断监听器等。
-3. **Fiber 停止接收请求并完成 handler drain**。
+3. **Fiber 停止接收请求并完成 handler drain**。配置了 `backend.internal_port` 时，两个端口同时进行。
 4. **封口任务组并有界等待**（`TaskGroup.Drain`）：upload audit、上传 fanout、birthday/webhook 通知、iOS 异步组包、引继任务都属于请求派生的有限任务。
 
 第 2、3、4 步各自最多等待 `backend.shutdown_timeout_seconds`（默认 10 秒）。任何一步失败或超时都不会跳过第 4 步。唯一允许更长等待的是**关键区**：引继任务从请求游戏执行引继的前一刻起，到任务结束为止；两种存储都没有收下结果时，延续到存入为止（见 `inherit_job_runner.go`）。这期间账号的新凭据可能只存在于本进程内存，提前退出会让用户永久失去账号，所以第 4 步会一直等到关键区清空，上限是从停止信号算起的 `backend.transfer_drain_timeout_seconds`（默认 150 秒）；没有这样的任务时不会多等。容器的 `stop_grace_period` 必须大于两个超时之和（`TestBackendStopGracePeriodCoversTheTransferDrain`）。
@@ -165,7 +167,7 @@ main -> bootstrap -> api -> modules -> platform
 
 ## 6. 数据访问与生成代码
 
-- Toolbox 与 Bot 数据库保持独立 DSN、独立 Ent schema 和独立生成目标。
+- Toolbox、Bot 与身份状态（idp）数据库保持独立 DSN、独立 Ent schema 和独立生成目标。
 - 当前迁移阶段不移动 Ent 生成目录，也不手工修改生成文件。
 - 不为每张表预先创建通用 repository；只为具体用例抽取最小接口。
 - `owner_user_id` 等名字相似的字段不构成跨数据库外键，禁止据此合库。

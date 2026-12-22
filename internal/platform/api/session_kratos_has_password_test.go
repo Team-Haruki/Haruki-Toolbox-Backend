@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -43,5 +44,30 @@ func TestKratosIdentityHasPassword(t *testing.T) {
 	}
 	if got, err := handler.KratosIdentityHasPassword(context.Background(), " "); err == nil || got {
 		t.Fatalf("empty identity = %v, %v; want an error", got, err)
+	}
+}
+
+func TestKratosIdentityHasSecondFactor(t *testing.T) {
+	credentials := map[string]string{
+		"none":          `{"password":{},"passkey":{},"oidc":{},"code":{}}`,
+		"totp":          `{"password":{},"totp":{}}`,
+		"webauthn":      `{"password":{},"webauthn":{}}`,
+		"lookup_secret": `{"password":{},"lookup_secret":{}}`,
+	}
+	handler := newKratosSessionTestHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimPrefix(r.URL.Path, "/admin/identities/")
+		if credentials[id] == "" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":"` + id + `","credentials":` + credentials[id] + `}`))
+	})
+	for id := range credentials {
+		if got, err := handler.KratosIdentityHasSecondFactor(t.Context(), id); err != nil || got != (id != "none") {
+			t.Errorf("%s: %v, %v", id, got, err)
+		}
+	}
+	if got, err := handler.KratosIdentityHasSecondFactor(t.Context(), "missing"); err == nil || got {
+		t.Errorf("missing identity: %v, %v; want an error", got, err)
 	}
 }

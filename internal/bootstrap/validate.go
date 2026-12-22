@@ -81,15 +81,46 @@ func validateOAuth2ProviderConfig(cfg harukiConfig.Config) error {
 	return fmt.Errorf("oauth2.provider=%q is unsupported; only hydra is supported", strings.TrimSpace(cfg.OAuth2.Provider))
 }
 
+// validateLoginTransactionConfig checks idp and oauth2.login_transactions. Each
+// step needs the one before: a database, the reports of Kratos, the decisions.
+func validateLoginTransactionConfig(cfg harukiConfig.Config) error {
+	token := cfg.IDP.LoginHookToken
+	if token != "" {
+		if len(token) < 16 || harukiConfig.IsExampleCredential(token) || strings.Trim(token, loginHookTokenCharset) != "" {
+			return fmt.Errorf("idp.login_hook_token must be a non-placeholder value of at least 16 letters, digits, - or _")
+		}
+		if strings.TrimSpace(cfg.IDP.DBURL) == "" {
+			return fmt.Errorf("idp.db_url is required when idp.login_hook_token is set")
+		}
+		if cfg.Backend.InternalPort == 0 {
+			return fmt.Errorf("backend.internal_port is required when idp.login_hook_token is set")
+		}
+	}
+	if !cfg.OAuth2.LoginTransactions {
+		return nil
+	}
+	if token == "" {
+		return fmt.Errorf("idp.login_hook_token is required when oauth2.login_transactions=true")
+	}
+	return validateBrowserURL("user_system.kratos_browser_url", cfg.UserSystem.KratosBrowserURL)
+}
+
+// loginHookTokenCharset is what may go unquoted into Kratos's configuration and
+// into a header.
+const loginHookTokenCharset = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
 func validateBackendConfig(cfg harukiConfig.Config) error {
+	if port := cfg.Backend.InternalPort; port < 0 || port > 65535 || (port != 0 && port == cfg.Backend.Port) {
+		return fmt.Errorf("backend.internal_port must be 0 (off) or a port other than backend.port")
+	}
 	if cfg.Backend.SSL {
 		if strings.TrimSpace(cfg.Backend.SSLCert) == "" || strings.TrimSpace(cfg.Backend.SSLKey) == "" {
 			return fmt.Errorf("backend.ssl_cert and backend.ssl_key are required when backend.ssl=true")
 		}
 	}
 	// The diagnostics listener may be open before the server's own.
-	if port := cfg.Backend.DiagnosticsPort; port < 0 || port > math.MaxUint16 || port != 0 && port == cfg.Backend.Port {
-		return fmt.Errorf("backend.diagnostics_port must be a port other than backend.port")
+	if port := cfg.Backend.DiagnosticsPort; port < 0 || port > math.MaxUint16 || port != 0 && (port == cfg.Backend.Port || port == cfg.Backend.InternalPort) {
+		return fmt.Errorf("backend.diagnostics_port must be a port other than backend.port and backend.internal_port")
 	}
 	if cfg.Backend.EnableTrustProxy {
 		if strings.TrimSpace(cfg.Backend.ProxyHeader) == "" {
@@ -191,10 +222,10 @@ func validateOAuth2DeviceFlowConfig(cfg harukiConfig.Config) error {
 	if strings.TrimSpace(cfg.Redis.Host) == "" {
 		return fmt.Errorf("oauth2.device_flow requires redis")
 	}
-	if err := validateDeviceFlowAbsoluteURL("oauth2.device_flow.hydra_issuer_url", deviceFlowIssuerURL(cfg)); err != nil {
+	if err := validateBrowserURL("oauth2.device_flow.hydra_issuer_url", deviceFlowIssuerURL(cfg)); err != nil {
 		return err
 	}
-	if err := validateDeviceFlowAbsoluteURL("oauth2.device_flow.verification_url", deviceFlowVerificationURL(cfg)); err != nil {
+	if err := validateBrowserURL("oauth2.device_flow.verification_url", deviceFlowVerificationURL(cfg)); err != nil {
 		return err
 	}
 	origins := flow.AllowedOrigins
@@ -350,9 +381,9 @@ func isPureOrigin(raw string) bool {
 	return parsed.Path == "" || parsed.Path == "/"
 }
 
-// validateDeviceFlowAbsoluteURL requires an absolute https URL; plain http is
+// validateBrowserURL requires an absolute https URL; plain http is
 // only accepted for localhost and 127.0.0.1.
-func validateDeviceFlowAbsoluteURL(name, raw string) error {
+func validateBrowserURL(name, raw string) error {
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Host == "" || parsed.User != nil {
 		return fmt.Errorf("%s must be an absolute URL, got %q", name, raw)

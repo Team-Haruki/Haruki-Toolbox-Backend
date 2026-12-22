@@ -49,7 +49,7 @@ type hydraClientGrantRevocation struct {
 	users []*postgresql.User
 }
 
-// Hydra v25.4.0 requires a subject for consent revocation by client. The grant store
+// Hydra v26.2.0 requires a subject for consent revocation by client. The grant store
 // names the subjects that hold grants. Without it, or when it cannot be read, both
 // subjects of every local user are tried, tens of thousands of requests on a large
 // installation; subjects with no local user are then outside this sweep. That scan

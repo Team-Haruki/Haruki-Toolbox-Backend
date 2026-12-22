@@ -1,7 +1,8 @@
 //go:build identity_e2e
 
 // End to end test of the identity stack: real PostgreSQL, Redis, Kratos, Hydra and Oathkeeper
-// with the repository's configuration, and the backend built from this tree.
+// with the repository's configuration, the identity ingress in front of them, and the backend
+// built from this tree.
 //
 //	external/e2e/stack.sh up
 //	go test -tags identity_e2e -count=1 ./internal/e2e
@@ -27,10 +28,12 @@ import (
 type identityStack struct {
 	frontend, api, auth string // public origins; nothing serves the frontend
 	backend, hydraAdmin string // direct addresses, not reachable for a browser in production
+	relay               string // the same; the ingress' listener for the identity services
 	mailbox             string // Mailpit
 	hosts               map[string]string
 	// What the backend was started with; some expectations depend on it.
-	enforceFreshLogin, rememberLogin bool
+	enforceFreshLogin, rememberLogin, loginTransactions bool
+	enforceOrigin                                       bool // of the ingress
 }
 
 var stack *identityStack
@@ -67,6 +70,7 @@ func loadStack(path string) (*identityStack, error) {
 		auth:       env["KRATOS_PUBLIC_BASE_URL"],
 		backend:    "http://127.0.0.1:" + env["BACKEND_PORT"],
 		hydraAdmin: "http://127.0.0.1:" + env["E2E_HYDRA_ADMIN_PORT"],
+		relay:      "http://127.0.0.1:" + env["E2E_RELAY_PORT"],
 		mailbox:    "http://127.0.0.1:" + env["MAILPIT_WEB_PORT"],
 		hosts: map[string]string{
 			hostOf(env["BACKEND_PUBLIC_BASE_URL"]): "127.0.0.1:" + env["OATHKEEPER_PROXY_PORT"],
@@ -74,11 +78,14 @@ func loadStack(path string) (*identityStack, error) {
 		},
 		enforceFreshLogin: env["OAUTH2_ENFORCE_FRESH_LOGIN"] == "true",
 		rememberLogin:     env["OAUTH2_REMEMBER_LOGIN_SESSION"] == "true",
+		loginTransactions: env["OAUTH2_LOGIN_TRANSACTIONS"] == "true",
+		enforceOrigin:     env["IDENTITY_INGRESS_ORIGIN_CHECK"] == "enforce",
 	}, nil
 }
 
 // RoundTrip stands in for the TLS terminating proxy in front of Oathkeeper and Kratos. It
-// refuses every other host, so nothing can reach a real server by accident.
+// refuses every other host, so nothing can reach a real server by accident, and an answer that
+// did not come through the identity ingress.
 func (s *identityStack) RoundTrip(req *http.Request) (*http.Response, error) {
 	address, ok := s.hosts[req.URL.Host]
 	if !ok {
@@ -88,7 +95,13 @@ func (s *identityStack) RoundTrip(req *http.Request) (*http.Response, error) {
 	req.Host = req.URL.Host
 	req.URL = &url.URL{Scheme: "http", Host: address, Path: req.URL.Path, RawPath: req.URL.RawPath, RawQuery: req.URL.RawQuery}
 	req.Header.Set("X-Forwarded-Proto", "https")
-	return http.DefaultTransport.RoundTrip(req)
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	// Via is on what it passes on, Server on its own refusals.
+	if err == nil && resp.Header.Get("Via") != "1.1 Caddy" && resp.Header.Get("Server") != "Caddy" {
+		resp.Body.Close()
+		return nil, fmt.Errorf("%s answers without the identity ingress", address)
+	}
+	return resp, err
 }
 
 // waitUntilReady waits for Kratos, for the backend and Hydra behind Oathkeeper, and for

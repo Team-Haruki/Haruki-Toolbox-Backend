@@ -40,7 +40,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `version/`（构建时由 `-ldflags -X` 注入版本信息）
 - `.github/copilot-instructions.md`
 - `docs/`（架构说明、Ory 文档、API 对接文档）
-- `external/`（Kratos / Hydra / Oathkeeper 配置；`external/oathkeeper/` 含 access rules，`external/hydra/it/` 是真实 Hydra 集成测试用的 compose；`external/identity-ingress/` 是尚未启用的身份入口代理的 Caddy 配置）
+- `external/`（Kratos / Hydra / Oathkeeper 配置；`external/oathkeeper/` 含 access rules，`external/hydra/it/` 是真实 Hydra 集成测试用的 compose；`external/identity-ingress/` 是 Kratos public 与 Oathkeeper 前面的身份入口代理的 Caddy 配置）
 
 请不要在没有明确需求的情况下重新引入以下类型的内容：
 
@@ -56,7 +56,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `api/`（`api/route.go`）只负责注册路由，不承载业务逻辑。
 - `internal/bootstrap/` 负责启动装配、依赖初始化、配置校验、Fiber 设置。
 - `internal/modules/<name>/` 放业务处理逻辑（handler 与模块内逻辑）。
-- `internal/platform/...` 放跨模块复用但偏业务的平台能力（`api`、`authheader`、`filtering`、`gamebindings`、`identity`、`mailnotify`、`mailtemplate`、`oauth2`、`pagination`、`runtimeconfig`、`timeutil`、`upload`）。
+- `internal/platform/...` 放跨模块复用但偏业务的平台能力（`api`、`authheader`、`filtering`、`gamebindings`、`identity`、`idp`、`mailnotify`、`mailtemplate`、`oauth2`、`pagination`、`runtimeconfig`、`timeutil`、`upload`）。
 - `utils/...` 放基础设施、通用 helper、外部系统适配器；`utils/codec/` 放通用编解码，`utils/game/` 放游戏协议和结构复原。
 - `internal/platform/api`、`upload`、`oauth2` 分别承载共享 API/会话能力、上传编排和 OAuth2 集成；`utils` 不得反向依赖平台层（`internal/architecture` 的 `TestUtilsDoNotImportPlatform`）。
 - handler 保持薄，复杂逻辑下沉到模块或 helper。
@@ -69,8 +69,10 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `utils/database/` — `HarukiToolboxDBManager`，汇总下列客户端
 - `utils/database/postgresql/` — Toolbox 主库 Ent 客户端（生成）
 - `utils/database/neopg/` — Bot 数据库 Ent 客户端（生成）
+- `utils/database/idppg/` — 身份状态库 Ent 客户端（生成），只由 `internal/platform/idp` 与启动装配使用
 - `utils/database/gamedata/` — suite / mysekai 游戏数据的独立 PostgreSQL pool 与读写（含上传字段名校验和大小上限）
 - `utils/database/redis/` — Redis 客户端与 `KeyBuilder`
+- `internal/platform/idp/` — 身份状态（登录事务、Kratos 报告的登录、Hydra 会话与 Kratos 会话的对应）。这部分以后会整体移出后端：不得引用工具箱的表、用户 ID 或概念，工具箱代码也不得直接查它的表
 - `internal/modules/admincore/` — 管理端共享逻辑（含角色层级守卫 `EnsureAdminCanManageTargetUser`、`CurrentAdminActor`）
 - `internal/modules/usercore/` — 用户端共享逻辑
 - `internal/modules/harukibotneo/` — HarukiBot NEO 注册与凭据重置（状态、发信、注册/重置）
@@ -143,7 +145,16 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 
 避免在各业务模块里复制一套会话解析、Kratos whoami 查询、header 信任逻辑。
 
-### 6. OAuth2 设备授权（RFC 8628）由后端中介
+### 6. 登录事务与登录钩子
+
+`oauth2.login_transactions`（默认关闭，`internal/modules/oauth2/hydra_login_transaction.go`、`hydra_login_hook.go`，规则见 `docs/ory-suite-usage.zh-CN.md` §10.2.2）打开后，通用登录端点按 Kratos 会话与 Kratos 报告的登录判断。改动时保持：
+
+- 关闭时行为不变；查不到记录一律当作没有登录过，不放行
+- 是否真的登录过、是否用过第二因素只看登录钩子写入的记录；Kratos 的会话记录不是登录日志，不能代替它
+- 每个 `login_challenge` 只向 Hydra 回答一次，接受与拒绝都算；challenge 先过 `isHydraChallenge` 再使用，Hydra 接受同一个 challenge 的多种写法。challenge 与 `__Host-idp_txn` 的值只存哈希，不进日志
+- 新增 Kratos 登录方式时在 `docker-compose.yml` 里同时加上它的钩子（`TestKratosReportsEverySignInMethod`）
+
+### 7. OAuth2 设备授权（RFC 8628）由后端中介
 
 设备授权的代码集中在 `internal/modules/oauth2`（`hydra_device_*.go`、`hydra_token_endpoint.go`），架构见 `docs/ory-suite-usage.zh-CN.md` §10.5，配置与开关见 §10.6。改动时保持：
 
@@ -152,7 +163,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - Hydra 与 backend 的用户码字符集、长度、TTL 只来自 `.env` 的 `DEVICE_FLOW_USER_CODE_*`，不设 Hydra 的 user_code 熵预设
 - 运行时总开关 `oauth2DeviceFlowEnabled` 字段缺失视为关闭，不要改成缺省开启
 - 原始用户码、`hdc_…`、`ory_dc_…`、`dfh_…` 不进入 Redis 键名与日志：键名经 `KeyBuilder` 用 `user_system.session_sign_token` 做 HMAC，日志经 `utils/redact` 脱敏
-- `/internal/*` 下供自有服务调用的内部路由只在 backend 端口上、不加 Oathkeeper 规则（`TestInternalAPINotRoutedByOathkeeper`）；它们的说明只放在私有运维文档中，不写进本仓库的任何文档
+- `/internal/*` 下供自有服务调用的内部路由只在 backend 端口上、不加 Oathkeeper 规则（`TestInternalAPINotRoutedByOathkeeper`）。只有身份服务（Kratos、Hydra、Oathkeeper）调用的内部路由例外：用 `api.RegisterIdentityRoutes` 注册，只在可选的 `backend.internal_port` 上，经身份入口的中继到达；这个端口和中继端口都不得发布，路由自己校验调用方（`TestIdentityRoutesOnlyOnTheInternalPort`、`TestInternalPortsAreNotPublished`）。两类路由的说明都只放在私有运维文档中，不写进本仓库的任何文档
 
 ## 安全不变量
 
@@ -174,14 +185,15 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 
 ## 数据与模型规则
 
-项目使用两个独立的 Ent 数据库：
+项目使用三个独立的 Ent 数据库：
 
 | 数据库 | Schema 目录 | 生成命令 | 生成产物 |
 |--------|------------|---------|---------|
 | Toolbox（主库） | `ent/toolbox/schema/` | `go generate ./ent/toolbox` | `utils/database/postgresql/` |
 | Bot（HarukiBot NEO） | `ent/bot/schema/` | `go generate ./ent/bot` | `utils/database/neopg/` |
+| 身份状态（idp） | `ent/idp/schema/` | `go generate ./ent/idp` | `utils/database/idppg/` |
 
-- Bot 数据库使用独立的 DSN（配置项 `haruki_bot.db_url`）
+- Bot 数据库使用独立的 DSN（配置项 `haruki_bot.db_url`），身份状态库也是（`idp.db_url`，可以不配置）
 - 不要手改生成文件，除非任务明确要求
 
 ## 日志规则
@@ -205,10 +217,11 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
   - `go test ./internal/modules/userauth ./internal/platform/api`
 - 涉及 Ory 会话、OAuth2、Auth Proxy 的跨模块改动时：
   - `go test ./...`
-- 改登录、会话、OAuth2 或 `external/` 下的 Ory 配置时，跑身份服务的端到端测试（`internal/e2e`，build tag `identity_e2e`）：真实的 PostgreSQL、Redis、Kratos、Hydra、Oathkeeper 加当前代码构建的 backend，没有真实前端和浏览器。步骤见 `docs/ory-suite-usage.zh-CN.md` §11.3，CI 见下文 `Identity end to end`
+- 改登录、会话、OAuth2 或 `external/` 下的 Ory 配置时，跑身份服务的端到端测试（`internal/e2e`，build tag `identity_e2e`）：真实的 PostgreSQL、Redis、Kratos、Hydra、Oathkeeper 与身份入口，加当前代码构建的 backend，没有真实前端和浏览器。步骤见 `docs/ory-suite-usage.zh-CN.md` §11.3，CI 见下文 `Identity end to end`
 - 涉及 Ent schema 时：
   - Toolbox: `go generate ./ent/toolbox`
   - Bot: `go generate ./ent/bot`
+  - 身份状态: `go generate ./ent/idp`
 - 需要真实 PostgreSQL 的测试用 `pgtest.Schema(t, "<DSN 变量名>")`（`utils/database/pgtest`）取得 DSN，不要自己读环境变量再 `t.Skip`：
   - 每个测试得到一个独立的空 schema，结束时删除，所以所有变量可以指向同一个库，各包照常并行；测试里的表名不要写 schema 前缀
   - 本地没有设置变量时跳过；CI 设置了 `HARUKI_TEST_REQUIRE_PG`，缺少变量会直接失败。新增 DSN 变量时，同时加进 `ci.yml` 中 `go` job 的 `env`
@@ -266,7 +279,7 @@ Ory 相关改动尤其建议关注：
 - `docs/inherit-jobs.md` — 引继任务与引继码保险库的前后端接口契约（前端上线后删除）
 - `external/oathkeeper/access-rules.yml` — Oathkeeper 访问规则
 - `external/oathkeeper/oathkeeper.yml` — Oathkeeper auth-proxy header mutator 约定
-- `external/identity-ingress/README.md` — 身份入口（尚未启用）的规则、环境变量、重新加载与测试
+- `external/identity-ingress/README.md` — 身份入口的规则、环境变量、启用与回滚步骤、重新加载与测试
 
 ## 提交前检查清单
 
@@ -366,20 +379,22 @@ The files in `.github/workflows` are thin callers:
   OAuth2 or their deployment files, and by manual dispatch; it is not part of `CI OK`. A custom
   job (the `go-ci` template cannot start the Ory services) runs `external/e2e/stack.sh`, which
   starts `docker-compose.yml` with the override next to the script, and then the
-  `identity_e2e`-tagged tests in `internal/e2e`: once with the default settings and once with
-  `OAUTH2_ENFORCE_FRESH_LOGIN` and `OAUTH2_REMEMBER_LOGIN_SESSION` on. A service that becomes
-  part of the identity path must be added to `depends_on` in the override.
+  `identity_e2e`-tagged tests in `internal/e2e`: once with the default settings, once with
+  `OAUTH2_ENFORCE_FRESH_LOGIN` and `OAUTH2_REMEMBER_LOGIN_SESSION` on and
+  `IDENTITY_INGRESS_ORIGIN_CHECK=enforce`, and once with `OAUTH2_LOGIN_TRANSACTIONS` and
+  `OAUTH2_REMEMBER_LOGIN_SESSION` on. A service that becomes part of the identity path must
+  be added to `depends_on` in the override or, like the ingress, to the `up` in the script.
 - `device-flow-live.yml` (`Device flow live`) is manual dispatch only and not part of
   `CI OK`: a custom matrix job (the `go-ci` template cannot start Hydra) that brings up
-  `external/hydra/it/docker-compose.device-it.yml` with Hydra `v25.4.0` and `v26.2.0` and runs
-  the `hydra_live`-tagged OAuth2 device-flow test against each. Run it on the commit to
-  deploy and before changing `ORY_VERSION`; the local recipe is in
-  `docs/ory-suite-usage.zh-CN.md` §11.3.
+  `external/hydra/it/docker-compose.device-it.yml` with Hydra `v26.2.0` (`ORY_VERSION` in
+  `.env.example`) and `v25.4.0` (the release before it) and runs the `hydra_live`-tagged
+  OAuth2 device-flow test against each. Run it on the commit to deploy and before changing
+  `ORY_VERSION`; the local recipe is in `docs/ory-suite-usage.zh-CN.md` §11.3.
 - `identity-ingress.yml` (`Identity ingress`) runs on pull requests that touch
   `external/identity-ingress/`, its test or the workflow, and is not part of `CI OK`: a custom
   job (the `go-ci` template has no build tags and no Caddy) that downloads the pinned Caddy
   release, checks its SHA-512 and runs the `ingress_live`-tagged test. Change the version and
-  the checksum together, and deploy that version.
+  the checksum together with the image in `docker-compose.yml`.
 - Dockerfile: modules are downloaded in their own layer; `VERSION`, `GIT_SHA` and
   `BUILD_DATE` are declared right before `go build` (and after the runtime stage's `RUN`),
   so their per-commit values no longer invalidate the earlier layers; the builder

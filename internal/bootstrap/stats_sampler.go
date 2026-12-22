@@ -49,6 +49,7 @@ func newStatsSources(resources *applicationResources, uploadFanout *handler.Fano
 			{name: "toolbox", db: resources.toolboxSQLDB},
 			{name: "hydra-locks", db: resources.hydraGrantLocks},
 			{name: "bot", db: resources.botSQLDB},
+			{name: "idp", db: resources.identitySQLDB},
 		},
 		gameDataPool: resources.gameDataPool,
 		redis:        resources.redisClient.Redis,
