@@ -541,13 +541,19 @@ func TestTrustedBrowserOriginsFromEnvironment(t *testing.T) {
 
 func TestDiagnosticsPortDefaultAndEnvironment(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "cfg.yaml")
-	if err := os.WriteFile(cfgPath, []byte("backend: {}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []int{6060, 6061} {
-		if cfg, err := Load(cfgPath); err != nil || cfg.Backend.DiagnosticsPort != want {
-			t.Errorf("the port is %d, want %d: %v", cfg.Backend.DiagnosticsPort, want, err)
+	check := func(backend string, want int) {
+		t.Helper()
+		if err := os.WriteFile(cfgPath, []byte("backend: "+backend+"\n"), 0o600); err != nil {
+			t.Fatal(err)
 		}
-		t.Setenv("BACKEND_DIAGNOSTICS_PORT", "6061")
+		if cfg, err := Load(cfgPath); err != nil || cfg.Backend.DiagnosticsPort != want {
+			t.Errorf("the port next to %s is %d, want %d: %v", backend, cfg.Backend.DiagnosticsPort, want, err)
+		}
 	}
+	check("{port: 8080}", 6060)
+	// A backend that already listens on 6060 must keep starting.
+	check("{port: 6060}", 6061)
+	check("{port: 6060, diagnostics_port: 6060}", 6060) // refused by the validation
+	t.Setenv("BACKEND_DIAGNOSTICS_PORT", "6062")
+	check("{port: 6060}", 6062)
 }
