@@ -13,15 +13,21 @@ import (
 )
 
 // AuthProxyTrustedValueMatches reports whether the provided trusted-header value
-// matches the configured auth-proxy secret, using a constant-time comparison.
-// This secret is the sole gate on trusted-header identity forging, so the check
-// must not leak timing information about how many leading bytes matched.
+// matches the configured auth-proxy secret, or the one it is replacing, using
+// constant-time comparisons. This secret is the sole gate on trusted-header
+// identity forging, so the check must not leak timing information about how many
+// leading bytes matched. Without a current secret nothing matches.
 func (s *SessionHandler) AuthProxyTrustedValueMatches(provided string) bool {
-	expected := strings.TrimSpace(s.AuthProxyTrustedValue)
-	if expected == "" {
+	current := strings.TrimSpace(s.AuthProxyTrustedValue)
+	if current == "" {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(strings.TrimSpace(provided)), []byte(expected)) == 1
+	value := []byte(strings.TrimSpace(provided))
+	matches := subtle.ConstantTimeCompare(value, []byte(current))
+	if previous := strings.TrimSpace(s.AuthProxyPreviousTrustedValue); previous != "" {
+		matches |= subtle.ConstantTimeCompare(value, []byte(previous))
+	}
+	return matches == 1
 }
 
 func parseAuthProxyBooleanHeader(raw string) *bool {

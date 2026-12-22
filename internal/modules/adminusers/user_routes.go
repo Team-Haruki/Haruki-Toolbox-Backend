@@ -19,11 +19,12 @@ func RegisterAdminUserRoutes(
 	users := adminGroup.Group("/users", adminCoreModule.RequireAdmin(apiHelper))
 
 	users.Get("", handleListUsers(apiHelper))
-	users.Post("/batch-ban", handleBatchBanUsers(apiHelper, hydraConfig))
-	users.Post("/batch-unban", handleBatchUnbanUsers(apiHelper))
-	users.Post("/batch-force-logout", handleBatchForceLogoutUsers(apiHelper))
-	users.Post("/batch-role", adminCoreModule.RequireSuperAdmin(apiHelper), requireReauth, handleBatchUpdateUserRole(apiHelper))
-	users.Post("/batch-allow-cn-mysekai", handleBatchUpdateUserAllowCNMysekai(apiHelper))
+	bulk := harukiAPIHelper.RequestDeadline(harukiAPIHelper.AdminBulkTimeout)
+	users.Post("/batch-ban", bulk, handleBatchBanUsers(apiHelper))
+	users.Post("/batch-unban", bulk, handleBatchUnbanUsers(apiHelper))
+	users.Post("/batch-force-logout", bulk, handleBatchForceLogoutUsers(apiHelper))
+	users.Post("/batch-role", bulk, adminCoreModule.RequireSuperAdmin(apiHelper), requireReauth, handleBatchUpdateUserRole(apiHelper))
+	users.Post("/batch-allow-cn-mysekai", bulk, handleBatchUpdateUserAllowCNMysekai(apiHelper))
 	users.Get("/ticket-notification-recipients", adminCoreModule.RequireSuperAdmin(apiHelper), handleListAdminTicketNotificationRecipients(apiHelper))
 	users.Get("/:target_user_id/detail", handleGetUserDetail(apiHelper, userDataBuilder))
 	users.Get("/:target_user_id/activity", handleGetUserActivity(apiHelper))
@@ -43,7 +44,7 @@ func RegisterAdminUserRoutes(
 	users.Delete("/:target_user_id/authorized-social-platforms/:platform_id", handleDeleteUserAuthorizedSocialPlatform(apiHelper))
 	users.Post("/:target_user_id/ios-upload-code/regenerate", requireReauth, handleRegenerateUserIOSUploadCode(apiHelper))
 	users.Delete("/:target_user_id/ios-upload-code", handleClearUserIOSUploadCode(apiHelper))
-	users.Put("/:target_user_id/ban", handleBanUser(apiHelper, hydraConfig))
+	users.Put("/:target_user_id/ban", handleBanUser(apiHelper))
 	users.Put("/:target_user_id/unban", handleUnbanUser(apiHelper))
 	// A distinct endpoint prevents a new frontend from invoking the old soft
 	// delete implementation during a rolling upgrade or rollback.

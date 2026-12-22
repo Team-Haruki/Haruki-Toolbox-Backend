@@ -12,7 +12,6 @@ import (
 	harukiAPIData "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api/data"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -116,8 +115,7 @@ func handleGetDeckRecommendData(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 		for _, requiredDataType := range deckRecommendRequiredDataTypes(mode) {
 			access, err := apiHelper.DBManager.DB.CanAccessGameAccountData(ctx, userID, string(server), strconv.FormatInt(gameUserID, 10), string(requiredDataType), now)
 			if err != nil {
-				harukiLogger.Errorf("Failed to verify deck recommend data access: %v", err)
-				return harukiAPIHelper.ErrorInternal(c, "failed to verify game account data access")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to verify game account data access")
 			}
 			if access == nil || !access.Allowed {
 				return harukiAPIHelper.ErrorNotFound(c, "binding not found")
@@ -154,8 +152,8 @@ func respondVerifiedGameAccountDataError(c fiber.Ctx, err error) error {
 		case fiber.StatusConflict:
 			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, fiberErr.Message, nil)
 		default:
-			return harukiAPIHelper.ErrorInternal(c, fiberErr.Message)
+			return harukiAPIHelper.ErrorInternal(c, err, fiberErr.Message)
 		}
 	}
-	return harukiAPIHelper.ErrorInternal(c, "failed to get game account data")
+	return harukiAPIHelper.ErrorInternal(c, err, "failed to get game account data")
 }

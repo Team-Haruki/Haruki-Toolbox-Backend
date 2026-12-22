@@ -47,6 +47,11 @@ func applyEnvOverrides(cfg *Config) error {
 
 		"UPLOAD_MAX_COMPACT_COLUMNS": &cfg.UploadLimits.MaxCompactColumns,
 		"UPLOAD_LARGE_DOCUMENTS_MIB": &cfg.UploadLimits.LargeDocumentsMiB,
+
+		"LOG_RETENTION_UPLOAD_LOGS_DAYS":        &cfg.LogRetention.UploadLogsDays,
+		"LOG_RETENTION_SYSTEM_LOGS_UPLOAD_DAYS": &cfg.LogRetention.SystemLogsUploadDays,
+		"LOG_RETENTION_SYSTEM_LOGS_DAYS":        &cfg.LogRetention.SystemLogsDays,
+		"LOG_RETENTION_RISK_EVENTS_DAYS":        &cfg.LogRetention.RiskEventsDays,
 	} {
 		if err := overrideInt(target, key); err != nil {
 			return err
@@ -110,6 +115,10 @@ func applyEnvOverrides(cfg *Config) error {
 	}
 	overrideString(&cfg.UserSystem.AuthProxyTrustedHeader, "AUTH_PROXY_TRUSTED_HEADER")
 	overrideString(&cfg.UserSystem.AuthProxyTrustedValue, "AUTH_PROXY_TRUSTED_VALUE", "OATHKEEPER_SHARED_SECRET")
+	// Compose passes this optional variable through as ${...:-}. An empty one must
+	// not drop the value from the YAML: the proxy would be locked out until it
+	// sends the new secret.
+	overrideNonEmptyString(&cfg.UserSystem.AuthProxyPreviousTrustedValue, "AUTH_PROXY_PREVIOUS_TRUSTED_VALUE", "OATHKEEPER_PREVIOUS_SHARED_SECRET")
 	overrideString(&cfg.UserSystem.AuthProxySubjectHeader, "AUTH_PROXY_SUBJECT_HEADER")
 	overrideString(&cfg.UserSystem.AuthProxyNameHeader, "AUTH_PROXY_NAME_HEADER")
 	overrideString(&cfg.UserSystem.AuthProxyEmailHeader, "AUTH_PROXY_EMAIL_HEADER")
@@ -175,6 +184,9 @@ func applyEnvOverrides(cfg *Config) error {
 		return err
 	}
 	if err := overrideInt(&cfg.Backend.ProfilingIntervalSeconds, "BACKEND_PROFILING_INTERVAL_SECONDS"); err != nil {
+		return err
+	}
+	if err := overrideInt(&cfg.Backend.DiagnosticsPort, "BACKEND_DIAGNOSTICS_PORT"); err != nil {
 		return err
 	}
 
@@ -255,6 +267,7 @@ func applyEnvOverrides(cfg *Config) error {
 
 	// Checked by startup validation (64 hex characters when non-empty).
 	overrideString(&cfg.BotSecurity.IngestTokenSHA256, "BOT_SECURITY_INGEST_TOKEN_SHA256")
+	overrideString(&cfg.EventTracker.BindingCheckTokenSHA256, "EVENT_TRACKER_BINDING_CHECK_TOKEN_SHA256")
 	overrideString(&cfg.InternalUpload.TokenSHA256File, "INTERNAL_UPLOAD_TOKEN_SHA256_FILE")
 
 	if err := overrideBool(&cfg.Story.Enabled, "STORY_ENABLED"); err != nil {

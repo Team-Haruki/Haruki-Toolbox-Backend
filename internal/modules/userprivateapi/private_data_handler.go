@@ -2,6 +2,7 @@ package userprivateapi
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -131,11 +132,9 @@ func handleGetPrivateData(apiHelper *harukiApiHelper.HarukiToolboxRouterHelpers)
 				if lookupErr.Code == fiber.StatusNotFound {
 					return harukiApiHelper.ErrorNotFound(c, lookupErr.Message)
 				}
-				harukiLogger.Errorf("Failed to query game account binding (server=%s,user_id=%s): %v", server, userIDStr, bindingErr)
-				return harukiApiHelper.ErrorInternal(c, lookupErr.Message)
+				return harukiApiHelper.ErrorInternal(c, fmt.Errorf("server=%s user_id=%s: %w", server, userIDStr, bindingErr), lookupErr.Message)
 			}
-			harukiLogger.Errorf("Failed to query game account binding (server=%s,user_id=%s): %v", server, userIDStr, bindingErr)
-			return harukiApiHelper.ErrorInternal(c, "failed to query game account binding")
+			return harukiApiHelper.ErrorInternal(c, fmt.Errorf("server=%s user_id=%s: %w", server, userIDStr, bindingErr), "failed to query game account binding")
 		}
 
 		if ownerErr := mapPrivateBindingOwnerError(gameAccountBinding); ownerErr != nil {
@@ -145,8 +144,7 @@ func handleGetPrivateData(apiHelper *harukiApiHelper.HarukiToolboxRouterHelpers)
 			case fiber.StatusForbidden:
 				return harukiApiHelper.ErrorForbidden(c, ownerErr.Message)
 			default:
-				harukiLogger.Errorf("Failed to query game account owner (server=%s,user_id=%s): %s", server, userIDStr, ownerErr.Message)
-				return harukiApiHelper.ErrorInternal(c, ownerErr.Message)
+				return harukiApiHelper.ErrorInternal(c, fmt.Errorf("server=%s user_id=%s has no owner: %w", server, userIDStr, ownerErr), ownerErr.Message)
 			}
 		}
 		dbUser := gameAccountBinding.Edges.User
@@ -173,8 +171,7 @@ func handleGetPrivateData(apiHelper *harukiApiHelper.HarukiToolboxRouterHelpers)
 			exists, authErr := grantQuery.Exist(ctx)
 			dAuth = time.Since(authStart)
 			if authErr != nil {
-				harukiLogger.Errorf("Failed to verify private api authorization (platform=%s,platform_user_id=%s): %v", platform, platformUserID, authErr)
-				return harukiApiHelper.ErrorInternal(c, "failed to verify authorization")
+				return harukiApiHelper.ErrorInternal(c, fmt.Errorf("platform=%s platform_user_id=%s: %w", platform, platformUserID, authErr), "failed to verify authorization")
 			}
 			authorized = exists
 		}
@@ -213,16 +210,15 @@ func handleGetPrivateData(apiHelper *harukiApiHelper.HarukiToolboxRouterHelpers)
 		loadStart := time.Now()
 		body, found, err := loadPrivateData(apiHelper, cacheKey, server, dataType, userID, requestKey, profile, stamp)
 		dLoad = time.Since(loadStart)
-		if lookupErr := mapPrivateDataQueryError(err); lookupErr != nil {
-			harukiLogger.Errorf("Failed to query private user data (server=%s,user_id=%s,data_type=%s): %v", server, userIDStr, dataType, err)
-			return harukiApiHelper.ErrorInternal(c, lookupErr.Message)
+		if err != nil {
+			lookupErr := mapPrivateDataQueryError(err)
+			return harukiApiHelper.ErrorInternal(c, fmt.Errorf("server=%s user_id=%s data_type=%s: %w", server, userIDStr, dataType, err), lookupErr.Message)
 		}
 		if !found {
 			return harukiApiHelper.ErrorNotFound(c, "game data not found")
 		}
 		if sErr := data.ServeGameDataBody(c, body); sErr != nil {
-			harukiLogger.Errorf("Failed to serve private game data: %v", sErr)
-			return harukiApiHelper.ErrorInternal(c, "failed to get user data")
+			return harukiApiHelper.ErrorInternal(c, sErr, "failed to get user data")
 		}
 		return nil
 	}

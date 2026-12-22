@@ -23,7 +23,7 @@ func handleGetUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterH
 			Only(c.Context())
 		if err != nil && !postgresql.IsNotFound(err) {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQuerySocialPlatformFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query social platform info")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query social platform info")
 		}
 
 		resp := adminUserSocialPlatformResponse{
@@ -69,7 +69,7 @@ func handleUpsertUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			Exist(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryConflictFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to check social platform conflict")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to check social platform conflict")
 		}
 		if conflictExists {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonSocialPlatformConflict, nil))
@@ -81,7 +81,7 @@ func handleUpsertUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			Only(c.Context())
 		if err != nil && !postgresql.IsNotFound(err) {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQuerySocialPlatformFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query social platform info")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query social platform info")
 		}
 
 		created := false
@@ -96,7 +96,7 @@ func handleUpsertUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRout
 					return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "social platform conflict", nil)
 				}
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateSocialPlatformFailed, nil))
-				return harukiAPIHelper.ErrorInternal(c, "failed to update social platform info")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to update social platform info")
 			}
 		} else {
 			created = true
@@ -111,7 +111,7 @@ func handleUpsertUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRout
 					return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "social platform conflict", nil)
 				}
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCreateSocialPlatformFailed, nil))
-				return harukiAPIHelper.ErrorInternal(c, "failed to create social platform info")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to create social platform info")
 			}
 		}
 
@@ -145,7 +145,7 @@ func handleClearUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRoute
 		affected, err := apiHelper.DBManager.DB.ClearSocialLinkAndGrants(c.Context(), targetUser.ID)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonClearSocialPlatformFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to clear social platform info")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to clear social platform info")
 		}
 
 		resp := adminUserSocialPlatformResponse{

@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	json "encoding/json/v2"
+	"errors"
 	"strings"
 	"testing"
 
@@ -99,8 +100,11 @@ func TestPrivateProfileBodyFromPostgresErrors(t *testing.T) {
 		t.Fatalf("missing row: err = %v, want 404", err)
 	}
 	_, err = PrivateProfileBodyFromPostgres(t.Context(), nil, 1, "jp", nil)
-	if fe, ok := err.(*fiber.Error); !ok || fe.Code != fiber.StatusInternalServerError {
+	if fe, ok := errors.AsType[*fiber.Error](err); !ok || fe.Code != fiber.StatusInternalServerError || fe.Message != "failed to get user data" {
 		t.Fatalf("read failure: err = %v, want 500", err)
+	}
+	if !strings.Contains(err.Error(), "fetch: ") {
+		t.Errorf("read failure: err = %v, does not say why", err)
 	}
 }
 

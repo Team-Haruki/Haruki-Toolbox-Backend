@@ -149,7 +149,7 @@ func persistUploadAuditLog(
 		actorUserID = &userIDCopy
 	}
 
-	systemLogErr := harukiAPIHelper.WriteSystemLog(logCtx, helper, harukiAPIHelper.SystemLogEntry{
+	_ = harukiAPIHelper.WriteSystemLog(logCtx, helper, harukiAPIHelper.SystemLogEntry{
 		ActorUserID: actorUserID,
 		ActorType:   actorType,
 		Action:      action,
@@ -177,7 +177,4 @@ func persistUploadAuditLog(
 			}(),
 		},
 	})
-	if systemLogErr != nil && logger != nil {
-		logger.Warnf("Failed to create system log: %v", systemLogErr)
-	}
 }

@@ -15,7 +15,7 @@ func TestBuildUserDataFromDBUserIncludesRole(t *testing.T) {
 		AllowCnMysekai: true,
 	}
 
-	ud := NewUserDataBuilder("https://assets.example.test").BuildFromDBUser(dbUser, nil)
+	ud := NewUserDataBuilder("https://assets.example.test").BuildFromDBUser(dbUser)
 	if ud.Role == nil {
 		t.Fatalf("Role should not be nil")
 	}
@@ -33,7 +33,7 @@ func TestBuildUserDataFromDBUserWithEmailVerifiedUsesOverride(t *testing.T) {
 	}
 	emailVerified := true
 
-	ud := NewUserDataBuilder("https://assets.example.test").BuildFromDBUserWithEmailVerified(dbUser, nil, &emailVerified)
+	ud := NewUserDataBuilder("https://assets.example.test").BuildFromDBUserWithEmailVerified(dbUser, &emailVerified)
 	if ud.EmailInfo == nil {
 		t.Fatalf("EmailInfo should not be nil")
 	}
@@ -50,7 +50,7 @@ func TestBuildUserDataFromDBUserKratosFallbackEmailVerifiedTrue(t *testing.T) {
 		KratosIdentityID: strPtr("kratos-identity-2"),
 	}
 
-	ud := NewUserDataBuilder("https://assets.example.test").BuildFromDBUser(dbUser, nil)
+	ud := NewUserDataBuilder("https://assets.example.test").BuildFromDBUser(dbUser)
 	if ud.EmailInfo == nil {
 		t.Fatalf("EmailInfo should not be nil")
 	}
@@ -61,7 +61,7 @@ func TestBuildUserDataFromDBUserKratosFallbackEmailVerifiedTrue(t *testing.T) {
 
 func TestBuildUserDataLeavesOutTheStandInOfAnUnconfirmedEmail(t *testing.T) {
 	dbUser := &postgresql.User{ID: "10005", Email: platformIdentity.UnconfirmedEmail("10005")}
-	ud := NewUserDataBuilder("https://assets.example.test").BuildFromDBUser(dbUser, nil)
+	ud := NewUserDataBuilder("https://assets.example.test").BuildFromDBUser(dbUser)
 	if ud.EmailInfo == nil || *ud.EmailInfo != (EmailInfo{}) {
 		t.Fatalf("EmailInfo = %+v, want an empty one", ud.EmailInfo)
 	}
@@ -76,7 +76,7 @@ func TestBuildUserDataFromDBUserWithEmailVerifiedUsesFalseOverride(t *testing.T)
 	}
 	emailVerified := false
 
-	ud := NewUserDataBuilder("https://assets.example.test").BuildFromDBUserWithEmailVerified(dbUser, nil, &emailVerified)
+	ud := NewUserDataBuilder("https://assets.example.test").BuildFromDBUserWithEmailVerified(dbUser, &emailVerified)
 	if ud.EmailInfo == nil {
 		t.Fatalf("EmailInfo should not be nil")
 	}
@@ -115,7 +115,7 @@ func TestUserDataBuilderPreservesAvatarURLJoining(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			avatarPath := "avatar.png"
 			dbUser := &postgresql.User{AvatarPath: &avatarPath}
-			userData := NewUserDataBuilder(test.baseURL).BuildFromDBUser(dbUser, nil)
+			userData := NewUserDataBuilder(test.baseURL).BuildFromDBUser(dbUser)
 			if userData.AvatarPath == nil {
 				t.Fatal("AvatarPath should not be nil")
 			}
@@ -127,7 +127,7 @@ func TestUserDataBuilderPreservesAvatarURLJoining(t *testing.T) {
 }
 
 func TestUserDataBuilderLeavesMissingAvatarEmpty(t *testing.T) {
-	userData := NewUserDataBuilder("https://assets.example.test").BuildFromDBUser(&postgresql.User{}, nil)
+	userData := NewUserDataBuilder("https://assets.example.test").BuildFromDBUser(&postgresql.User{})
 	if userData.AvatarPath == nil {
 		t.Fatal("AvatarPath should not be nil")
 	}

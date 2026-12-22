@@ -1,10 +1,15 @@
 package oauth2
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 
 	"github.com/gofiber/fiber/v3"
@@ -385,4 +390,73 @@ func TestGlobalDeviceLookupBudgetAllowsOnlyPreviousClaims(t *testing.T) {
 	if response := env.lookup(claimedCode, browserCall{}); response.Status != http.StatusOK {
 		t.Fatalf("existing owner's lookup failed after global misses: %s", response.Body)
 	}
+}
+
+// ★ A stalled user store ends lookup and approve like any other request. An
+// approval that has begun is not cut off by the deadline of the request.
+func TestDeviceBrowserFollowsTheRequestDeadline(t *testing.T) {
+	setup := func(t *testing.T, limit time.Duration) (*deviceBrowserEnv, *fiber.App) {
+		t.Helper()
+		env := newDeviceBrowserEnv(t)
+		limited := fiber.New()
+		limited.Use(harukiAPIHelper.RequestDeadline(limit), func(c fiber.Ctx) error {
+			c.Locals("userID", testUserID)
+			c.Locals("identityID", "kratos-"+testUserID)
+			c.Locals("authProxySessionID", testUserSession)
+			return c.Next()
+		})
+		limited.Post("/api/oauth2/device/lookup", env.handlers.handleDeviceLookup)
+		limited.Post("/api/oauth2/device/approve", env.handlers.handleDeviceApprove)
+		return env, limited
+	}
+	stall := func(t *testing.T, env *deviceBrowserEnv) {
+		t.Helper()
+		env.db.DB.User.Intercept(postgresql.InterceptFunc(func(postgresql.Querier) postgresql.Querier {
+			return postgresql.QuerierFunc(func(ctx context.Context, _ postgresql.Query) (postgresql.Value, error) {
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(5 * time.Second):
+					t.Error("the query outlives the deadline of the request")
+					return nil, errors.New("stalled")
+				}
+			})
+		}))
+	}
+
+	t.Run("lookup", func(t *testing.T) {
+		env, limited := setup(t, time.Second)
+		env.issue(testPublicClientID)
+		stall(t, env)
+		env.app = limited
+		expectBrowserError(t, env.lookup(env.lastUserCode(), browserCall{}), http.StatusServiceUnavailable, deviceCodeTemporarilyUnavailable)
+		if got := env.lookupFailCounters(testUserID); got != [3]string{} {
+			t.Fatalf("failure counters = %v, want all released", got)
+		}
+	})
+	t.Run("approve", func(t *testing.T) {
+		env, limited := setup(t, time.Second)
+		flowID, userCode, handle := env.claim()
+		stall(t, env)
+		env.app = limited
+		expectBrowserError(t, env.approve(handle, userCode, browserCall{}), http.StatusServiceUnavailable, deviceCodeTemporarilyUnavailable)
+		if env.field(flowID, "st") != deviceFlowStateClaimed || env.field(flowID, "att") != "" {
+			t.Fatal("an approve that was not possible began an attempt")
+		}
+	})
+	t.Run("an approval that has begun", func(t *testing.T) {
+		const limit = time.Second
+		env, limited := setup(t, limit)
+		flowID, userCode, handle := env.claim()
+		env.chain.hook = func(stage string, _ int, _ http.ResponseWriter, _ *http.Request) bool {
+			if stage == chainStageLoginGet {
+				time.Sleep(limit + 200*time.Millisecond)
+			}
+			return false
+		}
+		env.app = limited
+		if resp := env.approve(handle, userCode, browserCall{}); resp.Status != http.StatusOK || env.field(flowID, "st") != deviceFlowStateApproved {
+			t.Fatalf("status %d, state %s: %s", resp.Status, env.field(flowID, "st"), resp.Body)
+		}
+	})
 }

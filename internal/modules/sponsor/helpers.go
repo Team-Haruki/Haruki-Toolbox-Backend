@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsonvalue"
 
@@ -34,12 +35,49 @@ func stringPtrValue(value *string) string {
 	return *value
 }
 
+// trimLimit makes value storable in a column of max bytes (Ent's MaxLen counts
+// bytes, not characters). The cut never splits a character.
 func trimLimit(value string, max int) string {
-	value = strings.TrimSpace(value)
-	if max > 0 && len(value) > max {
-		return value[:max]
+	value = strings.TrimSpace(cleanText(value))
+	if max <= 0 || len(value) <= max {
+		return value
+	}
+	for max > 0 && !utf8.RuneStart(value[max]) {
+		max--
+	}
+	return value[:max]
+}
+
+// cleanText removes what PostgreSQL refuses in text: invalid UTF-8 becomes
+// U+FFFD and NUL is dropped. SQLite accepts both, so tests on it do not notice.
+func cleanText(value string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(value, "\uFFFD"), "\x00", "")
+}
+
+// cleanJSON applies cleanText to every string of a decoded JSON value, because
+// jsonb refuses NUL too.
+func cleanJSON(value any) any {
+	switch v := value.(type) {
+	case string:
+		return cleanText(v)
+	case []any:
+		items := make([]any, len(v))
+		for i, item := range v {
+			items[i] = cleanJSON(item)
+		}
+		return items
+	case map[string]any:
+		return cleanRecord(v)
 	}
 	return value
+}
+
+func cleanRecord(record map[string]any) map[string]any {
+	cleaned := make(map[string]any, len(record))
+	for key, item := range record {
+		cleaned[cleanText(key)] = cleanJSON(item)
+	}
+	return cleaned
 }
 
 func stringPointerOrNil(value string) *string {

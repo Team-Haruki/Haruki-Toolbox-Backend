@@ -16,6 +16,7 @@ import (
 func (application *Application) buildHydraProviderConfig(cfg harukiConfig.Config, grantLocks *sql.DB) (*oauth2.HydraConfig, error) {
 	var purgeRefreshGrants func(context.Context, string) error
 	var consentSubjects func(context.Context, string, int) ([]string, error)
+	var grantSubjects func(context.Context, string) ([]string, error)
 	if cfg.OAuth2.HydraGrantStoreURL != "" {
 		grantDB, err := openTunedSQLDB("postgres", cfg.OAuth2.HydraGrantStoreURL, 4, 1)
 		if err != nil {
@@ -24,6 +25,7 @@ func (application *Application) buildHydraProviderConfig(cfg harukiConfig.Config
 		application.addResourceCloser("Hydra refresh grant store", grantDB.Close)
 		purgeRefreshGrants = oauth2.NewHydraRefreshGrantPurger(grantDB)
 		consentSubjects = hydraConsentSubjects(grantDB)
+		grantSubjects = oauth2.NewHydraGrantSubjectLister(grantDB)
 	}
 	return oauth2.NewHydraConfig(oauth2.HydraConfigOptions{
 		Provider:           cfg.OAuth2.Provider,
@@ -36,6 +38,7 @@ func (application *Application) buildHydraProviderConfig(cfg harukiConfig.Config
 		RequestTimeout:     time.Duration(cfg.OAuth2.HydraRequestTimeoutSecond) * time.Second,
 		PurgeRefreshGrants: purgeRefreshGrants,
 		ConsentSubjects:    consentSubjects,
+		GrantSubjects:      grantSubjects,
 		LockClientGrants:   oauth2.NewHydraClientGrantLocker(grantLocks),
 	}), nil
 }

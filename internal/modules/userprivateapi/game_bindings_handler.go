@@ -2,6 +2,7 @@ package userprivateapi
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -11,7 +12,6 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 	"golang.org/x/sync/errgroup"
@@ -84,8 +84,7 @@ func handleGetGameBindings(apiHelper *harukiApiHelper.HarukiToolboxRouterHelpers
 		})
 
 		if err := g.Wait(); err != nil {
-			harukiLogger.Errorf("Failed to query social platforms concurrently (platform=%s,platform_user_id=%s): %v", platform, platformUserID, err)
-			return harukiApiHelper.ErrorInternal(c, "failed to query social platforms")
+			return harukiApiHelper.ErrorInternal(c, fmt.Errorf("platform=%s platform_user_id=%s: %w", platform, platformUserID, err), "failed to query social platforms")
 		}
 
 		if len(authEntries) == 0 && directUser == nil {

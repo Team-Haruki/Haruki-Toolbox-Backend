@@ -37,7 +37,7 @@ func handleUpdateAdminWebhookSettings(apiHelper *harukiAPIHelper.HarukiToolboxRo
 		}
 		if err := apiHelper.UpdateRuntimeConfig(update); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionUpdateSettings, adminWebhookTargetType, adminWebhookSettingsTargetID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminWebhookFailureReasonPersistRuntimeConfigFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to persist webhook settings")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to persist webhook settings")
 		}
 
 		resp := buildAdminWebhookSettingsResponse(apiHelper)

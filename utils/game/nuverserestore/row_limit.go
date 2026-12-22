@@ -28,46 +28,6 @@ func checkRows(rows, limit int) error {
 	return nil
 }
 
-// countRows counts what restoreSliceChanged turns into maps, nested rows
-// included.
-func countRows(items []any, defs []fieldDef) int {
-	nested := false
-	for _, def := range defs {
-		nested = nested || def.Children != nil
-	}
-	rows := 0
-	for _, item := range items {
-		switch v := item.(type) {
-		case []any:
-			rows++
-			if !nested {
-				continue
-			}
-			for i, def := range defs {
-				if def.Children == nil || i >= len(v) {
-					continue
-				}
-				if children, ok := v[i].([]any); ok {
-					rows += countRows(children, def.Children)
-				}
-			}
-		case map[string]any:
-			if !nested {
-				continue
-			}
-			for _, def := range defs {
-				if def.Children == nil {
-					continue
-				}
-				if children, ok := v[def.Key].([]any); ok {
-					rows += countRows(children, def.Children)
-				}
-			}
-		}
-	}
-	return rows
-}
-
 // countRecords counts what restoreList turns into maps, nested records
 // included.
 func countRecords(value any, defs []definition) int {

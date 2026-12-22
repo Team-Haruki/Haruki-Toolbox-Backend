@@ -62,8 +62,7 @@ func handlePublicDataRequest(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		record, err := fetchAccountBinding(ctx, apiHelper, server, userIDStr)
 		if err != nil {
 			if !postgresql.IsNotFound(err) {
-				harukiLogger.Errorf("Failed to query account binding: %v", err)
-				return harukiAPIHelper.ErrorInternal(c, "failed to query account binding")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to query account binding")
 			}
 			// Identical body to the not-accessible case below so a caller cannot
 			// distinguish "no such binding" from "binding exists but not public".
@@ -115,17 +114,16 @@ func handlePublicDataRequest(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 			return data.RespondPublishedReadsBusy(c)
 		}
 		if err != nil {
-			if fErr, ok := err.(*fiber.Error); ok {
+			if fErr, ok := errors.AsType[*fiber.Error](err); ok {
 				if fErr.Code == fiber.StatusInternalServerError {
-					return harukiAPIHelper.ErrorInternal(c, "failed to get user data")
+					return harukiAPIHelper.ErrorInternal(c, err, "failed to get user data")
 				}
 				if fErr.Code == fiber.StatusUnprocessableEntity {
 					return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fErr.Code, fErr.Message, nil)
 				}
 				return harukiAPIHelper.ErrorNotFound(c, "not found")
 			}
-			harukiLogger.Errorf("Failed to load public game data: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to get user data")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to get user data")
 		}
 		return nil
 	}

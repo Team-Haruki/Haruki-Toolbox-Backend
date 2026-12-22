@@ -273,6 +273,25 @@ func TestLoad(t *testing.T) {
 			t.Fatalf("UserSystem.AuthProxySessionHeader = %q, want %q", cfg.UserSystem.AuthProxySessionHeader, "X-Auth-Proxy-Session-Id")
 		}
 	})
+
+	t.Run("previous auth proxy secret", func(t *testing.T) {
+		cfgPath := filepath.Join(t.TempDir(), "cfg.yaml")
+		if err := os.WriteFile(cfgPath, []byte("user_system:\n  auth_proxy_previous_trusted_value: from-yaml\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if cfg, err := Load(cfgPath); err != nil || cfg.UserSystem.AuthProxyPreviousTrustedValue != "from-yaml" {
+			t.Fatalf("yaml value = %q, err %v", cfg.UserSystem.AuthProxyPreviousTrustedValue, err)
+		}
+		t.Setenv("OATHKEEPER_PREVIOUS_SHARED_SECRET", "from-env")
+		if cfg, err := Load(cfgPath); err != nil || cfg.UserSystem.AuthProxyPreviousTrustedValue != "from-env" {
+			t.Fatalf("env value = %q, err %v", cfg.UserSystem.AuthProxyPreviousTrustedValue, err)
+		}
+		// docker-compose.yml passes the variable on empty when .env leaves it out.
+		t.Setenv("AUTH_PROXY_PREVIOUS_TRUSTED_VALUE", "")
+		if cfg, err := Load(cfgPath); err != nil || cfg.UserSystem.AuthProxyPreviousTrustedValue != "from-yaml" {
+			t.Fatalf("with an empty env value = %q, err %v, want the yaml value", cfg.UserSystem.AuthProxyPreviousTrustedValue, err)
+		}
+	})
 }
 
 func TestLoadGlobalFromEnvOrDefault(t *testing.T) {
@@ -537,4 +556,23 @@ func TestTrustedBrowserOriginsFromEnvironment(t *testing.T) {
 	if got := cfg.UserSystem.TrustedBrowserOrigins; len(got) != 2 || got[1] != "https://b.example.com" {
 		t.Fatalf("environment origins = %v", got)
 	}
+}
+
+func TestDiagnosticsPortDefaultAndEnvironment(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "cfg.yaml")
+	check := func(backend string, want int) {
+		t.Helper()
+		if err := os.WriteFile(cfgPath, []byte("backend: "+backend+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if cfg, err := Load(cfgPath); err != nil || cfg.Backend.DiagnosticsPort != want {
+			t.Errorf("the port next to %s is %d, want %d: %v", backend, cfg.Backend.DiagnosticsPort, want, err)
+		}
+	}
+	check("{port: 8080}", 6060)
+	// A backend that already listens on 6060 must keep starting.
+	check("{port: 6060}", 6061)
+	check("{port: 6060, diagnostics_port: 6060}", 6060) // refused by the validation
+	t.Setenv("BACKEND_DIAGNOSTICS_PORT", "6062")
+	check("{port: 6060}", 6062)
 }

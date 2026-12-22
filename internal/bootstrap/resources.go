@@ -84,7 +84,7 @@ func acquireApplicationResources(cfg harukiConfig.Config, owner *Application) (*
 	}
 	cancelRedisInit()
 
-	resources.toolboxSQLDB, err = openTunedSQLDB(cfg.UserSystem.DBType, cfg.UserSystem.DBURL, 50, 10)
+	resources.toolboxSQLDB, err = openToolboxSQLDB(cfg.UserSystem.DBType, cfg.UserSystem.DBURL, 50, 10)
 	if err != nil {
 		return nil, fmt.Errorf("init PostgreSQL: %w", err)
 	}
@@ -95,7 +95,7 @@ func acquireApplicationResources(cfg harukiConfig.Config, owner *Application) (*
 	}
 	// Hydra reservation holders read and audit through the Toolbox query pool.
 	// Give advisory locks their own pool so those operations can make progress.
-	resources.hydraGrantLocks, err = openTunedSQLDB(cfg.UserSystem.DBType, cfg.UserSystem.DBURL, 24, 2)
+	resources.hydraGrantLocks, err = openToolboxSQLDB(cfg.UserSystem.DBType, cfg.UserSystem.DBURL, 24, 2)
 	if err != nil {
 		return nil, fmt.Errorf("initialize Hydra grant lock pool")
 	}

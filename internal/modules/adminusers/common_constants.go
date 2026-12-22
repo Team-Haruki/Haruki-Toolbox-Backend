@@ -110,7 +110,6 @@ const (
 	adminFailureReasonQueryTicketNotificationRecipientsFailed = "query_ticket_notification_recipients_failed"
 	adminFailureReasonRevokeAuthorizationsFailed              = "revoke_authorizations_failed"
 	adminFailureReasonRevokeTokensFailed                      = "revoke_tokens_failed"
-	adminFailureReasonSessionStoreUnavailable                 = "session_store_unavailable"
 	adminFailureReasonSocialPlatformConflict                  = "social_platform_conflict"
 	adminFailureReasonUnbanUserFailed                         = "unban_user_failed"
 	adminFailureReasonUpdateAllowCnMysekaiFailed              = "update_allow_cn_mysekai_failed"
@@ -129,6 +128,6 @@ const (
 const (
 	adminBatchResultCodeUserNotFound    = "user_not_found"
 	adminBatchResultCodeOperationFailed = "operation_failed"
-	// The user is banned, but sessions or OAuth2 grants may be left over.
+	// The user is banned, but sessions may be left over.
 	adminBatchResultCodeCleanupFailed = "access_cleanup_failed"
 )

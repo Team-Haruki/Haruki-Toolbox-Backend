@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"time"
 
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
@@ -50,12 +51,11 @@ func handleVerifySocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 		open, err := openSocialChallenges(ctx, redis, string(req.Platform), req.UserID)
 		if errors.Is(err, errUnreadableSocialChallenge) {
 			reason = "invalid_verification_challenge"
-			return harukiAPIHelper.ErrorInternal(c, "failed to get verification key")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to get verification key")
 		}
 		if err != nil {
-			harukiLogger.Errorf("Failed to get redis cache: %v", err)
 			reason = "get_verification_key_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to get verification key")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to get verification key")
 		}
 		if len(open) == 0 {
 			reason = "verification_key_not_found"
@@ -69,9 +69,8 @@ func handleVerifySocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 			attemptKey := keys.BuildSocialVerificationChallengeAttemptKey(candidate.StatusToken)
 			count, err := redis.IncrementWithTTL(ctx, attemptKey, socialPlatformVerifyTTL)
 			if err != nil {
-				harukiLogger.Errorf("Failed to reserve social verify attempt: %v", err)
 				reason = "reserve_attempt_failed"
-				return harukiAPIHelper.ErrorInternal(c, "failed to save verification state")
+				return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("reserve verification attempt: %w", err), "failed to save verification state")
 			}
 			digest := keys.SocialVerificationCodeDigest(candidate.StatusToken, req.OneTimePassword)
 			match := subtle.ConstantTimeCompare([]byte(digest), []byte(candidate.CodeDigest)) == 1
@@ -100,7 +99,7 @@ func handleVerifySocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 		reserved, err := redis.ReplaceCacheStringIfValueMatches(ctx, storageKey, encodedChallenge, pending)
 		if err != nil {
 			reason = "consume_verification_challenge_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to save verification state")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to save verification state")
 		}
 		if !reserved {
 			reason = "verification_key_not_found"
@@ -129,9 +128,8 @@ func handleVerifySocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 				socialplatforminfo.PlatformUserID(req.UserID)).
 			Exist(ctx)
 		if err != nil {
-			harukiLogger.Errorf("Failed to query social platform info: %v", err)
 			reason = "query_social_platform_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to query database")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query database")
 		}
 		if exists {
 			restoreChallenge = false
@@ -141,9 +139,8 @@ func handleVerifySocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 
 		tx, err := apiHelper.DBManager.DB.Tx(ctx)
 		if err != nil {
-			harukiLogger.Errorf("Failed to start social platform verify transaction: %v", err)
 			reason = "start_transaction_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to update social platform info")
+			return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("start transaction: %w", err), "failed to update social platform info")
 		}
 
 		if _, err := tx.SocialPlatformInfo.
@@ -159,17 +156,15 @@ func handleVerifySocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 				reason = "social_platform_conflict"
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "this social platform account is already bound", nil)
 			}
-			harukiLogger.Errorf("Failed to create social platform info: %v", err)
 			reason = "create_social_platform_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to update social platform info")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update social platform info")
 		}
 
 		statusTokenKey := harukiRedis.BuildStatusTokenKey(challenge.StatusToken)
 		if err := apiHelper.DBManager.Redis.SetCache(ctx, statusTokenKey, "true", socialPlatformVerifyTTL); err != nil {
 			_ = tx.Rollback()
-			harukiLogger.Errorf("Failed to set redis cache: %v", err)
 			reason = "set_status_token_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to save status token")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to save status token")
 		}
 
 		// An unsuccessful Commit can have an unknown outcome. Only restore a
@@ -179,9 +174,8 @@ func handleVerifySocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 			if resetErr := apiHelper.DBManager.Redis.SetCache(ctx, statusTokenKey, "false", socialPlatformVerifyTTL); resetErr != nil {
 				harukiLogger.Warnf("Failed to restore social platform status token after commit failure: %v", resetErr)
 			}
-			harukiLogger.Errorf("Failed to commit social platform verify transaction: %v", err)
 			reason = "commit_transaction_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to update social platform info")
+			return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("commit: %w", err), "failed to update social platform info")
 		}
 
 		result = harukiAPIHelper.SystemLogResultSuccess

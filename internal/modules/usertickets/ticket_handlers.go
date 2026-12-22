@@ -88,7 +88,7 @@ func handleCreateOwnTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		ticketID, err := generateTicketPublicID()
 		if err != nil {
 			reason = "generate_ticket_id_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to generate ticket id")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to generate ticket id")
 		}
 
 		notification, admissionError := reserveTicketNotification(c, apiHelper, userID)
@@ -101,7 +101,7 @@ func handleCreateOwnTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		tx, err := apiHelper.DBManager.DB.Tx(c.Context())
 		if err != nil {
 			reason = "start_transaction_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to create ticket")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create ticket")
 		}
 
 		builder := tx.Ticket.Create().
@@ -120,7 +120,7 @@ func handleCreateOwnTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		if err != nil {
 			_ = tx.Rollback()
 			reason = "create_ticket_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to create ticket")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create ticket")
 		}
 
 		if _, err := tx.TicketMessage.Create().
@@ -132,13 +132,13 @@ func handleCreateOwnTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			Save(c.Context()); err != nil {
 			_ = tx.Rollback()
 			reason = "create_ticket_message_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to create ticket")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create ticket")
 		}
 
 		if err := tx.Commit(); err != nil {
 			_ = tx.Rollback()
 			reason = "commit_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to create ticket")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create ticket")
 		}
 
 		createdTicketID = ticketID
@@ -197,7 +197,7 @@ func handleListOwnTickets(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers)
 
 		total, err := baseQuery.Clone().Count(c.Context())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to count tickets")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count tickets")
 		}
 		rows, err := baseQuery.Clone().
 			Order(ticket.ByUpdatedAt(sql.OrderDesc()), ticket.ByID(sql.OrderDesc())).
@@ -208,7 +208,7 @@ func handleListOwnTickets(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers)
 				ticket.FieldCreatedAt, ticket.FieldUpdatedAt, ticket.FieldClosedAt).
 			All(c.Context())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query tickets")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query tickets")
 		}
 
 		totalPages := 0
@@ -253,7 +253,7 @@ func handleGetOwnTicketDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorNotFound(c, "ticket not found")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket detail")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket detail")
 		}
 
 		messages, nextBeforeID, err := ticketsModule.ReadMessagePage(c.Context(), row.QueryMessages().Where(ticketmessage.InternalEQ(false)), beforeID)
@@ -261,7 +261,7 @@ func handleGetOwnTicketDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			return harukiAPIHelper.ErrorNotFound(c, "ticket message not found")
 		}
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket messages")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket messages")
 		}
 		resp := userTicketDetailResponse{
 			Ticket:              buildUserTicketListItem(row),
@@ -297,7 +297,7 @@ func handleAppendOwnTicketMessage(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorNotFound(c, "ticket not found")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket")
 		}
 		if row.Status == ticket.StatusClosed {
 			return harukiAPIHelper.ErrorBadRequest(c, "ticket is closed")
@@ -319,9 +319,9 @@ func handleAppendOwnTicketMessage(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 				return harukiAPIHelper.ErrorBadRequest(c, "ticket is closed")
 			}
 			if errors.Is(err, ticketsModule.ErrPersistTicketStatus) {
-				return harukiAPIHelper.ErrorInternal(c, "failed to update ticket status")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to update ticket status")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to append ticket message")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to append ticket message")
 		}
 
 		if notification != nil {
@@ -378,12 +378,12 @@ func handleCloseOwnTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers)
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorNotFound(c, "ticket not found")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket")
 		}
 
 		updated, err := ticketsModule.NewService(apiHelper.DBManager.DB, time.Now).Close(c.Context(), row)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to close ticket")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to close ticket")
 		}
 		resp := buildUserTicketListItem(updated)
 		return harukiAPIHelper.Responses.SuccessResponse(c, "ticket closed", &resp)

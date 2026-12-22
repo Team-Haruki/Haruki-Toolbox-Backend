@@ -9,7 +9,6 @@ import (
 	api "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	platform "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	"github.com/gofiber/fiber/v3"
-	"github.com/google/uuid"
 )
 
 type proxyAttemptKey struct{}
@@ -89,9 +88,8 @@ func proxyAttempt(c fiber.Ctx) *platform.Attempt {
 	if a, ok := c.Locals(proxyAttemptKey{}).(*platform.Attempt); ok {
 		return a
 	}
-	a := &platform.Attempt{RequestID: uuid.NewString(), ReceivedAt: time.Now().UTC(), RequestBytes: int64(len(c.Request().Body()))}
+	a := &platform.Attempt{RequestID: api.RequestID(c), ReceivedAt: time.Now().UTC(), RequestBytes: int64(len(c.Request().Body()))}
 	c.Locals(proxyAttemptKey{}, a)
-	c.Set("X-Request-ID", a.RequestID)
 	return a
 }
 
@@ -115,6 +113,7 @@ func proxyResponse(c fiber.Ctx, status int, code, message string, retryable bool
 	if c.Locals(proxyIngressKey{}) != "accepted" {
 		c.Locals(proxyIngressKey{}, code)
 	}
+	setUploadRetryAfter(c, status)
 	data := proxyResponseData{ErrorCode: code, RequestID: a.RequestID, Retryable: retryable, ClientPolicy: policy}
 	return api.Responses.UpdatedDataResponse(c, status, message, &data)
 }

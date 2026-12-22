@@ -4,7 +4,6 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,27 +11,21 @@ import (
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata/catalog"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgtest"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 )
 
-// The profile's miss path against a real game-data PostgreSQL:
-//
-//	GAMEDATA_HANDLER_TEST_PG=postgres://...   (a disposable database)
+// The profile's miss path against a real game-data PostgreSQL
+// (GAMEDATA_HANDLER_TEST_PG).
 func newPrivatePostgresEnv(t *testing.T) (*privateTestEnv, *gamedata.Service) {
 	t.Helper()
-	dsn := os.Getenv("GAMEDATA_HANDLER_TEST_PG")
-	if dsn == "" {
-		t.Skip("set GAMEDATA_HANDLER_TEST_PG to a disposable database")
-	}
+	dsn := pgtest.Schema(t, "GAMEDATA_HANDLER_TEST_PG")
 	ctx := context.Background()
 	pool, err := gamedata.NewPool(ctx, gamedata.PoolConfig{URL: dsn, MaxConns: 4})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pool.Close() })
-	if _, err := pool.Exec(ctx, "DROP TABLE IF EXISTS "+catalog.QuoteIdent(catalog.Suite().Table)); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := gamedata.EnsureSchema(ctx, pool, true, catalog.Suite()); err != nil {
 		t.Fatal(err)
 	}

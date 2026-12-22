@@ -20,7 +20,7 @@ func (TicketMessage) Fields() []ent.Field {
 		field.Int("ticket_id"),
 		field.String("sender_user_id").MaxLen(64).Optional().Nillable(),
 		field.Enum("sender_role").Values("user", "admin", "system").Default("user"),
-		field.String("message").MaxLen(4000),
+		field.String("message").MaxRuneLen(4000),
 		field.Bool("internal").Default(false),
 		field.Time("created_at").Default(time.Now),
 	}

@@ -22,8 +22,8 @@ func (InheritVaultKey) Fields() []ent.Field {
 		field.Bytes("public_key"),
 		field.Bytes("wrapped_private_key").Sensitive(),
 		field.String("wrap_scheme").MaxLen(64),
-		// secret_kind says which secret unwraps the key: the Toolbox password,
-		// or a separate vault PIN for identities without one.
+		// secret_kind says which secret unwraps the key: the Toolbox password
+		// or a separate vault PIN. It must change together with the wrap.
 		field.Enum("secret_kind").Values("password", "pin"),
 		// kdf_params is the Argon2id parameters and salt, as JSON.
 		field.String("kdf_params").MaxLen(512),

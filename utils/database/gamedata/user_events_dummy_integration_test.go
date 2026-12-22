@@ -3,7 +3,6 @@ package gamedata
 import (
 	"context"
 	json "encoding/json/v2"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -150,7 +149,7 @@ func TestUserEventsDummyConcurrentStaleUpload(t *testing.T) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	pause := &dummyPauseUpsert{reached: make(chan uint32, 1), release: make(chan struct{})}
-	cfg, err := resolvePoolConfig(PoolConfig{URL: os.Getenv("GAMEDATA_WRITE_TEST_PG"), MaxConns: 4})
+	cfg, err := resolvePoolConfig(PoolConfig{URL: original.pool.Config().ConnString(), MaxConns: 4})
 	if err != nil {
 		t.Fatal(err)
 	}

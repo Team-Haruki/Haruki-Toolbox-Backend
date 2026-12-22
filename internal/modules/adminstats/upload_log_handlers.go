@@ -24,17 +24,17 @@ func handleQueryUploadLogs(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		dbCtx := c.Context()
 		baseQuery, err := scopeUploadLogsForAdminActor(dbCtx, apiHelper.DBManager.DB, applyUploadLogFilters(apiHelper.DBManager.DB.UploadLog.Query(), filters), actorRole, actorID)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to scope upload logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to scope upload logs")
 		}
 
 		total, err := baseQuery.Clone().Count(dbCtx)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to count upload logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count upload logs")
 		}
 
 		successCount, err := baseQuery.Clone().Where(uploadlog.SuccessEQ(true)).Count(dbCtx)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to count successful upload logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count successful upload logs")
 		}
 		failedCount := total - successCount
 		if failedCount < 0 {
@@ -49,7 +49,7 @@ func handleQueryUploadLogs(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			GroupBy(uploadlog.FieldUploadMethod).
 			Aggregate(postgresql.As(postgresql.Count(), "count")).
 			Scan(dbCtx, &byMethodRows); err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to aggregate upload method statistics")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to aggregate upload method statistics")
 		}
 		methodCounts := make([]groupedFieldCount, 0, len(byMethodRows))
 		for _, row := range byMethodRows {
@@ -64,7 +64,7 @@ func handleQueryUploadLogs(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			GroupBy(uploadlog.FieldDataType).
 			Aggregate(postgresql.As(postgresql.Count(), "count")).
 			Scan(dbCtx, &byDataTypeRows); err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to aggregate data type statistics")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to aggregate data type statistics")
 		}
 		dataTypeCounts := make([]groupedFieldCount, 0, len(byDataTypeRows))
 		for _, row := range byDataTypeRows {
@@ -77,7 +77,7 @@ func handleQueryUploadLogs(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			Offset(offset).
 			All(dbCtx)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query upload logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query upload logs")
 		}
 
 		totalPages := platformPagination.CalculateTotalPages(total, filters.PageSize)

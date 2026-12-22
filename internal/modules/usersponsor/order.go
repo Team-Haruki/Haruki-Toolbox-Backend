@@ -74,13 +74,13 @@ func (h *handlers) verifyOrder(c fiber.Ctx) error {
 	// Record the verified payment using the existing idempotent order pipeline;
 	// this also handles a new payment not yet picked up by scheduled sync.
 	if _, err := sponsor.RecordAfdianOrder(c.Context(), h.api.DBManager.DB, order, now); err != nil {
-		return api.ErrorInternal(c, "failed to record verified sponsorship")
+		return api.ErrorInternal(c, err, "failed to record verified sponsorship")
 	}
 	if err := h.bindIdentity(c.Context(), uid, order.AfdianUserID, "order"); err != nil {
 		if errors.Is(err, errBindingConflict) {
 			return api.ErrorBadRequest(c, rejected)
 		}
-		return api.ErrorInternal(c, "failed to save afdian binding")
+		return api.ErrorInternal(c, err, "failed to save afdian binding")
 	}
 	usercore.WriteUserAuditLog(c, h.api, "user.afdian.bind", api.SystemLogResultSuccess, uid, map[string]any{"verificationMethod": "order"})
 	return h.status(c)

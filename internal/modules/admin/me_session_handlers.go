@@ -38,7 +38,7 @@ func handleDeleteAdminSession(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			if isAdminSessionIdentityNotFound(ownErr) {
 				return harukiAPIHelper.ErrorUnauthorized(c, "invalid user session")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to delete session")
+			return harukiAPIHelper.ErrorInternal(c, ownErr, "failed to delete session")
 		}
 		if !ownsSession {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionMeSessionsDelete, adminAuditTargetTypeUser, userID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonNothingToRevoke, map[string]any{
@@ -60,13 +60,13 @@ func handleDeleteAdminSession(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 				case fiber.StatusNotFound:
 					return harukiAPIHelper.ErrorNotFound(c, message)
 				default:
-					return harukiAPIHelper.ErrorInternal(c, message)
+					return harukiAPIHelper.ErrorInternal(c, err, message)
 				}
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionMeSessionsDelete, adminAuditTargetTypeUser, userID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDeleteSessionFailed, map[string]any{
 				"provider": "kratos",
 			}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to delete session")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete session")
 		}
 
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionMeSessionsDelete, adminAuditTargetTypeUser, userID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{

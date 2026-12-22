@@ -465,6 +465,22 @@ func TestOrdinaryAdminCanReplyAndResolveVisibleTicket(t *testing.T) {
 	}
 }
 
+func TestAdminReplyLimitCountsCharacters(t *testing.T) {
+	helper := newAdminTicketVisibilityTestHelper(t)
+	seedAdminTicketVisibilityUser(t, helper, "admin", adminCoreModule.RoleAdmin)
+	seedAdminTicketVisibilityUser(t, helper, "creator", adminCoreModule.RoleUser)
+	seedAdminTicketVisibilityTicket(t, helper, "open", "creator", time.Now().UTC())
+	app := newAdminTicketVisibilityTestApp("admin", adminCoreModule.RoleAdmin)
+	app.Post("/tickets/:ticket_id/messages", handleAdminAppendTicketMessage(helper, ticketsModule.NotificationConfig{}))
+
+	message := strings.Repeat("文", ticketsModule.MaxMessageRunes)
+	requestAdminTicketView(t, app, http.MethodPost, "/tickets/open/messages", `{"message":"`+message+`文"}`, http.StatusBadRequest)
+	requestAdminTicketView(t, app, http.MethodPost, "/tickets/open/messages", `{"message":"`+message+`"}`, http.StatusOK)
+	if got := helper.DBManager.DB.TicketMessage.Query().OnlyX(t.Context()).Message; got != message {
+		t.Fatal("admin reply was not stored unchanged")
+	}
+}
+
 func TestHandleAdminAssignTicketEnforcesAssigneeRoleBoundary(t *testing.T) {
 	apiHelper := newAdminTicketVisibilityTestHelper(t)
 	seedAdminTicketVisibilityUser(t, apiHelper, "admin-actor", adminCoreModule.RoleAdmin)
