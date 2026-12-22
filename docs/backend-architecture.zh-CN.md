@@ -257,6 +257,12 @@ iOS 上传脚本（1.1.3 起）向 `POST /ios/script/upload` 提交，上传码�
 
 `api/testdata/routes.golden` 固定完整路由清单。任何预期的 API 变化都应单独评审，并同步 Oathkeeper 规则和对接文档。
 
+### 运行情况的观测
+
+- **请求 ID**：后端为每个请求生成一个 ID（`internal/platform/api/request_id.go`），写入响应头 `X-Request-ID`。access log 的 `${requestID}`、system log 与上传日志的 `requestId`、上传失败和 handler panic 的日志行都是同一个值，凭用户报告的响应头即可找到对应记录。客户端自带的 `X-Request-ID` 清理并截断到 64 个字符后单独记录（access log 的 `${clientRequestID}`、system log 元数据的 `clientRequestId`）。两个例外：iOS 代理上传转发游戏服务器自己的 `X-Request-ID` 响应头（如果有），日志仍用后端的 ID；引继任务的上传在请求结束之后进行，有自己的 ID。HTTP 服务器在进入任何 handler 之前就拒绝的请求（例如请求体过大）没有 ID，也不在 access log 里
+- **慢语句**：耗时 500 毫秒以上的数据库语句记一行（`utils/database/slowlog`），含数据库名、动词与表名、耗时、是否失败；不含参数、语句文本和错误内容。等待连接池的时间不计入
+- **运行数据**：采样器（`internal/bootstrap/stats_sampler.go`）始终运行，每 5 分钟记录一次 PostgreSQL 与 Redis 连接池、正在处理与等待名额的上传、上传后的推送队列、后台任务、各处理阶段的耗时分布和 Go 运行时；`backend.profiling_enabled=true` 时改用 `profiling_interval_seconds`。这些数据只有计数、大小和时间，不得加入用户、账号或请求的标识
+
 ## 8. 渐进迁移顺序
 
 每个业务域按以下顺序独立迁移：

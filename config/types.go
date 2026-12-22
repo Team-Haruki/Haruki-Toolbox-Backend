@@ -150,11 +150,13 @@ type BackendConfig struct {
 	ProxyHeader          string   `yaml:"proxy_header"`
 	BackendURL           string   `yaml:"backend_url"`
 	BackendCDNURL        string   `yaml:"backend_cdn_url"`
-	// ProfilingEnabled turns on opt-in performance instrumentation: a periodic
-	// PG pool + Go GC stats sampler and slow-request autopsies. Off by default;
-	// safe to flip on during an incident to diagnose resource saturation.
+	// ProfilingEnabled turns on opt-in performance instrumentation: slow-request
+	// autopsies and a shorter interval of the stats sampler, which otherwise logs
+	// every five minutes. Off by default; safe to flip on during an incident to
+	// diagnose resource saturation.
 	ProfilingEnabled bool `yaml:"profiling_enabled"`
-	// ProfilingIntervalSeconds is how often the stats sampler logs (default 15s).
+	// ProfilingIntervalSeconds is how often the stats sampler logs while profiling
+	// is enabled (default 15s).
 	ProfilingIntervalSeconds int `yaml:"profiling_interval_seconds"`
 	// ReadTimeoutSeconds bounds reading one request, headers and body (default
 	// 120). IdleTimeoutSeconds bounds waiting for the next request on a keep-alive

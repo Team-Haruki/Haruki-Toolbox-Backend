@@ -4,13 +4,29 @@ import (
 	"context"
 	"fmt"
 	platform "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
+	"sync/atomic"
 	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 )
 
-var uploadSemaphore = make(chan struct{}, 10)
+var (
+	uploadSemaphore = make(chan struct{}, 10)
+	// uploadWaiters counts the uploads that wait for a place in uploadSemaphore.
+	uploadWaiters atomic.Int32
+)
+
+// PlaceStats counts the uploads that are being processed and those that wait.
+type PlaceStats struct {
+	Running int `json:"running"`
+	Max     int `json:"max"`
+	Waiting int `json:"waiting"`
+}
+
+func Places() PlaceStats {
+	return PlaceStats{Running: len(uploadSemaphore), Max: cap(uploadSemaphore), Waiting: int(uploadWaiters.Load())}
+}
 
 // persistUpload is replaced in tests that run without a game database.
 var persistUpload = (*platform.DataHandler).PersistUploadData
@@ -84,6 +100,8 @@ func HandleUpload(
 
 	placeHeld := false
 	takePlace := func() error {
+		uploadWaiters.Add(1)
+		defer uploadWaiters.Add(-1)
 		select {
 		case uploadSemaphore <- struct{}{}:
 			placeHeld = true

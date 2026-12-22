@@ -189,8 +189,9 @@ backend:
   enable_trust_proxy: false
   trusted_proxies: []
   proxy_header: "X-Forwarded-For"
-  # Opt-in performance instrumentation. When true, the backend periodically logs
-  # PostgreSQL pool (including the game-data pool) / Go GC stats,
+  # The backend logs connection pool, upload, background task and Go GC stats
+  # every five minutes. Opt-in performance instrumentation: when true, it logs
+  # them every profiling_interval_seconds instead,
   # and logs a per-stage autopsy for box reads slower than 500ms. Off by default;
   # safe to enable during an incident to diagnose resource saturation. Env overrides:
   # BACKEND_PROFILING_ENABLED, BACKEND_PROFILING_INTERVAL_SECONDS.
