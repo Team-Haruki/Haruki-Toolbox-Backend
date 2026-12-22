@@ -13,6 +13,7 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 
 	"github.com/alicebob/miniredis/v2"
@@ -163,7 +164,8 @@ func TestStoredChangesEndAccessAfterTheRequestDeadline(t *testing.T) {
 	helper.SessionHandler.ConfigureIdentityProvider("kratos", ory.URL, ory.URL, "", "", true, true, 5*time.Second, nil)
 	helper.DBManager.DB.User.Create().SetID("target").SetName("Target").SetEmail("target@example.test").SetKratosIdentityID("kid").ExecX(t.Context())
 
-	t.Run("password", func(t *testing.T) {
+	send := func(t *testing.T, handler fiber.Handler) string {
+		t.Helper()
 		app := fiber.New()
 		app.Post("/:target_user_id", func(c fiber.Ctx) error {
 			c.Locals("userID", "actor")
@@ -172,7 +174,7 @@ func TestStoredChangesEndAccessAfterTheRequestDeadline(t *testing.T) {
 			defer cancel()
 			endRequest = cancel
 			c.SetContext(ctx)
-			return handleResetUserPassword(helper)(c)
+			return handler(c)
 		})
 		resp, err := app.Test(httptest.NewRequest(http.MethodPost, "/target", nil), fiber.TestConfig{Timeout: 20 * time.Second})
 		if err != nil {
@@ -180,19 +182,33 @@ func TestStoredChangesEndAccessAfterTheRequestDeadline(t *testing.T) {
 		}
 		body, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK || ended.Swap(0) != 1 || !strings.Contains(string(body), `"clearedSessions":true`) {
+		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"clearedSessions":true`) {
 			t.Fatalf("status %d: %s", resp.StatusCode, body)
+		}
+		return string(body)
+	}
+
+	t.Run("password", func(t *testing.T) {
+		send(t, handleResetUserPassword(helper))
+		if got := ended.Swap(0); got != 1 {
+			t.Fatalf("%d requests ended the access, want 1", got)
 		}
 	})
 	t.Run("ban", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		identityID := "kid"
+		helper.DBManager.DB.User.Use(func(next postgresql.Mutator) postgresql.Mutator {
+			return postgresql.MutateFunc(func(ctx context.Context, m postgresql.Mutation) (postgresql.Value, error) {
+				defer endRequest()
+				return next.Mutate(ctx, m)
+			})
+		})
 		hydra := oauth2.NewHydraConfig(oauth2.HydraConfigOptions{Provider: oauth2.ProviderHydra, AdminURL: ory.URL, RequestTimeout: 5 * time.Second})
-		sessionsLeft, tokensLeft := cleanupManagedUserAccessAfterBan(ctx, helper, hydra, "target", &identityID)
+		body := send(t, handleBanUser(helper, hydra))
+		if !helper.DBManager.DB.User.GetX(t.Context(), "target").Banned || !strings.Contains(body, `"revokedOAuthTokens":true`) {
+			t.Fatal(body)
+		}
 		// One request to Kratos, and one to Hydra for each subject of the user.
-		if sessionsLeft || tokensLeft || ended.Swap(0) != 3 {
-			t.Fatalf("sessions left: %v, tokens left: %v", sessionsLeft, tokensLeft)
+		if got := ended.Swap(0); got != 3 {
+			t.Fatalf("%d requests ended the access, want 3", got)
 		}
 	})
 }
