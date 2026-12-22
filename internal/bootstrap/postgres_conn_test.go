@@ -3,12 +3,14 @@ package bootstrap
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/binary"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +22,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgadvisory"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 
 	"github.com/gofiber/fiber/v3"
@@ -305,6 +308,54 @@ func TestAPostgreSQLConnectionOutlivesTheContextOfAQuery(t *testing.T) {
 	}
 	if len(server.sessions) != 1 {
 		t.Errorf("%d connections were opened for one user after another", len(server.sessions))
+	}
+}
+
+// A reservation has to outlive the request that made it: a new transfer code is
+// stored under it after the game has answered, which may take longer.
+func TestAReservationOutlivesTheRequestDeadline(t *testing.T) {
+	dsn := os.Getenv("HARUKI_TEST_UPLOAD_ANALYTICS_DSN")
+	if dsn == "" {
+		t.Skip("set HARUKI_TEST_UPLOAD_ANALYTICS_DSN for PostgreSQL integration")
+	}
+	// Two pools, because one process also queues for its own reservations.
+	open := func() *sql.DB {
+		db, err := openToolboxSQLDB("postgres", dsn, 2, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		return db
+	}
+	const lock = "SELECT pg_advisory_xact_lock(hashtextextended($1, 452731))"
+	db, other, owner := open(), open(), "user:"+rand.Text()
+	request, deadline := context.WithCancel(t.Context())
+	release, err := pgadvisory.Lock(request, db, lock, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	deadline()
+	time.Sleep(postgresCancelGrace + 500*time.Millisecond)
+
+	reserve := func(wait time.Duration) error {
+		ctx, cancel := context.WithTimeout(t.Context(), wait)
+		defer cancel()
+		unlock, err := pgadvisory.Lock(ctx, other, lock, owner)
+		if err == nil {
+			unlock()
+		}
+		return err
+	}
+	if err := reserve(300 * time.Millisecond); err == nil {
+		t.Fatal("the reservation ended with the request")
+	}
+	release()
+	if err := reserve(5 * time.Second); err != nil {
+		t.Fatalf("the reservation stays after its release: %v", err)
+	}
+	if open := db.Stats().OpenConnections; open != 1 {
+		t.Errorf("%d connections are open, want the one that held the reservation", open)
 	}
 }
 
