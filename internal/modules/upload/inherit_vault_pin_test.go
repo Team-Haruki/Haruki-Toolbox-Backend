@@ -691,7 +691,7 @@ func TestKeyChangesWithALostDatabaseAnswer(t *testing.T) {
 			unlock := func() (*inheritvault.Unlocked, unlockResult, *apiProblem) {
 				return env.svc.unlockVault(context.Background(), requestMeta{UserID: testOwner}, tc.in, true)
 			}
-			if _, _, p := unlock(); p == nil || p.Code != codeInternal {
+			if _, _, p := unlock(); p == nil || p.Status != http.StatusInternalServerError || p.Code != codeInternal {
 				t.Fatalf("lost answer = %v", p)
 			}
 			tc.metadata["reason"] = "internal_error"
