@@ -3,6 +3,7 @@ package upload
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -129,6 +130,7 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 			return nil, res, p
 		}
 		u, err := s.vault.CreateKey(ctx, meta.UserID, kind, []byte(secret))
+		s.logKeyChange(meta, "inherit.vault.key.create", map[string]any{"secret_kind": kind}, err)
 		if errors.Is(err, inheritvault.ErrKDFBusy) {
 			res.untried = true
 			return nil, res, errStoreUnavailable
@@ -137,7 +139,6 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 			return nil, res, errInternal
 		}
 		res.created = true
-		s.writeAudit(meta, "inherit.vault.key.create", "success", meta.UserID, map[string]any{"secret_kind": kind})
 		return u, res, nil
 	}
 	if err != nil {
@@ -186,6 +187,7 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 		return nil, res, errVaultPasswordChanged
 	}
 	u, err = s.vault.Rewrap(ctx, meta.UserID, []byte(in.PreviousPassword), []byte(secret))
+	s.logKeyChange(meta, "inherit.vault.key.rewrap", nil, err)
 	if errors.Is(err, inheritvault.ErrKDFBusy) {
 		res.untried = true
 		return nil, res, errStoreUnavailable
@@ -201,8 +203,25 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 		return nil, res, errInternal
 	}
 	res.rewrapped = true
-	s.writeAudit(meta, "inherit.vault.key.rewrap", "success", meta.UserID, nil)
 	return u, res, nil
+}
+
+// logKeyChange writes the system log entry for a call that creates the vault
+// key or changes what protects it; err is the result of the call.
+func (s *inheritService) logKeyChange(meta requestMeta, action string, details map[string]any, err error) {
+	switch {
+	case err == nil:
+		s.writeAudit(meta, action, "success", meta.UserID, details)
+	case errors.Is(err, inheritvault.ErrDecrypt), errors.Is(err, inheritvault.ErrNoKey),
+		errors.Is(err, inheritvault.ErrKDFBusy), errors.Is(err, inheritvault.ErrMasterKey):
+		// Refused, nothing was stored.
+	default:
+		// The database may have stored the change and only its answer got
+		// lost, so this can be the only trace of it.
+		failure := map[string]any{"reason": errInternal.Code}
+		maps.Copy(failure, details)
+		s.writeAudit(meta, action, "failure", meta.UserID, failure)
+	}
 }
 
 // secretKindFor picks the secret a new key is wrapped with when the request

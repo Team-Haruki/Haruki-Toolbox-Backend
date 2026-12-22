@@ -2,7 +2,6 @@ package upload
 
 import (
 	"context"
-	"errors"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
 )
@@ -38,18 +37,6 @@ func (s *inheritService) moveKeyToPIN(ctx context.Context, meta requestMeta, old
 	defer clear(oldSecret)
 	defer clear(newSecret)
 	u, err := s.vault.RewrapToPIN(ctx, meta.UserID, oldSecret, newSecret)
-	details := map[string]any{"secret_kind": inheritvault.SecretKindPIN, "previous_secret_kind": inheritvault.SecretKindPassword}
-	switch {
-	case err == nil:
-		s.writeAudit(meta, "inherit.vault.key.rewrap", "success", meta.UserID, details)
-	case errors.Is(err, inheritvault.ErrDecrypt), errors.Is(err, inheritvault.ErrNoKey),
-		errors.Is(err, inheritvault.ErrKDFBusy), errors.Is(err, inheritvault.ErrMasterKey):
-		// Refused before anything was stored.
-	default:
-		// The database may have stored the change and only its answer got
-		// lost, so this can be the only trace of it.
-		details["reason"] = errInternal.Code
-		s.writeAudit(meta, "inherit.vault.key.rewrap", "failure", meta.UserID, details)
-	}
+	s.logKeyChange(meta, "inherit.vault.key.rewrap", map[string]any{"secret_kind": inheritvault.SecretKindPIN, "previous_secret_kind": inheritvault.SecretKindPassword}, err)
 	return u, err
 }

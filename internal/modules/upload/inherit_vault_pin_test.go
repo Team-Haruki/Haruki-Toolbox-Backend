@@ -505,18 +505,18 @@ func TestConcurrentMovesHaveOneWinner(t *testing.T) {
 	}
 }
 
-// onNextKeyUpdate replaces the next vault key update by fn, which gets the
-// real update as an argument.
-func (env *inheritTestEnv) onNextKeyUpdate(fn func(update func() (postgresql.Value, error)) (postgresql.Value, error)) {
+// onNextKeyWrite replaces the next write to the vault key table by fn, which
+// gets the real write as an argument.
+func (env *inheritTestEnv) onNextKeyWrite(fn func(write func() (postgresql.Value, error)) (postgresql.Value, error)) {
 	var armed atomic.Bool
 	armed.Store(true)
 	env.vaultClient.InheritVaultKey.Use(func(next postgresql.Mutator) postgresql.Mutator {
 		return postgresql.MutateFunc(func(ctx context.Context, m postgresql.Mutation) (postgresql.Value, error) {
-			update := func() (postgresql.Value, error) { return next.Mutate(ctx, m) }
-			if m.Op().Is(ent.OpUpdate) && armed.CompareAndSwap(true, false) {
-				return fn(update)
+			write := func() (postgresql.Value, error) { return next.Mutate(ctx, m) }
+			if armed.CompareAndSwap(true, false) {
+				return fn(write)
 			}
-			return update()
+			return write()
 		})
 	})
 }
@@ -527,13 +527,13 @@ func TestMoveThatLosesTheDatabaseRaceCanBeRepeated(t *testing.T) {
 	env := newInheritTestEnv(t)
 	_, job := env.runToSuccess()
 	entryID := job["vault_entry_id"].(string)
-	env.onNextKeyUpdate(func(update func() (postgresql.Value, error)) (postgresql.Value, error) {
+	env.onNextKeyWrite(func(write func() (postgresql.Value, error)) (postgresql.Value, error) {
 		u, err := env.svc.vault.RewrapToPIN(context.Background(), testOwner, []byte(testOwnerPassword), []byte(testOtherPIN))
 		if err != nil {
 			t.Errorf("the other move: %v", err)
 		}
 		u.Close()
-		return update()
+		return write()
 	})
 	expectCode(t, "losing move", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)), errStoreUnavailable)
 	expectCode(t, "repeat", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)), errPINInvalid)
@@ -547,13 +547,13 @@ func TestCarryOverThatLosesTheDatabaseRaceCanBeRepeated(t *testing.T) {
 	_, job := env.runToSuccess()
 	entryID := job["vault_entry_id"].(string)
 	env.password[testOwner] = testChangedPW
-	env.onNextKeyUpdate(func(update func() (postgresql.Value, error)) (postgresql.Value, error) {
+	env.onNextKeyWrite(func(write func() (postgresql.Value, error)) (postgresql.Value, error) {
 		u, err := env.svc.vault.RewrapToPIN(context.Background(), testOwner, []byte(testOwnerPassword), []byte(testOtherPIN))
 		if err != nil {
 			t.Errorf("the move: %v", err)
 		}
 		u.Close()
-		return update()
+		return write()
 	})
 	carryOver := map[string]any{"password": testChangedPW, "previous_password": testOwnerPassword}
 	expectCode(t, "losing carry over", env.reveal(entryID, carryOver), errStoreUnavailable)
@@ -646,24 +646,87 @@ func TestStoredKeyChangesAreLogged(t *testing.T) {
 
 // The change is stored but its answer never arrives: the system log keeps a
 // trace of it, and the same request goes on where it stopped.
-func TestMoveWithALostDatabaseAnswerCanBeRepeated(t *testing.T) {
-	env := newInheritTestEnv(t)
-	_, job := env.runToSuccess()
-	entryID := job["vault_entry_id"].(string)
-	env.onNextKeyUpdate(func(update func() (postgresql.Value, error)) (postgresql.Value, error) {
-		if _, err := update(); err != nil {
-			t.Errorf("update: %v", err)
-		}
-		return nil, errors.New("connection lost")
-	})
-	expectCode(t, "lost answer", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)), errInternal)
-	rows := env.db.SystemLog.Query().Where(systemlog.ActionEQ(rewrapAction)).AllX(context.Background())
-	if len(rows) != 1 || rows[0].Result != systemlog.ResultFailure || rows[0].Metadata["secret_kind"] != "pin" || rows[0].Metadata["reason"] != "internal_error" {
-		t.Fatalf("system log entries of a change with an unknown result = %+v", rows)
+func TestKeyChangesWithALostDatabaseAnswer(t *testing.T) {
+	const createAction = "inherit.vault.key.create"
+	for name, tc := range map[string]struct {
+		hasKey   bool
+		in       unlockInput
+		action   string
+		metadata map[string]any
+		kind     string
+	}{
+		"create": {
+			false, unlockInput{Password: testOwnerPassword}, createAction,
+			map[string]any{"secret_kind": "password"}, inheritvault.SecretKindPassword,
+		},
+		"create with a PIN": {
+			false, unlockInput{VaultPIN: testVaultPIN, CreateKey: true}, createAction,
+			map[string]any{"secret_kind": "pin"}, inheritvault.SecretKindPIN,
+		},
+		"carry over": {
+			true, unlockInput{Password: testChangedPW, PreviousPassword: testOwnerPassword}, rewrapAction,
+			map[string]any{}, inheritvault.SecretKindPassword,
+		},
+		"move to a vault PIN": {
+			true, unlockInput{PreviousPassword: testOwnerPassword, VaultPIN: testVaultPIN}, rewrapAction,
+			map[string]any{"secret_kind": "pin", "previous_secret_kind": "password"}, inheritvault.SecretKindPIN,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newInheritTestEnv(t)
+			if tc.hasKey {
+				env.runToSuccess()
+				env.password[testOwner] = testChangedPW
+			}
+			logged := func() []*postgresql.SystemLog {
+				return env.db.SystemLog.Query().Where(systemlog.ActionEQ(tc.action)).Order(systemlog.ByID()).AllX(context.Background())
+			}
+			before := len(logged())
+			env.onNextKeyWrite(func(write func() (postgresql.Value, error)) (postgresql.Value, error) {
+				if _, err := write(); err != nil {
+					t.Errorf("write: %v", err)
+				}
+				return nil, errors.New("connection lost")
+			})
+			unlock := func() (*inheritvault.Unlocked, unlockResult, *apiProblem) {
+				return env.svc.unlockVault(context.Background(), requestMeta{UserID: testOwner}, tc.in, true)
+			}
+			if _, _, p := unlock(); p != errInternal {
+				t.Fatalf("lost answer = %v", p)
+			}
+			tc.metadata["reason"] = "internal_error"
+			rows := logged()[before:]
+			if len(rows) != 1 || rows[0].Result != systemlog.ResultFailure || !maps.Equal(rows[0].Metadata, tc.metadata) {
+				t.Fatalf("system log entries of a change with an unknown result = %+v", rows)
+			}
+			u, res, p := unlock()
+			if p != nil || res.created || res.rewrapped || u.SecretKind != tc.kind {
+				t.Fatalf("repeat = %+v, %+v, %v", u, res, p)
+			}
+			u.Close()
+			if rows := logged()[before:]; len(rows) != 1 {
+				t.Fatalf("system log entries after the repeat = %+v", rows)
+			}
+		})
 	}
-	expectOK(t, "repeat", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)))
-	if info := env.keyInfo(); info.SecretKind != inheritvault.SecretKindPIN {
-		t.Fatalf("key = %+v", info)
+}
+
+// A request that was refused before the write changed nothing, so it leaves
+// no entry of a change with an unknown result.
+func TestRefusedKeyChangesAreNotLogged(t *testing.T) {
+	env := newInheritTestEnv(t)
+	env.runToSuccess()
+	env.password[testOwner] = testChangedPW
+	for name, in := range map[string]unlockInput{
+		"carry over":          {Password: testChangedPW, PreviousPassword: "wrong-password"},
+		"move to a vault PIN": {PreviousPassword: "wrong-password", VaultPIN: testVaultPIN},
+	} {
+		if _, _, p := env.svc.unlockVault(context.Background(), requestMeta{UserID: testOwner}, in, true); p != errPreviousPwInvalid {
+			t.Fatalf("%s = %v", name, p)
+		}
+	}
+	if n := env.auditCount(rewrapAction, "failure") + env.auditCount(rewrapAction, "success"); n != 0 {
+		t.Fatalf("%d system log entries for refused changes", n)
 	}
 }
 
