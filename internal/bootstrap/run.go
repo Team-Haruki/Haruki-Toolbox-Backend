@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -313,9 +314,9 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 }
 
 // newInheritVaultStore loads the inherit vault master key. A missing or
-// malformed key file only disables inherit jobs and the vault (their
-// endpoints answer 503); the rest of the backend starts normally. The key
-// itself is never logged.
+// malformed key file, or one that does not open the stored keys, only disables
+// inherit jobs and the vault (their endpoints answer 503); the rest of the
+// backend starts normally. The key itself is never logged.
 func newInheritVaultStore(cfg harukiConfig.Config, resources *applicationResources, logger *harukiLogger.Logger) *inheritvault.Store {
 	var master *inheritvault.MasterKey
 	if strings.TrimSpace(cfg.InheritVault.MasterKeyFile) == "" {
@@ -326,7 +327,20 @@ func newInheritVaultStore(cfg harukiConfig.Config, resources *applicationResourc
 		master = key
 		logger.Infof("Inherit vault enabled with master key v%d", key.Version())
 	}
-	return inheritvault.NewStore(resources.toolboxClient, resources.redisClient.Redis, master)
+	store := inheritvault.NewStore(resources.toolboxClient, resources.redisClient.Redis, master)
+	if master == nil {
+		return store
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	switch err := store.CheckMasterKey(ctx); {
+	case errors.Is(err, inheritvault.ErrMasterKey):
+		logger.Errorf("Inherit vault disabled: %v", err)
+		return inheritvault.NewStore(resources.toolboxClient, resources.redisClient.Redis, nil)
+	case err != nil:
+		logger.Warnf("Could not check the inherit vault master key: %v", err)
+	}
+	return store
 }
 
 // newInternalUploadConfig loads internal_upload.token_sha256_file. An unset

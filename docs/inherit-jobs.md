@@ -272,7 +272,7 @@ The backend logs in with the stored credential and issues a new code, which repl
 
 Errors: `entry_not_found`, `entry_stale`, `no_previous_password`, `game_degraded`, `server_busy`, `reissue_login_failed` (502: the stored credential no longer works), `reissue_rejected`, `reissue_failed` (502), unlock errors.
 
-Reissue, entry destruction, vault reset, and permanent account deletion are serialized per owner. Reissue requires an active account and a live entry. An unavailable vault returns `503 vault_unavailable` before reissue starts. A storage failure while reserving the owner's vault returns `503 store_unavailable`.
+Reissue, entry destruction, vault reset, and permanent account deletion are serialized per owner. Reissue requires an active account and a live entry. An unavailable vault returns `503 vault_unavailable` before reissue starts. The same answer to an unlock means that the server cannot open the owner's key whatever the secret is; it does not count as an attempt, and resetting the vault would only destroy what it holds. A storage failure while reserving the owner's vault returns `503 store_unavailable`.
 
 ### 5.5 Destroy an entry ("我已恢复")
 

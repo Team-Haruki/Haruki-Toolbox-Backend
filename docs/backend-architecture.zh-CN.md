@@ -50,7 +50,7 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | `internal/modules/upload/inherit_job*.go` | 任务模型与 Redis 记录、步骤编排（`runPhases`）、HTTP 与 WebSocket 接口、一次性 WebSocket 票据 |
 | `internal/modules/upload/inherit_unlock.go` | 二次验证：Kratos 密码或保险库 PIN，首次使用时创建密钥，改密码后用旧密码迁移 |
 | `internal/modules/upload/inherit_vault_handlers.go` | 保险库列表、查看、重新签发、销毁与重置，邮件提醒 |
-| `internal/platform/inheritvault` | 加密格式、存储、Redis 暂存与回收器；主密钥由 `inherit_vault.master_key_file` 指定，缺失时只关闭本功能 |
+| `internal/platform/inheritvault` | 加密格式、存储、Redis 暂存与回收器；主密钥由 `inherit_vault.master_key_file` 指定，缺失或打不开已存密钥时只关闭本功能 |
 
 ### OAuth2 设备授权的代码落点
 

@@ -300,7 +300,11 @@ sekai_client:
 # the account. The master key file holds exactly 32 random bytes (raw, hex or
 # base64), e.g. `openssl rand -out <file> 32`; keep it readable only by the
 # backend and never commit it. Without a valid key file the inherit job and
-# vault endpoints answer 503 and the rest of the backend runs normally.
+# vault endpoints answer 503 and the rest of the backend runs normally. The
+# same happens when the file does not open the keys already stored under
+# master_key_version, so a mixed-up file cannot pass for a wrong password.
+# Raise the version only when that key is really lost: what was stored under
+# the old one stays closed for good.
 inherit_vault:
   master_key_file: "" # env INHERIT_VAULT_MASTER_KEY_FILE
   master_key_version: 1 # env INHERIT_VAULT_MASTER_KEY_VERSION; recorded with every wrapped key
