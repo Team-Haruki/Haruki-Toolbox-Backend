@@ -100,7 +100,8 @@ func (s *SessionHandler) syncResolvedUserProfile(ctx context.Context, userID str
 // has it there has another address by now. A change that is not confirmed yet
 // leaves the previous address in the row, while the identity provider already
 // lets somebody else use it. The caller has established that email belongs to
-// somebody else, and the account gets the address it chose itself.
+// somebody else. The account gets its current address if that is verified, and
+// UnconfirmedEmail until it is.
 func (s *SessionHandler) ReleaseReassignedEmail(ctx context.Context, email string) (bool, error) {
 	if s == nil || s.DBClient == nil {
 		return false, nil
@@ -124,9 +125,19 @@ func (s *SessionHandler) ReleaseReassignedEmail(ctx context.Context, email strin
 	if identity.ID != *holder.KratosIdentityID || current == "" || current == email {
 		return false, nil
 	}
-	n, err := s.DBClient.User.Update().
-		Where(userSchema.IDEQ(holder.ID), userSchema.EmailEQ(holder.Email), userSchema.KratosIdentityIDEQ(*holder.KratosIdentityID)).
-		SetEmail(current).
-		Save(ctx)
-	return n == 1, err
+	replace := func(address string) (bool, error) {
+		n, err := s.DBClient.User.Update().
+			Where(userSchema.IDEQ(holder.ID), userSchema.EmailEQ(holder.Email), userSchema.KratosIdentityIDEQ(*holder.KratosIdentityID)).
+			SetEmail(address).
+			Save(ctx)
+		return n == 1, err
+	}
+	if verified := extractKratosIdentityEmailVerification(*identity); verified != nil && *verified {
+		// Yet another account may still have this one in its row. The next
+		// request of the holder settles that.
+		if released, err := replace(current); !postgresql.IsConstraintError(err) {
+			return released, err
+		}
+	}
+	return replace(platformIdentity.UnconfirmedEmail(holder.ID))
 }

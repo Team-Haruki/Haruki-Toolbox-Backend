@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	platformIdentity "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/identity"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 )
 
@@ -90,18 +91,49 @@ func TestOnlyVerifiedAddressesReachTheUsersTable(t *testing.T) {
 	if second := resolve("second", "b@example.test"); second == first {
 		t.Fatal("the new identity got the account of the previous owner")
 	}
+	// The first account chose an address that may be anybody's: its row holds
+	// none until it confirms that.
+	unconfirmed := platformIdentity.UnconfirmedEmail(first)
+	resolve("first", unconfirmed)
+	kratos.set("first", "d@example.test", false)
+	resolve("first", unconfirmed)
+	kratos.set("first", "c@example.test", true)
 	resolve("first", "c@example.test")
 
 	// An account that exists already takes over an address in the same way.
 	kratos.set("first", "d@example.test", false)
 	kratos.set("second", "c@example.test", true)
 	resolve("second", "c@example.test")
+	resolve("first", unconfirmed)
+	kratos.set("first", "d@example.test", true)
 	resolve("first", "d@example.test")
 
 	// An unverified address of somebody else neither blocks nor moves anything.
 	kratos.set("second", "d@example.test", false)
 	resolve("second", "c@example.test")
 	resolve("first", "d@example.test")
+}
+
+// The account that gives an address up gets its own one if that is verified.
+func TestAReleasedRowGetsTheVerifiedAddress(t *testing.T) {
+	h, db, kratos := newVerifiedEmailTest(t)
+	for id, email := range map[string]string{"first": "a@example.test", "second": "b@example.test", "third": "c@example.test"} {
+		db.User.Create().SetID("u-" + id).SetName(id).SetEmail(email).SetKratosIdentityID(id).SaveX(t.Context())
+	}
+	release := func(address, holder, want string) {
+		t.Helper()
+		released, err := h.ReleaseReassignedEmail(t.Context(), address)
+		if got := db.User.GetX(t.Context(), "u-"+holder).Email; !released || err != nil || got != want {
+			t.Errorf("%s: released = %v, %v; %s has %q, want %q", address, released, err, holder, got, want)
+		}
+	}
+	kratos.set("first", "new@example.test", true)
+	release("a@example.test", "first", "new@example.test")
+	// The address of the second account is still in the row of the third.
+	kratos.set("second", "c@example.test", true)
+	release("b@example.test", "second", platformIdentity.UnconfirmedEmail("u-second"))
+	kratos.set("third", "victim@example.test", false)
+	release("c@example.test", "third", platformIdentity.UnconfirmedEmail("u-third"))
 }
 
 func TestAnAddressInUseIsNotReleased(t *testing.T) {

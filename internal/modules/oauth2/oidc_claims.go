@@ -3,6 +3,7 @@ package oauth2
 import (
 	"strings"
 
+	platformIdentity "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/identity"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 )
 
@@ -15,6 +16,7 @@ func buildHydraOIDCIDTokenClaims(userID, name, email string, emailVerified bool,
 	if harukiOAuth2.HasScope(grantedScopes, harukiOAuth2.ScopeProfile) {
 		claims["name"] = name
 	}
+	email = platformIdentity.ConfirmedEmail(email)
 	if harukiOAuth2.HasScope(grantedScopes, harukiOAuth2.ScopeEmail) && strings.TrimSpace(email) != "" {
 		claims["email"] = email
 		claims["email_verified"] = emailVerified

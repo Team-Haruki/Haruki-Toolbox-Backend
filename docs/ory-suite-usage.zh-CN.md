@@ -140,7 +140,7 @@ Hydra 在当前项目里负责：
 
 对于已关联的 identity，SessionHandler 在同一请求内复用映射查询返回的 ID、名称、邮箱和 identity ID，供资料同步比较使用，避免重复读取。新建、按邮箱关联和自定义 resolver 分支仍重新读取资料。这不缓存会话、角色或权限；每次请求继续执行原有的身份和对象范围校验。
 
-`users.email` 只保存已验证的地址。用户在 Kratos 改邮箱后，确认新地址之前这一列保留原地址，通知邮件和 OAuth2 的 `email` 也仍用原地址；`GET /api/user/me` 的 `emailInfo` 则始终描述会话中的地址，即新地址和 `verified: false`。原地址此时在 Kratos 中已经可以被别人使用：别人验证了它，后端就向 Kratos 查证原持有账号，把那一行改成它自己当前的地址，让出该邮箱。
+会话只会把已验证的地址同步到 `users.email`（管理员直接设置的地址除外）。用户在 Kratos 改邮箱后，确认新地址之前这一列保留原地址，通知邮件和 OAuth2 的 `email` 也仍用原地址；`GET /api/user/me` 的 `emailInfo` 则始终描述会话中的地址，即新地址和 `verified: false`。原地址此时在 Kratos 中已经可以被别人使用：别人验证了它，后端就向 Kratos 查证原持有账号，把那一行改成它自己当前的已验证地址，让出该邮箱。它的新地址还没有验证时，这一列改存占位值 `<用户 ID>@unconfirmed.invalid`（`platformIdentity.UnconfirmedEmail`）：不会往那里发信，OAuth2 不下发 `email`，管理端会看到这个占位值；验证新地址后的下一次请求会写回真实地址。
 
 因此当前架构不是“完全无本地用户表”，而是：
 
