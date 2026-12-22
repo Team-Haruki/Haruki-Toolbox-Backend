@@ -42,3 +42,39 @@ func NewHydraRefreshGrantPurger(db *sql.DB) func(context.Context, string) error 
 		return err
 	}
 }
+
+// NewHydraGrantSubjectLister lists the subjects that hold grants of a client. The
+// conditions are the ones Hydra itself uses to revoke by subject and client, so the
+// list has no gaps: it includes grants that Hydra's consent list omits (a skipped
+// consent, a remembered one past its remember_for) and subjects without a Toolbox
+// account. Do not add a limit or an expiry condition here.
+func NewHydraGrantSubjectLister(db *sql.DB) func(context.Context, string) ([]string, error) {
+	return func(ctx context.Context, clientID string) ([]string, error) {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		rows, err := db.QueryContext(ctx, `
+SELECT DISTINCT subject
+FROM hydra_oauth2_flow
+WHERE client_id = $1
+  AND nid = (SELECT nid FROM hydra_client WHERE id = $1)
+  AND consent_challenge_id IS NOT NULL
+  AND subject <> ''
+ORDER BY subject`, clientID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var subjects []string
+		for rows.Next() {
+			var subject string
+			if err := rows.Scan(&subject); err != nil {
+				return nil, err
+			}
+			subjects = append(subjects, subject)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		return subjects, nil
+	}
+}

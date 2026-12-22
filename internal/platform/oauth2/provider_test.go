@@ -16,6 +16,9 @@ func TestHydraConfigConsentIndexIsOptionalAndBounded(t *testing.T) {
 		if _, err := cfg.ListConsentSubjects(t.Context(), "viewer", 3); !errors.Is(err, ErrConsentIndexUnavailable) {
 			t.Fatalf("missing consent index returned %v", err)
 		}
+		if _, err := cfg.ListGrantSubjects(t.Context(), "viewer"); !errors.Is(err, ErrGrantStoreNotConfigured) {
+			t.Fatalf("missing grant store returned %v", err)
+		}
 	}
 	cfg := NewHydraConfig(HydraConfigOptions{
 		ConsentSubjects: func(_ context.Context, client string, limit int) ([]string, error) {

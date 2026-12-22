@@ -30,6 +30,7 @@ type HydraConfigOptions struct {
 	PurgeRefreshGrants func(context.Context, string) error
 	LockClientGrants   func(context.Context, string, bool) (func(), error)
 	ConsentSubjects    func(context.Context, string, int) ([]string, error)
+	GrantSubjects      func(context.Context, string) ([]string, error)
 }
 
 // HydraConfig is an immutable, process-scoped view of Hydra endpoints and
@@ -47,6 +48,7 @@ type HydraConfig struct {
 	purgeRefreshGrants func(context.Context, string) error
 	lockClientGrants   func(context.Context, string, bool) (func(), error)
 	consentSubjects    func(context.Context, string, int) ([]string, error)
+	grantSubjects      func(context.Context, string) ([]string, error)
 	httpClient         *http.Client
 	// noRedirectClient never follows redirects and keeps no cookies: the
 	// device-approval chain inspects every Hydra Location itself and carries
@@ -83,6 +85,7 @@ func NewHydraConfig(options HydraConfigOptions) *HydraConfig {
 		purgeRefreshGrants: options.PurgeRefreshGrants,
 		lockClientGrants:   options.LockClientGrants,
 		consentSubjects:    options.ConsentSubjects,
+		grantSubjects:      options.GrantSubjects,
 		httpClient:         &http.Client{Timeout: timeout},
 		noRedirectClient: &http.Client{
 			Timeout:   timeout,
@@ -94,8 +97,8 @@ func NewHydraConfig(options HydraConfigOptions) *HydraConfig {
 	}
 }
 
-// ErrGrantStoreNotConfigured means that Hydra's refresh grants of a client
-// cannot be deleted because oauth2.hydra_grant_store_url is not set.
+// ErrGrantStoreNotConfigured means that Hydra's grants of a client can be neither
+// deleted nor listed there because oauth2.hydra_grant_store_url is not set.
 var ErrGrantStoreNotConfigured = errors.New("refresh grant store is not configured for Hydra")
 
 func (c *HydraConfig) PurgeRefreshGrants(ctx context.Context, clientID string) error {
@@ -119,6 +122,15 @@ func (c *HydraConfig) ListConsentSubjects(ctx context.Context, clientID string, 
 		return nil, ErrConsentIndexUnavailable
 	}
 	return c.consentSubjects(ctx, clientID, limit)
+}
+
+// ListGrantSubjects lists every subject that a revocation of the client has to name
+// (see NewHydraGrantSubjectLister).
+func (c *HydraConfig) ListGrantSubjects(ctx context.Context, clientID string) ([]string, error) {
+	if c == nil || c.grantSubjects == nil {
+		return nil, ErrGrantStoreNotConfigured
+	}
+	return c.grantSubjects(ctx, clientID)
 }
 
 func (c *HydraConfig) ProtectClientGrants() bool { return c != nil && c.lockClientGrants != nil }
