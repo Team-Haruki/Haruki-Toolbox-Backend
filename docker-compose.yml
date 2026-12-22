@@ -406,7 +406,9 @@ services:
       - ${STACK_HOST_ROOT}/oathkeeper/access-rules.yml:/etc/config/oathkeeper/access-rules.yml:ro
 
   kratos-admin:
-    image: dhiagharsallaoui/kratos-admin-ui:latest
+    # Built 2026-02-07 (tag 64bff69be80f...). It can read and change every
+    # identity, so it is pinned and only reachable on the host itself.
+    image: dhiagharsallaoui/kratos-admin-ui@sha256:eb0c21074664fa48f273235e2ac89e016937135a56586b4bf6714d2869cf67d7
     restart: unless-stopped
     networks:
       - haruki-net
@@ -419,7 +421,6 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:${KRATOS_ADMIN_UI_PORT}:3000"
-      - "${TAILSCALE_IP}:${KRATOS_ADMIN_UI_PORT}:3000"
     environment:
       KRATOS_ADMIN_URL: http://kratos:4434
       KRATOS_PUBLIC_URL: http://kratos:4433
