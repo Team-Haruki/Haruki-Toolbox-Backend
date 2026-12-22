@@ -51,6 +51,11 @@ func TestLogInternalErrors(t *testing.T) {
 			SetErrorCause(c, broken)
 			return c.Status(500).SendString("own body")
 		}, 500, "own body", "dial tcp: connection refused"},
+		{"SetErrorCause without a cause keeps the earlier one", func(c fiber.Ctx) error {
+			SetErrorCause(c, broken)
+			SetErrorCause(c, nil)
+			return c.Status(500).SendString("own body")
+		}, 500, "own body", "dial tcp: connection refused"},
 		{"no cause", func(c fiber.Ctx) error { return c.Status(500).SendString("own body") }, 500, "own body", "no cause was given"},
 		{"redacted", func(c fiber.Ctx) error {
 			return ErrorInternal(c, errors.New("postgres://app:hunter22@db/app:\nsome.body@example.com"), "it failed")
