@@ -555,6 +555,8 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 - 公开客户端（`token_endpoint_auth_method=none`）拒绝轮换 secret
 - `PUT /admin/clients/{id}/lifespans` 会整体替换所有寿命字段，后端不调用它
 
+客户端 webhook 保存的 `bearer` 不会再显示。把 `callbackUrl` 改到另一个 origin（协议、主机或端口不同）时，请求必须同时带新的 `bearer`，或用 `clearBearer: true` 清除，否则返回 400 `bearer must be entered again when the callback origin changes`，不保存任何改动。只改路径不受影响。普通 webhook 端点的管理接口规则相同。
+
 停用、撤销全部授权和删除客户端时，授权按 subject 撤销：
 
 - Hydra v25.4.0 的授权会话撤销接口（`DELETE /admin/oauth2/auth/sessions/consent`）只接受三种参数组合：只带 `consent_request_id`；`subject`+`client`；`subject`+`all=true`。按客户端整体撤销（`client=X&all=true`，或只带 `client`）返回 400，所以撤销一个客户端的授权要对每个 subject 各调用一次 `subject`+`client`

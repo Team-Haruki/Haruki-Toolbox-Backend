@@ -357,3 +357,45 @@ func TestAdminWebhookCRUDHandlersPreserveCallbackPlaceholders(t *testing.T) {
 		t.Fatalf("callback url = %q, want placeholders to be preserved after update", row.CallbackURL)
 	}
 }
+
+// The stored bearer is never shown. Moving the endpoint to another origin with
+// it would hand it to whoever runs the new address.
+func TestAdminWebhookOriginChangeNeedsTheBearer(t *testing.T) {
+	helper := newAdminWebhookTestHelper(t)
+	app := newAdminWebhookTestApp()
+	app.Put("/webhooks/:webhook_id", handleUpdateAdminWebhook(helper))
+	db := helper.DBManager.DB
+	for _, tc := range []struct {
+		body   string
+		status int
+		bearer string
+	}{
+		{`{"callbackUrl":"https://8.8.8.8/callback"}`, 400, "stored"},
+		{`{"callbackUrl":"https://8.8.8.8/callback","bearer":" "}`, 400, "stored"},
+		{`{"callbackUrl":"https://93.184.216.34/other"}`, 200, "stored"},
+		{`{"callbackUrl":"https://8.8.8.8/callback","bearer":"fresh"}`, 200, "fresh"},
+		{`{"callbackUrl":"https://8.8.8.8/callback","clearBearer":true}`, 200, ""},
+	} {
+		db.WebhookEndpoint.Delete().ExecX(t.Context())
+		db.WebhookEndpoint.Create().SetID("1").SetCredential("fixture").SetCallbackURL("https://93.184.216.34/callback").SetBearer("stored").SetEnabled(true).ExecX(t.Context())
+		req := httptest.NewRequest(http.MethodPut, "/webhooks/1", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		row := db.WebhookEndpoint.GetX(t.Context(), "1")
+		bearer := ""
+		if row.Bearer != nil {
+			bearer = *row.Bearer
+		}
+		if resp.StatusCode != tc.status || bearer != tc.bearer {
+			t.Errorf("%s: %d with bearer %q, want %d with %q", tc.body, resp.StatusCode, bearer, tc.status, tc.bearer)
+		}
+		if tc.status == 400 && (!strings.Contains(string(raw), "bearer must be entered again when the callback origin changes") || row.CallbackURL != "https://93.184.216.34/callback") {
+			t.Errorf("%s: %s, callback %s", tc.body, raw, row.CallbackURL)
+		}
+	}
+}

@@ -169,6 +169,11 @@ func handleUpdateAdminWebhook(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionUpdate, adminWebhookTargetType, webhookID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminWebhookFailureReasonInvalidCallbackURL, nil))
 				return harukiAPIHelper.ErrorBadRequest(c, "invalid callbackUrl")
 			}
+			keepsBearer := !payload.ClearBearer && sanitizeOptionalBearer(payload.Bearer) == nil && current.Bearer != nil && strings.TrimSpace(*current.Bearer) != ""
+			if keepsBearer && !harukiHandler.SameWebhookOrigin(current.CallbackURL, callbackURL) {
+				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionUpdate, adminWebhookTargetType, webhookID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminWebhookFailureReasonBearerNeeded, nil))
+				return harukiAPIHelper.ErrorBadRequest(c, harukiHandler.WebhookBearerNeededMessage)
+			}
 			update.SetCallbackURL(callbackURL)
 			changed = true
 		}

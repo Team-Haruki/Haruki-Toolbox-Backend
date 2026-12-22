@@ -173,6 +173,29 @@ func ValidateWebhookCallbackURL(rawURL string) (string, bool) {
 	return trimmedURL, true
 }
 
+// WebhookBearerNeededMessage refuses to move a stored bearer to another origin.
+const WebhookBearerNeededMessage = "bearer must be entered again when the callback origin changes"
+
+// SameWebhookOrigin reports whether both callback URLs have the same scheme,
+// host and port. A stored bearer may only follow the callback within one
+// origin: nobody can read it back, so an admin who points the endpoint
+// elsewhere must not be able to have it sent there.
+func SameWebhookOrigin(a, b string) bool {
+	origin := func(raw string) string {
+		u, err := urlpkg.Parse(strings.TrimSpace(raw))
+		if err != nil || u.Host == "" {
+			return ""
+		}
+		scheme, port := strings.ToLower(u.Scheme), u.Port()
+		if port == "" {
+			port = map[string]string{"http": "80", "https": "443"}[scheme]
+		}
+		return scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+	}
+	first := origin(a)
+	return first != "" && first == origin(b)
+}
+
 func (h *DataHandler) CallbackWebhookAPI(ctx context.Context, url, bearer string) {
 	headers := map[string]string{
 		"User-Agent": fmt.Sprintf("Haruki-Toolbox-Backend/%s", harukiVersion.Version),
