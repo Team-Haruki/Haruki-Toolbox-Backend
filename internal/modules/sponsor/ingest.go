@@ -71,8 +71,8 @@ func parseAfdianOrder(order map[string]any, now time.Time) (parsedAfdianOrder, b
 	if status != afdianOrderStatusPaid {
 		return parsedAfdianOrder{}, false
 	}
-	outTradeNo := readString(order, "out_trade_no", "outTradeNo")
-	afdianUserID := readString(order, "user_id", "userId")
+	outTradeNo := trimLimit(readString(order, "out_trade_no", "outTradeNo"), 128)
+	afdianUserID := trimLimit(readString(order, "user_id", "userId"), 128)
 	if outTradeNo == "" || afdianUserID == "" {
 		return parsedAfdianOrder{}, false
 	}
@@ -88,8 +88,8 @@ func parseAfdianOrder(order map[string]any, now time.Time) (parsedAfdianOrder, b
 		productType = readInt(order, "product_type", "productType")
 	}
 	return parsedAfdianOrder{
-		OutTradeNo:   trimLimit(outTradeNo, 128),
-		AfdianUserID: trimLimit(afdianUserID, 128),
+		OutTradeNo:   outTradeNo,
+		AfdianUserID: afdianUserID,
 		UserName:     trimLimit(readString(order, "user_name", "userName"), 128),
 		PlanID:       trimLimit(readString(order, "plan_id", "planId"), 128),
 		PlanTitle:    trimLimit(readString(order, "plan_title", "planTitle"), 128),
@@ -129,6 +129,7 @@ func parseAfdianSponsorItem(item map[string]any) (parsedAfdianSponsor, bool) {
 	if afdianUserID == "" {
 		afdianUserID = readString(item, "user_id", "userId", "id")
 	}
+	afdianUserID = trimLimit(afdianUserID, 128)
 	if afdianUserID == "" {
 		return parsedAfdianSponsor{}, false
 	}
@@ -152,7 +153,7 @@ func parseAfdianSponsorItem(item map[string]any) (parsedAfdianSponsor, bool) {
 
 	return parsedAfdianSponsor{
 		ID:                stableSponsorID(afdianUserID, ""),
-		AfdianUserID:      trimLimit(afdianUserID, 128),
+		AfdianUserID:      afdianUserID,
 		Name:              trimLimit(readString(user, "name", "nickname", "user_name", "userName"), 128),
 		Avatar:            trimLimit(readString(user, "avatar", "avatar_url", "avatarUrl"), 500),
 		PlanID:            trimLimit(readString(plan, "plan_id", "planId"), 128),
@@ -161,7 +162,7 @@ func parseAfdianSponsorItem(item map[string]any) (parsedAfdianSponsor, bool) {
 		LastPaidAt:        lastPaidAt,
 		ReportedExpiresAt: reported,
 		TotalAmount:       trimLimit(totalAmount, 32),
-		Raw:               item,
+		Raw:               cleanRecord(item),
 	}, true
 }
 
