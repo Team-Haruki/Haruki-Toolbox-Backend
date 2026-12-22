@@ -237,6 +237,23 @@ func (b *browser) connect(app *application) *oauth2.Token {
 	return authorization.redeem(b.authorize(authorization.url()))
 }
 
+// loginRequest is what the login page learns about the request it was opened for.
+type loginRequest struct {
+	// Skip says that Hydra remembers a login of this browser.
+	Skip   bool `json:"skip"`
+	Client struct {
+		Name string `json:"client_name"`
+	} `json:"client"`
+}
+
+func (b *browser) loginRequest(challenge string) (request loginRequest) {
+	b.t.Helper()
+	if status := b.call(http.MethodGet, "/api/oauth2/login?login_challenge="+url.QueryEscape(challenge), nil, &request); status != http.StatusOK {
+		b.t.Fatalf("login request: %d", status)
+	}
+	return request
+}
+
 func TestAuthorizationCode(t *testing.T) {
 	app := newApplication(t)
 	b, user := newUser(t, "OAuth2 user")
@@ -244,13 +261,8 @@ func TestAuthorizationCode(t *testing.T) {
 
 	authorization := app.newAuthorization()
 	challenge := b.openPage(authorization.url(), "/oauth2/login", "login_challenge")
-	var request struct {
-		Client struct {
-			Name string `json:"client_name"`
-		} `json:"client"`
-	}
-	if status := b.call(http.MethodGet, "/api/oauth2/login?login_challenge="+url.QueryEscape(challenge), nil, &request); status != http.StatusOK || request.Client.Name != "End to end app" {
-		t.Errorf("login request: %d %+v", status, request)
+	if request := b.loginRequest(challenge); request.Client.Name != "End to end app" {
+		t.Errorf("login request: %+v", request)
 	}
 	if status, _ := b.acceptLogin(challenge); status != http.StatusUnauthorized {
 		t.Fatalf("accepting the login without a session: %d", status)
@@ -314,12 +326,18 @@ func TestRevokedGrant(t *testing.T) {
 }
 
 // TestLogoutByApplication covers RP-initiated logout. The user is asked on the frontend's
-// logout page only when OAUTH2_REMEMBER_LOGIN_SESSION is on; otherwise Hydra sends the browser
-// straight back.
+// logout page only when OAUTH2_REMEMBER_LOGIN_SESSION is on, and Hydra has to forget the login
+// then; otherwise it sends the browser straight back.
 func TestLogoutByApplication(t *testing.T) {
 	app := newApplication(t)
 	b, _ := newUser(t, "Leaving user")
 	idToken, _ := b.connect(app).Extra("id_token").(string)
+	remembered := func() bool {
+		return b.loginRequest(b.openPage(app.newAuthorization().url(), "/oauth2/login", "login_challenge")).Skip
+	}
+	if remembered() != stack.rememberLogin {
+		t.Errorf("Hydra remembers the login: %t, want %t", !stack.rememberLogin, stack.rememberLogin)
+	}
 	logout := app.endSession + "?" + url.Values{
 		"id_token_hint": {idToken}, "post_logout_redirect_uri": {appGoodbye}, "state": {"bye"},
 	}.Encode()
@@ -344,6 +362,9 @@ func TestLogoutByApplication(t *testing.T) {
 	}
 	if at := b.open(logout); at.String() != appGoodbye+"?state=bye" {
 		t.Errorf("after the logout: %s", at)
+	}
+	if remembered() {
+		t.Error("Hydra still remembers the login after the logout")
 	}
 	want := http.StatusOK
 	if stack.rememberLogin {
