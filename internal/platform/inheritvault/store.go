@@ -187,9 +187,7 @@ var lastKeyVersion atomic.Int64
 // microseconds, kept strictly increasing within the process. ResetKey deletes
 // the key row, so the version cannot be counted up from the previous one; a
 // fixed version would let an entry sealed to a discarded key (by a job that
-// was already running during the reset) pass the ErrStale check, and would
-// let a Rewrap that raced a reset write the old private key next to the new
-// public key.
+// was already running during the reset) pass the ErrStale check.
 func nextKeyVersion() int {
 	v := time.Now().UnixMicro()
 	for {
@@ -204,7 +202,8 @@ func nextKeyVersion() int {
 }
 
 // CreateKey sets up the user's key pair protected by secret. It fails if a
-// key already exists.
+// key already exists. Nothing can fail after the key is stored, so the caller
+// learns of every key it has to log.
 func (s *Store) CreateKey(ctx context.Context, userID, kind string, secret []byte) (*Unlocked, error) {
 	if !s.Available() {
 		return nil, ErrUnavailable
@@ -212,17 +211,26 @@ func (s *Store) CreateKey(ctx context.Context, userID, kind string, secret []byt
 	if kind != SecretKindPassword && kind != SecretKindPIN {
 		return nil, fmt.Errorf("inherit vault: unknown secret kind %q", kind)
 	}
-	k, err := generateKeyContext(ctx, s.master, userID, nextKeyVersion(), secret)
+	k, priv, err := generateKeyContext(ctx, s.master, userID, nextKeyVersion(), secret)
 	if err != nil {
 		return nil, err
 	}
+	u := &Unlocked{UserID: userID, KeyVersion: k.KeyVersion, PublicKey: k.PublicKey, SecretKind: kind, priv: priv}
+	if err := s.insertKey(ctx, k, kind); err != nil {
+		u.Close()
+		return nil, err
+	}
+	return u, nil
+}
+
+func (s *Store) insertKey(ctx context.Context, k *WrappedKey, kind string) error {
 	params, err := json.Marshal(k.KDF)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	now := s.now()
-	err = s.db.InheritVaultKey.Create().
-		SetUserID(userID).
+	return s.db.InheritVaultKey.Create().
+		SetUserID(k.UserID).
 		SetKeyVersion(k.KeyVersion).
 		SetPublicKey(k.PublicKey).
 		SetWrappedPrivateKey(k.WrappedPrivate).
@@ -233,10 +241,6 @@ func (s *Store) CreateKey(ctx context.Context, userID, kind string, secret []byt
 		SetCreatedAt(now).
 		SetUpdatedAt(now).
 		Exec(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return s.Unlock(ctx, userID, secret)
 }
 
 // Unlock unwraps the user's private key with secret. ErrDecrypt means the
@@ -259,12 +263,23 @@ func (s *Store) Unlock(ctx context.Context, userID string, secret []byte) (*Unlo
 }
 
 // Rewrap opens the key with oldSecret and protects it with newSecret from
-// then on. It is how a changed Toolbox password is carried over.
+// then on. It is how a changed Toolbox password is carried over; the kind of
+// the secret stays the same. ErrDecrypt means that oldSecret does not open
+// the key, and ErrNoKey that there is none, or that another call changed it
+// meanwhile; nothing is overwritten then.
 func (s *Store) Rewrap(ctx context.Context, userID string, oldSecret, newSecret []byte) (*Unlocked, error) {
 	row, err := s.loadKeyRow(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
+	return s.rewrapRow(ctx, row, oldSecret, newSecret, row.SecretKind)
+}
+
+// rewrapRow opens the key in row with oldSecret and protects it with
+// newSecret, of the given kind, from then on. The key pair and its version do
+// not change, so entries stay readable. Nothing can fail after the key is
+// stored, so the caller learns of every change it has to log.
+func (s *Store) rewrapRow(ctx context.Context, row *postgresql.InheritVaultKey, oldSecret, newSecret []byte, kind inheritvaultkey.SecretKind) (*Unlocked, error) {
 	k, err := wrappedFromRow(row)
 	if err != nil {
 		return nil, err
@@ -273,29 +288,46 @@ func (s *Store) Rewrap(ctx context.Context, userID string, oldSecret, newSecret 
 	if err != nil {
 		return nil, err
 	}
-	defer clear(priv)
-	nk, err := rewrapContext(ctx, s.master, k, priv, newSecret)
-	if err != nil {
+	u := &Unlocked{UserID: k.UserID, KeyVersion: k.KeyVersion, PublicKey: k.PublicKey, SecretKind: string(kind), priv: priv}
+	if err := s.replaceWrap(ctx, k, priv, newSecret, kind); err != nil {
+		u.Close()
 		return nil, err
+	}
+	return u, nil
+}
+
+// replaceWrap replaces the wrap k with one made from secret, together with
+// the secret kind. The old wrap is part of the condition: every wrap has its
+// own salt and nonce, so of two calls that opened the same wrap only one can
+// replace it, and wrap and kind always belong together.
+func (s *Store) replaceWrap(ctx context.Context, k *WrappedKey, priv, secret []byte, kind inheritvaultkey.SecretKind) error {
+	nk, err := rewrapContext(ctx, s.master, k, priv, secret)
+	if err != nil {
+		return err
 	}
 	params, err := json.Marshal(nk.KDF)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	n, err := s.db.InheritVaultKey.Update().
-		Where(inheritvaultkey.UserIDEQ(userID), inheritvaultkey.KeyVersionEQ(k.KeyVersion)).
+		Where(
+			inheritvaultkey.UserIDEQ(k.UserID),
+			inheritvaultkey.KeyVersionEQ(k.KeyVersion),
+			inheritvaultkey.WrappedPrivateKeyEQ(k.WrappedPrivate),
+		).
 		SetWrappedPrivateKey(nk.WrappedPrivate).
+		SetSecretKind(kind).
 		SetKdfParams(string(params)).
 		SetMasterKeyVersion(nk.MasterKeyVersion).
 		SetUpdatedAt(s.now()).
 		Save(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if n == 0 {
-		return nil, ErrNoKey
+		return ErrNoKey
 	}
-	return s.Unlock(ctx, userID, newSecret)
+	return nil
 }
 
 // ResetKey discards the user's key pair and every vault entry sealed to it,

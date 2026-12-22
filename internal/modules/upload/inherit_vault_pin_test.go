@@ -455,6 +455,80 @@ func TestMoveThatLosesTheDatabaseRaceCanBeRepeated(t *testing.T) {
 	expectOK(t, "the accepted PIN", env.reveal(entryID, pinOnly(testOtherPIN)))
 }
 
+// The same for a changed password that loses the race against a move: it is
+// not stored next to the PIN, and the repeat learns that a PIN is needed.
+func TestCarryOverThatLosesTheDatabaseRaceCanBeRepeated(t *testing.T) {
+	env := newInheritTestEnv(t)
+	_, job := env.runToSuccess()
+	entryID := job["vault_entry_id"].(string)
+	env.password[testOwner] = testChangedPW
+	env.onNextKeyUpdate(func(update func() (postgresql.Value, error)) (postgresql.Value, error) {
+		u, err := env.svc.vault.RewrapToPIN(context.Background(), testOwner, []byte(testOwnerPassword), []byte(testOtherPIN))
+		if err != nil {
+			t.Errorf("the move: %v", err)
+		}
+		u.Close()
+		return update()
+	})
+	carryOver := map[string]any{"password": testChangedPW, "previous_password": testOwnerPassword}
+	expectCode(t, "losing carry over", env.reveal(entryID, carryOver), errStoreUnavailable)
+	if n := env.auditCount(rewrapAction, "success"); n != 0 {
+		t.Fatalf("%d system log entries for a change that was not stored", n)
+	}
+	expectCode(t, "repeat", env.reveal(entryID, carryOver), errPINRequired)
+	expectOK(t, "the accepted PIN", env.reveal(entryID, pinOnly(testOtherPIN)))
+}
+
+// A key that was stored always gets its system log entry, whatever happens to
+// the server in the next moment. Here the key table cannot be read any more
+// from then on.
+func TestStoredKeyChangesAreLogged(t *testing.T) {
+	const createAction = "inherit.vault.key.create"
+	for name, tc := range map[string]struct {
+		hasKey bool
+		in     unlockInput
+		action string
+	}{
+		"create":              {false, unlockInput{Password: testOwnerPassword}, createAction},
+		"create with a PIN":   {false, unlockInput{VaultPIN: testVaultPIN, CreateKey: true}, createAction},
+		"carry over":          {true, unlockInput{Password: testChangedPW, PreviousPassword: testOwnerPassword}, rewrapAction},
+		"move to a vault PIN": {true, unlockInput{PreviousPassword: testOwnerPassword, VaultPIN: testVaultPIN}, rewrapAction},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newInheritTestEnv(t)
+			if tc.hasKey {
+				env.runToSuccess()
+				env.password[testOwner] = testChangedPW
+			}
+			var stored atomic.Bool
+			env.vaultClient.InheritVaultKey.Use(func(next postgresql.Mutator) postgresql.Mutator {
+				return postgresql.MutateFunc(func(ctx context.Context, m postgresql.Mutation) (postgresql.Value, error) {
+					v, err := next.Mutate(ctx, m)
+					stored.Store(err == nil)
+					return v, err
+				})
+			})
+			env.vaultClient.InheritVaultKey.Intercept(ent.InterceptFunc(func(next ent.Querier) ent.Querier {
+				return ent.QuerierFunc(func(ctx context.Context, q ent.Query) (ent.Value, error) {
+					if stored.Load() {
+						return nil, errors.New("connection lost")
+					}
+					return next.Query(ctx, q)
+				})
+			}))
+			before := env.auditCount(tc.action, "success")
+			u, _, p := env.svc.unlockVault(context.Background(), requestMeta{UserID: testOwner}, tc.in, true)
+			if p != nil || !stored.Load() {
+				t.Fatalf("unlock = %v (stored %v)", p, stored.Load())
+			}
+			u.Close()
+			if n := env.auditCount(tc.action, "success") - before; n != 1 {
+				t.Fatalf("%d system log entries for one stored change", n)
+			}
+		})
+	}
+}
+
 // The change is stored but its answer never arrives: the system log keeps a
 // trace of it, and the same request goes on where it stopped.
 func TestMoveWithALostDatabaseAnswerCanBeRepeated(t *testing.T) {

@@ -119,25 +119,29 @@ func TestRewrapToPINFailuresKeepThePasswordKey(t *testing.T) {
 	u.Close()
 }
 
-// Two tabs move the key at once, or one still carries over a changed
-// password before it: the first write wins, and wrap and kind always belong
+// Two tabs change the key at once, by a move to a PIN or by carrying over a
+// changed password: the first write wins, and wrap and kind always belong
 // together.
-func TestRewrapToPINRaces(t *testing.T) {
+func TestRewrapRaces(t *testing.T) {
 	ctx := context.Background()
 	toPIN := func(pin string) func(*Store) (*Unlocked, error) {
 		return func(s *Store) (*Unlocked, error) {
 			return s.RewrapToPIN(ctx, "u1", []byte("pw-123456"), []byte(pin))
 		}
 	}
-	toPassword := func(s *Store) (*Unlocked, error) {
-		return s.Rewrap(ctx, "u1", []byte("pw-123456"), []byte("pw-changed"))
+	toPassword := func(password string) func(*Store) (*Unlocked, error) {
+		return func(s *Store) (*Unlocked, error) {
+			return s.Rewrap(ctx, "u1", []byte("pw-123456"), []byte(password))
+		}
 	}
 	for name, tc := range map[string]struct {
 		first, second func(*Store) (*Unlocked, error)
 		secret, kind  string
 	}{
 		"two PINs":            {toPIN("pin-first1"), toPIN("pin-second"), "pin-first1", SecretKindPIN},
-		"password before PIN": {toPassword, toPIN("pin-second"), "pw-changed", SecretKindPassword},
+		"two passwords":       {toPassword("pw-first1"), toPassword("pw-second"), "pw-first1", SecretKindPassword},
+		"password before PIN": {toPassword("pw-changed"), toPIN("pin-second"), "pw-changed", SecretKindPassword},
+		"PIN before password": {toPIN("pin-first1"), toPassword("pw-changed"), "pin-first1", SecretKindPIN},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := newStoreEnv(t)
@@ -165,30 +169,68 @@ func TestRewrapToPINRaces(t *testing.T) {
 	}
 }
 
-// Once the change is stored the call must succeed: a caller that gets an
-// error would not write the system log entry of the change. Here no key
-// derivation is admitted any more from the moment the row is written.
-func TestRewrapToPINSucceedsOnceStored(t *testing.T) {
-	env := newStoreEnv(t)
+// Once a change of the key is stored the call must succeed: a caller that
+// gets an error would not write the system log entry of the change. Here no
+// key derivation is admitted any more from the moment the row is written.
+func TestKeyChangesSucceedOnceStored(t *testing.T) {
 	ctx := context.Background()
-	newUser(t, env, "u1", "pw-123456")
-	busy := 0
-	env.store.db.InheritVaultKey.Use(func(next postgresql.Mutator) postgresql.Mutator {
-		return postgresql.MutateFunc(func(ctx context.Context, m postgresql.Mutation) (postgresql.Value, error) {
-			v, err := next.Mutate(ctx, m)
-			for ; busy < cap(kdfWaiters); busy++ {
-				kdfWaiters <- struct{}{}
+	for name, tc := range map[string]struct {
+		hasKey       bool
+		change       func(*Store) (*Unlocked, error)
+		secret, kind string
+	}{
+		"CreateKey": {false, func(s *Store) (*Unlocked, error) {
+			return s.CreateKey(ctx, "u1", SecretKindPIN, []byte("pin-12345678"))
+		}, "pin-12345678", SecretKindPIN},
+		"Rewrap": {true, func(s *Store) (*Unlocked, error) {
+			return s.Rewrap(ctx, "u1", []byte("pw-123456"), []byte("pw-changed"))
+		}, "pw-changed", SecretKindPassword},
+		"RewrapToPIN": {true, func(s *Store) (*Unlocked, error) {
+			return s.RewrapToPIN(ctx, "u1", []byte("pw-123456"), []byte("pin-12345678"))
+		}, "pin-12345678", SecretKindPIN},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newStoreEnv(t)
+			if tc.hasKey {
+				newUser(t, env, "u1", "pw-123456")
 			}
-			return v, err
+			busy := 0
+			env.store.db.InheritVaultKey.Use(func(next postgresql.Mutator) postgresql.Mutator {
+				return postgresql.MutateFunc(func(ctx context.Context, m postgresql.Mutation) (postgresql.Value, error) {
+					v, err := next.Mutate(ctx, m)
+					for ; busy < cap(kdfWaiters); busy++ {
+						kdfWaiters <- struct{}{}
+					}
+					return v, err
+				})
+			})
+			u, err := tc.change(env.store)
+			stored := busy > 0
+			for ; busy > 0; busy-- {
+				<-kdfWaiters
+			}
+			if err != nil || !stored {
+				t.Fatalf("change = %v (stored %v)", err, stored)
+			}
+			defer u.Close()
+
+			// What the call returned is the stored key, ready for use.
+			again, err := env.store.Unlock(ctx, "u1", []byte(tc.secret))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer again.Close()
+			if u.UserID != "u1" || u.SecretKind != tc.kind || again.SecretKind != tc.kind || u.KeyVersion != again.KeyVersion || !bytes.Equal(u.PublicKey, again.PublicKey) {
+				t.Fatalf("returned %+v, stored %+v", u, again)
+			}
+			putCredential(t, env.store, u, "e1", "cred-1")
+			e, err := env.store.Get(ctx, "u1", "e1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cred, err := u.OpenCredential(e); err != nil || string(cred) != "cred-1" {
+				t.Fatalf("entry opened with the returned key = %q, %v", cred, err)
+			}
 		})
-	})
-	u, err := env.store.RewrapToPIN(ctx, "u1", []byte("pw-123456"), []byte("pin-12345678"))
-	stored := busy > 0
-	for ; busy > 0; busy-- {
-		<-kdfWaiters
 	}
-	if err != nil || !stored {
-		t.Fatalf("RewrapToPIN = %v (stored %v)", err, stored)
-	}
-	u.Close()
 }

@@ -193,6 +193,10 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 	if errors.Is(err, inheritvault.ErrDecrypt) {
 		return nil, res, errPreviousPwInvalid
 	}
+	if errors.Is(err, inheritvault.ErrNoKey) {
+		// As for a move above.
+		return nil, res, errStoreUnavailable
+	}
 	if err != nil {
 		return nil, res, errInternal
 	}
