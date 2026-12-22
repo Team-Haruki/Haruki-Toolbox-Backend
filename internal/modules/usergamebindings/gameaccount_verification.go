@@ -3,6 +3,7 @@ package usergamebindings
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -29,12 +30,18 @@ var (
 	errGameAccountVerificationServiceUnstable = errors.New("verification service unavailable")
 )
 
+// verificationServiceFailed is errGameAccountVerificationServiceUnstable with
+// the failure of the store, for the log.
+func verificationServiceFailed(cause error) error {
+	return fmt.Errorf("%w: %w", errGameAccountVerificationServiceUnstable, cause)
+}
+
 func getVerificationCode(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, userID, serverStr, gameUserIDStr string) (string, error) {
 	storageKey := harukiRedis.BuildGameAccountVerifyKey(userID, serverStr, gameUserIDStr)
 	var code string
 	ok, err := apiHelper.DBManager.Redis.GetCache(ctx, storageKey, &code)
 	if err != nil {
-		return "", errGameAccountVerificationServiceUnstable
+		return "", verificationServiceFailed(err)
 	}
 	if !ok {
 		return "", errGameAccountVerificationCodeExpired
@@ -53,7 +60,7 @@ func reserveGameAccountVerificationAttempt(ctx context.Context, apiHelper *haruk
 	attemptKey := redis.KeyBuilder().BuildGameAccountVerifyAttemptKey(userID, serverStr, gameUserIDStr, code)
 	count, err := redis.IncrementWithTTL(ctx, attemptKey, gameAccountVerificationTTL)
 	if err != nil {
-		return errGameAccountVerificationServiceUnstable
+		return verificationServiceFailed(err)
 	}
 	if count > gameAccountVerificationMaxAttempts {
 		return errGameAccountVerificationTooManyAttempts
@@ -69,7 +76,7 @@ func reserveGameAccountVerificationAttempt(ctx context.Context, apiHelper *haruk
 	} {
 		count, err := redis.IncrementWithTTL(ctx, budget.key, gameAccountVerificationTTL)
 		if err != nil {
-			return errGameAccountVerificationServiceUnstable
+			return verificationServiceFailed(err)
 		}
 		if count > budget.max {
 			return errGameAccountProfileChecksLimited
@@ -82,7 +89,7 @@ func consumeGameAccountVerificationCode(ctx context.Context, apiHelper *harukiAP
 	storageKey := harukiRedis.BuildGameAccountVerifyKey(userID, serverStr, gameUserIDStr)
 	consumed, err := apiHelper.DBManager.Redis.DeleteCacheIfValueMatches(ctx, storageKey, expectedCode)
 	if err != nil {
-		return errGameAccountVerificationServiceUnstable
+		return verificationServiceFailed(err)
 	}
 	if !consumed {
 		return errGameAccountVerificationCodeExpired
