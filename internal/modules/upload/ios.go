@@ -13,7 +13,6 @@ import (
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
-	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/iosscriptcode"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
@@ -336,11 +335,11 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 			}
 			uploadCtx, cancel := context.WithTimeout(context.Background(), asyncUploadTimeout)
 			defer cancel()
-			// The assembly itself was admitted before shutdown sealing. Keep all
-			// follow-up audit/fanout work inside this tracked parent so it cannot
-			// race task-group shutdown by attempting nested admission later.
-			innerDependencies := dependencies
-			innerDependencies.BackgroundTasks = harukiBackground.InlineRunner{Shutdown: harukiBackground.ShutdownSignal(dependencies.BackgroundTasks)}
+			// The assembly was admitted before a shutdown seals the task group.
+			// Its audit entry is written inside this task, because a task of its
+			// own could be refused by then. The pushes are follow-ups of this
+			// task, which the group still takes, and must not keep the slot.
+			innerDependencies := inlineAudit(dependencies)
 			innerDependencies.ValidateUploadIdentity = func(ctx context.Context) error {
 				current, err := apiHelper.DBManager.DB.IOSScriptCode.Get(ctx, codeID)
 				if postgresql.IsNotFound(err) {

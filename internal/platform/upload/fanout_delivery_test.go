@@ -11,7 +11,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	cfg "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	schema "github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
@@ -41,11 +40,12 @@ func uploadDeliveryBinding(t *testing.T, h *DataHandler) api.HarukiToolboxGameAc
 	return api.HarukiToolboxGameAccountPrivacySettings{BindingID: binding.ID, OwnerID: "owner", Suite: suite}
 }
 
-func TestFanoutSlowHTTPPreservesCopiedPayloadAndDrains(t *testing.T) {
+// Uploads return at once however slow a provider is. What waits has its own copy
+// of the upload, and is delivered in the end.
+func TestFanoutSlowProviderHoldsUpNoUpload(t *testing.T) {
 	entered := make(chan struct{}, 6)
 	release := make(chan struct{})
-	var once sync.Once
-	unblock := func() { once.Do(func() { close(release) }) }
+	unblock := sync.OnceFunc(func() { close(release) })
 	var deliveries atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		entered <- struct{}{}
@@ -58,59 +58,94 @@ func TestFanoutSlowHTTPPreservesCopiedPayloadAndDrains(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
-	defer unblock()
 	group := background.NewTaskGroup(func(name string, recovered any) { t.Errorf("task %s panicked: %v", name, recovered) })
-	h := &DataHandler{BackgroundTasks: group, Logger: testLogger(), DataSync: NewDataSyncConfig(cfg.ThirdPartyDataProviderConfig{EndpointSakura: server.URL})}
+	defer func() { _ = group.Shutdown(context.Background()) }()
+	defer unblock()
+	h := &DataHandler{BackgroundTasks: group, Logger: testLogger(), Fanout: NewFanout(), DataSync: NewDataSyncConfig(cfg.ThirdPartyDataProviderConfig{EndpointSakura: server.URL})}
 	settings := uploadDeliveryBinding(t, h)
-	var callers sync.WaitGroup
+	raw := bytes.Repeat([]byte{0x41}, 1<<20)
 	for range 6 {
-		callers.Go(func() {
-			raw := bytes.Repeat([]byte{0x41}, 1<<20)
-			id := int64(123)
-			h.RunUploadFanout(raw, nil, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &id, settings, false, func() {})
-			// Mimic the HTTP body being reused immediately after the handler returns.
-			clear(raw)
-		})
+		id := int64(123)
+		h.RunUploadFanout(raw, nil, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &id, settings, false, func() {})
 	}
-	// Ensure test failures release senders, then finish readers before restoring config.
-	defer func() {
-		unblock()
-		callers.Wait()
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		_ = group.Shutdown(ctx)
-	}()
+	clear(raw) // The HTTP body is reused as soon as the handler has returned.
 	for range 4 {
-		select {
-		case <-entered:
-		case <-time.After(2 * time.Second):
-			t.Fatal("first four deliveries not started")
-		}
+		<-entered
 	}
-	waitFanoutState(t, uploadFanoutLimit, 2)
-	if st := uploadFanoutLimit.snapshot(); st.Active != 4 || st.ActiveInputBytes != 4<<20 {
+	if st := h.Fanout.Stats().DataSync; st.Active != 4 || st.ActiveBytes != 4<<20 || st.Waiting != 2 || st.WaitingBytes != 2<<20 {
 		t.Fatalf("unexpected admitted work: %+v", st)
 	}
 	unblock()
-	callers.Wait()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if err := group.Shutdown(ctx); err != nil {
+	if err := group.Shutdown(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if deliveries.Load() != 6 {
 		t.Fatalf("delivered %d of 6", deliveries.Load())
 	}
-	if st := uploadFanoutLimit.snapshot(); st.Active != 0 || st.Waiting != 0 || st.ActiveInputBytes != 0 {
+	if st := h.Fanout.Stats().DataSync; st.Active != 0 || st.Waiting != 0 || st.ActiveBytes != 0 || st.Completed != 6 || st.Dropped != 0 {
 		t.Fatalf("capacity leaked after drain: %+v", st)
 	}
+}
+
+type countingWebhookAuthorizer struct{ asked atomic.Int32 }
+
+func (*countingWebhookAuthorizer) Enabled() bool { return true }
+func (a *countingWebhookAuthorizer) AuthorizedClientIDs(context.Context, string, *string) ([]string, error) {
+	a.asked.Add(1)
+	return []string{"client"}, nil
+}
+
+// Webhooks are looked up in our own database before anything is queued, and
+// before Hydra is asked for the owner's consents.
+func TestFanoutQueuesWebhooksOnlyWhenOneIsRegistered(t *testing.T) {
+	runner := &capturedHandlerRunner{accept: true}
+	authorizer := &countingWebhookAuthorizer{}
+	h := &DataHandler{BackgroundTasks: runner, Logger: testLogger(), Fanout: NewFanout(), OAuth2WebhookAuthorizer: authorizer, WebhookAllowed: func(context.Context) bool { return true }}
+	settings := uploadDeliveryBinding(t, h)
+	db := h.DBManager.DB
+	upload := func(want int) {
+		t.Helper()
+		runner.tasks = nil
+		id := int64(123)
+		h.RunUploadFanout([]byte("raw"), nil, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &id, settings, true, func() {})
+		if len(runner.tasks) != want {
+			t.Fatalf("queued %d pushes, want %d", len(runner.tasks), want)
+		}
+		for _, task := range runner.tasks {
+			task()
+		}
+	}
+
+	db.OAuth2ClientWebhookEndpoint.Create().SetID("off").SetClientID("client").SetCallbackURL("http://127.0.0.1/off").SetEnabled(false).ExecX(t.Context())
+	db.WebhookEndpoint.Create().SetID("off").SetCredential("c").SetCallbackURL("http://127.0.0.1/off").SetEnabled(false).ExecX(t.Context())
+	db.WebhookSubscription.Create().SetWebhookID("off").SetUserID("123").SetServer("jp").SetDataType("suite").ExecX(t.Context())
+	upload(0)
+	h.CallOAuth2Webhook(t.Context(), 123, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite)
+	if asked := authorizer.asked.Load(); asked != 0 {
+		t.Fatalf("Hydra was asked %d times without a registered callback", asked)
+	}
+
+	db.WebhookEndpoint.UpdateOneID("off").SetEnabled(true).ExecX(t.Context())
+	upload(1)
+	if asked := authorizer.asked.Load(); asked != 0 {
+		t.Fatalf("Hydra was asked %d times for a subscriber webhook", asked)
+	}
+	db.OAuth2ClientWebhookEndpoint.UpdateOneID("off").SetEnabled(true).ExecX(t.Context())
+	upload(1)
+	if asked := authorizer.asked.Load(); asked != 1 {
+		t.Fatalf("Hydra was asked %d times, want 1", asked)
+	}
+
+	// A database that cannot answer does not lose the push.
+	_ = db.Close()
+	upload(1)
 }
 
 func TestFanoutRechecksSharingAfterProviderLookup(t *testing.T) {
 	var checked, delivered atomic.Bool
 	const gameID = int64(123)
 	runner := &capturedHandlerRunner{accept: true}
-	h := &DataHandler{BackgroundTasks: runner, Logger: testLogger()}
+	h := &DataHandler{BackgroundTasks: runner, Logger: testLogger(), Fanout: NewFanout()}
 	settings := uploadDeliveryBinding(t, h)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/check" {

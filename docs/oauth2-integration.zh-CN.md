@@ -966,7 +966,7 @@ curl -X POST 'https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/revoke' \
 - 该 owner 对该 client 存在有效 Hydra consent session
 - consent 的 grant scope 包含 `game-data:read`
 
-满足条件时发起回调。Hydra 查询失败或回调失败**不会影响上传响应**，只记录日志。
+满足条件时发起回调。Hydra 查询失败或回调失败**不会影响上传响应**，只记录日志。回调在后台排队，可能延后，积压时等待最久的会被丢弃，不重试，见 [`webhook-integration.zh-CN.md`](webhook-integration.zh-CN.md) 的「后台调度与到达时间」。
 
 设备授权（§4A）取得的授权同样是 Hydra consent session，按上面的条件触发回调；用户按设备撤销某一台设备后，只要该用户对该 client 还有别的有效授权，回调照常。已批准却从未兑换令牌的设备授权会在代码过期约 1–2 分钟后被服务端自动撤销，不会长期留在回调范围里。
 

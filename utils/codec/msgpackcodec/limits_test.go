@@ -1,6 +1,7 @@
 package msgpackcodec
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 	"testing"
@@ -49,5 +50,28 @@ func TestLimitErrorTellsCountsAndNoContent(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "secret") {
 		t.Fatal("the error quotes the document")
+	}
+}
+
+// A decoded document weighs about what it was estimated at before decoding.
+func TestHeapBytesAgreesWithTheEstimateBeforeDecoding(t *testing.T) {
+	rows := make([]any, 500)
+	for i := range rows {
+		rows[i] = map[string]any{"id": i, "name": strings.Repeat("n", i%40), "tags": []any{"a", nil, true, 1.5}}
+	}
+	data, err := Marshal(map[string]any{"rows": rows, "raw": bytes.Repeat([]byte{1}, 10_000)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	size, err := ValidateGenericDecode(data, Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if got := HeapBytes(decoded); got < size.Memory*3/4 || got > size.Memory*4/3 {
+		t.Fatalf("HeapBytes = %d, estimated %d before decoding", got, size.Memory)
 	}
 }

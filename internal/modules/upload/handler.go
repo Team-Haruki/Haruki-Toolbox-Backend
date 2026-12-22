@@ -12,6 +12,9 @@ import (
 
 var uploadSemaphore = make(chan struct{}, 10)
 
+// persistUpload is replaced in tests that run without a game database.
+var persistUpload = (*platform.DataHandler).PersistUploadData
+
 const (
 	uploadStageBuildContext     = "build_context"
 	uploadStageAccountPolicy    = "account_policy"
@@ -215,11 +218,19 @@ func HandleUpload(
 			return fail(uploadStageAccountPolicy, nil, err)
 		}
 	}
-	if err := handler.PersistUploadData(ctx, processedData, uploadCtx.Server, uploadCtx.DataType, &uploadCtx.ExpectedGameUserID); err != nil {
+	if err := persistUpload(handler, ctx, processedData, uploadCtx.Server, uploadCtx.DataType, &uploadCtx.ExpectedGameUserID); err != nil {
 		return fail(uploadStagePersist, nil, err)
 	}
 	if release != nil {
 		release()
+	}
+	// The data is saved. What is left needs neither the document nor a place
+	// among the running uploads, except that a birthday party document is also
+	// matched against a subscription.
+	if uploadCtx.DataType != harukiUtils.UploadDataTypeMysekaiBirthdayParty {
+		processedData = nil
+		releaseDocument()
+		leavePlace()
 	}
 	result = &harukiUtils.HandleDataResult{UserID: &uploadCtx.ExpectedGameUserID}
 	if err := validateUploadResult(result); err != nil {

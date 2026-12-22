@@ -132,18 +132,30 @@ func (c *Client) GetWebhookUser(ctx context.Context, id, credential string) (*We
 	}, nil
 }
 
-func (c *Client) GetWebhookPushAPI(ctx context.Context, userID int64, server, dataType string) ([]WebhookCallback, error) {
-	if c == nil {
-		return nil, fmt.Errorf("postgresql client is nil")
-	}
-
-	subscriptions, err := c.WebhookSubscription.Query().
+func (c *Client) webhookPushQuery(userID int64, server, dataType string) *WebhookSubscriptionQuery {
+	return c.WebhookSubscription.Query().
 		Where(
 			webhooksubscription.UserIDEQ(strconv.FormatInt(userID, 10)),
 			webhooksubscription.ServerEQ(strings.TrimSpace(server)),
 			webhooksubscription.DataTypeEQ(strings.TrimSpace(dataType)),
 			webhooksubscription.HasEndpointWith(webhookendpoint.EnabledEQ(true)),
-		).
+		)
+}
+
+// HasWebhookPushAPI reports whether GetWebhookPushAPI would find a subscription.
+func (c *Client) HasWebhookPushAPI(ctx context.Context, userID int64, server, dataType string) (bool, error) {
+	if c == nil {
+		return false, fmt.Errorf("postgresql client is nil")
+	}
+	return c.webhookPushQuery(userID, server, dataType).Exist(ctx)
+}
+
+func (c *Client) GetWebhookPushAPI(ctx context.Context, userID int64, server, dataType string) ([]WebhookCallback, error) {
+	if c == nil {
+		return nil, fmt.Errorf("postgresql client is nil")
+	}
+
+	subscriptions, err := c.webhookPushQuery(userID, server, dataType).
 		WithEndpoint().
 		All(ctx)
 	if err != nil {

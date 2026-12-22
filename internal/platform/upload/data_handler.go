@@ -1,6 +1,7 @@
 package upload
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"slices"
@@ -108,97 +109,112 @@ func (h *DataHandler) PersistUploadData(ctx context.Context, data map[string]any
 	return h.writeGameData(ctx, data, server, dataType, *expectedUserID)
 }
 
-// RunUploadFanout starts what follows a stored upload. It works from raw. Only a
-// birthday party upload needs the document too, until its subscription has been
-// served; any other gives it back before the wait for a fanout slot.
-// RunUploadFanout takes releaseDocument over and always calls it.
+// RunUploadFanout queues what follows a stored upload and returns without waiting
+// for any of it (see Fanout). An upload nobody has to hear about is not queued.
+// It works from raw, which it copies. Only a birthday party upload needs the
+// document too, until its subscription has been served. RunUploadFanout takes
+// releaseDocument over and always calls it.
 func (h *DataHandler) RunUploadFanout(raw []byte, data map[string]any, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, expectedUserID *int64, settings apiHelper.HarukiToolboxGameAccountPrivacySettings, isPublicAPI bool, releaseDocument func()) {
-	transferred := false
+	releaseDocument = sync.OnceFunc(releaseDocument)
+	birthday := dataType == utils.UploadDataTypeMysekaiBirthdayParty
+	documentQueued := false
 	defer func() {
-		if !transferred {
+		if !documentQueued {
 			releaseDocument()
 		}
 	}()
-	// A normal upload must not retain the DB-preprocessed object in its closure.
-	var birthdayData map[string]any
-	if dataType == utils.UploadDataTypeMysekaiBirthdayParty {
-		birthdayData = data
-	} else {
-		releaseDocument()
-	}
 	if h == nil || expectedUserID == nil {
 		return
 	}
 	userID := *expectedUserID
-	targets := buildSyncTargets(h.DataSync.providers, dataType, settings)
-	inputBytes := int64(0)
-	if len(targets) > 0 {
-		inputBytes = int64(len(raw))
+	if !birthday {
+		data = nil
+		releaseDocument()
 	}
-	stopWait := perfstats.Track(perfstats.FanoutAdmission)
-	release := uploadFanoutLimit.acquire(inputBytes)
-	stopWait()
-	defer func() {
-		if !transferred {
-			release()
-		}
-	}()
+	fanout := h.Fanout
+	if fanout == nil {
+		fanout = defaultFanout
+	}
+	newPush := func(run func(resize func(int64))) *push {
+		return &push{runner: h.BackgroundTasks, logger: h.Logger, about: fmt.Sprintf("server=%s dataType=%s", server, dataType), run: run}
+	}
 
-	var syncBody []byte
-	if len(targets) > 0 {
-		if dataType != utils.UploadDataTypeMysekaiBirthdayParty {
-			syncBody = append([]byte(nil), raw...)
+	if targets := buildSyncTargets(h.DataSync.providers, dataType, settings); len(targets) > 0 {
+		body, err := raw, error(nil)
+		if birthday {
+			body, err = h.ServerCryptor.Pack(data, server)
 		} else {
-			packedBody, err := h.ServerCryptor.Pack(birthdayData, server)
-			if err != nil {
-				h.Logger.Errorf("pack birthday party data failed: %v", err)
-			} else {
-				syncBody = packedBody
-			}
+			body = bytes.Clone(raw)
+		}
+		if err != nil {
+			h.Logger.Errorf("pack birthday party data failed: %v", err)
+		} else if len(body) > 0 {
+			p := newPush(func(resize func(int64)) {
+				h.syncUpload(targets, userID, server, dataType, body, settings, resize)
+			})
+			p.holds = int64(len(body))
+			p.needs = syncBytes(targets, dataType, p.holds)
+			fanout.sync.add(p)
 		}
 	}
-
-	transferred = h.submitBackgroundTask("upload-fanout", func() {
-		defer release()
-		var fanout sync.WaitGroup
-		start := func(name string, task func()) {
-			fanout.Add(1)
-			go func() {
-				defer fanout.Done()
-				harukiBackground.Guard("upload fanout task "+name, task)
-			}()
-		}
-
-		if dataType == utils.UploadDataTypeMysekaiBirthdayParty {
-			start("birthday-subscription", func() {
-				defer releaseDocument()
-				h.processBirthdaySubscription(userID, server, birthdayData)
-			})
-		}
-		if len(syncBody) > 0 {
-			start("data-sync", func() {
-				refreshTargets := func(queued []syncTarget) []syncTarget {
-					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-					defer cancel()
-					current := h.currentUploadPrivacy(ctx, settings, userID, server)
-					allowed := buildSyncTargets(h.DataSync.providers, dataType, current)
-					return slices.DeleteFunc(queued, func(target syncTarget) bool { return !slices.Contains(allowed, target) })
-				}
-				runDataSyncerTargets(targets, userID, server, dataType, syncBody, h.ServerCryptor, h.SuiteRestoreService, sendData, refreshTargets)
-			})
-		}
-		if isPublicAPI {
-			start("webhook", func() {
-				ctx, cancel := context.WithTimeout(context.Background(), webhookCallbackTimeout)
-				defer cancel()
-				h.callPublicWebhook(ctx, userID, server, dataType, settings)
-			})
-		}
-		start("oauth2-webhook", func() {
-			h.CallOAuth2WebhookAsync(userID, server, dataType)
+	if birthday {
+		p := newPush(func(func(int64)) {
+			defer releaseDocument()
+			h.processBirthdaySubscription(userID, server, data)
 		})
-		fanout.Wait()
-	})
+		p.holds = int64(msgpackcodec.HeapBytes(data))
+		p.needs = p.holds
+		p.discard = releaseDocument
+		documentQueued = true
+		fanout.birthday.add(p)
+	}
+	if public, oauth2 := h.registeredWebhooks(userID, server, dataType, isPublicAPI); public || oauth2 {
+		fanout.webhook.add(newPush(func(func(int64)) {
+			var wg sync.WaitGroup
+			start := func(name string, task func()) {
+				wg.Go(func() { harukiBackground.Guard("upload fanout task "+name, task) })
+			}
+			if public {
+				start("webhook", func() {
+					ctx, cancel := context.WithTimeout(context.Background(), webhookCallbackTimeout)
+					defer cancel()
+					h.callPublicWebhook(ctx, userID, server, dataType, settings)
+				})
+			}
+			if oauth2 {
+				start("oauth2-webhook", func() { h.CallOAuth2WebhookAsync(userID, server, dataType) })
+			}
+			wg.Wait()
+		}))
+	}
+}
+
+// syncUpload sends one upload to its data providers. The sharing switches are
+// read again when the push runs, which may be a while after the upload.
+func (h *DataHandler) syncUpload(targets []syncTarget, userID int64, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, body []byte, settings apiHelper.HarukiToolboxGameAccountPrivacySettings, resize func(int64)) {
+	refreshTargets := func(queued []syncTarget) []syncTarget {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		current := h.currentUploadPrivacy(ctx, settings, userID, server)
+		allowed := buildSyncTargets(h.DataSync.providers, dataType, current)
+		return slices.DeleteFunc(queued, func(target syncTarget) bool { return !slices.Contains(allowed, target) })
+	}
+	encoded := func(bytes int) { resize(int64(len(body) + bytes)) }
+	runDataSyncerTargets(targets, userID, server, dataType, body, h.ServerCryptor, h.SuiteRestoreService, sendData, refreshTargets, encoded)
+}
+
+// syncBytes estimates what a sync push holds at most: the upload, one compressed
+// copy for each format its targets ask for, which is smaller than the upload in
+// practice, and the decrypted copy those are made from.
+func syncBytes(targets []syncTarget, dataType utils.UploadDataType, body int64) int64 {
+	processed, restored := computeProcessingNeeds(targets, dataType)
+	copies := int64(1)
+	for _, needed := range []bool{processed, restored, processed || restored} {
+		if needed {
+			copies++
+		}
+	}
+	return copies * body
 }
 
 func (h *DataHandler) currentUploadPrivacy(ctx context.Context, original apiHelper.HarukiToolboxGameAccountPrivacySettings, userID int64, server utils.SupportedDataUploadServer) apiHelper.HarukiToolboxGameAccountPrivacySettings {

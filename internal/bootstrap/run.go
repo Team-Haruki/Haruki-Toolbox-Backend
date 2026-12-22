@@ -157,6 +157,8 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	application.backgroundTasks = harukiBackground.NewTaskGroup(func(name string, recovered any) {
 		harukiBackground.LogPanic("background task "+name, recovered)
 	})
+	uploadFanout := harukiHandler.NewFanout()
+	application.dropWaitingPushes = uploadFanout.Close
 	afdianConfig := sponsorModule.NewAfdianConfig(sponsorModule.AfdianConfigOptions{
 		UserID:         cfg.Afdian.UserID,
 		APIToken:       cfg.Afdian.APIToken,
@@ -230,6 +232,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 			},
 		}),
 		UploadDocumentBudget:     harukiHandler.NewDocumentBudget(int64(cfg.UploadLimits.LargeDocumentsMiB) << 20),
+		UploadFanout:             uploadFanout,
 		UploadProxy:              cfg.Proxy,
 		InheritPacing:            harukiSekai.InheritPacingFromConfig(cfg.SekaiClient.InheritPacing),
 		SekaiClient:              cfg.SekaiClient,
@@ -273,7 +276,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 			sqlPools = append(sqlPools, sqlPoolSource{name: "bot", db: resources.botSQLDB})
 		}
 		samplerInterval := time.Duration(cfg.Backend.ProfilingIntervalSeconds) * time.Second
-		waitStatsSampler = startStatsSampler(schedulerCtx, samplerInterval, sqlPools, resources.gameDataPool, resources.logger)
+		waitStatsSampler = startStatsSampler(schedulerCtx, samplerInterval, sqlPools, resources.gameDataPool, uploadFanout, resources.logger)
 	}
 	// Workers are owned by Application so Serve/Close always cancel and drain them
 	// before any database resource is released.

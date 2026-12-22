@@ -202,12 +202,14 @@ func runDataSyncer(
 	suiteRestoreService *SuiteRestoreService,
 	sender syncDataSender,
 ) {
-	runDataSyncerTargets(buildSyncTargets(cfg, dataType, settings), userID, server, dataType, rawData, serverCryptor, suiteRestoreService, sender, nil)
+	runDataSyncerTargets(buildSyncTargets(cfg, dataType, settings), userID, server, dataType, rawData, serverCryptor, suiteRestoreService, sender, nil, nil)
 }
 
 var syncEncodingSlots = make(chan struct{}, 2)
 
-func runDataSyncerTargets(targets []syncTarget, userID int64, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, rawData []byte, serverCryptor sekai.ServerCryptor, suiteRestoreService *SuiteRestoreService, sender syncDataSender, refreshTargets func([]syncTarget) []syncTarget) {
+// runDataSyncerTargets reports the bytes of the encoded copies to encoded, which
+// may be nil, once it holds them.
+func runDataSyncerTargets(targets []syncTarget, userID int64, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, rawData []byte, serverCryptor sekai.ServerCryptor, suiteRestoreService *SuiteRestoreService, sender syncDataSender, refreshTargets func([]syncTarget) []syncTarget, encoded func(bytes int)) {
 	if refreshTargets != nil {
 		targets = refreshTargets(targets)
 	}
@@ -252,6 +254,9 @@ func runDataSyncerTargets(targets []syncTarget, userID int64, server utils.Suppo
 		}()
 	}
 
+	if encoded != nil {
+		encoded(len(processedData) + len(restoredData))
+	}
 	if refreshTargets != nil {
 		targets = refreshTargets(targets)
 	}

@@ -73,6 +73,37 @@ func mapHeapBytes(n int) int {
 	return 112 + slots*36
 }
 
+// HeapBytes estimates the live heap bytes of a decoded document, or of a part of
+// one, with the measures of Size.Memory.
+func HeapBytes(value any) int {
+	switch value := value.(type) {
+	case map[string]any:
+		total := mapHeapBytes(len(value))
+		for key, element := range value {
+			total += len(key) + HeapBytes(element)
+		}
+		return total
+	case map[any]any:
+		total := mapHeapBytes(len(value))
+		for key, element := range value {
+			total += HeapBytes(key) + HeapBytes(element)
+		}
+		return total
+	case []any:
+		total := sliceHeapBytes + slotHeapBytes*len(value)
+		for _, element := range value {
+			total += HeapBytes(element)
+		}
+		return total
+	case string:
+		return scalarHeapBytes + len(value)
+	case []byte:
+		return sliceHeapBytes + len(value)
+	default:
+		return scalarHeapBytes
+	}
+}
+
 // LimitError reports a well-formed document over the limits. It holds counts
 // only, never content, and is safe to log.
 type LimitError struct {

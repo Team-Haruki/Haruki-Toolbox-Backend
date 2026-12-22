@@ -24,16 +24,23 @@ type Dependencies struct {
 	HarukiProxyV3ClientPolicy *harukiDataHandler.ClientPolicy
 	DataSync                  harukiDataHandler.DataSyncConfig
 	BackgroundTasks           harukiBackground.Runner
-	OAuth2WebhookAuthorizer   harukiDataHandler.OAuth2WebhookAuthorizer
-	HTTPClient                *harukiHttp.Client
-	DataHandlerLogger         *harukiLogger.Logger
-	BirthdaySubscription      harukiDataHandler.BirthdaySubscriptionConfig
-	SuiteRestoreService       *harukiDataHandler.SuiteRestoreService
-	ServerCryptor             harukiSekai.ServerCryptor
+	// PushTasks runs what is pushed on after an upload; nil means
+	// BackgroundTasks. The two differ inside a background task that runs its own
+	// follow-up work inline: the pushes must not hold that task up.
+	PushTasks               harukiBackground.Runner
+	OAuth2WebhookAuthorizer harukiDataHandler.OAuth2WebhookAuthorizer
+	HTTPClient              *harukiHttp.Client
+	DataHandlerLogger       *harukiLogger.Logger
+	BirthdaySubscription    harukiDataHandler.BirthdaySubscriptionConfig
+	SuiteRestoreService     *harukiDataHandler.SuiteRestoreService
+	ServerCryptor           harukiSekai.ServerCryptor
 	// DocumentBudget bounds the memory of large uploads in progress; nil means
 	// the default budget of the process.
 	DocumentBudget *harukiDataHandler.DocumentBudget
-	Proxy          string
+	// Fanout queues what follows the stored uploads; nil means the default
+	// queue of the process.
+	Fanout *harukiDataHandler.Fanout
+	Proxy  string
 	// SekaiClient holds the game endpoints, headers and inherit signing
 	// secrets used by inherit jobs.
 	SekaiClient harukiConfig.SekaiClientConfig

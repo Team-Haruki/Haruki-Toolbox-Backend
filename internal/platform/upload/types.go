@@ -84,5 +84,7 @@ type DataHandler struct {
 	ServerCryptor           harukiSekai.ServerCryptor
 	// DocumentBudget is shared by the whole process; nil means the default one.
 	DocumentBudget *DocumentBudget
+	// Fanout is shared by the whole process; nil means the default one.
+	Fanout         *Fanout
 	WebhookAllowed func(context.Context) bool
 }
