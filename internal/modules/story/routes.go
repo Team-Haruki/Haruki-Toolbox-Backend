@@ -76,16 +76,21 @@ func (s *Service) handleTranslation(c fiber.Ctx) error {
 		return harukiAPIHelper.ErrorNotFound(c, "unsupported language")
 	}
 	row, err := s.db.StoryTranslation.Query().
-		Where(storytranslation.ScenarioID(id), storytranslation.Lang(TranslationLang), storytranslation.StatusEQ(storytranslation.StatusDone)).
+		Where(storytranslation.ScenarioID(id), storytranslation.Lang(TranslationLang)).
 		Only(c.Context())
-	if err != nil {
-		if !postgresql.IsNotFound(err) {
-			return harukiAPIHelper.ErrorInternal(c, "failed to read translation")
-		}
-		// pending: a JP-only episode the worker will get to
+	if err != nil && !postgresql.IsNotFound(err) {
+		return harukiAPIHelper.ErrorInternal(c, "failed to read translation")
+	}
+	if row == nil || row.Status != storytranslation.StatusDone {
+		// pending: a JP-only episode the worker will get to; failed: one it
+		// tries only now and then. Clients treat every status they do not know
+		// like unavailable.
 		status := "unavailable"
 		if cat := s.currentCatalog(); s.tr != nil && cat != nil && cat.JPOnly(id) {
 			status = "pending"
+			if row != nil && row.Attempts >= maxFailedAttempts {
+				status = "failed"
+			}
 		}
 		c.Set("Cache-Control", "public, max-age=60")
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"status": status})

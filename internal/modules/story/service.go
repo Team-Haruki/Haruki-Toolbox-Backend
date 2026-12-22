@@ -24,8 +24,13 @@ const TranslationLang = "zh-Hans"
 // failedRetryAfter keeps a failed episode out of the queue for a while.
 const failedRetryAfter = 6 * time.Hour
 
-// maxFailedAttempts stops retrying an episode that keeps failing.
+// maxFailedAttempts is how often an episode may fail before it is tried only
+// every exhaustedRetryAfter and the public API reports it as failed.
 const maxFailedAttempts = 5
+
+// exhaustedRetryAfter is long, so an episode that always fails costs little,
+// but it is not forever: a new model or prompt may manage the text.
+const exhaustedRetryAfter = 7 * 24 * time.Hour
 
 // maxStoredError is in bytes and stays below the limit of the error column.
 const maxStoredError = 1900
@@ -181,7 +186,7 @@ func (s *Service) translateRun(ctx context.Context) {
 		switch {
 		case r.Status == storytranslation.StatusDone:
 			skip[r.ScenarioID] = true
-		case r.Attempts >= maxFailedAttempts, time.Since(r.UpdatedAt) < failedRetryAfter:
+		case time.Since(r.UpdatedAt) < retryAfter(r.Attempts):
 			skip[r.ScenarioID] = true
 		}
 	}
@@ -256,6 +261,14 @@ func (s *Service) translateRun(ctx context.Context) {
 	if ep := stoppedAt.Load(); ep != nil {
 		s.heldBack[ep.ScenarioID] = time.Now()
 	}
+}
+
+// retryAfter is how long an episode waits after its latest failure.
+func retryAfter(attempts int) time.Duration {
+	if attempts >= maxFailedAttempts {
+		return exhaustedRetryAfter
+	}
+	return failedRetryAfter
 }
 
 func (s *Service) translateEpisode(ctx context.Context, c *Catalog, ep *Episode) error {

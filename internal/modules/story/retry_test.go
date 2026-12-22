@@ -3,6 +3,7 @@ package story
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,9 +17,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/storytranslation"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
+
+	"github.com/gofiber/fiber/v3"
 )
 
 // flakyLLM is recordingLLM behind a switch: while refuse is set, it answers
@@ -208,6 +212,61 @@ func TestEpisodeThatLooksLikeAnOutageDoesNotBlockTheOthers(t *testing.T) {
 	s.translateRun(t.Context())
 	if rows := storyRows(t, db); rows != allStoriesDone {
 		t.Fatalf("rows after the recovery = %s", rows)
+	}
+}
+
+func TestExhaustedEpisodeIsTriedAgainAfterALongWait(t *testing.T) {
+	llm := newFlakyLLM(t)
+	s, db, _ := newRetryService(t, llm, 1)
+	ctx := t.Context()
+	add := func(id string, status storytranslation.Status, attempts int, age time.Duration) {
+		db.StoryTranslation.Create().SetScenarioID(id).SetLang(TranslationLang).SetStatus(status).
+			SetAttempts(attempts).SetUpdatedAt(time.Now().Add(-age)).ExecX(ctx)
+	}
+	add("event_02_01", storytranslation.StatusDone, 1, 0)
+	add("event_02_02", storytranslation.StatusFailed, maxFailedAttempts, exhaustedRetryAfter-time.Hour)
+	add("sp_05_01", storytranslation.StatusFailed, maxFailedAttempts, exhaustedRetryAfter)
+
+	app := fiber.New()
+	RegisterRoutes(&harukiAPIHelper.HarukiToolboxRouterHelpers{Router: app}, s)
+	answer := func(id string) string {
+		resp, err := app.Test(httptest.NewRequest(http.MethodGet, routePrefix+"/translations/"+id, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var body struct {
+			Status string `json:"status"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&body)
+		return fmt.Sprint(resp.StatusCode, " ", body.Status)
+	}
+
+	llm.answer(http.StatusBadRequest, "")
+	s.translateRun(ctx)
+	if n := llm.calls.Load(); n != 1 {
+		t.Fatalf("%d requests, want only the episode whose wait is over", n)
+	}
+	if rows := storyRows(t, db); rows != "event_02_01:done:1 event_02_02:failed:5 sp_05_01:failed:6" {
+		t.Fatalf("rows = %s", rows)
+	}
+	if got := answer("sp_05_01"); got != "404 failed" {
+		t.Fatalf("exhausted episode = %s", got)
+	}
+
+	llm.recover()
+	s.translateRun(ctx)
+	if n := llm.calls.Load(); n != 1 {
+		t.Fatalf("an exhausted episode was sent again before its wait was over (%d requests)", n)
+	}
+	db.StoryTranslation.Update().Where(storytranslation.StatusEQ(storytranslation.StatusFailed)).
+		SetUpdatedAt(time.Now().Add(-exhaustedRetryAfter)).ExecX(ctx)
+	s.translateRun(ctx)
+	if n := db.StoryTranslation.Query().Where(storytranslation.StatusEQ(storytranslation.StatusDone)).CountX(ctx); n != 3 {
+		t.Fatalf("%d episodes done after the wait, want 3 (%s)", n, storyRows(t, db))
+	}
+	if got := answer("sp_05_01"); got != "200 " {
+		t.Fatalf("recovered episode = %s", got)
 	}
 }
 
