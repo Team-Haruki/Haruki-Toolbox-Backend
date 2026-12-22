@@ -248,8 +248,9 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	if storyService != nil {
 		waitStory = storyService.Start(schedulerCtx)
 	}
-	waitStatsSampler := startStatsSampler(schedulerCtx, samplerInterval(cfg.Backend.ProfilingEnabled, cfg.Backend.ProfilingIntervalSeconds),
-		newStatsSources(resources, uploadFanout, application.backgroundTasks), resources.logger)
+	figures := newStatsSources(resources, uploadFanout, application.backgroundTasks)
+	waitStatsSampler := startStatsSampler(schedulerCtx, samplerInterval(cfg.Backend.ProfilingEnabled, cfg.Backend.ProfilingIntervalSeconds), figures, resources.logger)
+	waitDiagnostics := newDiagnostics(cfg.Backend.DiagnosticsPort, runtimeConfig, figures, resources.logger).start(schedulerCtx)
 	// Workers are owned by Application so Serve/Close always cancel and drain them
 	// before any database resource is released.
 	application.stopWorkers = func() {
@@ -260,6 +261,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		waitAvatarCleanup()
 		waitStory()
 		waitStatsSampler()
+		waitDiagnostics()
 	}
 
 	loadedRegions, failedRegions := suiteRestoreService.LoadStatus()

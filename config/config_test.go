@@ -538,3 +538,16 @@ func TestTrustedBrowserOriginsFromEnvironment(t *testing.T) {
 		t.Fatalf("environment origins = %v", got)
 	}
 }
+
+func TestDiagnosticsPortDefaultAndEnvironment(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "cfg.yaml")
+	if err := os.WriteFile(cfgPath, []byte("backend: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int{6060, 6061} {
+		if cfg, err := Load(cfgPath); err != nil || cfg.Backend.DiagnosticsPort != want {
+			t.Errorf("the port is %d, want %d: %v", cfg.Backend.DiagnosticsPort, want, err)
+		}
+		t.Setenv("BACKEND_DIAGNOSTICS_PORT", "6061")
+	}
+}

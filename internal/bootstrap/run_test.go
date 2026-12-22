@@ -480,6 +480,16 @@ func TestValidateUserSystemRequiresTrustedAdminFrontendOrigin(t *testing.T) {
 	}
 }
 
+func TestValidateBackendConfigDiagnosticsPort(t *testing.T) {
+	for port, valid := range map[int]bool{0: true, 6060: true, 65535: true, -1: false, 65536: false, 8080: false} {
+		var cfg harukiConfig.Config
+		cfg.Backend.Port, cfg.Backend.DiagnosticsPort = 8080, port
+		if err := validateBackendConfig(cfg); (err == nil) != valid {
+			t.Errorf("diagnostics port %d next to 8080: %v", port, err)
+		}
+	}
+}
+
 func TestValidateBackendConfigRequiresExactTrustedProxyAddresses(t *testing.T) {
 	t.Run("trust proxy disabled ignores list", func(t *testing.T) {
 		cfg := harukiConfig.Config{}

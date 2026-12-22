@@ -197,6 +197,10 @@ backend:
   # BACKEND_PROFILING_ENABLED, BACKEND_PROFILING_INTERVAL_SECONDS.
   profiling_enabled: false
   profiling_interval_seconds: 15
+  # Port of the diagnostics listener (pprof and /debug/vars, without a login). It
+  # listens on 127.0.0.1 only and is closed unless the runtime setting
+  # diagnosticsEnabled is on. Env override: BACKEND_DIAGNOSTICS_PORT.
+  diagnostics_port: 6060
   # HTTP server timeouts. read covers one request's headers and body (uploads
   # are up to ~25 MB, so keep room for slow links); write starts after the
   # handler returns, so long handlers such as inherit are not affected; idle

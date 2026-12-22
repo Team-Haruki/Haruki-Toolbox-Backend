@@ -177,6 +177,9 @@ func applyEnvOverrides(cfg *Config) error {
 	if err := overrideInt(&cfg.Backend.ProfilingIntervalSeconds, "BACKEND_PROFILING_INTERVAL_SECONDS"); err != nil {
 		return err
 	}
+	if err := overrideInt(&cfg.Backend.DiagnosticsPort, "BACKEND_DIAGNOSTICS_PORT"); err != nil {
+		return err
+	}
 
 	overrideString(&cfg.OAuth2.Provider, "OAUTH2_PROVIDER")
 	overrideString(&cfg.OAuth2.HydraPublicURL, "HYDRA_PUBLIC_URL", "HYDRA_PUBLIC_BASE_URL")

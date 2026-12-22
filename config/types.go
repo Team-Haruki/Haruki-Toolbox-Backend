@@ -158,6 +158,9 @@ type BackendConfig struct {
 	// ProfilingIntervalSeconds is how often the stats sampler logs while profiling
 	// is enabled (default 15s).
 	ProfilingIntervalSeconds int `yaml:"profiling_interval_seconds"`
+	// DiagnosticsPort is the port on 127.0.0.1 of the diagnostics listener
+	// (default 6060). The runtime setting diagnosticsEnabled opens and closes it.
+	DiagnosticsPort int `yaml:"diagnostics_port"`
 	// ReadTimeoutSeconds bounds reading one request, headers and body (default
 	// 120). IdleTimeoutSeconds bounds waiting for the next request on a keep-alive
 	// connection (default 120). WriteTimeoutSeconds bounds writing the response,
