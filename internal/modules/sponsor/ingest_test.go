@@ -1,11 +1,21 @@
 package sponsor
 
 import (
+	"context"
 	json "encoding/json/v2"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"entgo.io/ent"
+
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
+	manualSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/sponsormanualduration"
 )
 
 func TestTrimLimitKeepsTextStorable(t *testing.T) {
@@ -59,5 +69,143 @@ func TestAfdianTextIsStorable(t *testing.T) {
 	stored, err := json.Marshal(item.Raw)
 	if err != nil || strings.Contains(string(stored), `\u0000`) || !strings.Contains(string(stored), `"AB"`) {
 		t.Fatalf("raw = %s err=%v", stored, err)
+	}
+}
+
+// refuse makes the database refuse, as PostgreSQL does with a value it cannot
+// store, every order or profile write that match selects.
+func refuse(db *postgresql.Client, match func(ent.Mutation) bool) {
+	db.Use(func(next ent.Mutator) ent.Mutator {
+		return ent.MutateFunc(func(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+			if match(m) {
+				return nil, errRefused
+			}
+			return next.Mutate(ctx, m)
+		})
+	})
+}
+
+var errRefused = errors.New("refused by the database")
+
+// syncServer serves one page of orders and one page of supporters and counts
+// the query-sponsor calls.
+func syncServer(t *testing.T, orders, supporters []map[string]any) (AfdianConfig, *atomic.Int32) {
+	t.Helper()
+	var sponsorCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		list := orders
+		if r.URL.Path == afdianQuerySponsorPath {
+			sponsorCalls.Add(1)
+			list = supporters
+		}
+		out, _ := json.Marshal(map[string]any{"ec": 200, "data": map[string]any{"total_page": 1, "list": list}})
+		_, _ = w.Write(out)
+	}))
+	t.Cleanup(server.Close)
+	return NewAfdianConfig(AfdianConfigOptions{UserID: "dev", APIToken: "token", APIBaseURL: server.URL}), &sponsorCalls
+}
+
+func supporterJSON(userID, name string) map[string]any {
+	return map[string]any{"user": map[string]any{"user_id": userID, "name": name}, "all_sum_amount": "5.00"}
+}
+
+func TestSyncContinuesPastEntryThatCannotBeStored(t *testing.T) {
+	const badOrder = "202606200000000000000001"
+	for name, match := range map[string]func(ent.Mutation) bool{
+		"order": func(m ent.Mutation) bool {
+			order, ok := m.(*postgresql.SponsorAfdianOrderMutation)
+			if !ok {
+				return false
+			}
+			id, _ := order.ID()
+			return id == badOrder
+		},
+		"supporter": func(m ent.Mutation) bool {
+			row, ok := m.(*postgresql.SponsorMutation)
+			if !ok {
+				return false
+			}
+			supporter, _ := row.Name()
+			return supporter == "refused"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			db := openSponsorDB(t)
+			now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+			cfg, _ := syncServer(t,
+				[]map[string]any{
+					orderJSON("bad", badOrder, "plan", 0, 1, now.Add(-time.Hour)),
+					orderJSON("good", "202606190000000000000001", "plan", 0, 1, now.Add(-24*time.Hour)),
+				},
+				[]map[string]any{supporterJSON("bad", "refused"), supporterJSON("good", "stored")},
+			)
+			// The sponsor with the failing entry still carries the single
+			// expiry from before the split; all of it is Afdian time.
+			if err := db.Sponsor.Create().SetID("afdian_bad").SetAfdianUserID("bad").SetSource("afdian").
+				SetPaidAt(now.Add(-time.Hour)).SetPlanExpiresAt(now.Add(30 * 24 * time.Hour)).Exec(ctx); err != nil {
+				t.Fatal(err)
+			}
+			var active atomic.Bool
+			active.Store(true)
+			refuse(db, func(m ent.Mutation) bool { return active.Load() && match(m) })
+
+			result, err := SyncAfdianSponsors(ctx, db, cfg, now, SyncOptions{Full: true})
+			if !errors.Is(err, errRefused) || strings.Contains(err.Error(), badOrder) {
+				t.Fatalf("err = %v, want a summary without the order number", err)
+			}
+			if result.Failed != 1 || result.Orders+result.Imported != 3 || result.Split != 0 {
+				t.Fatalf("result = %+v", result)
+			}
+			good, err := db.Sponsor.Get(ctx, "afdian_good")
+			if err != nil || stringPtrValue(good.Name) != "stored" || SponsorCategory(good, now) != CategoryCurrent {
+				t.Fatalf("later sponsor not stored and recomputed: %+v err=%v", good, err)
+			}
+			if pending, err := HasUnsplitSponsors(ctx, db); err != nil || !pending {
+				t.Fatalf("pending=%v err=%v: split on an incomplete history", pending, err)
+			}
+
+			// Once everything can be stored the same pass splits the row, and
+			// no Afdian time became manual time.
+			active.Store(false)
+			result, err = SyncAfdianSponsors(ctx, db, cfg, now, SyncOptions{Full: true})
+			if err != nil || result.Failed != 0 || result.Split != 1 {
+				t.Fatalf("result = %+v err=%v", result, err)
+			}
+			if manual, err := db.SponsorManualDuration.Query().Where(manualSchema.SponsorIDEQ("afdian_bad")).Exist(ctx); err != nil || manual {
+				t.Fatalf("manual entry=%v err=%v", manual, err)
+			}
+		})
+	}
+}
+
+func TestSyncStopsWhenDatabaseDoesNotAnswer(t *testing.T) {
+	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+	for name, stop := range map[string]func(*postgresql.Client, context.CancelFunc){
+		"closed":   func(db *postgresql.Client, _ context.CancelFunc) { _ = db.Close() },
+		"canceled": func(_ *postgresql.Client, cancel context.CancelFunc) { cancel() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			db := openSponsorDB(t)
+			cfg, sponsorCalls := syncServer(t, []map[string]any{
+				orderJSON("a", "o2", "plan", 0, 1, now),
+				orderJSON("b", "o1", "plan", 0, 1, now),
+			}, nil)
+			var attempts atomic.Int32
+			refuse(db, func(m ent.Mutation) bool {
+				if _, ok := m.(*postgresql.SponsorAfdianOrderMutation); !ok {
+					return false
+				}
+				attempts.Add(1)
+				stop(db, cancel)
+				return true
+			})
+			result, err := SyncAfdianSponsors(ctx, db, cfg, now, SyncOptions{Full: true})
+			if err == nil || result.Failed != 0 || attempts.Load() != 1 || sponsorCalls.Load() != 0 {
+				t.Fatalf("result=%+v err=%v attempts=%d query-sponsor calls=%d", result, err, attempts.Load(), sponsorCalls.Load())
+			}
+		})
 	}
 }
