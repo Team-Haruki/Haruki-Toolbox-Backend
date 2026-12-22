@@ -209,8 +209,9 @@ alternate route（统计、审计、风险、OAuth、工单等），并为普通
 | `max_body_mib` | 64 | 单次上传请求体，与 iOS 分块上传的总量相同 |
 | `max_decoded_values` | 10,000,000 | 文档里的全部值，map 的键、`nil`、空容器都计入 |
 | `max_decoded_maps` | 1,000,000 | map 数量，单个 map 的开销最大 |
+| `max_restored_rows` | 1,000,000 | 配置了结构文件的区服：由位置数组还原成 map 的行数，含嵌套行；还原前先计数 |
 
-- 超限返回 413，`error_code` 仍是 `invalid_upload_payload`，不可重试。日志与上传审计只记录规模（字节数、值数、map 数）和限额，不记录内容；真实文档被误拒时按日志里的规模调高限额
+- 超限返回 413，`error_code` 仍是 `invalid_upload_payload`，不可重试。日志与上传审计只记录规模（字节数、值数、map 数、待还原行数）和限额，不记录内容；真实文档被误拒时按日志里的规模调高限额
 - 超过限额四分之一的文档最多同时处理 2 个（`internal/platform/upload/decode_admission.go`），其余排队；普通上传不会等待
 - 请求体在进入 handler 和登录检查之前就已读入内存，所以大请求体只对接收游戏数据的路由开放（`upload.TakesGameData`），其他路由一律 4 MiB 或更小，见 `internal/bootstrap/fiber.go` 的 `requestBodyLimit`。新路由默认取小限额，需要更大时在那里显式声明
 

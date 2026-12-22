@@ -328,6 +328,7 @@ upload_limits:
   max_body_mib: 64             # env UPLOAD_MAX_BODY_MIB; one upload request
   max_decoded_values: 10000000 # env UPLOAD_MAX_DECODED_VALUES; everything in the document, map keys included
   max_decoded_maps: 1000000    # env UPLOAD_MAX_DECODED_MAPS
+  max_restored_rows: 1000000   # env UPLOAD_MAX_RESTORED_ROWS; positional rows of regions with a structure file
 
 story:
   enabled: false # env STORY_ENABLED; registers /api/misc/story/*

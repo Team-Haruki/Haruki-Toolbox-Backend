@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/nuverserestore"
 )
 
 // The decode limits leave a wide margin over real documents, so one upload may
@@ -38,6 +39,7 @@ func admitDocument(ctx context.Context, size msgpackcodec.Size, limits msgpackco
 // DocumentTooLarge reports an upload refused for what it would take in memory,
 // as opposed to one that cannot be read.
 func DocumentTooLarge(err error) bool {
-	_, ok := errors.AsType[*msgpackcodec.LimitError](err)
-	return ok
+	_, decoding := errors.AsType[*msgpackcodec.LimitError](err)
+	_, restoring := errors.AsType[*nuverserestore.RowLimitError](err)
+	return decoding || restoring
 }

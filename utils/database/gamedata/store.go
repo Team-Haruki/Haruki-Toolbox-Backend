@@ -321,7 +321,8 @@ func (r *Row) columnValue(e *catalog.Entry) ([]byte, bool, error) {
 	var err error
 	if restoreHarvest {
 		raw, err = r.restorer.JSONWithLimit(r.Server, v, remaining)
-		if errors.Is(err, nuverserestore.ErrRestoredJSONTooLarge) {
+		_, tooManyRows := errors.AsType[*nuverserestore.RowLimitError](err)
+		if tooManyRows || errors.Is(err, nuverserestore.ErrRestoredJSONTooLarge) {
 			err = ErrPublishedResponseTooLarge
 		}
 	} else {

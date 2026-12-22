@@ -48,7 +48,7 @@ type applicationResources struct {
 // HTTP/module assembly. Each closer is registered immediately after acquisition
 // so a later Build failure unwinds the exact subset that was opened.
 func acquireApplicationResources(cfg harukiConfig.Config, owner *Application) (*applicationResources, error) {
-	restorer, restoreErr := nuverserestore.NewMysekai(cfg.MysekaiRestore.StructuresFile)
+	restorer, restoreErr := nuverserestore.NewMysekaiWithLimit(cfg.MysekaiRestore.StructuresFile, cfg.UploadLimits.MaxRestoredRows)
 	if restoreErr != nil {
 		return nil, restoreErr
 	}

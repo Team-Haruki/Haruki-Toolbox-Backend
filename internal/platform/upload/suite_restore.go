@@ -36,6 +36,9 @@ type SuiteRestoreReport struct {
 type SuiteRestoreServiceOptions struct {
 	MysekaiRestorer *nuverserestore.MysekaiRestorer
 	StructuresFile  map[string]string
+	// MaxRows bounds the positional rows restored from one document; a value
+	// that is not positive means nuverserestore.DefaultMaxRows.
+	MaxRows int
 }
 
 // SuiteRestoreService owns the schema-derived restorers and their degraded
@@ -46,6 +49,7 @@ type SuiteRestoreService struct {
 	mysekaiRestorer *nuverserestore.MysekaiRestorer
 	initialized     bool
 	structuresFile  map[string]string
+	maxRows         int
 
 	restorers    map[string]*nuverserestore.SuiteRestorer
 	sources      map[string]string
@@ -57,6 +61,7 @@ func NewSuiteRestoreService(options SuiteRestoreServiceOptions) *SuiteRestoreSer
 		initialized:     true,
 		mysekaiRestorer: options.MysekaiRestorer,
 		structuresFile:  copyStringMap(options.StructuresFile),
+		maxRows:         options.MaxRows,
 		restorers:       make(map[string]*nuverserestore.SuiteRestorer),
 		sources:         make(map[string]string),
 		loadFailures:    make(map[string]string),
@@ -114,7 +119,10 @@ func (s *SuiteRestoreService) Restore(
 		return data, report, nil
 	}
 
-	restored, restoreReport := restorer.RestoreFieldsWithReport(data)
+	restored, restoreReport, err := restorer.RestoreFieldsWithLimit(data, s.maxRows)
+	if err != nil {
+		return data, report, err
+	}
 	report.RestoredFields = restoreReport.RestoredFields
 	report.FailedFields = append(report.FailedFields, restoreReport.FailedFields...)
 	return restored, report, nil

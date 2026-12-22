@@ -110,3 +110,23 @@ func TestLargeDocumentsShareAFewSlots(t *testing.T) {
 		release()
 	}
 }
+
+func TestPreHandleDataRefusesTooManyRowsToRestore(t *testing.T) {
+	service := NewSuiteRestoreService(SuiteRestoreServiceOptions{
+		StructuresFile: map[string]string{"cn": writeTestSuiteSchema(t, t.TempDir())},
+		MaxRows:        2,
+	})
+	h := &DataHandler{SuiteRestoreService: service}
+	userID := int64(1)
+	for rows, refused := range map[int]bool{2: false, 3: true} {
+		items := make([]any, rows)
+		for i := range items {
+			items[i] = []any{}
+		}
+		data := map[string]any{"userGamedata": map[string]any{}, "userCards": items}
+		_, err := h.PreHandleData(data, &userID, &userID, utils.SupportedDataUploadServerCN, utils.UploadDataTypeSuite)
+		if (err != nil) != refused || DocumentTooLarge(err) != refused {
+			t.Errorf("%d rows: %v", rows, err)
+		}
+	}
+}

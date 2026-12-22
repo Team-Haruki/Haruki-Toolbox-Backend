@@ -152,6 +152,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	suiteRestoreService := harukiHandler.NewSuiteRestoreService(harukiHandler.SuiteRestoreServiceOptions{
 		MysekaiRestorer: resources.mysekaiRestorer,
 		StructuresFile:  cfg.RestoreSuite.StructuresFile,
+		MaxRows:         cfg.UploadLimits.MaxRestoredRows,
 	})
 	application.backgroundTasks = harukiBackground.NewTaskGroup(func(name string, recovered any) {
 		harukiBackground.LogPanic("background task "+name, recovered)

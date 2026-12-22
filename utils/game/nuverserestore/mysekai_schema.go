@@ -16,12 +16,22 @@ type layout struct {
 }
 
 // MysekaiRestorer owns immutable schemas loaded at startup. Nil and empty configuration disable restoration.
-type MysekaiRestorer struct{ regions map[string]layout }
+type MysekaiRestorer struct {
+	regions map[string]layout
+	maxRows int
+}
 
 // NewMysekai accepts AVSC file paths per region. Files are read once; replacement takes
 // effect on restart and changes the response cache fingerprint even at the same path.
 func NewMysekai(paths map[string]string) (*MysekaiRestorer, error) {
-	r := &MysekaiRestorer{regions: make(map[string]layout)}
+	return NewMysekaiWithLimit(paths, 0)
+}
+
+// NewMysekaiWithLimit refuses to restore more than maxRows positional records of
+// one document, with a *RowLimitError. A maxRows that is not positive means
+// DefaultMaxRows.
+func NewMysekaiWithLimit(paths map[string]string, maxRows int) (*MysekaiRestorer, error) {
+	r := &MysekaiRestorer{regions: make(map[string]layout), maxRows: maxRows}
 	for region, path := range paths {
 		switch region {
 		case "cn", "tw", "kr", "jp", "en":
