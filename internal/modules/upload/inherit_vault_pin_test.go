@@ -273,6 +273,41 @@ func TestPINWithoutCreateKeyDoesNotCreateAKey(t *testing.T) {
 	env.waitStatus(id, "succeeded")
 }
 
+// Unlocking with the PIN renews the unlock attempts but not those of the
+// reset password: they are different secrets.
+func TestPINUnlockDoesNotRenewResetAttempts(t *testing.T) {
+	env := newInheritTestEnv(t)
+	entryID := env.createPINKey(testVaultPIN)
+	for range unlockAttemptLimit - 1 {
+		expectCode(t, "wrong reset password", env.resetVault("wrong"), errPasswordInvalid)
+	}
+	expectOK(t, "reveal", env.reveal(entryID, pinOnly(testVaultPIN)))
+	if env.redis.Exists(unlockAttemptPrefix + testOwner) {
+		t.Fatal("the reveal did not renew the unlock attempts")
+	}
+	expectCode(t, "last wrong reset password", env.resetVault("wrong"), errPasswordInvalid)
+	expectOK(t, "reveal", env.reveal(entryID, pinOnly(testVaultPIN)))
+	expectCode(t, "wrong reset password over the limit", env.resetVault("wrong"), errUnlockRateLimited)
+	expectCode(t, "right reset password over the limit", env.resetVault(testOwnerPassword), errUnlockRateLimited)
+	expectOK(t, "reveal at the reset limit", env.reveal(entryID, pinOnly(testVaultPIN)))
+
+	env.redis.FastForward(unlockAttemptWindow)
+	expectOK(t, "reset after the window", env.resetVault(testOwnerPassword))
+}
+
+// Wrong passwords of an unlock and of a reset add up.
+func TestUnlockAndResetPasswordsShareTheLimit(t *testing.T) {
+	env := newInheritTestEnv(t)
+	_, job := env.runToSuccess()
+	entryID := job["vault_entry_id"].(string)
+	for range unlockAttemptLimit / 2 {
+		expectCode(t, "wrong password", env.reveal(entryID, map[string]any{"password": "wrong"}), errPasswordInvalid)
+		expectCode(t, "wrong reset password", env.resetVault("wrong"), errPasswordInvalid)
+	}
+	expectCode(t, "reset over the limit", env.resetVault(testOwnerPassword), errUnlockRateLimited)
+	expectCode(t, "reveal over the limit", env.reveal(entryID, map[string]any{"password": testOwnerPassword}), errUnlockRateLimited)
+}
+
 // The confirm step takes the PIN format too, over HTTP and over the socket.
 func TestConfirmMovesTheKeyToAPIN(t *testing.T) {
 	t.Run("http", func(t *testing.T) {

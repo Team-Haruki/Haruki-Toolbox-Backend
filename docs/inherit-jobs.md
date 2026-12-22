@@ -287,7 +287,7 @@ Reissue, entry destruction, vault reset, and permanent account deletion are seri
 {"password": "toolbox password", "confirm": true}
 ```
 
-Discards the key pair and **destroys every entry**. Identities without a Toolbox password send only `{"confirm": true}`. `200` → `{"destroyed_entries": 2}`. Errors: `reset_confirmation_required` (400), `password_invalid`, `unlock_rate_limited`.
+Discards the key pair and **destroys every entry**. Identities without a Toolbox password send only `{"confirm": true}`. `200` → `{"destroyed_entries": 2}`. Errors: `reset_confirmation_required` (400), `password_invalid`, `unlock_rate_limited` (§6, Attempts).
 
 ## 6. Unlock (step-up)
 
@@ -308,7 +308,7 @@ Confirming a job, revealing and re-issuing all carry the owner's secret in the b
 
   The key is then protected by the new password from that request on.
 - **Password reset (forgotten password).** After a reset through account recovery the previous password is unknown, so the stored entries cannot be opened any more. The same `vault_password_changed` answer appears; the only way forward is the vault reset (§5.6), which destroys the entries. The message says so; show the reset as the second option of that dialog. A forgotten vault PIN works the same way.
-- **Attempts.** At most 10 unlock attempts per user per 15 minutes; then `429 unlock_rate_limited`. A success clears the count. Wrong passwords, old passwords and PINs share the count. A second unlock while one is still running gets the same answer.
+- **Attempts.** At most 10 unlock attempts per user per 15 minutes; then `429 unlock_rate_limited`. A success clears the count. Wrong passwords, old passwords and PINs share the count. The password of a vault reset (§5.6) is part of it too, and is also counted on its own with the same limit; an unlock does not clear that second count. A second unlock while one is still running gets the same answer.
 
 Unlock errors: `password_required`, `vault_pin_required`, `vault_pin_invalid_format` (400); `password_invalid`, `vault_pin_invalid`, `previous_password_invalid` (403); `vault_password_changed`, `vault_not_initialized` (409); `unlock_rate_limited` (429); `identity_unavailable`, `vault_unavailable`, `store_unavailable` (503).
 
