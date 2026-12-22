@@ -18,10 +18,11 @@ func (in unlockInput) movesToPIN(kind string) bool {
 }
 
 // newKeyKind picks the secret a new key is wrapped with: the PIN when the
-// request asks for one, whatever the identity has, otherwise what the
-// identity has.
+// request says that it was chosen for that, whatever the identity has,
+// otherwise what the identity has. Without create_key the PIN may be meant for
+// a key that was reset meanwhile, typed once and never confirmed.
 func (s *inheritService) newKeyKind(ctx context.Context, meta requestMeta, in unlockInput) (string, *apiProblem) {
-	if in.pinFormat() {
+	if in.pinFormat() && in.CreateKey {
 		return inheritvault.SecretKindPIN, nil
 	}
 	return s.secretKindFor(ctx, meta)

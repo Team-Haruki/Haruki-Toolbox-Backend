@@ -28,10 +28,11 @@ const (
 // unlockInput is the step-up secret every vault operation carries, in one of
 // two formats:
 //
-//   - PIN: vault_pin without password. It opens a PIN based key and creates
-//     one for owners without a key. previous_password next to it moves a
-//     password based key to that PIN; it is the password the key was last
-//     protected with, and opening the key is the only check of it.
+//   - PIN: vault_pin without password. It opens a PIN based key.
+//     previous_password next to it moves a password based key to that PIN; it
+//     is the password the key was last protected with, and opening the key is
+//     the only check of it. create_key says that the owner just chose the PIN
+//     for a new key; only identities without a password can leave it out.
 //   - Password: password, accepted by Kratos. previous_password next to it
 //     carries the key over after the Toolbox password changed. A vault_pin is
 //     ignored unless the key is PIN based or a new key must be.
@@ -39,6 +40,7 @@ type unlockInput struct {
 	Password         string `json:"password"`
 	PreviousPassword string `json:"previous_password"`
 	VaultPIN         string `json:"vault_pin"`
+	CreateKey        bool   `json:"create_key"`
 }
 
 // unlockResult says what unlocking had to do besides opening the key.

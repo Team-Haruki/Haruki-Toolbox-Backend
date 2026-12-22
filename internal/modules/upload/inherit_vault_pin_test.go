@@ -37,9 +37,16 @@ func movePIN(oldPassword, pin string) map[string]any {
 
 func pinOnly(pin string) map[string]any { return map[string]any{"vault_pin": pin} }
 
+func newPIN(pin string) map[string]any { return map[string]any{"vault_pin": pin, "create_key": true} }
+
 func (env *inheritTestEnv) reveal(entryID string, body map[string]any) apiResult {
 	env.t.Helper()
 	return env.call(testOwner, "POST", entryPath(entryID)+"/reveal", body)
+}
+
+func (env *inheritTestEnv) resetVault(password string) apiResult {
+	env.t.Helper()
+	return env.call(testOwner, "POST", "/api/inherit/vault/key/reset", map[string]any{"confirm": true, "password": password})
 }
 
 func (env *inheritTestEnv) keyInfo() *inheritvault.KeyInfo {
@@ -189,7 +196,7 @@ func TestPasswordFormatIsUnchanged(t *testing.T) {
 	env := newInheritTestEnv(t)
 	id := env.createJob(validJobRequest())
 	env.waitStatus(id, "awaiting_confirm")
-	res := env.call(testOwner, "POST", "/api/inherit/jobs/"+id+"/confirm", map[string]any{"password": testOwnerPassword, "vault_pin": testVaultPIN})
+	res := env.call(testOwner, "POST", "/api/inherit/jobs/"+id+"/confirm", map[string]any{"password": testOwnerPassword, "vault_pin": testVaultPIN, "create_key": true})
 	if res.Status != http.StatusAccepted {
 		t.Fatalf("confirm = %d %s", res.Status, res.Raw)
 	}
@@ -209,6 +216,18 @@ func TestPasswordFormatIsUnchanged(t *testing.T) {
 	expectOK(t, "after the carry over", env.reveal(entryID, map[string]any{"password": testChangedPW}))
 }
 
+// createPINKey runs a job of an owner with a Toolbox password who chooses a
+// PIN for the new key, and returns the vault entry.
+func (env *inheritTestEnv) createPINKey(pin string) string {
+	env.t.Helper()
+	id := env.createJob(validJobRequest())
+	env.waitStatus(id, "awaiting_confirm")
+	if res := env.call(testOwner, "POST", "/api/inherit/jobs/"+id+"/confirm", newPIN(pin)); res.Status != http.StatusAccepted {
+		env.t.Fatalf("confirm = %d %s", res.Status, res.Raw)
+	}
+	return env.waitStatus(id, "succeeded")["vault_entry_id"].(string)
+}
+
 // An owner with a Toolbox password can choose a PIN for a new key; the
 // identity is not consulted then.
 func TestPasswordIdentityCanCreateAPINKey(t *testing.T) {
@@ -217,8 +236,8 @@ func TestPasswordIdentityCanCreateAPINKey(t *testing.T) {
 	env.waitStatus(id, "awaiting_confirm")
 	kratosDown(env)
 	confirm := "/api/inherit/jobs/" + id + "/confirm"
-	expectCode(t, "short PIN", env.call(testOwner, "POST", confirm, pinOnly("short")), errPINFormat)
-	if res := env.call(testOwner, "POST", confirm, pinOnly(testVaultPIN)); res.Status != http.StatusAccepted {
+	expectCode(t, "short PIN", env.call(testOwner, "POST", confirm, newPIN("short")), errPINFormat)
+	if res := env.call(testOwner, "POST", confirm, newPIN(testVaultPIN)); res.Status != http.StatusAccepted {
 		t.Fatalf("confirm = %d %s", res.Status, res.Raw)
 	}
 	entryID := env.waitStatus(id, "succeeded")["vault_entry_id"].(string)
@@ -226,10 +245,32 @@ func TestPasswordIdentityCanCreateAPINKey(t *testing.T) {
 		t.Fatalf("key = %+v", info)
 	}
 	expectOK(t, "reveal", env.reveal(entryID, pinOnly(testVaultPIN)))
+	expectOK(t, "create_key with an existing key", env.reveal(entryID, newPIN(testVaultPIN)))
+	expectCode(t, "create_key does not replace a key", env.reveal(entryID, newPIN(testOtherPIN)), errPINInvalid)
 	rows := env.db.SystemLog.Query().Where(systemlog.ActionEQ("inherit.vault.key.create")).AllX(context.Background())
 	if len(rows) != 1 || rows[0].Metadata["secret_kind"] != "pin" {
 		t.Fatalf("system log entries of the creation = %+v", rows)
 	}
+}
+
+// A page that does not know that the key is gone sends a PIN it asked for
+// once. That must not become the PIN of a new key.
+func TestPINWithoutCreateKeyDoesNotCreateAKey(t *testing.T) {
+	env := newInheritTestEnv(t)
+	env.createPINKey(testVaultPIN)
+	id := env.createJob(validJobRequest())
+	env.waitStatus(id, "awaiting_confirm")
+	expectOK(t, "reset in another tab", env.resetVault(testOwnerPassword))
+	confirm := "/api/inherit/jobs/" + id + "/confirm"
+	expectCode(t, "PIN", env.call(testOwner, "POST", confirm, pinOnly("my-vault-pin-typo")), errPasswordRequired)
+	expectCode(t, "PIN and old password", env.call(testOwner, "POST", confirm, movePIN(testOwnerPassword, "my-vault-pin-typo")), errPasswordRequired)
+	if _, err := env.svc.vault.KeyInfo(context.Background(), testOwner); !errors.Is(err, inheritvault.ErrNoKey) {
+		t.Fatalf("key after refused confirmations: %v", err)
+	}
+	if res := env.call(testOwner, "POST", confirm, newPIN(testVaultPIN)); res.Status != http.StatusAccepted {
+		t.Fatalf("confirm with create_key = %d %s", res.Status, res.Raw)
+	}
+	env.waitStatus(id, "succeeded")
 }
 
 // The confirm step takes the PIN format too, over HTTP and over the socket.

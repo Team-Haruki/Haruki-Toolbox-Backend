@@ -298,7 +298,7 @@ Confirming a job, revealing and re-issuing all carry the owner's secret in the b
 | `password` | `password`: the Toolbox password | Kratos (a real password login) |
 | `pin` | `vault_pin`: 8–128 characters | opening the key |
 
-- **First use.** The first job confirmation creates the key pair from the same input: a new vault PIN the owner chooses then (`vault_pin` without `password`), or the password for identities that have one. Ask for the PIN twice in the UI; it cannot be recovered.
+- **First use.** The first job confirmation creates the key pair from the same input: the password for identities that have one, otherwise a new vault PIN the owner chooses then. An owner with a password can choose a PIN as well (§6.1). Ask for the PIN twice in the UI; it cannot be recovered.
 - **Identities without a password.** Toolbox accounts created through Google or Apple sign-in, or with a passkey only, have no Toolbox password; they use a vault PIN. Such an account that later adds a password keeps its PIN for the vault.
 - **Password changed.** Toolbox passwords are changed in the Kratos settings page, which the backend never sees. After a change, the new password passes Kratos but does not open the key: the request fails with `409 vault_password_changed`. Ask for the previous password once and repeat the request with both:
 
@@ -314,15 +314,18 @@ Unlock errors: `password_required`, `vault_pin_required`, `vault_pin_invalid_for
 
 ### 6.1 A PIN instead of the password
 
-The vault is moving from the Toolbox password to a PIN of its own. A request asks for a PIN based key by sending `vault_pin` and **no `password`**. This works wherever the unlock body goes: confirm (HTTP and WebSocket), reveal and re-issue.
+The vault is moving from the Toolbox password to a PIN of its own. A request asks for a PIN based key by sending `vault_pin` and **no `password`**. Moving a key works wherever the unlock body goes: confirm (HTTP and WebSocket), reveal and re-issue. Creating one works in the HTTP confirm (§4.3); the WebSocket command does not take `create_key` yet.
 
 | Key (§5.1) | Send | Result |
 | --- | --- | --- |
-| `initialized: false` (confirm only) | `vault_pin` | A PIN based key is created, also for identities with a password |
+| `initialized: false` | `vault_pin`, `"create_key": true` | A PIN based key is created, also for identities with a password |
+| `initialized: false` | `vault_pin` | Identities with a password: `400 password_required`, nothing is created. Without one: a PIN based key is created, as before |
 | `kind: password` | `previous_password`, `vault_pin` | The key is opened with the old password and protected by the PIN from then on |
 | `kind: password` | `vault_pin` | `400 password_required`: ask for the old password as well |
 | `kind: pin` | `vault_pin` | The key is opened; a `previous_password` is ignored |
 
+- Send `create_key` only with a PIN that the owner has just typed twice. It is ignored when there is a key already, so the request can be repeated.
+- `password_required` in answer to a `vault_pin` means that the page is out of date: the key is password based, or it was reset meanwhile. Load `GET /api/inherit/vault/key` again and ask for what the table says.
 - `previous_password` is the password the vault was last protected with: the Toolbox password, or the one from before if it was changed and the vault was never carried over. Opening the key is the only check; the current password is not asked for. A wrong one gets `403 previous_password_invalid`.
 - The key changes in the unlock step. It is PIN based from then on, even if the same request fails afterwards for another reason (`code_not_available`, `game_degraded`, …). Entries stay readable and `key_version` stays the same. There is no way back to the password except a reset (§5.6).
 - When the answer was lost or was a `5xx`, the same unlock body can be sent again: a key that is already PIN based opens with `vault_pin`.
