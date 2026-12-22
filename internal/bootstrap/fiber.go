@@ -13,6 +13,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/sponsor"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userauthorizesocial"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userprofile"
+	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsoncodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/redact"
@@ -59,7 +60,21 @@ func newFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	// After the access log, so that a refusal is logged like any answer.
+	app.Use(refuseEncodedBody)
 	return app, closeAccessLogFile, nil
+}
+
+// refuseEncodedBody answers 415 to a request body with a coding other than
+// identity. Fiber's c.Body() and c.Bind().Body() decode Content-Encoding on
+// their own, so BodyLimit and the per-route limits, which count bytes on the
+// wire, would not bound what a handler receives. No documented client
+// compresses its requests.
+func refuseEncodedBody(c fiber.Ctx) error {
+	if !harukiAPIHelper.RequestBodyIsPlain(c) {
+		return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusUnsupportedMediaType, "content encoding is not supported", nil)
+	}
+	return c.Next()
 }
 
 // Apply request-specific limits before fasthttp reads either fixed-length or
