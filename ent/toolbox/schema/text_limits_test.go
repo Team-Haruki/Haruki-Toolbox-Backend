@@ -37,6 +37,12 @@ func TestTypedTextLimitsCountCharacters(t *testing.T) {
 		{RiskEvent{}, "reason", 300},
 		{RiskRule{}, "rule_key", 64},
 		{RiskRule{}, "description", 300},
+		{Sponsor{}, "name", 128},
+		{Sponsor{}, "avatar", 500},
+		{Sponsor{}, "plan_name", 128},
+		{Sponsor{}, "message", 1000},
+		{SponsorManualDuration{}, "note", 500},
+		{User{}, "sponsor_access_note", 1000},
 	} {
 		accepts := func(value string) bool {
 			for _, f := range tc.def.Fields() {
