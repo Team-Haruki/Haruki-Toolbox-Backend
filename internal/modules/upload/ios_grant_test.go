@@ -124,15 +124,27 @@ func TestIOSScriptBudgetDoesNotUseTheSharedProxyAddress(t *testing.T) {
 	registerIOSUploadRoutes(helper, testUploadDependencies())
 	for _, tc := range []struct {
 		path string
+		code string // sent as X-Upload-Code
 		want int
 	}{
-		{"/api/ios/script/fixture-alice/upload", fiber.StatusTooManyRequests},
-		{"/ios/script/fixture-alice/upload", fiber.StatusTooManyRequests},
-		{"/api/ios/script/fixture-bob/upload", fiber.StatusBadRequest},
-		{"/api/ios/script/unknown/upload", fiber.StatusUnauthorized},
-		{"/api/ios/script/" + strings.Repeat("q", 129) + "/upload", fiber.StatusBadRequest},
+		{"/api/ios/script/upload", "fixture-alice", fiber.StatusTooManyRequests},
+		{"/ios/script/upload", "fixture-bob", fiber.StatusBadRequest},
+		{"/ios/script/upload", "unknown", fiber.StatusUnauthorized},
+		{"/ios/script/upload", strings.Repeat("q", 129), fiber.StatusBadRequest},
+		{"/ios/script/upload", "", fiber.StatusBadRequest},
+		// The code in the path decides alone where there is one.
+		{"/ios/script/unknown/upload", "fixture-bob", fiber.StatusUnauthorized},
+		{"/api/ios/script/fixture-alice/upload", "", fiber.StatusTooManyRequests},
+		{"/ios/script/fixture-alice/upload", "", fiber.StatusTooManyRequests},
+		{"/api/ios/script/fixture-bob/upload", "", fiber.StatusBadRequest},
+		{"/api/ios/script/unknown/upload", "", fiber.StatusUnauthorized},
+		{"/api/ios/script/" + strings.Repeat("q", 129) + "/upload", "", fiber.StatusBadRequest},
 	} {
-		resp, err := app.Test(httptest.NewRequest(fiber.MethodPost, tc.path, nil))
+		req := httptest.NewRequest(fiber.MethodPost, tc.path, nil)
+		if tc.code != "" {
+			req.Header.Set("X-Upload-Code", tc.code)
+		}
+		resp, err := app.Test(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -189,8 +201,10 @@ func TestIOSScriptAliasesSharePreLookupAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, path := range []string{"/ios/script/first/upload", "/api/ios/script/second/upload"} {
-		resp, err := app.Test(httptest.NewRequest(fiber.MethodPost, path, nil))
+	for _, path := range []string{"/ios/script/first/upload", "/api/ios/script/second/upload", "/ios/script/upload"} {
+		req := httptest.NewRequest(fiber.MethodPost, path, nil)
+		req.Header.Set("X-Upload-Code", "third")
+		resp, err := app.Test(req)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -189,6 +189,20 @@ suite 上传的 upsert 对每列执行 `COALESCE(EXCLUDED.c, t.c)`，值未变�
 `admincore.EnsureAdminCanManageTargetUser`。新增管理员全局视图时，应同时覆盖正常列表与
 alternate route（统计、审计、风险、OAuth、工单等），并为普通管理员不可见超级管理员数据补回归测试。
 
+### 缓存策略
+
+`internal/bootstrap/fiber.go` 的 `privateByDefault` 给所有响应（含错误响应）默认加上
+`Cache-Control: private, no-store`：浏览器会话接口的地址对所有用户相同（如 `/api/user/me`），而 CDN
+不按 cookie 区分缓存。对所有访问者内容一致的接口列在 `publicPathPrefixes` 里，由 handler 自己决定
+策略；其他 handler 也可以用 `c.Set` 改写默认值（剧情翻译、赞助边框预览即如此）。新增公开接口时两处都要改：
+`publicPathPrefixes` 与 `cache_policy_test.go` 的公开路由表。
+
+iOS 代理接口转发游戏服务器的响应头，但丢弃其中的缓存头并固定为 `private, no-store`；会话 token 与
+cookie 照常转发，游戏客户端靠它们继续会话。
+
+iOS 上传脚本（1.1.3 起）向 `POST /ios/script/upload` 提交，上传码放在 `X-Upload-Code` 请求头，
+不进入 URL，也就不会留在 CDN 日志里。`/ios/script/{upload_code}/upload` 为已安装的旧模块保留。
+
 `api/testdata/routes.golden` 固定完整路由清单。任何预期的 API 变化都应单独评审，并同步 Oathkeeper 规则和对接文档。
 
 ## 8. 渐进迁移顺序

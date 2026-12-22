@@ -173,7 +173,12 @@ func retryIOSUploadAssembly(c fiber.Ctx) error {
 func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, dependencies Dependencies, logger *harukiLogger.Logger) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		ctx := c.Context()
+		// Scripts since 1.1.3 post to the route without the code in its path,
+		// so that proxies and CDNs in front of it do not log the code.
 		uploadCode := c.Params("upload_code")
+		if uploadCode == "" {
+			uploadCode = c.Get("X-Upload-Code")
+		}
 		if uploadCode == "" || len(uploadCode) > 128 {
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid upload_code")
 		}
@@ -401,7 +406,9 @@ func registerIOSUploadRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 	for _, prefix := range []string{"/ios", "/api/ios"} {
 		api := apiHelper.Router.Group(prefix)
 
-		api.Post("/script/:upload_code/upload", handleIOSScriptUploadWithValidation(apiHelper, dependencies, logger))
+		scriptUpload := handleIOSScriptUploadWithValidation(apiHelper, dependencies, logger)
+		api.Post("/script/upload", scriptUpload)
+		api.Post("/script/:upload_code/upload", scriptUpload)
 		api.Get("/proxy/:server/suite/user/:user_id", proxyGuard, handleIOSProxySuite(apiHelper, dependencies, logger))
 		api.Post("/proxy/:server/user/:user_id/mysekai", proxyGuard, handleIOSProxyMysekai(apiHelper, dependencies, logger))
 		api.Put("/proxy/:server/user/:user_id/mysekai/birthday-party/:party_id/delivery", proxyGuard, handleIOSProxyMysekaiBirthdayPartyDelivery(apiHelper, dependencies, logger))
