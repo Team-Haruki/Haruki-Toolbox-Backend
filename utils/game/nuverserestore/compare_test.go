@@ -145,6 +145,35 @@ func TestCompareSuiteRestoreReportsRowsThatDoNotMatchTheSchema(t *testing.T) {
 	}
 }
 
+// The sample does not hold the list, so only the schema can show the problem.
+func TestCompareSuiteRestoreReportsRecordsWithUnusableKeys(t *testing.T) {
+	dir := t.TempDir()
+	schemaPath, samplePath := filepath.Join(dir, "gap.avsc"), filepath.Join(dir, "sample.msgpack")
+	schema := `{"type":"record","name":"SuiteUser","fields":[
+		{"name":"userGaps","msgpack_key":"userGaps","type":` + recordsOf("UserGap", `{"name":"a","type":"int","msgpack_key":0},{"name":"b","type":"int","msgpack_key":2}`) + `},
+		{"name":"userStamps","msgpack_key":"userStamps","type":` + recordsOf("UserStamp", `{"name":"stampId","type":"int","msgpack_key":0}`) + `}]}`
+	sample, err := msgpackcodec.Marshal(map[string]any{"userStamps": []any{[]any{int64(1)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string][]byte{schemaPath: []byte(schema), samplePath: sample} {
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, err := CompareSuiteRestore(CompareOptions{SampleMsgpackPath: samplePath, SchemaPath: schemaPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(report.BrokenRecords, []string{"UserGap"}) || len(report.RestoreFailed) != 0 {
+		t.Fatalf("broken records %v, restore failed %v", report.BrokenRecords, report.RestoreFailed)
+	}
+	out, err := report.MarshalJSONDeterministic()
+	if err != nil || !strings.Contains(string(out), `"brokenRecords": [`) {
+		t.Fatalf("report %s, err %v", out, err)
+	}
+}
+
 func TestCompareSuiteRestoreReportGolden(t *testing.T) {
 	dir := t.TempDir()
 	baselinePath := filepath.Join(dir, "baseline.avsc")

@@ -33,6 +33,7 @@ type CompareReport struct {
 	TypeChanged             []FieldChange `json:"fieldTypeChanged,omitempty"`
 	RowCountChanged         []FieldChange `json:"rowCountChanged,omitempty"`
 	RestoreFailed           []FieldError  `json:"fieldRestoreFailed,omitempty"`
+	BrokenRecords           []string      `json:"brokenRecords,omitempty"` // records of the schema whose integer keys are not 0, 1, 2 and so on
 	GeneratedStructureCount int           `json:"generatedStructureCount"`
 	BaselineStructureCount  int           `json:"baselineStructureCount,omitzero"`
 }
@@ -80,6 +81,7 @@ func CompareSuiteRestore(options CompareOptions) (*CompareReport, error) {
 	report := &CompareReport{
 		SchemaPath:              options.SchemaPath,
 		SampleMsgpackPath:       options.SampleMsgpackPath,
+		BrokenRecords:           generatedRestorer.BrokenRecords(),
 		GeneratedStructureCount: len(generatedRestorer.lists),
 	}
 	for _, mismatch := range restored.Mismatches {
