@@ -62,7 +62,9 @@ func (s *SessionHandler) checkBrowserMutation(c fiber.Ctx) *fiber.Error {
 }
 
 // isFormMediaType reports the body types a plain HTML form can submit. No
-// browser-session endpoint reads any of them.
+// browser-session endpoint expects them. The manual upload reads its raw body
+// whatever the type is, so a script with a session cookie has to name another
+// one there; curl --data-binary sends a form type by default.
 func isFormMediaType(contentType string) bool {
 	mediaType, _, _ := strings.Cut(contentType, ";")
 	switch strings.ToLower(strings.TrimSpace(mediaType)) {

@@ -223,7 +223,9 @@ Kratos 会话 cookie 是 `SameSite=Lax`，挡不住同一注册域名下的其�
   或启用中的 `oauth2.device_flow.allowed_origins`，否则 403 `untrusted request origin`；都未配置时只认前端自己
 - 没有 `Origin` 时放行：浏览器发这类请求必带 `Origin`，缺少它的是其他客户端
 - 请求体为 `application/x-www-form-urlencoded`、`multipart/form-data` 或 `text/plain` 时 415：
-  这三种是跨站页面不经预检就能发出的类型，浏览器会话接口都不读取它们
+  这三种是跨站页面不经预检就能发出的类型，没有浏览器会话接口需要它们。手动上传
+  `POST /api/manual/:server/:user_id/:data_type/upload` 读取原始请求体，同样受此限制：带会话 cookie 的脚本
+  须写明 `Content-Type: application/octet-stream`（`curl --data-binary` 默认发送的是表单类型，会得到 415）
 
 Auth Proxy 模式下所有请求都检查；直接 Kratos 模式下只检查由 cookie 携带会话的请求，
 `Authorization: Bearer` 与 `X-Session-Token` 客户端不受影响。OAuth2 中由登录用户操作的端点
