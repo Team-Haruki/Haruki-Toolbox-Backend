@@ -1,14 +1,16 @@
 #!/bin/sh
 # The disposable identity stack of the end to end test (internal/e2e): PostgreSQL, Redis,
-# Kratos, Hydra, Oathkeeper, a mailbox and the backend built from this tree.
+# Kratos, Hydra, Oathkeeper, the identity ingress in front of them, a mailbox and the backend
+# built from this tree.
 #
 #   external/e2e/stack.sh up      start it, replacing a running one: empty databases, new secrets
 #   external/e2e/stack.sh logs    print the logs of its services
 #   external/e2e/stack.sh down    remove it
 #
-# OAUTH2_ENFORCE_FRESH_LOGIN and OAUTH2_REMEMBER_LOGIN_SESSION (true or false) are taken from
-# the environment of `up`; the test reads them back from the .env written here and expects the
-# behaviour that belongs to them. Every other setting exported there is ignored.
+# OAUTH2_ENFORCE_FRESH_LOGIN and OAUTH2_REMEMBER_LOGIN_SESSION (true or false) and
+# IDENTITY_INGRESS_ORIGIN_CHECK (log or enforce) are taken from the environment of `up`; the test
+# reads them back from the .env written here and expects the behaviour that belongs to them. Every
+# other setting exported there is ignored.
 set -eu
 cd "$(dirname "$0")/../.."
 env_file=external/e2e/.env
@@ -37,6 +39,8 @@ HARUKI_RUNTIME_CONFIG_CUTOVER=1
 OATHKEEPER_PROXY_PORT=14455
 KRATOS_PUBLIC_PORT=14433
 BACKEND_PORT=14466
+BACKEND_INTERNAL_PORT=16667
+E2E_RELAY_PORT=14480
 E2E_HYDRA_ADMIN_PORT=14446
 MAILPIT_WEB_PORT=14425
 E2E_COOKIE_DOMAIN=haruki.e2e.test
@@ -49,6 +53,7 @@ KRATOS_PASSKEY_RP_ID=haruki.e2e.test
 KRATOS_PASSKEY_RP_ORIGIN=https://haruki.e2e.test
 OAUTH2_ENFORCE_FRESH_LOGIN=${OAUTH2_ENFORCE_FRESH_LOGIN:-false}
 OAUTH2_REMEMBER_LOGIN_SESSION=${OAUTH2_REMEMBER_LOGIN_SESSION:-false}
+IDENTITY_INGRESS_ORIGIN_CHECK=${IDENTITY_INGRESS_ORIGIN_CHECK:-log}
 SMTP_CONNECTION_URI=smtp://mailpit:1025/?disable_starttls=true
 SMTP_FROM_ADDRESS=no-reply@haruki.e2e.test
 AFDIAN_SYNC_ENABLED=false
@@ -73,7 +78,8 @@ TRACKER_AUTH_PROXY_SECRET=$(secret)
 WEBHOOK_JWT_SECRET=$(secret)
 ENV
   compose down -v
-  compose up -d --build --wait oathkeeper
+  # The ingress and the services behind it do not depend on each other, so both are named.
+  compose up -d --build --wait identity-ingress oathkeeper
 }
 
 down() {
