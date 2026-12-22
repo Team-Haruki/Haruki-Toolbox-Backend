@@ -105,7 +105,10 @@ func (c *HydraConfig) PurgeRefreshGrants(ctx context.Context, clientID string) e
 	if c == nil || c.purgeRefreshGrants == nil {
 		return ErrGrantStoreNotConfigured
 	}
-	return c.purgeRefreshGrants(ctx, clientID)
+	_, err := callHydraGrantStore(ctx, hydraGrantPurgeTimeout, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, c.purgeRefreshGrants(ctx, clientID)
+	})
+	return err
 }
 
 func (c *HydraConfig) LockClientGrants(ctx context.Context, clientID string, exclusive bool) (func(), error) {
@@ -130,7 +133,9 @@ func (c *HydraConfig) ListGrantSubjects(ctx context.Context, clientID string) ([
 	if c == nil || c.grantSubjects == nil {
 		return nil, ErrGrantStoreNotConfigured
 	}
-	return c.grantSubjects(ctx, clientID)
+	return callHydraGrantStore(ctx, hydraGrantListTimeout, func(ctx context.Context) ([]string, error) {
+		return c.grantSubjects(ctx, clientID)
+	})
 }
 
 func (c *HydraConfig) ProtectClientGrants() bool { return c != nil && c.lockClientGrants != nil }
