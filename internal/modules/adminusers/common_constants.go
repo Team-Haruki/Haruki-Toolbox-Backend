@@ -55,7 +55,6 @@ const (
 	adminFailureReasonTargetUserNotFound                      = "target_user_not_found"
 	adminFailureReasonPermissionDenied                        = "permission_denied"
 	adminFailureReasonQueryTargetUserFailed                   = "query_target_user_failed"
-	adminFailureReasonQueryClientFailed                       = "query_client_failed"
 	adminFailureReasonMissingTargetUserID                     = "missing_target_user_id"
 	adminFailureReasonClientNotFound                          = "client_not_found"
 	adminFailureReasonInvalidQueryFilters                     = "invalid_query_filters"

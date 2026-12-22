@@ -341,6 +341,10 @@ func RevokeHydraConsentSessionsForSubjects(ctx context.Context, hydraConfig *har
 	return revoked, nil, nil
 }
 
+// HydraConsentSessionExistsForClient and HydraConsentSessionExistsForSubjects
+// ask Hydra's consent list, which omits grants whose tokens are still valid
+// (consent_skip, or a remember_for that has passed). "No" must not stop a
+// revocation; revoking is idempotent.
 func HydraConsentSessionExistsForClient(ctx context.Context, hydraConfig *harukiOAuth2.HydraConfig, subject, clientID string) (bool, error) {
 	subject = strings.TrimSpace(subject)
 	clientID = strings.TrimSpace(clientID)

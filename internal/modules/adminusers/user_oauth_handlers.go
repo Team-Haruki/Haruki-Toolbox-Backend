@@ -112,21 +112,12 @@ func handleRevokeUserOAuth(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			return adminCoreModule.RespondFiberOrBadRequest(c, err, "invalid request payload")
 		}
 		hydraSubjects := oauth2Module.HydraSubjectsForUser(targetUser.ID, targetUser.KratosIdentityID)
-		if strings.TrimSpace(clientID) != "" {
-			exists, checkErr := oauth2Module.HydraConsentSessionExistsForSubjects(c.Context(), hydraConfig, hydraSubjects, clientID)
-			if checkErr != nil {
-				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserOAuthRevoke, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryClientFailed, map[string]any{"hydraMode": true}))
-				return harukiAPIHelper.ErrorInternal(c, "failed to query oauth client")
-			}
-			if !exists {
-				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserOAuthRevoke, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonClientNotFound, map[string]any{"clientId": clientID, "hydraMode": true}))
-				return harukiAPIHelper.ErrorNotFound(c, "client not found")
-			}
-		}
+		// Hydra's consent list omits grants whose tokens are still valid (a
+		// skipped consent, a remembered one past its remember_for), so it only
+		// gives an inexact count and never decides whether to revoke.
 		revokedAuthorizations := 0
 		revokedAuthorizationsExact := false
 		if sessions, listErr := oauth2Module.ListHydraConsentSessionsForSubjects(c.Context(), hydraConfig, hydraSubjects); listErr == nil {
-			revokedAuthorizationsExact = true
 			for _, session := range sessions {
 				if clientID == "" || session.ConsentRequest.Client.ClientID == clientID {
 					revokedAuthorizations++
@@ -136,6 +127,14 @@ func handleRevokeUserOAuth(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		if _, _, err := oauth2Module.RevokeHydraConsentSessionsForSubjects(c.Context(), hydraConfig, clientID, hydraSubjects); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserOAuthRevoke, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonRevokeAuthorizationsFailed, map[string]any{"hydraMode": true}))
 			return harukiAPIHelper.ErrorInternal(c, "failed to revoke oauth authorizations")
+		}
+		// The answer is the same whether or not there was something to revoke;
+		// only a client ID that Hydra does not know is an error.
+		if clientID != "" && revokedAuthorizations == 0 {
+			if _, clientErr := oauth2Module.GetHydraOAuthClient(c.Context(), hydraConfig, clientID); oauth2Module.IsHydraNotFoundError(clientErr) {
+				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserOAuthRevoke, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonClientNotFound, map[string]any{"clientId": clientID, "hydraMode": true}))
+				return harukiAPIHelper.ErrorNotFound(c, "client not found")
+			}
 		}
 		revokedTokens := 0
 		revokedTokensExact := false
