@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -21,6 +20,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata/catalog"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgtest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
 
@@ -160,25 +160,17 @@ func TestBirthdayPartyUploadSkipsADeliveryThatDidNotRefresh(t *testing.T) {
 	})
 }
 
-// The same three cases against a real game data store: only the refreshed
-// delivery with harvest maps is stored, and neither a skip nor an error
-// touches what is already there.
-//
-//	GAMEDATA_HANDLER_TEST_PG=postgres://...   (a database this test may create tables in)
+// The same three cases against a real game data store (GAMEDATA_HANDLER_TEST_PG):
+// only the refreshed delivery with harvest maps is stored, and neither a skip
+// nor an error touches what is already there.
 func TestBirthdayPartyUploadStoresOnlyARefreshedDelivery(t *testing.T) {
-	dsn := os.Getenv("GAMEDATA_HANDLER_TEST_PG")
-	if dsn == "" {
-		t.Skip("set GAMEDATA_HANDLER_TEST_PG to a disposable database")
-	}
+	dsn := pgtest.Schema(t, "GAMEDATA_HANDLER_TEST_PG")
 	ctx := context.Background()
 	pool, err := gamedata.NewPool(ctx, gamedata.PoolConfig{URL: dsn, MaxConns: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := pool.Exec(ctx, "DELETE FROM "+catalog.QuoteIdent(catalog.Mysekai().Table)+" WHERE _id = $1", birthdayPartyTestGameUserID); err != nil && !isMissingTable(err) {
-		t.Fatal(err)
-	}
 	if _, err := gamedata.EnsureSchema(ctx, pool, true, catalog.Suite(), catalog.Mysekai()); err != nil {
 		t.Fatal(err)
 	}
@@ -218,10 +210,6 @@ func TestBirthdayPartyUploadStoresOnlyARefreshedDelivery(t *testing.T) {
 	if got := harvestMaps(); got != stored {
 		t.Fatalf("stored harvest maps changed from %s to %s", stored, got)
 	}
-}
-
-func isMissingTable(err error) bool {
-	return err != nil && bytes.Contains([]byte(err.Error()), []byte("does not exist"))
 }
 
 type skippedTestResponse struct {

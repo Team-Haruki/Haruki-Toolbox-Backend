@@ -1,6 +1,7 @@
 package useractivity
 
 import (
+	"errors"
 	"math"
 	"strings"
 	"time"
@@ -272,7 +273,7 @@ func handleListOwnActivityLogs(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 			return harukiAPIHelper.ErrorForbidden(c, "you can only access your own activity logs")
 		}
 		if apiHelper == nil || apiHelper.DBManager == nil || apiHelper.DBManager.DB == nil {
-			return harukiAPIHelper.ErrorInternal(c, "database unavailable")
+			return harukiAPIHelper.ErrorInternal(c, errors.New("the database is not configured"), "database unavailable")
 		}
 
 		filters, err := parseOwnActivityLogQueryFilters(c, time.Now())
@@ -304,7 +305,7 @@ func handleListOwnActivityLogs(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 
 		total, err := baseQuery.Clone().Count(c.Context())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to count activity logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count activity logs")
 		}
 
 		offset := (filters.Page - 1) * filters.PageSize
@@ -313,7 +314,7 @@ func handleListOwnActivityLogs(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 			Limit(filters.PageSize).
 			All(c.Context())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query activity logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query activity logs")
 		}
 
 		totalPages := 0

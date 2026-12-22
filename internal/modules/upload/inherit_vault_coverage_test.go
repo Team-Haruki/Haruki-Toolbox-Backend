@@ -505,6 +505,60 @@ func TestVaultReissueReusesThePreviousPassword(t *testing.T) {
 	})
 }
 
+// The game may take longer than a request may use its context. By the time it
+// has answered, the code from before is dead and the new one is known to nobody
+// else, so the owner has to stay reserved and the code has to reach the vault.
+func TestVaultReissueOutlivesTheRequestDeadline(t *testing.T) {
+	env := newInheritTestEnv(t)
+	_, done := env.runToSuccess()
+	entryID := done["vault_entry_id"].(string)
+	reserve := func(wait time.Duration) error {
+		ctx, cancel := context.WithTimeout(t.Context(), wait)
+		defer cancel()
+		release, err := env.vaultClient.LockUserMutations(ctx, testOwner)
+		if err == nil {
+			release()
+		}
+		return err
+	}
+	var passDeadline context.CancelFunc
+	env.svc.newGame = func(harukiUtils.SupportedInheritUploadServer, harukiSekai.Progress) (inheritGame, error) {
+		return &scriptedInheritGame{issue: func(ctx context.Context) (string, error) {
+			passDeadline()
+			if err := reserve(100 * time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("reserving the owner while the code is issued: %v", err)
+			}
+			return "REISSUEDLATE", ctx.Err()
+		}}, nil
+	}
+	env.app = fiber.New()
+	env.app.Post("/api/inherit/vault/entries/:entry_id/reissue", func(c fiber.Ctx) error {
+		c.Locals("userID", testOwner)
+		c.Locals("emailVerified", true)
+		ctx, cancel := context.WithCancel(c.Context())
+		defer cancel()
+		passDeadline = cancel
+		c.SetContext(ctx)
+		return c.Next()
+	}, env.svc.handleVaultReissue)
+
+	res := env.call(testOwner, "POST", entryPath(entryID)+"/reissue", map[string]any{"password": testOwnerPassword, "new_password_mode": "random"})
+	if res.Status != http.StatusOK || res.data()["inherit_id"] != "REISSUEDLATE" || res.data()["warnings"] != nil {
+		t.Fatalf("reissue = %d %s", res.Status, res.Raw)
+	}
+	unlocked, entry, p := env.svc.openEntry(t.Context(), requestMeta{UserID: testOwner}, entryID, unlockInput{Password: testOwnerPassword})
+	if p != nil {
+		t.Fatal(p)
+	}
+	defer unlocked.Close()
+	if id, password, err := unlocked.OpenCode(entry); err != nil || id != "REISSUEDLATE" || password != res.data()["password"] {
+		t.Fatalf("the vault holds the code %q, %v", id, err)
+	}
+	if err := reserve(5 * time.Second); err != nil {
+		t.Fatalf("the owner stays reserved after the answer: %v", err)
+	}
+}
+
 func TestVaultReissueGates(t *testing.T) {
 	env := newInheritTestEnv(t)
 	_, done := env.runToSuccess()
@@ -774,7 +828,7 @@ func TestUnlockVaultCreateFailures(t *testing.T) {
 			u.Close()
 		})
 	}
-	if _, _, p := env.svc.unlockVault(ctx, meta, unlockInput{Password: testOwnerPassword}, true); p != errInternal {
+	if _, _, p := env.svc.unlockVault(ctx, meta, unlockInput{Password: testOwnerPassword}, true); p == nil || p.Code != codeInternal || p.cause == nil {
 		t.Fatalf("racing create = %v", p)
 	}
 	u, res, p := env.svc.unlockVault(ctx, meta, unlockInput{Password: testOwnerPassword}, true)

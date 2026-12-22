@@ -8,7 +8,10 @@ import (
 	"testing"
 	"time"
 
+	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
+
+	"github.com/gofiber/fiber/v3"
 )
 
 const testRedisLoadingError = "LOADING Redis is loading the dataset in memory"
@@ -223,6 +226,48 @@ func TestTokenShimWithheldTokenRevokeFailureLeavesReaperWork(t *testing.T) {
 	if !env.inUnredeemed(flowID) || !strings.Contains(env.logs.String(), "reason=revoke_failed") {
 		t.Fatalf("unredeemed = %v, logs = %s", env.inUnredeemed(flowID), env.logs.String())
 	}
+}
+
+// ★ Hydra has used up the device code once it issues tokens. They are handed out,
+// or revoked, even when the time of the request runs out before that.
+func TestTokenShimFinishesAfterTheRequestDeadline(t *testing.T) {
+	const limit = time.Second
+	setup := func(t *testing.T) (*deviceTestEnv, string, string) {
+		t.Helper()
+		env := newDeviceTestEnv(t)
+		hdc, flowID := env.issue(testPublicClientID)
+		env.approve(flowID, deviceFlowStateApproved, testConsentRequestID)
+		env.hydra.token = func(url.Values, http.Header) (int, any) {
+			time.Sleep(limit + 200*time.Millisecond)
+			return http.StatusOK, testTokenResponse
+		}
+		env.app = fiber.New()
+		env.app.Use(harukiAPIHelper.RequestDeadline(limit))
+		env.app.Post("/api/oauth2/token", handleHydraTokenEndpoint(env.apiHelper, env.hydraConfig, env.cfg, env.store))
+		return env, hdc, flowID
+	}
+
+	t.Run("tokens are handed out", func(t *testing.T) {
+		env, hdc, flowID := setup(t)
+		resp := env.poll(hdc, testPublicClientID)
+		if resp.Status != http.StatusOK || resp.json(t)["access_token"] != "ory_at_issuedaccesstoken" {
+			t.Fatalf("status = %d, body %s", resp.Status, resp.Body)
+		}
+		if env.field(flowID, "st") != deviceFlowStateIssued || env.inUnredeemed(flowID) {
+			t.Fatalf("state = %s, unredeemed = %v", env.field(flowID, "st"), env.inUnredeemed(flowID))
+		}
+	})
+	t.Run("withheld tokens are revoked", func(t *testing.T) {
+		env, hdc, flowID := setup(t)
+		env.setFlow(flowID, "st", deviceFlowStateDenied)
+		resp := env.poll(hdc, testPublicClientID)
+		if resp.Status != http.StatusBadRequest || resp.oauthError(t) != oauthErrorAccessDenied {
+			t.Fatalf("status = %d, body %s", resp.Status, resp.Body)
+		}
+		if len(env.revocationQueries()) != 1 || env.inUnredeemed(flowID) {
+			t.Fatalf("revocations = %v, unredeemed = %v", env.revocationQueries(), env.inUnredeemed(flowID))
+		}
+	})
 }
 
 // The token is handed out even when its audit row cannot be written.

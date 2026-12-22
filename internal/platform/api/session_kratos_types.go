@@ -122,16 +122,6 @@ type kratosAuthSubmitResponse struct {
 	} `json:"session"`
 }
 
-type kratosRecoveryFlowSubmitResponse struct {
-	State        string                   `json:"state"`
-	ContinueWith []kratosContinueWithItem `json:"continue_with"`
-}
-
-type kratosContinueWithItem struct {
-	Action          string `json:"action"`
-	OrySessionToken string `json:"ory_session_token"`
-}
-
 type kratosErrorPayload struct {
 	Error *struct {
 		Reason string `json:"reason"`

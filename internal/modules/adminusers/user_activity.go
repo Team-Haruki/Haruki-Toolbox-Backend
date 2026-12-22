@@ -70,7 +70,7 @@ func handleGetUserActivity(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 				return harukiAPIHelper.ErrorNotFound(c, "user not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserActivityQuery, adminAuditTargetTypeUser, targetUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query target user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query target user")
 		}
 
 		if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, targetUser.ID, string(targetUser.Role)); err != nil {
@@ -100,13 +100,13 @@ func handleGetUserActivity(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		)
 		systemLogBase, err = adminCoreModule.ScopeSystemLogsForAdminActor(c.Context(), apiHelper.DBManager.DB, systemLogBase, actorRole)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to scope system logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to scope system logs")
 		}
 
 		systemLogTotal, err := systemLogBase.Clone().Count(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserActivityQuery, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCountSystemLogsFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to count system logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count system logs")
 		}
 
 		systemLogRows, err := systemLogBase.Clone().
@@ -118,7 +118,7 @@ func handleGetUserActivity(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			All(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserActivityQuery, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQuerySystemLogsFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query system logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query system logs")
 		}
 
 		uploadLogBase := apiHelper.DBManager.DB.UploadLog.Query().Where(
@@ -130,13 +130,13 @@ func handleGetUserActivity(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		uploadLogTotal, err := uploadLogBase.Clone().Count(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserActivityQuery, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCountUploadLogsFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to count upload logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count upload logs")
 		}
 
 		uploadSuccess, err := uploadLogBase.Clone().Where(uploadlog.SuccessEQ(true)).Count(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserActivityQuery, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCountUploadSuccessFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to count upload success logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count upload success logs")
 		}
 		uploadFailure := uploadLogTotal - uploadSuccess
 		if uploadFailure < 0 {
@@ -152,7 +152,7 @@ func handleGetUserActivity(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			All(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserActivityQuery, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryUploadLogsFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query upload logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query upload logs")
 		}
 
 		resp := adminUserActivityResponse{

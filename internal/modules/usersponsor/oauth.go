@@ -119,7 +119,7 @@ func (h *handlers) authorize(c fiber.Ctx) error {
 	}
 	random := make([]byte, 32)
 	if _, err := rand.Read(random); err != nil {
-		return api.ErrorInternal(c, "failed to begin authorization")
+		return api.ErrorInternal(c, err, "failed to begin authorization")
 	}
 	state := base64.RawURLEncoding.EncodeToString(random)
 	manager := h.api.DBManager.Redis
@@ -178,7 +178,7 @@ func (h *handlers) callback(c fiber.Ctx) error {
 		return fiber.NewError(409, "afdian account is already bound; unlink before changing accounts")
 	}
 	if err != nil {
-		return api.ErrorInternal(c, "failed to save afdian binding")
+		return api.ErrorInternal(c, err, "failed to save afdian binding")
 	}
 	usercore.WriteUserAuditLog(c, h.api, "user.afdian.bind", api.SystemLogResultSuccess, uid, map[string]any{"verificationMethod": "oauth2"})
 	return h.status(c)
@@ -187,7 +187,7 @@ func (h *handlers) callback(c fiber.Ctx) error {
 func (h *handlers) unlink(c fiber.Ctx) error {
 	uid, _ := usercore.CurrentUserID(c)
 	if err := h.api.DBManager.DB.User.UpdateOneID(uid).ClearAfdianUserID().ClearAfdianBoundAt().ClearAfdianVerificationMethod().Exec(c.Context()); err != nil {
-		return api.ErrorInternal(c, "failed to unlink afdian account")
+		return api.ErrorInternal(c, err, "failed to unlink afdian account")
 	}
 	usercore.WriteUserAuditLog(c, h.api, "user.afdian.unlink", api.SystemLogResultSuccess, uid, nil)
 	return h.status(c)

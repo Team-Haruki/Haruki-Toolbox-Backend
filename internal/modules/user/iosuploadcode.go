@@ -44,12 +44,12 @@ func handleGenerateIOSUploadCode(apiHelper *harukiAPIHelper.HarukiToolboxRouterH
 				return harukiAPIHelper.ErrorNotFound(c, "user not found")
 			}
 			reason = "query_user_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to query user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query user")
 		}
 		newCode, err := GenerateUploadCode()
 		if err != nil {
 			reason = "generate_upload_code_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to generate upload code")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to generate upload code")
 		}
 		existing, err := apiHelper.DBManager.DB.IOSScriptCode.Query().
 			Where(iosscriptcode.UserIDEQ(userID)).
@@ -58,12 +58,12 @@ func handleGenerateIOSUploadCode(apiHelper *harukiAPIHelper.HarukiToolboxRouterH
 			_, err = existing.Update().SetUploadCode(newCode).Save(ctx)
 			if err != nil {
 				reason = "update_upload_code_failed"
-				return harukiAPIHelper.ErrorInternal(c, "failed to update upload code")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to update upload code")
 			}
 		} else {
 			if !postgresql.IsNotFound(err) {
 				reason = "query_upload_code_failed"
-				return harukiAPIHelper.ErrorInternal(c, "failed to query upload code")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to query upload code")
 			}
 			_, err = apiHelper.DBManager.DB.IOSScriptCode.Create().
 				SetUserID(userID).
@@ -71,7 +71,7 @@ func handleGenerateIOSUploadCode(apiHelper *harukiAPIHelper.HarukiToolboxRouterH
 				Save(ctx)
 			if err != nil {
 				reason = "create_upload_code_failed"
-				return harukiAPIHelper.ErrorInternal(c, "failed to create upload code")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to create upload code")
 			}
 		}
 		result = harukiAPIHelper.SystemLogResultSuccess

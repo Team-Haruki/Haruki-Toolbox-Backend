@@ -3,12 +3,11 @@ package adminusers
 import (
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
-	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 
 	"github.com/gofiber/fiber/v3"
 )
 
-func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, action string) fiber.Handler {
+func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, action string) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		actorUserID, actorRole, err := adminCoreModule.CurrentAdminActor(c)
 		if err != nil {
@@ -40,7 +39,7 @@ func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 		successCount := 0
 		release, visibleIDs, err := lockVisibleAdminTargets(c.Context(), apiHelper.DBManager.DB, actorRole, userIDs...)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve batch user operation")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve batch user operation")
 		}
 		defer release()
 
@@ -48,7 +47,7 @@ func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 		userMap, err := batchFetchUsers(c.Context(), apiHelper, visibleIDs, actorRole)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBatchPrefix+action, adminAuditTargetTypeUser, "", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDatabaseError, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to fetch users")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to fetch users")
 		}
 
 		for _, targetUserID := range userIDs {
@@ -74,16 +73,15 @@ func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			case adminBatchActionBan:
 				affected, err = executeBatchBan(c.Context(), apiHelper, actorUserID, actorRole, targetUser.ID, reason)
 				if err == nil && affected == 1 {
-					sessionClearFailed, oauthRevokeFailed := cleanupManagedUserAccessAfterBan(c.Context(), apiHelper, hydraConfig, targetUser.ID, targetUser.KratosIdentityID)
-					if sessionClearFailed || oauthRevokeFailed {
+					if message, sessionClearFailed := cleanupManagedUserAccessAfterBan(c.Context(), apiHelper, targetUser.KratosIdentityID); sessionClearFailed {
 						item.Code = adminBatchResultCodeCleanupFailed
-						item.Message, _ = resolveManagedUserBanFinalizeOutcome(sessionClearFailed, oauthRevokeFailed)
+						item.Message = message
 					}
 				}
 			case adminBatchActionUnban:
 				affected, err = executeBatchUnban(c.Context(), apiHelper, actorUserID, actorRole, targetUser.ID)
 			case adminBatchActionForceLogout:
-				err = executeBatchForceLogout(c.Context(), apiHelper, targetUser.ID, targetUser.KratosIdentityID)
+				err = executeBatchForceLogout(c.Context(), apiHelper, targetUser.KratosIdentityID)
 			default:
 				err = fiber.NewError(fiber.StatusBadRequest, "unsupported batch action")
 			}
@@ -130,14 +128,14 @@ func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 	}
 }
 
-func handleBatchBanUsers(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig) fiber.Handler {
-	return handleBatchUserOperation(apiHelper, hydraConfig, adminBatchActionBan)
+func handleBatchBanUsers(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
+	return handleBatchUserOperation(apiHelper, adminBatchActionBan)
 }
 
 func handleBatchUnbanUsers(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
-	return handleBatchUserOperation(apiHelper, nil, adminBatchActionUnban)
+	return handleBatchUserOperation(apiHelper, adminBatchActionUnban)
 }
 
 func handleBatchForceLogoutUsers(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
-	return handleBatchUserOperation(apiHelper, nil, adminBatchActionForceLogout)
+	return handleBatchUserOperation(apiHelper, adminBatchActionForceLogout)
 }

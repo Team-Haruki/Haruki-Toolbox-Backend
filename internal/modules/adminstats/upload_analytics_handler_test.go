@@ -1,10 +1,12 @@
 package adminstats
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,13 +17,14 @@ import (
 	database "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	pg "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	manager "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
 	"github.com/redis/go-redis/v9"
 )
 
 func TestAnalyticsHTTPTransaction(t *testing.T) {
-	for _, fail := range []string{"", "begin", "summary", "groups", "migration", "failures", "commit"} {
+	for _, fail := range []string{"", "begin", "summary", "groups", "migration", "failures", "failure row", "failure scan", "commit"} {
 		t.Run(fail, func(t *testing.T) {
 			db, mock, err := sqlmock.New()
 			if err != nil {
@@ -51,7 +54,14 @@ func TestAnalyticsHTTPTransaction(t *testing.T) {
 					case "migration":
 						q.WillReturnRows(sqlmock.NewRows([]string{"v2", "v3", "unknown", "v2only"}).AddRow(0, 1, 0, 0))
 					case "failures":
-						q.WillReturnRows(sqlmock.NewRows([]string{"stage", "count"}).AddRow("decrypt", 1))
+						rows := sqlmock.NewRows([]string{"stage", "count"}).AddRow("decrypt", 1)
+						switch fail {
+						case "failure row":
+							rows.AddRow("parse", 1).RowError(1, failure)
+						case "failure scan":
+							rows.AddRow("parse", failure.Error())
+						}
+						q.WillReturnRows(rows)
 					}
 				}
 				if fail == "" {
@@ -62,7 +72,12 @@ func TestAnalyticsHTTPTransaction(t *testing.T) {
 					mock.ExpectRollback()
 				}
 			}
+			var log bytes.Buffer
+			previous := harukiLogger.DefaultLogger
+			harukiLogger.SetDefaultLogger(harukiLogger.NewLogger("Test", "INFO", &log))
+			defer harukiLogger.SetDefaultLogger(previous)
 			app := fiber.New()
+			app.Use(api.LogInternalErrors)
 			app.Use(func(c fiber.Ctx) error {
 				c.Locals("userID", "actor")
 				c.Locals("userRole", "super_admin")
@@ -80,6 +95,9 @@ func TestAnalyticsHTTPTransaction(t *testing.T) {
 			}
 			if resp.StatusCode != want {
 				t.Fatalf("status %d want %d", resp.StatusCode, want)
+			}
+			if fail != "" && strings.Count(log.String(), failure.Error()) != 1 {
+				t.Fatalf("the log has no cause: %s", log.String())
 			}
 			if fail == "" {
 				var body struct {

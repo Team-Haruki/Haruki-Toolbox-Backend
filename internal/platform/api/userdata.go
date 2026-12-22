@@ -21,11 +21,11 @@ func NewUserDataBuilder(avatarBaseURL string) UserDataBuilder {
 	return UserDataBuilder{avatarBaseURL: avatarBaseURL}
 }
 
-func (b UserDataBuilder) BuildFromDBUser(user *postgresql.User, sessionToken *string) HarukiToolboxUserData {
-	return b.BuildFromDBUserWithEmailVerified(user, sessionToken, nil)
+func (b UserDataBuilder) BuildFromDBUser(user *postgresql.User) HarukiToolboxUserData {
+	return b.BuildFromDBUserWithEmailVerified(user, nil)
 }
 
-func (b UserDataBuilder) BuildFromDBUserWithEmailVerified(user *postgresql.User, sessionToken *string, emailVerifiedOverride *bool) HarukiToolboxUserData {
+func (b UserDataBuilder) BuildFromDBUserWithEmailVerified(user *postgresql.User, emailVerifiedOverride *bool) HarukiToolboxUserData {
 	emailInfo := buildEmailInfoFromUser(user, emailVerifiedOverride)
 	socialPlatformInfo := buildSocialPlatformInfoFromUser(user)
 	authorizeSocialPlatformInfo := buildAuthorizeSocialPlatformInfoFromUser(user)
@@ -45,7 +45,6 @@ func (b UserDataBuilder) BuildFromDBUserWithEmailVerified(user *postgresql.User,
 		SocialPlatformInfo:          socialPlatformInfo,
 		AuthorizeSocialPlatformInfo: &authorizeSocialPlatformInfo,
 		GameAccountBindings:         &gameAccountBindings,
-		SessionToken:                sessionToken,
 	}
 }
 

@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"context"
 	json "encoding/json/v2"
+	"errors"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsonvalue"
-
-	"github.com/gofiber/fiber/v3"
 )
 
 // DeckRecommendSuiteKeys is everything the deck engine reads from a player, in
@@ -38,7 +37,7 @@ func LoadDeckRecommendUserData(
 	server harukiUtils.SupportedDataUploadServer,
 ) (map[string]any, error) {
 	if apiHelper == nil || apiHelper.DBManager == nil || apiHelper.DBManager.GameData == nil {
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "game data source is not configured")
+		return nil, readFailed("game data source is not configured", errors.New("the store has no connection"))
 	}
 	body, err := suiteBodyFromPostgres(ctx, apiHelper.DBManager.GameData.Suite(), userID, server, DeckRecommendSuiteKeys, false)
 	if err != nil {
@@ -47,7 +46,7 @@ func LoadDeckRecommendUserData(
 	var result map[string]any
 
 	if err := json.UnmarshalRead(bytes.NewReader(body), &result, jsonvalue.Numbers); err != nil {
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "failed to decode game data")
+		return nil, readFailed("failed to decode game data", err)
 	}
 	return result, nil
 }

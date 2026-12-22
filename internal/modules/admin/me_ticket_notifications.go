@@ -45,7 +45,7 @@ func handleGetAdminTicketNotificationPreference(apiHelper *harukiAPIHelper.Haruk
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorUnauthorized(c, "invalid user session")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket notification preference")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket notification preference")
 		}
 
 		resp := buildAdminTicketNotificationPreferenceResponse(dbUser)
@@ -81,7 +81,7 @@ func handleUpdateAdminTicketNotificationPreference(apiHelper *harukiAPIHelper.Ha
 			Save(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionMeTicketNotificationsSet, adminAuditTargetTypeUser, userID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateUserFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to update ticket notification preference")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update ticket notification preference")
 		}
 		if updated == 0 {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionMeTicketNotificationsSet, adminAuditTargetTypeUser, userID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonInvalidUserSession, nil))
@@ -101,7 +101,7 @@ func handleUpdateAdminTicketNotificationPreference(apiHelper *harukiAPIHelper.Ha
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorUnauthorized(c, "invalid user session")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to query ticket notification preference")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket notification preference")
 		}
 
 		resp := buildAdminTicketNotificationPreferenceResponse(dbUser)

@@ -150,10 +150,10 @@ type jobPreview struct {
 	Restriction      *jobRestriction `json:"transfer_restriction,omitempty"`
 }
 
-// jobUnlock tells the client which secret the confirm step needs.
+// jobUnlock tells the client which secret the confirm step needs. From the
+// accepted confirmation on it describes the key that step left behind.
 type jobUnlock struct {
-	// Kind is "password" (the Toolbox password) or "pin" (a vault PIN, for
-	// identities without a password).
+	// Kind is "password" (the Toolbox password) or "pin" (a vault PIN).
 	Kind string `json:"kind"`
 	// Initialized is false until the owner's vault key exists; the confirm
 	// step then creates it from the same input.

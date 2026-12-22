@@ -129,6 +129,11 @@ func sekaiFixture() (masters map[string]map[string]any, assets map[string]any) {
 // fakeSekai serves the registry (current + files) and the asset tree.
 func fakeSekai(t *testing.T) *httptest.Server {
 	masters, assets := sekaiFixture()
+	return serveSekai(t, masters, assets)
+}
+
+func serveSekai(t *testing.T, masters map[string]map[string]any, assets map[string]any) *httptest.Server {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		if rest, ok := strings.CutPrefix(p, "/v1/master/"); ok {

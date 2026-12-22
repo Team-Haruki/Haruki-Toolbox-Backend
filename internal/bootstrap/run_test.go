@@ -54,6 +54,7 @@ func TestRequestBodyLimitsBeforeFiberRouting(t *testing.T) {
 	defer client.CloseIdleConnections()
 	baseURL := "http://" + listener.Addr().String()
 
+	var checks []func(*testing.T)
 	for _, endpoint := range []struct {
 		method, path string
 		limit        int
@@ -81,28 +82,38 @@ func TestRequestBodyLimitsBeforeFiberRouting(t *testing.T) {
 		{http.MethodPost, "/api/harukiproxy/jp/1/suite/upload", 14 << 20},
 	} {
 		for _, chunked := range []bool{false, true} {
-			req, err := http.NewRequestWithContext(t.Context(), endpoint.method, baseURL+endpoint.path, strings.NewReader(strings.Repeat(" ", endpoint.limit)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if chunked {
-				req.ContentLength = -1
-				req.TransferEncoding = []string{"chunked"}
-			}
-			resp, err := client.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_ = resp.Body.Close()
-			if resp.StatusCode != http.StatusNoContent {
-				t.Errorf("%s %s chunked=%v: at limit returned %d", endpoint.method, endpoint.path, chunked, resp.StatusCode)
-			}
-			status := oversizedRequestStatus(t, listener.Addr().String(), endpoint.method, endpoint.path, endpoint.limit+1, chunked)
-			if status != http.StatusRequestEntityTooLarge {
-				t.Errorf("%s %s chunked=%v: above limit returned %d", endpoint.method, endpoint.path, chunked, status)
-			}
+			checks = append(checks, func(t *testing.T) {
+				t.Parallel()
+				req, err := http.NewRequestWithContext(t.Context(), endpoint.method, baseURL+endpoint.path, strings.NewReader(strings.Repeat(" ", endpoint.limit)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if chunked {
+					req.ContentLength = -1
+					req.TransferEncoding = []string{"chunked"}
+				}
+				resp, err := client.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = resp.Body.Close()
+				if resp.StatusCode != http.StatusNoContent {
+					t.Errorf("%s %s chunked=%v: at limit returned %d", endpoint.method, endpoint.path, chunked, resp.StatusCode)
+				}
+				status := oversizedRequestStatus(t, listener.Addr().String(), endpoint.method, endpoint.path, endpoint.limit+1, chunked)
+				if status != http.StatusRequestEntityTooLarge {
+					t.Errorf("%s %s chunked=%v: above limit returned %d", endpoint.method, endpoint.path, chunked, status)
+				}
+			})
 		}
 	}
+	// A refused sender that never sends its body is waited for, so the checks
+	// run side by side.
+	t.Run("limits", func(t *testing.T) {
+		for _, check := range checks {
+			t.Run("", check)
+		}
+	})
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, baseURL+"/api/ios/proxy/upload", strings.NewReader(strings.Repeat(" ", 65<<10)))
 	if err != nil {
 		t.Fatal(err)
@@ -432,6 +443,41 @@ func TestValidateOAuth2ProviderConfig(t *testing.T) {
 	})
 }
 
+// The routes of the former local login always answer 410, so a configuration
+// without Kratos would leave the site without any way to sign in.
+func TestValidateUserSystemConfigRequiresKratos(t *testing.T) {
+	valid := func() harukiConfig.Config {
+		var cfg harukiConfig.Config
+		cfg.UserSystem.AuthProvider = "kratos"
+		cfg.UserSystem.KratosPublicURL = "https://kratos-public.example.test"
+		cfg.UserSystem.KratosAdminURL = "https://kratos-admin.example.test"
+		cfg.UserSystem.FrontendURL = "https://toolbox.example.test"
+		return cfg
+	}
+	if err := validateUserSystemConfig(valid()); err != nil {
+		t.Fatalf("valid configuration returned %v", err)
+	}
+	for _, provider := range []string{"local", "auto", "hybrid"} {
+		cfg := valid()
+		cfg.UserSystem.AuthProvider = provider
+		if err := validateUserSystemConfig(cfg); err == nil || !strings.Contains(err.Error(), "user_system.auth_provider") {
+			t.Errorf("auth provider %q returned %v", provider, err)
+		}
+	}
+	for _, address := range []string{"", "  "} {
+		cfg := valid()
+		cfg.UserSystem.KratosPublicURL = address
+		if err := validateUserSystemConfig(cfg); err == nil || !strings.Contains(err.Error(), "user_system.kratos_public_url") {
+			t.Errorf("Kratos public URL %q returned %v", address, err)
+		}
+		cfg = valid()
+		cfg.UserSystem.KratosAdminURL = address
+		if err := validateUserSystemConfig(cfg); err == nil || !strings.Contains(err.Error(), "user_system.kratos_admin_url") {
+			t.Errorf("Kratos admin URL %q returned %v", address, err)
+		}
+	}
+}
+
 func TestValidateUserSystemConfig(t *testing.T) {
 	t.Run("auth proxy requires session header", func(t *testing.T) {
 		cfg := harukiConfig.Config{}
@@ -477,6 +523,21 @@ func TestValidateUserSystemRequiresTrustedAdminFrontendOrigin(t *testing.T) {
 		if err := validateUserSystemConfig(cfg); err == nil || !strings.Contains(err.Error(), "trusted_browser_origins") {
 			t.Fatalf("browser origin %q returned %v", origin, err)
 		}
+	}
+}
+
+func TestValidateBackendConfigDiagnosticsPort(t *testing.T) {
+	for port, valid := range map[int]bool{0: true, 6060: true, 65535: true, -1: false, 65536: false, 8080: false} {
+		var cfg harukiConfig.Config
+		cfg.Backend.Port, cfg.Backend.DiagnosticsPort = 8080, port
+		if err := validateBackendConfig(cfg); (err == nil) != valid {
+			t.Errorf("diagnostics port %d next to 8080: %v", port, err)
+		}
+	}
+	cfg := harukiConfig.Config{}
+	cfg.Backend.Port, cfg.Backend.InternalPort, cfg.Backend.DiagnosticsPort = 8080, 6060, 6060
+	if err := validateBackendConfig(cfg); err == nil {
+		t.Error("the diagnostics listener may take the port for internal routes")
 	}
 }
 

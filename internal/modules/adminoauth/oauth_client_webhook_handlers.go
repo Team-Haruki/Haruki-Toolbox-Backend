@@ -29,7 +29,7 @@ func handleListHydraOAuthClientWebhooks(apiHelper *harukiAPIHelper.HarukiToolbox
 				return harukiAPIHelper.ErrorNotFound(c, "oauth client not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientWebhookList, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryClientFailed, map[string]any{"hydraMode": true}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query oauth client")
 		}
 
 		rows, err := apiHelper.DBManager.DB.OAuth2ClientWebhookEndpoint.Query().
@@ -38,7 +38,7 @@ func handleListHydraOAuthClientWebhooks(apiHelper *harukiAPIHelper.HarukiToolbox
 			All(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientWebhookList, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryWebhooksFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query oauth client webhooks")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query oauth client webhooks")
 		}
 
 		items := make([]adminOAuthClientWebhookItem, 0, len(rows))
@@ -71,7 +71,7 @@ func handleCreateHydraOAuthClientWebhook(apiHelper *harukiAPIHelper.HarukiToolbo
 
 		unlock, err := hydraConfig.LockClientGrants(c.Context(), clientID, true)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve oauth client")
 		}
 		defer unlock()
 		if _, err := oauth2Module.GetHydraOAuthClient(c.Context(), hydraConfig, clientID); err != nil {
@@ -80,7 +80,7 @@ func handleCreateHydraOAuthClientWebhook(apiHelper *harukiAPIHelper.HarukiToolbo
 				return harukiAPIHelper.ErrorNotFound(c, "oauth client not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientWebhookCreate, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryClientFailed, map[string]any{"hydraMode": true}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query oauth client")
 		}
 
 		var payload adminOAuthClientWebhookPayload
@@ -96,7 +96,7 @@ func handleCreateHydraOAuthClientWebhook(apiHelper *harukiAPIHelper.HarukiToolbo
 		webhookID, err := generateAdminOAuthClientWebhookID()
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientWebhookCreate, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonGenerateWebhookIDFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to create oauth client webhook")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create oauth client webhook")
 		}
 
 		create := apiHelper.DBManager.DB.OAuth2ClientWebhookEndpoint.Create().
@@ -119,7 +119,7 @@ func handleCreateHydraOAuthClientWebhook(apiHelper *harukiAPIHelper.HarukiToolbo
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "oauth client webhook conflict", nil)
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientWebhookCreate, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCreateWebhookFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to create oauth client webhook")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create oauth client webhook")
 		}
 
 		resp := buildAdminOAuthClientWebhookMutationResponse(created)
@@ -152,7 +152,7 @@ func handleUpdateHydraOAuthClientWebhook(apiHelper *harukiAPIHelper.HarukiToolbo
 				return harukiAPIHelper.ErrorNotFound(c, "oauth client webhook not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientWebhookUpdate, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryWebhooksFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query oauth client webhook")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query oauth client webhook")
 		}
 
 		update := apiHelper.DBManager.DB.OAuth2ClientWebhookEndpoint.UpdateOneID(current.ID)
@@ -199,7 +199,7 @@ func handleUpdateHydraOAuthClientWebhook(apiHelper *harukiAPIHelper.HarukiToolbo
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "oauth client webhook conflict", nil)
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientWebhookUpdate, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateWebhookFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to update oauth client webhook")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update oauth client webhook")
 		}
 
 		resp := buildAdminOAuthClientWebhookMutationResponse(updated)
@@ -222,7 +222,7 @@ func handleDeleteHydraOAuthClientWebhook(apiHelper *harukiAPIHelper.HarukiToolbo
 			Exec(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientWebhookDelete, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDeleteWebhookFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to delete oauth client webhook")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete oauth client webhook")
 		}
 		if affected == 0 {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientWebhookDelete, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonWebhookNotFound, nil))

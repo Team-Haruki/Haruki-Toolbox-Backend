@@ -1,10 +1,6 @@
 package admingamebindings
 
 import (
-	"context"
-	"strconv"
-	"strings"
-
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	platformPagination "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/pagination"
@@ -16,17 +12,6 @@ import (
 
 // Seam for tests.
 var mailAffectedUser = adminCoreModule.MailAffectedUser
-
-func clearGlobalBindingPublicCaches(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, server, gameUserID string) {
-	if apiHelper == nil || apiHelper.DBManager == nil || apiHelper.DBManager.Redis == nil {
-		return
-	}
-	parsedUserID, err := strconv.ParseInt(strings.TrimSpace(gameUserID), 10, 64)
-	if err != nil {
-		return
-	}
-	_ = apiHelper.DBManager.Redis.ClearPublicGameDataCaches(ctx, server, parsedUserID)
-}
 
 func handleAdminListGlobalGameAccountBindings(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
 	return func(c fiber.Ctx) error {
@@ -47,7 +32,7 @@ func handleAdminListGlobalGameAccountBindings(apiHelper *harukiAPIHelper.HarukiT
 		total, err := baseQuery.Clone().Count(dbCtx)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionGameAccountGlobalList, adminAuditTargetTypeGameAccount, adminAuditTargetIDAll, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCountBindingsFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to count game account bindings")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count game account bindings")
 		}
 
 		offset := (filters.Page - 1) * filters.PageSize
@@ -60,7 +45,7 @@ func handleAdminListGlobalGameAccountBindings(apiHelper *harukiAPIHelper.HarukiT
 			All(dbCtx)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionGameAccountGlobalList, adminAuditTargetTypeGameAccount, adminAuditTargetIDAll, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryBindingsFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query game account bindings")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query game account bindings")
 		}
 
 		totalPages := platformPagination.CalculateTotalPages(total, filters.PageSize)
@@ -109,7 +94,7 @@ func handleAdminDeleteGlobalGameAccountBinding(apiHelper *harukiAPIHelper.Haruki
 				return harukiAPIHelper.ErrorNotFound(c, "binding not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionGameAccountGlobalDelete, adminAuditTargetTypeGameAccount, server+":"+gameUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryBindingFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query binding")
 		}
 		if err := ensureAdminCanManageBindingOwner(actorUserID, actorRole, row); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionGameAccountGlobalDelete, adminAuditTargetTypeGameAccount, server+":"+gameUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonPermissionDenied, nil))
@@ -160,7 +145,7 @@ func handleAdminReassignGlobalGameAccountBinding(apiHelper *harukiAPIHelper.Haru
 				return harukiAPIHelper.ErrorNotFound(c, "binding not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionGameAccountGlobalReassign, adminAuditTargetTypeGameAccount, server+":"+gameUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryBindingFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query binding")
 		}
 		if err := ensureAdminCanManageBindingOwner(actorUserID, actorRole, row); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionGameAccountGlobalReassign, adminAuditTargetTypeGameAccount, server+":"+gameUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonPermissionDenied, nil))

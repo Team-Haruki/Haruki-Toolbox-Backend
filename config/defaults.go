@@ -44,9 +44,20 @@ func (c UploadLimitsConfig) OrDefault() UploadLimitsConfig {
 	return c
 }
 
+// DefaultLogRetention: see LogRetentionConfig.
+func DefaultLogRetention() LogRetentionConfig {
+	return LogRetentionConfig{
+		UploadLogsDays:       180,
+		SystemLogsUploadDays: 90,
+		SystemLogsDays:       365,
+		RiskEventsDays:       365,
+	}
+}
+
 func defaultConfig() Config {
 	return Config{
 		UploadLimits: DefaultUploadLimits(),
+		LogRetention: DefaultLogRetention(),
 		Backend: BackendConfig{
 			AutoMigrate:          false,
 			ShutdownTimeout:      10,
@@ -199,6 +210,12 @@ func normalizeConfigDefaults(cfg *Config) error {
 	}
 	if cfg.Backend.ProfilingIntervalSeconds <= 0 {
 		cfg.Backend.ProfilingIntervalSeconds = 15
+	}
+	if cfg.Backend.DiagnosticsPort == 0 {
+		cfg.Backend.DiagnosticsPort = 6060
+		if cfg.Backend.Port == 6060 {
+			cfg.Backend.DiagnosticsPort = 6061
+		}
 	}
 	if cfg.UserSystem.SMTP.TimeoutSeconds <= 0 {
 		cfg.UserSystem.SMTP.TimeoutSeconds = 10

@@ -38,7 +38,7 @@ func handleOAuth2GetUserProfile(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 			Only(ctx)
 		if err != nil {
 			if !postgresql.IsNotFound(err) {
-				return harukiAPIHelper.ErrorInternal(c, "failed to query user")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to query user")
 			}
 			return harukiAPIHelper.ErrorNotFound(c, "user not found")
 		}
@@ -70,7 +70,7 @@ func handleOAuth2GetBindings(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 			Where(gameaccountbinding.HasUserWith(user.IDEQ(userID))).
 			All(ctx)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query bindings")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query bindings")
 		}
 
 		resp := make([]oauth2BindingResponse, 0, len(bindings))

@@ -77,7 +77,7 @@ func TestDeletedKratosIdentityCannotProvisionFromStaleProxyHeaders(t *testing.T)
 			t.Cleanup(server.Close)
 			h := NewSessionHandler(nil, "")
 			h.DBClient, h.KratosAdminURL, h.KratosAutoProvisionUser = db, server.URL, true
-			id, err := h.resolveKratosIdentity(t.Context(), "identity-1", "owner@example.test", true)
+			id, _, err := h.resolveKratosIdentityWithProfile(t.Context(), "identity-1", "owner@example.test", true)
 			if (err == nil) != tc.success {
 				t.Fatalf("id=%q error=%v", id, err)
 			}

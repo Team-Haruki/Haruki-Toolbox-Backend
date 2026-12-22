@@ -39,7 +39,7 @@ func handleListHydraOAuthClientAuditLogs(apiHelper *harukiAPIHelper.HarukiToolbo
 				return harukiAPIHelper.ErrorNotFound(c, "client not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientAuditLogsQuery, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryClientFailed, map[string]any{"hydraMode": true}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query oauth client")
 		}
 		baseQuery, err := adminCoreModule.ScopeSystemLogsForAdminActor(
 			c.Context(),
@@ -49,18 +49,18 @@ func handleListHydraOAuthClientAuditLogs(apiHelper *harukiAPIHelper.HarukiToolbo
 		)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientAuditLogsQuery, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryAuditLogsFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to scope oauth client audit logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to scope oauth client audit logs")
 		}
 		total, err := baseQuery.Clone().Count(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientAuditLogsQuery, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCountAuditLogsFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to count oauth client audit logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count oauth client audit logs")
 		}
 		offset := (filters.Page - 1) * filters.PageSize
 		rows, err := applySystemLogSorting(baseQuery.Clone(), filters.Sort).Limit(filters.PageSize).Offset(offset).All(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientAuditLogsQuery, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryAuditLogsFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query oauth client audit logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query oauth client audit logs")
 		}
 		resp := adminOAuthClientAuditLogsResponse{GeneratedAt: adminNowUTC(), ClientID: hydraClient.ClientID, ClientName: strings.TrimSpace(hydraClient.ClientName), From: filters.From.UTC(), To: filters.To.UTC(), Page: filters.Page, PageSize: filters.PageSize, Total: total, TotalPages: platformPagination.CalculateTotalPages(total, filters.PageSize), HasMore: platformPagination.HasMoreByOffset(filters.Page, filters.PageSize, total), Sort: filters.Sort, Filters: adminOAuthClientAuditAppliedFilters{ActorTypes: filters.ActorTypes, ActorUserID: filters.ActorUserID, Action: filters.Action, Result: filters.Result}, Items: adminCoreModule.BuildSystemLogItems(rows)}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientAuditLogsQuery, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{"hydraMode": true, "from": resp.From.Format(time.RFC3339), "to": resp.To.Format(time.RFC3339), "total": resp.Total})
@@ -92,7 +92,7 @@ func handleGetHydraOAuthClientAuditSummary(apiHelper *harukiAPIHelper.HarukiTool
 				return harukiAPIHelper.ErrorNotFound(c, "client not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientAuditSummaryQuery, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryClientFailed, map[string]any{"hydraMode": true}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query oauth client")
 		}
 		baseQuery, err := adminCoreModule.ScopeSystemLogsForAdminActor(
 			c.Context(),
@@ -102,17 +102,17 @@ func handleGetHydraOAuthClientAuditSummary(apiHelper *harukiAPIHelper.HarukiTool
 		)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientAuditSummaryQuery, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryAuditLogsFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to scope oauth client audit logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to scope oauth client audit logs")
 		}
 		total, err := baseQuery.Clone().Count(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientAuditSummaryQuery, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCountAuditLogsFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to count oauth client audit logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count oauth client audit logs")
 		}
 		successCount, err := baseQuery.Clone().Where(systemlog.ResultEQ(systemlog.ResultSuccess)).Count(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientAuditSummaryQuery, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCountSuccessAuditLogsFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to count successful oauth client audit logs")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count successful oauth client audit logs")
 		}
 		failureCount := total - successCount
 		if failureCount < 0 {
@@ -124,7 +124,7 @@ func handleGetHydraOAuthClientAuditSummary(apiHelper *harukiAPIHelper.HarukiTool
 		}
 		if err := baseQuery.Clone().GroupBy(systemlog.FieldAction).Aggregate(postgresql.As(postgresql.Count(), "count")).Scan(c.Context(), &byActionRows); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientAuditSummaryQuery, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonAggregateActionSummaryFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to aggregate oauth client audit action summary")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to aggregate oauth client audit action summary")
 		}
 		byActionCounts := make([]groupedFieldCount, 0, len(byActionRows))
 		for _, row := range byActionRows {
@@ -136,7 +136,7 @@ func handleGetHydraOAuthClientAuditSummary(apiHelper *harukiAPIHelper.HarukiTool
 		}
 		if err := baseQuery.Clone().GroupBy(systemlog.FieldActorType).Aggregate(postgresql.As(postgresql.Count(), "count")).Scan(c.Context(), &byActorTypeRows); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientAuditSummaryQuery, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonAggregateActorTypeSummaryFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to aggregate oauth client audit actor type summary")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to aggregate oauth client audit actor type summary")
 		}
 		byActorTypeCounts := make([]groupedFieldCount, 0, len(byActorTypeRows))
 		for _, row := range byActorTypeRows {
@@ -148,7 +148,7 @@ func handleGetHydraOAuthClientAuditSummary(apiHelper *harukiAPIHelper.HarukiTool
 		}
 		if err := baseQuery.Clone().GroupBy(systemlog.FieldResult).Aggregate(postgresql.As(postgresql.Count(), "count")).Scan(c.Context(), &byResultRows); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientAuditSummaryQuery, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonAggregateResultSummaryFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to aggregate oauth client audit result summary")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to aggregate oauth client audit result summary")
 		}
 		byResultCounts := make([]groupedFieldCount, 0, len(byResultRows))
 		for _, row := range byResultRows {
@@ -157,7 +157,7 @@ func handleGetHydraOAuthClientAuditSummary(apiHelper *harukiAPIHelper.HarukiTool
 		failureReasonRows, err := baseQuery.Clone().Where(systemlog.ResultEQ(systemlog.ResultFailure)).Select(systemlog.FieldMetadata).All(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientAuditSummaryQuery, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonAggregateReasonSummaryFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to aggregate oauth client audit reason summary")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to aggregate oauth client audit reason summary")
 		}
 		resp := adminOAuthClientAuditSummaryResponse{GeneratedAt: adminNowUTC(), ClientID: hydraClient.ClientID, ClientName: strings.TrimSpace(hydraClient.ClientName), From: filters.From.UTC(), To: filters.To.UTC(), Total: total, Success: successCount, Failure: failureCount, ByAction: normalizeCategoryCounts(byActionCounts), ByActorType: normalizeCategoryCounts(byActorTypeCounts), ByResult: normalizeCategoryCounts(byResultCounts), ByReason: buildSystemLogFailureReasonCounts(failureReasonRows)}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientAuditSummaryQuery, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{"hydraMode": true, "from": resp.From.Format(time.RFC3339), "to": resp.To.Format(time.RFC3339), "total": resp.Total})

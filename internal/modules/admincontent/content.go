@@ -115,11 +115,11 @@ func handleAdminListFriendLinks(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 		rows, hasMore, err := db.ReadFriendLinkPage(c.Context(), page, size)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendLink, adminAuditTargetIDAll, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryFriendLinksFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query friend links")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query friend links")
 		}
 		total, err := db.FriendLink.Query().Count(c.Context())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to count friend links")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count friend links")
 		}
 
 		items := make([]adminFriendLinkItem, 0, len(rows))
@@ -161,7 +161,7 @@ func handleAdminCreateFriendLink(apiHelper *harukiAPIHelper.HarukiToolboxRouterH
 					adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendLink, "", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonResolveFriendLinkNextIdFailed, map[string]any{
 						"error": nextErr.Error(),
 					}))
-					return harukiAPIHelper.ErrorInternal(c, "failed to create friend link")
+					return harukiAPIHelper.ErrorInternal(c, nextErr, "failed to create friend link")
 				}
 
 				retryBuilder := buildAdminFriendLinkCreateBuilder(apiHelper, payload).SetID(nextID)
@@ -179,7 +179,7 @@ func handleAdminCreateFriendLink(apiHelper *harukiAPIHelper.HarukiToolboxRouterH
 				}
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendLink, "", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCreateFriendLinkFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to create friend link")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create friend link")
 		}
 
 		resp := buildAdminFriendLinkItem(created)
@@ -221,7 +221,7 @@ func handleAdminUpdateFriendLink(apiHelper *harukiAPIHelper.HarukiToolboxRouterH
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "friend link conflict", nil)
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendLink, strconv.Itoa(friendLinkID), harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateFriendLinkFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to update friend link")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update friend link")
 		}
 
 		resp := buildAdminFriendLinkItem(updated)
@@ -246,7 +246,7 @@ func handleAdminDeleteFriendLink(apiHelper *harukiAPIHelper.HarukiToolboxRouterH
 				return harukiAPIHelper.ErrorNotFound(c, "friend link not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendLink, strconv.Itoa(friendLinkID), harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDeleteFriendLinkFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to delete friend link")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete friend link")
 		}
 
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendLink, strconv.Itoa(friendLinkID), harukiAPIHelper.SystemLogResultSuccess, nil)

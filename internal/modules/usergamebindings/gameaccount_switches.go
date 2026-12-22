@@ -5,10 +5,9 @@ import (
 	"encoding/json/jsontext"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/gamebindings"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsoncodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
-	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 )
 
 type updateGameAccountBindingPayload struct {
@@ -49,36 +48,23 @@ func matchesStored[T comparable](expected jsontext.Value, stored *T) (bool, erro
 	return seen == current, nil
 }
 
-func setSubmittedSwitches(update *postgresql.GameAccountBindingUpdateOne, req harukiAPIHelper.CreateGameAccountBindingPayload) *postgresql.GameAccountBindingUpdateOne {
-	if req.Suite.Sent {
-		update.SetSuite(req.Suite.Value)
-	}
-	if req.MySekai.Sent {
-		update.SetMysekai(req.MySekai.Value)
-	}
-	return update
-}
-
 // applySubmittedSwitches saves the switches chosen while adding an account the
-// user had already verified.
+// user had already verified. The error is "not found" when they lost it since.
 func applySubmittedSwitches(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, server, gameUserID, userID string, req harukiAPIHelper.CreateGameAccountBindingPayload) error {
 	if !req.Suite.Sent && !req.MySekai.Sent {
 		return nil
 	}
-	db := apiHelper.DBManager.DB
-	release, err := db.LockGameAccountMutation(ctx, server, gameUserID)
+	reservation, err := gamebindings.Reserve(ctx, apiHelper.DBManager, server, gameUserID)
 	if err != nil {
 		return err
 	}
-	defer release()
-	binding, err := queryOwnedBinding(ctx, db, userID, server, gameUserID)
+	defer reservation.Release()
+	binding, err := reservation.Binding(ctx)
 	if err != nil {
 		return err
 	}
-	update := binding.Update().Where(gameaccountbinding.HasUserWith(userSchema.IDEQ(userID)), gameaccountbinding.VerifiedEQ(true))
-	if err := setSubmittedSwitches(update, req).Exec(ctx); err != nil {
-		return err
+	if !isBindingOwnedByUser(binding, userID) {
+		return &postgresql.NotFoundError{}
 	}
-	clearGameAccountPublicCaches(ctx, apiHelper, server, gameUserID)
-	return nil
+	return reservation.Update(ctx, binding, req.Suite, req.MySekai, nil)
 }

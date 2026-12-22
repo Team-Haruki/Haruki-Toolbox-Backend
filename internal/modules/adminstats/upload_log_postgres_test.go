@@ -3,13 +3,13 @@ package adminstats
 import (
 	"context"
 	"database/sql"
-	"os"
 	"regexp"
 	"testing"
 	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgtest"
 	pg "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 )
 
@@ -39,10 +39,7 @@ func TestUploadLogFiltersPostgresParameters(t *testing.T) {
 }
 
 func TestUploadLogFiltersPostgresIntegration(t *testing.T) {
-	dsn := os.Getenv("HARUKI_TEST_UPLOAD_ANALYTICS_DSN")
-	if dsn == "" {
-		t.Skip("set HARUKI_TEST_UPLOAD_ANALYTICS_DSN for PostgreSQL integration")
-	}
+	dsn := pgtest.Schema(t, "HARUKI_TEST_UPLOAD_ANALYTICS_DSN")
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		t.Fatal(err)

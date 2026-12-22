@@ -424,6 +424,14 @@ func (s *SessionHandler) UpdateKratosPasswordByIdentityID(ctx context.Context, i
 	}
 }
 
+// RevokeKratosSessionsAfterChange is RevokeKratosSessionsByIdentityID for a change
+// that is already stored, such as a new password, and that the old sessions must
+// not survive. It has the whole time of a Kratos request, however little the
+// request it belongs to has left.
+func (s *SessionHandler) RevokeKratosSessionsAfterChange(ctx context.Context, identityID string) error {
+	return s.RevokeKratosSessionsByIdentityID(context.WithoutCancel(ctx), identityID)
+}
+
 // RevokeKratosSessionsByIdentityID signs a user out everywhere.
 func (s *SessionHandler) RevokeKratosSessionsByIdentityID(ctx context.Context, identityID string) error {
 	err := s.revokeKratosSessionsByIdentityID(ctx, identityID)

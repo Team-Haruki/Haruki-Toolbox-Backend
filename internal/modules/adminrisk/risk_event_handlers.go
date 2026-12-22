@@ -31,14 +31,14 @@ func handleListRiskEvents(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers)
 		}
 		total, err := baseQuery.Clone().Count(c.Context())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to count risk events")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count risk events")
 		}
 		rows, err := applyRiskEventSort(baseQuery.Clone(), filters.Sort).
 			Offset((filters.Page - 1) * filters.PageSize).
 			Limit(filters.PageSize).
 			All(c.Context())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query risk events")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query risk events")
 		}
 
 		totalPages := platformPagination.CalculateTotalPages(total, filters.PageSize)
@@ -77,8 +77,9 @@ func handleCreateRiskEvent(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		if !slices.Contains(validRiskSeverities, severity) {
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid severity")
 		}
-		payload.ActorUserID = strings.TrimSpace(payload.ActorUserID)
-		payload.TargetUserID = strings.TrimSpace(payload.TargetUserID)
+		if err := normalizeCreateRiskEventText(&payload); err != nil {
+			return adminCoreModule.RespondFiberOrBadRequest(c, err, "invalid request payload")
+		}
 		if err := ensureRiskEventUserReferencesManageable(
 			c.Context(),
 			apiHelper.DBManager.DB,
@@ -89,7 +90,7 @@ func handleCreateRiskEvent(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		); err != nil {
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to validate risk event user references")
 		}
-		source := strings.TrimSpace(payload.Source)
+		source := payload.Source
 		if source == "" {
 			source = "manual"
 		}
@@ -104,13 +105,13 @@ func handleCreateRiskEvent(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		if v := payload.TargetUserID; v != "" {
 			builder.SetTargetUserID(v)
 		}
-		if v := strings.TrimSpace(payload.IP); v != "" {
+		if v := payload.IP; v != "" {
 			builder.SetIP(v)
 		}
-		if v := strings.TrimSpace(payload.Action); v != "" {
+		if v := payload.Action; v != "" {
 			builder.SetAction(v)
 		}
-		if v := strings.TrimSpace(payload.Reason); v != "" {
+		if v := payload.Reason; v != "" {
 			builder.SetReason(v)
 		}
 		if payload.Metadata != nil {
@@ -119,7 +120,7 @@ func handleCreateRiskEvent(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		row, err := builder.Save(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionRiskEventCreate, adminAuditTargetTypeRiskEvent, "", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCreateEventFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to create risk event")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create risk event")
 		}
 
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionRiskEventCreate, adminAuditTargetTypeRiskEvent, strconv.Itoa(row.ID), harukiAPIHelper.SystemLogResultSuccess, map[string]any{
@@ -159,7 +160,7 @@ func handleResolveRiskEvent(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelper
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorNotFound(c, "risk event not found")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to query risk event")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query risk event")
 		}
 		if err := ensureRiskEventUserReferencesManageable(
 			c.Context(),
@@ -199,7 +200,7 @@ func handleResolveRiskEvent(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelper
 			return harukiAPIHelper.ErrorNotFound(c, "risk event not found")
 		}
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to resolve risk event")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to resolve risk event")
 		}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionRiskEventResolve, adminAuditTargetTypeRiskEvent, strconv.Itoa(updated.ID), harukiAPIHelper.SystemLogResultSuccess, map[string]any{
 			"status": string(updated.Status),

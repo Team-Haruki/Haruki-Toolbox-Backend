@@ -3,7 +3,6 @@ package usersocial
 import (
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -27,14 +26,13 @@ func handleClearSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 		unlock, err := db.LockUserMutations(ctx, userID)
 		if err != nil {
 			reason = "lock_social_platform_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve social platform update")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve social platform update")
 		}
 		defer unlock()
 		deleted, err := db.ClearSocialLinkAndGrants(ctx, userID)
 		if err != nil {
-			harukiLogger.Errorf("Failed to clear social platform info: %v", err)
 			reason = "clear_social_platform_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to clear social platform info")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to clear social platform info")
 		}
 		if deleted == 0 {
 			reason = "social_platform_not_found"

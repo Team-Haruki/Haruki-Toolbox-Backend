@@ -25,7 +25,7 @@ func handleBatchUpdateUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 		successCount := 0
 		release, err := apiHelper.DBManager.DB.LockUserMutations(c.Context(), payload.UserIDs...)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve batch role updates")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve batch role updates")
 		}
 		defer release()
 
@@ -33,7 +33,7 @@ func handleBatchUpdateUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 		userMap, err := batchFetchUsers(c.Context(), apiHelper, payload.UserIDs, actorRole)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBatchRole, adminAuditTargetTypeUser, "", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDatabaseError, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to fetch users")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to fetch users")
 		}
 
 		for _, targetUserID := range payload.UserIDs {
@@ -116,7 +116,7 @@ func handleBatchUpdateUserAllowCNMysekai(apiHelper *harukiAPIHelper.HarukiToolbo
 		userMap, err := batchFetchUsers(c.Context(), apiHelper, payload.UserIDs, actorRole)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBatchAllowCN, adminAuditTargetTypeUser, "", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDatabaseError, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to fetch users")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to fetch users")
 		}
 
 		for _, targetUserID := range payload.UserIDs {

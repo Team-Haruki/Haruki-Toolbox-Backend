@@ -188,6 +188,54 @@ func TestAdminSponsorUpdateIgnoresDerivedFields(t *testing.T) {
 	expectStatus(t, env.do(t, http.MethodPut, "/api/admin/sponsors/missing", "admin-1", `{"name":"x"}`), fiber.StatusNotFound)
 }
 
+func TestAdminSponsorTextLimitsCountCharacters(t *testing.T) {
+	env := newAdminTestEnv(t, sharedSponsor.NewAfdianConfig(sharedSponsor.AfdianConfigOptions{}))
+	limits := map[string]int{"name": 128, "avatar": 500, "planName": 128, "message": 1000}
+	path := "/api/admin/sponsors"
+	for _, tc := range []struct{ method, char string }{{http.MethodPost, "谢"}, {http.MethodPut, "赞"}} {
+		body := func(long string) string {
+			payload := map[string]string{}
+			for field, limit := range limits {
+				payload[field] = strings.Repeat(tc.char, limit)
+			}
+			payload[long] += tc.char
+			raw, err := stdjson.Marshal(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(raw)
+		}
+		for field := range limits {
+			resp := env.do(t, tc.method, path, "admin-1", body(field))
+			expectStatus(t, resp, fiber.StatusBadRequest)
+			if !strings.Contains(string(resp.Body), field+" exceeds max length") {
+				t.Fatalf("%s with %s above its limit: %s", tc.method, field, resp.Body)
+			}
+		}
+		// An unknown member keeps every field at its limit.
+		expectStatus(t, env.do(t, tc.method, path, "admin-1", body("other")), fiber.StatusOK)
+		row := env.db.Sponsor.Query().OnlyX(t.Context())
+		for field, stored := range map[string]*string{"name": row.Name, "avatar": row.Avatar, "planName": row.PlanName, "message": row.Message} {
+			if stored == nil || *stored != strings.Repeat(tc.char, limits[field]) {
+				t.Fatalf("%s did not store %s unchanged", tc.method, field)
+			}
+		}
+		path = "/api/admin/sponsors/" + row.ID
+	}
+
+	entryPath, method := path+"/manual-durations", http.MethodPost
+	for _, char := range []string{"注", "改"} {
+		note := strings.Repeat(char, 500)
+		expectStatus(t, env.do(t, method, entryPath, "admin-1", `{"amount":1,"unit":"day","note":"`+note+char+`"}`), fiber.StatusBadRequest)
+		expectStatus(t, env.do(t, method, entryPath, "admin-1", `{"amount":1,"unit":"day","note":"`+note+`"}`), fiber.StatusOK)
+		entry := env.db.SponsorManualDuration.Query().OnlyX(t.Context())
+		if entry.Note != note {
+			t.Fatalf("%s did not store the note unchanged", method)
+		}
+		entryPath, method = fmt.Sprintf("%s/manual-durations/%d", path, entry.ID), http.MethodPut
+	}
+}
+
 func TestAdminManualDurationRefusedBeforeSplit(t *testing.T) {
 	env := newAdminTestEnv(t, sharedSponsor.NewAfdianConfig(sharedSponsor.AfdianConfigOptions{}))
 	if err := env.db.Sponsor.Create().SetID("afdian_legacy").SetSource(sponsorSchema.SourceAfdian).SetAfdianUserID("legacy").Exec(t.Context()); err != nil {
