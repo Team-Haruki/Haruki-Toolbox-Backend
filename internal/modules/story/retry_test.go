@@ -270,6 +270,26 @@ func TestStoppedEpisodeReturnsToItsPlaceAfterTheOutage(t *testing.T) {
 	}
 }
 
+// One outage may last for days and meet an episode that ended a run before.
+func TestLongOutageCountsOnceForAnEpisodeStoppedBefore(t *testing.T) {
+	llm := newFlakyLLM(t)
+	s, db, _ := newRetryService(t, llm, 1)
+	s.stops["event_02_01"] = runStop{count: 1, at: time.Now().Add(-time.Hour), worked: true}
+	llm.answer(http.StatusPaymentRequired, "")
+	for range 4 * maxFailedAttempts { // the three episodes take turns
+		s.translateRun(t.Context())
+		passTime(s, failedRetryAfter)
+	}
+	if first, second := s.stops["event_02_01"], s.stops["event_02_02"]; first.count != 2 || second.count != 1 {
+		t.Fatalf("one outage counted more than once: %v", s.stops)
+	}
+	llm.recover()
+	s.translateRun(t.Context())
+	if rows := storyRows(t, db); rows != "event_02_01:done:1 event_02_02:done:1 sp_05_01:done:1" {
+		t.Fatalf("rows after the outage = %s", rows)
+	}
+}
+
 // Some gateways refuse one text with a 403 or a 5xx.
 func TestEpisodeThatLooksLikeAnOutageDoesNotBlockTheOthers(t *testing.T) {
 	llm := newFlakyLLM(t)

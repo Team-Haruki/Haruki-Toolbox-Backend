@@ -23,7 +23,7 @@ type runStops map[string]runStop
 // add notes that a run ended at the episode.
 func (r runStops) add(id string, at time.Time) {
 	stop := r[id]
-	if stop.count != 1 || stop.worked {
+	if stop.count == 0 || stop.worked {
 		stop.count++
 	}
 	stop.at, stop.worked = at, false
