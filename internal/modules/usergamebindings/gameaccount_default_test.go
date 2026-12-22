@@ -111,8 +111,8 @@ func TestDefaultBindingUpdateRollsBackWhenTargetIsNoLongerVerified(t *testing.T)
 }
 
 // Two requests of one user name different game accounts, so only the user's own
-// lock keeps them from both leaving a default behind. Turning sharing off does
-// not touch the default and must work while the user's lock is taken.
+// lock keeps them from both leaving a default behind. Turning sharing off and
+// unbinding cannot do that and must work while the user's lock is taken.
 func TestOnlyDefaultChangesWaitForTheUsersOtherChanges(t *testing.T) {
 	helper, db, ctx := newDefaultBindingTestHelper(t, t.Name())
 	createDefaultBindingTestUser(t, db, ctx, "owner")
@@ -131,7 +131,7 @@ func TestOnlyDefaultChangesWaitForTheUsersOtherChanges(t *testing.T) {
 		{http.MethodPatch, `{"suite":null}`, false},
 		{http.MethodPut, `{"suite":null}`, false},
 		{http.MethodPatch, `{"isDefault":true}`, true},
-		{http.MethodDelete, ``, true},
+		{http.MethodDelete, ``, false},
 	} {
 		release, err := db.LockUserMutations(ctx, "owner")
 		if err != nil {

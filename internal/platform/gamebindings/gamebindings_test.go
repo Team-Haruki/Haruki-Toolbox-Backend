@@ -175,8 +175,8 @@ func TestChangeOfOwnerDropsFrameAndGrants(t *testing.T) {
 	}
 }
 
-// A change that reads or writes a user's default without holding that user
-// could leave them with two. The switches have no such effect.
+// A change that may give a user a default without holding that user could leave
+// them with two. The switches and removing a binding have no such effect.
 func TestChangesNeedTheAffectedUsersReserved(t *testing.T) {
 	f := newFixture(t)
 	f.bind("1", "a")
@@ -191,13 +191,13 @@ func TestChangesNeedTheAffectedUsersReserved(t *testing.T) {
 	}{
 		{"transfer without the new owner", []string{"a"}, func(r *Reservation, b *postgresql.GameAccountBinding) error { return r.Transfer(t.Context(), b, "b") }, false},
 		{"transfer without the old owner", []string{"b"}, func(r *Reservation, b *postgresql.GameAccountBinding) error { return r.Transfer(t.Context(), b, "b") }, false},
-		{"unbind without the owner", nil, func(r *Reservation, b *postgresql.GameAccountBinding) error { return r.Unbind(t.Context(), b) }, false},
 		{"default without the owner", nil, func(r *Reservation, b *postgresql.GameAccountBinding) error {
 			return r.Update(t.Context(), b, off, api.SubmittedSwitches[schema.MysekaiDataPrivacySettings]{}, &isDefault)
 		}, false},
 		{"switches without the owner", nil, func(r *Reservation, b *postgresql.GameAccountBinding) error {
 			return r.Update(t.Context(), b, off, api.SubmittedSwitches[schema.MysekaiDataPrivacySettings]{}, nil)
 		}, true},
+		{"unbind without the owner", nil, func(r *Reservation, b *postgresql.GameAccountBinding) error { return r.Unbind(t.Context(), b) }, true},
 	} {
 		reservation, err := Reserve(t.Context(), f.manager, "jp", "2", tc.reserved...)
 		if err != nil {

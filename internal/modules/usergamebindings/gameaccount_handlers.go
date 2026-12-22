@@ -377,7 +377,7 @@ func handleDeleteGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid game account")
 		}
 		serverStr, gameUserIDStr = string(server), strconv.FormatInt(gameID, 10)
-		reservation, err := gamebindings.Reserve(ctx, apiHelper.DBManager, serverStr, gameUserIDStr, userID)
+		reservation, err := gamebindings.Reserve(ctx, apiHelper.DBManager, serverStr, gameUserIDStr)
 		if err != nil {
 			return harukiAPIHelper.ErrorInternal(c, "failed to reserve binding")
 		}

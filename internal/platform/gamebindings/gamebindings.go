@@ -42,10 +42,12 @@ type Reservation struct {
 	release    func()
 }
 
-// Reserve takes the account in its stored spelling and every user whose default
-// account the change can affect: the current owner and the new one. Check
-// permissions again on what Binding returns, because the account may have
-// changed hands while waiting.
+// Reserve takes the account in its stored spelling and the users the change
+// needs: the current and the new owner for Bind and Transfer, the owner for a
+// choice of the default. Unbind and a change of the switches need no user, so
+// ending the sharing never waits for the owner's other work, such as a running
+// transfer. Check permissions again on what Binding returns, because the
+// account may have changed hands while waiting.
 func Reserve(ctx context.Context, manager *database.HarukiToolboxDBManager, server, gameUserID string, userIDs ...string) (*Reservation, error) {
 	release, err := manager.DB.LockGameAccountAndUserMutations(ctx, server, gameUserID, userIDs...)
 	if err != nil {
@@ -124,9 +126,10 @@ func (r *Reservation) Transfer(ctx context.Context, binding *postgresql.GameAcco
 	})
 }
 
-// Unbind removes the binding.
+// Unbind removes the binding. This cannot give anybody a second default, so the
+// account alone is enough to reserve.
 func (r *Reservation) Unbind(ctx context.Context, binding *postgresql.GameAccountBinding) error {
-	return r.change(ctx, false, []string{ownerID(binding)}, func(db *postgresql.Client) error {
+	return r.change(ctx, false, nil, func(db *postgresql.Client) error {
 		return db.GameAccountBinding.DeleteOneID(binding.ID).Where(ownedAs(binding)).Exec(ctx)
 	})
 }
@@ -134,9 +137,7 @@ func (r *Reservation) Unbind(ctx context.Context, binding *postgresql.GameAccoun
 // Update changes the submitted switches of a verified binding and, when
 // isDefault is not nil, whether it is the owner's default. Choosing a default
 // clears the flag on every other account of the owner, however many carry it.
-//
-// Only a change of the default needs the owner reserved. Turning sharing off
-// must not wait for the owner's other work, such as a running transfer.
+// Only a change of the default needs the owner reserved.
 func (r *Reservation) Update(ctx context.Context, binding *postgresql.GameAccountBinding, suite api.SubmittedSwitches[schema.SuiteDataPrivacySettings], mysekai api.SubmittedSwitches[schema.MysekaiDataPrivacySettings], isDefault *bool) error {
 	var affected []string
 	if isDefault != nil {
@@ -162,8 +163,8 @@ func (r *Reservation) Update(ctx context.Context, binding *postgresql.GameAccoun
 	})
 }
 
-// change runs one write and what has to happen with it. The affected users are
-// those whose default account the write reads or changes.
+// change runs one write and what has to happen with it. It refuses the write
+// when one of the affected users is not reserved.
 func (r *Reservation) change(ctx context.Context, keepGrants bool, affected []string, write func(*postgresql.Client) error) error {
 	for _, id := range affected {
 		if id != "" && !slices.Contains(r.userIDs, id) {
