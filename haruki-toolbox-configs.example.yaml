@@ -112,8 +112,8 @@ oauth2:
   first_party_clients: [] # env OAUTH2_FIRST_PARTY_CLIENTS (comma-separated)
   # A logout started by an application also ends the account session of the
   # browser and what else was signed in with it. Revoking all sessions of a user
-  # ends the applications' logins too. Requires login_transactions and
-  # remember_login_session.
+  # and deleting a user end the applications' logins too. Requires
+  # login_transactions and remember_login_session.
   linked_logout: false # env OAUTH2_LINKED_LOGOUT
   # RFC 8628 device authorization (POST /api/oauth2/device/auth and the device
   # branch of POST /api/oauth2/token). Validated at startup only when enabled;

@@ -355,9 +355,9 @@ type OAuth2Config struct {
 	// that has no secret does not count, whatever the list says. It needs
 	// LoginTransactions.
 	FirstPartyClients []string `yaml:"first_party_clients"`
-	// LinkedLogout has a logout, and every revocation of a user's sessions here,
-	// end the applications' logins that came from the same account session. It
-	// needs LoginTransactions and RememberLoginSession.
+	// LinkedLogout has a logout, every revocation of a user's sessions here and
+	// the deletion of a user end the applications' logins that came from the same
+	// account sessions. It needs LoginTransactions and RememberLoginSession.
 	LinkedLogout bool `yaml:"linked_logout"`
 	// DeviceFlow configures the RFC 8628 device authorization grant.
 	DeviceFlow OAuth2DeviceFlowConfig `yaml:"device_flow"`

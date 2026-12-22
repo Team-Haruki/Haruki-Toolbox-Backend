@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -235,6 +236,49 @@ func TestPermanentlyDeleteUserCleansBindingsAndIdentity(t *testing.T) {
 			// The old QQ can now be attached to another account.
 			db.SocialPlatformInfo.Create().SetPlatform("qq").SetPlatformUserID("123456789").SetUserID("other").SaveX(ctx)
 		})
+	}
+}
+
+// With linked logout, the applications' logins end before the grants go: Hydra
+// finds the applications to notify through the grants.
+func TestDeletionEndsTheApplicationsLoginsBeforeTheirGrants(t *testing.T) {
+	helper, _, ctx := newAdminUserIntegrationSessionHelper(t)
+	helper.DBManager.DB = newAdminUserTicketNotificationTestHelper(t).DBManager.DB
+	db := helper.DBManager.DB
+	db.User.Create().SetID("target").SetName("Target").SetEmail("target@example.test").SetKratosIdentityID("identity-target").SaveX(ctx)
+	var calls []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.URL.Path)
+		if r.URL.Path == "/admin/identities/identity-target/sessions" {
+			w.WriteHeader(http.StatusNotFound) // no session is left, for example at the second attempt
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+	helper.SessionHandler.KratosAdminURL = server.URL
+	hydra := oauth2.NewHydraConfig(oauth2.HydraConfigOptions{Provider: oauth2.ProviderHydra, AdminURL: server.URL, RequestTimeout: time.Second})
+	failure := errors.New("Hydra is down")
+	helper.SessionHandler.SessionsRevoked = func(_ context.Context, identityID string) error {
+		calls = append(calls, "the logins of "+identityID)
+		return failure
+	}
+
+	wantFirst := []string{"/admin/identities/identity-target/sessions", "the logins of identity-target"}
+	var refused *fiber.Error
+	if _, err := permanentlyDeleteUser(ctx, helper, hydra, "admin", roleSuperAdmin, "target", ""); !errors.As(err, &refused) || refused.Code != http.StatusServiceUnavailable {
+		t.Fatalf("deletion with logins that remain: %v", err)
+	}
+	if !slices.Equal(calls, wantFirst) || db.User.GetX(ctx, "target").Banned {
+		t.Fatalf("a deletion that failed went on or changed the user: %v", calls)
+	}
+	calls, failure = nil, nil
+	if _, err := permanentlyDeleteUser(ctx, helper, hydra, "admin", roleSuperAdmin, "target", ""); err != nil {
+		t.Fatal(err)
+	}
+	const grants = "/admin/oauth2/auth/sessions/consent"
+	if want := append(wantFirst, grants, grants, "/admin/identities/identity-target"); !slices.Equal(calls, want) {
+		t.Fatalf("calls = %v, want %v", calls, want)
 	}
 }
 
