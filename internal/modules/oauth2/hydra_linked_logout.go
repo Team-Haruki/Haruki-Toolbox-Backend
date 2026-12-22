@@ -3,8 +3,10 @@ package oauth2
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/idp"
@@ -34,7 +36,7 @@ type linkedLogoutRequest struct {
 type linkedLogoutAnswer struct {
 	hydraRedirectResponse
 	// Incomplete says that the account or another application may still be
-	// signed in, because a service did not answer.
+	// signed in: a service did not answer, or did not say whose session ended.
 	Incomplete bool `json:"incomplete,omitzero"`
 }
 
@@ -111,16 +113,55 @@ func (l *loginTransactions) handleAcceptLogout(c fiber.Ctx) error {
 // back to it: Hydra needs that one to notify applications through the browser.
 func (l *loginTransactions) endBrowserSession(c fiber.Ctx, endedByHydra string) error {
 	account, err := l.browserAccount(c)
-	if err != nil || account.SessionID == "" {
+	if err != nil {
 		return err
 	}
-	sids, err := l.store.HydraSessions(c.Context(), account.SessionID)
-	if err == nil {
-		err = endHydraSessions(c.Context(), l.hydra, l.store, slices.DeleteFunc(sids, func(sid string) bool { return sid == endedByHydra }))
+	if account.SessionID == "" {
+		return l.endUnnamedSession(c, endedByHydra)
 	}
-	// Whatever became of the applications, nobody else at this browser may find
+	// Whatever becomes of the applications, nobody else at this browser may find
 	// the account signed in.
-	return errors.Join(err, l.revokeKratosSession(c.Context(), account.SessionID))
+	return errors.Join(l.endLoginsOfSession(c.Context(), account.SessionID, endedByHydra), l.revokeKratosSession(c.Context(), account.SessionID))
+}
+
+// endUnnamedSession is endBrowserSession for a browser whose session Kratos does
+// not name. Mostly there is none any more, for example because an earlier attempt
+// ended it. Or the user has set up a second factor somewhere else and not used it
+// here: Kratos then ends the session, but does not say which one that was.
+//
+// The login of the request tells where to look for the other logins. As it may
+// be somebody else's, they only end when the session they came from is over.
+func (l *loginTransactions) endUnnamedSession(c fiber.Ctx, endedByHydra string) error {
+	ctx, cookie := c.Context(), c.Cookies(l.sessions.KratosSessionCookie)
+	linked, wasOver, err := l.sessionOfLogin(ctx, endedByHydra)
+	ended, endErr := l.sessions.EndBrowserKratosSession(ctx, cookie)
+	if err := errors.Join(err, endErr); err != nil {
+		return err
+	}
+	over := wasOver
+	if ended && !wasOver {
+		if over, err = l.sessions.KratosSessionOver(ctx, linked.IdentityID, linked.SessionID); err != nil {
+			return err
+		}
+	}
+	if ended && (wasOver || !over) {
+		return errors.New("the session of the browser has ended, but it is not known which logins came from it")
+	}
+	if linked.SessionID == "" || !over {
+		return nil
+	}
+	return l.endLoginsOfSession(ctx, linked.SessionID, endedByHydra)
+}
+
+// sessionOfLogin returns the account session that a login at Hydra came from and
+// whether that is over, as one that is not known is.
+func (l *loginTransactions) sessionOfLogin(ctx context.Context, sid string) (account idp.Account, over bool, err error) {
+	account, err = l.store.HydraSession(ctx, sid)
+	if err != nil || account.SessionID == "" {
+		return account, true, err
+	}
+	over, err = l.sessions.KratosSessionOver(ctx, account.IdentityID, account.SessionID)
+	return account, over, err
 }
 
 func (l *loginTransactions) browserAccount(c fiber.Ctx) (idp.Account, error) {
@@ -128,17 +169,42 @@ func (l *loginTransactions) browserAccount(c fiber.Ctx) (idp.Account, error) {
 	return idp.Account{IdentityID: identityID, SessionID: sessionID}, err
 }
 
+// endLoginsOfSession ends the logins at Hydra that came from a Kratos session,
+// but for one.
+func (l *loginTransactions) endLoginsOfSession(ctx context.Context, sessionID, except string) error {
+	sids, err := l.store.HydraSessions(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	return endHydraSessions(ctx, l.hydra, l.store, slices.DeleteFunc(sids, func(sid string) bool { return sid == except }))
+}
+
+// endLoginsTimeout bounds endHydraSessions as a whole, so that a Hydra that does
+// not answer costs its timeout once and not for every login.
+const endLoginsTimeout = 10 * time.Second
+
 // endHydraSessions ends login sessions of Hydra, which then notifies the
-// applications that were used with them. It stops at the first failure and
-// forgets only what has ended, so that another call can go on from there.
+// applications that were used with them. One that fails does not hold up the
+// others, and only what has ended is forgotten: the next attempt finds the rest.
 func endHydraSessions(ctx context.Context, hydraConfig *harukiOAuth2.HydraConfig, store *idp.Store, sids []string) error {
+	ctx, cancel := context.WithTimeout(ctx, endLoginsTimeout)
+	defer cancel()
+	var firstErr error
+	failed := 0
 	for _, sid := range sids {
-		if err := endHydraLoginSession(ctx, hydraConfig, sid); err != nil && !IsHydraNotFoundError(err) {
-			return err
+		err := endHydraLoginSession(ctx, hydraConfig, sid)
+		if err == nil || IsHydraNotFoundError(err) {
+			err = store.ForgetHydraSession(ctx, sid)
 		}
-		if err := store.ForgetHydraSession(ctx, sid); err != nil {
-			return err
+		if err != nil {
+			failed++
+			if firstErr == nil {
+				firstErr = err
+			}
 		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d of %d application logins remain: %w", failed, len(sids), firstErr)
 	}
 	return nil
 }

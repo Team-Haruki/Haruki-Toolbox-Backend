@@ -148,6 +148,14 @@ func (env *loginTransactionEnv) serveKratos(w http.ResponseWriter, r *http.Reque
 		w.WriteHeader(http.StatusNotFound)
 	case session == nil:
 		w.WriteHeader(http.StatusUnauthorized)
+	case r.URL.Path == "/self-service/logout/browser":
+		_ = json.MarshalWrite(w, map[string]any{"logout_token": "logout-" + id})
+	case r.URL.Path == "/self-service/logout":
+		if r.URL.Query().Get("token") != "logout-"+id {
+			env.t.Errorf("logout with the token of another session: %s", r.URL)
+		}
+		delete(env.sessions, id)
+		w.WriteHeader(http.StatusNoContent)
 	case !admin && session.secondFactorSet:
 		w.WriteHeader(http.StatusForbidden)
 	case r.Method == http.MethodDelete:

@@ -56,6 +56,8 @@ type fakeHydraAdmin struct {
 	rememberedSubject string
 	// failing makes the calls named in it answer with a status.
 	failing map[string]int
+	// stuckLogin is the sid of a login session that cannot be ended.
+	stuckLogin string
 
 	mu     sync.Mutex
 	calls  []string
@@ -91,7 +93,11 @@ func (f *fakeHydraAdmin) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json")
-	if status := f.failing[call]; status != 0 {
+	status := f.failing[call]
+	if call == hydraLoginEndCall && r.URL.Query().Get("sid") == f.stuckLogin {
+		status = http.StatusInternalServerError
+	}
+	if status != 0 {
 		writeFakeHydraJSON(w, status, map[string]any{"error": "error", "error_description": fakeHydraLookupFailDetail})
 		return
 	}

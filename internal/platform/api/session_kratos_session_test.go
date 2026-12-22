@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -77,6 +78,77 @@ func TestBrowserKratosSession(t *testing.T) {
 	}
 	if _, _, err := handler.BrowserKratosSession(t.Context(), "kratos-is-down"); !IsIdentityProviderUnavailableError(err) {
 		t.Errorf("Kratos is down: %v", err)
+	}
+}
+
+func TestKratosSessionOver(t *testing.T) {
+	const active = `{"id":"%s","active":%t,"expires_at":"%s","identity":{"id":"identity-1"}}`
+	handler := newKratosSessionTestHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		switch id := strings.TrimPrefix(r.URL.Path, "/admin/sessions/"); id {
+		case "active":
+			_, _ = fmt.Fprintf(w, active, id, true, "2099-01-02T03:04:05Z")
+		case "signed-out":
+			_, _ = fmt.Fprintf(w, active, id, false, "2099-01-02T03:04:05Z")
+		case "expired":
+			_, _ = fmt.Fprintf(w, active, id, true, "2020-01-02T03:04:05Z")
+		case "deleted":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			w.WriteHeader(http.StatusBadGateway)
+		}
+	})
+	for session, want := range map[string]bool{"active": false, "signed-out": true, "expired": true, "deleted": true} {
+		if over, err := handler.KratosSessionOver(t.Context(), "identity-1", session); err != nil || over != want {
+			t.Errorf("%s: over %t, %v", session, over, err)
+		}
+	}
+	if over, err := handler.KratosSessionOver(t.Context(), "identity-1", "kratos-is-down"); over || !IsIdentityProviderUnavailableError(err) {
+		t.Errorf("Kratos is down: over %t, %v", over, err)
+	}
+	if _, err := handler.ActiveKratosSession(t.Context(), "identity-1", "deleted"); !IsIdentityProviderUnavailableError(err) {
+		t.Errorf("a deleted session where one is needed: %v", err)
+	}
+}
+
+func TestEndBrowserKratosSession(t *testing.T) {
+	var ended []string
+	handler := newKratosSessionTestHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.Header.Get("Accept") != "application/json" || len(r.Cookies()) != 1 || r.Cookies()[0].Name != defaultKratosSessionCookie {
+			t.Errorf("request = %s %s %v, want a JSON GET with the session cookie alone", r.Method, r.Header.Get("Accept"), r.Cookies())
+		}
+		session := r.Cookies()[0].Value
+		switch {
+		case session == "over":
+			w.WriteHeader(http.StatusUnauthorized)
+		case session == "kratos-is-down":
+			w.WriteHeader(http.StatusBadGateway)
+		case r.URL.Path == "/self-service/logout/browser" && session == "no-token":
+			_, _ = w.Write([]byte(`{}`))
+		case r.URL.Path == "/self-service/logout/browser":
+			_, _ = fmt.Fprintf(w, `{"logout_url":"https://auth.example.com/","logout_token":"a+token&of=%s"}`, session)
+		case r.URL.Path != "/self-service/logout" || r.URL.Query().Get("token") != "a+token&of="+session:
+			t.Errorf("unexpected request %s", r.URL)
+		case session == "ends-meanwhile":
+			w.WriteHeader(http.StatusUnauthorized)
+		case session == "goes-down-meanwhile":
+			w.WriteHeader(http.StatusBadGateway)
+		default:
+			ended = append(ended, session)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+	for session, want := range map[string]bool{"active": true, "ends-meanwhile": true, "over": false, "": false} {
+		if found, err := handler.EndBrowserKratosSession(t.Context(), session); err != nil || found != want {
+			t.Errorf("%q: %t, %v, want %t", session, found, err, want)
+		}
+	}
+	for _, session := range []string{"kratos-is-down", "goes-down-meanwhile", "no-token"} {
+		if found, err := handler.EndBrowserKratosSession(t.Context(), session); found || !IsIdentityProviderUnavailableError(err) {
+			t.Errorf("%q: %t, %v, want an error", session, found, err)
+		}
+	}
+	if !slices.Equal(ended, []string{"active"}) {
+		t.Errorf("ended = %v", ended)
 	}
 }
 

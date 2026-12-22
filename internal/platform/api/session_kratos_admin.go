@@ -162,9 +162,21 @@ func (s *SessionHandler) ActiveKratosSession(ctx context.Context, identityID, se
 	}, nil
 }
 
+// KratosSessionOver tells whether a session has ended: signed out, expired, or
+// deleted already.
+func (s *SessionHandler) KratosSessionOver(ctx context.Context, identityID, sessionID string) (bool, error) {
+	_, err := s.fetchActiveKratosSession(ctx, identityID, sessionID)
+	if errors.Is(err, errSessionUnauthorized) || IsKratosSessionNotFoundError(err) {
+		return true, nil
+	}
+	return false, err
+}
+
 // BrowserKratosSession returns who is signed in with a Kratos session cookie
-// and in which session, or empty strings when nobody is. It is for routes that
-// also serve browsers without a session; it does not authenticate a request.
+// and in which session, or empty strings when nobody is. A session in which the
+// user's second factor is still missing counts as nobody: Kratos does not say
+// whose it is. It is for routes that also serve browsers without a session; it
+// does not authenticate a request.
 func (s *SessionHandler) BrowserKratosSession(ctx context.Context, sessionCookie string) (identityID, sessionID string, err error) {
 	if sessionCookie == "" {
 		return "", "", nil
@@ -204,6 +216,9 @@ func (s *SessionHandler) fetchActiveKratosSession(ctx context.Context, identityI
 		return nil, fmt.Errorf("%w: session request failed: %v", errIdentityProviderUnavailable, err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("%w: %w", errIdentityProviderUnavailable, errKratosSessionNotFound)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%w: session request failed status=%d", errIdentityProviderUnavailable, resp.StatusCode)
 	}
