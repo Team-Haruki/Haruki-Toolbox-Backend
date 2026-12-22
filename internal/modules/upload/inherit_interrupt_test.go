@@ -90,7 +90,12 @@ func TestShutdownRefusesToExecute(t *testing.T) {
 	group.BeginShutdown()
 	env.waitStatus(id, "failed")
 	// The same job past its confirmation, as if the signal came right after it.
-	waitFor(t, func() bool { return env.svc.registry.get(id) == nil })
+	// Its goroutine reads rt until the very end, so wait for that.
+	ended, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := group.Shutdown(ended); err != nil {
+		t.Fatal(err)
+	}
 	env.redis.Set(inheritActiveKeyPrefix+testOwner, id)
 	out := env.svc.runTransferPhase(rt, "en", env.game, testGameUID, confirmation{publicKey: key.PublicKey, keyVersion: key.KeyVersion})
 	if env.game.called("execute") || out.code != codeJobInterrupted {
