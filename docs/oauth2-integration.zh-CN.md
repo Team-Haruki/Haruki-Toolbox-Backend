@@ -245,7 +245,7 @@ POST https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/login/accept
 | 状态 | `updatedData.code` | 含义 |
 | --- | --- | --- |
 | 200 | 无 | `redirect_to` 是下一步的地址。同一个 challenge 已经用过时，它是原授权请求的地址，流程从头开始 |
-| 403 | `second_factor_setup_required` | 应用要求第二因素而用户没有设置。请用户先去设置，再从应用重新发起 |
+| 403 | `second_factor_setup_required` | 应用要求第二因素而用户没有设置。请用户先去设置，再从应用重新发起；用户也可以取消，拒绝请求照常把 `access_denied` 交给应用 |
 | 400 | 无 | `login_challenge` 与 Hydra 发出的不完全相同，例如中间多了换行。第 5 步的查询和拒绝也一样 |
 | 403 | `login_other_browser` | 登录页是在另一个浏览器打开的，请用户从应用重新发起。第 5 步的查询和拒绝也可能返回它 |
 | 503 | `login_state_unavailable` | 暂时无法核对登录状态，可以重试。第 5 步的查询也可能返回它 |
