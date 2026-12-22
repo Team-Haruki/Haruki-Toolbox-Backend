@@ -384,6 +384,35 @@ func TestConfirmMovesTheKeyToAPIN(t *testing.T) {
 	})
 }
 
+// The socket creates a PIN based key like the HTTP call does: only when the
+// command says that the PIN was chosen for it.
+func TestWebSocketConfirmCreatesAPINKey(t *testing.T) {
+	env := newInheritTestEnv(t)
+	id := env.createJob(validJobRequest())
+	env.waitStatus(id, "awaiting_confirm")
+	conn := dialJobWS(t, env, wsTestServer(t, env), id, "")
+	if first := readWS(t, conn); first.Type != "snapshot" || *first.Job.Unlock != (jobUnlock{Kind: "password"}) {
+		t.Fatalf("first frame = %+v", first)
+	}
+	for _, body := range []map[string]any{pinOnly(testVaultPIN), {"vault_pin": testVaultPIN, "create_key": false}} {
+		if reply := confirmWS(t, conn, body); reply.Type != "error" || reply.Action != "confirm" || reply.Code != errPasswordRequired.Code {
+			t.Fatalf("reply to %v = %+v", body, reply)
+		}
+	}
+	if _, err := env.svc.vault.KeyInfo(context.Background(), testOwner); !errors.Is(err, inheritvault.ErrNoKey) {
+		t.Fatalf("key after the refused commands: %v", err)
+	}
+	ack := confirmWS(t, conn, newPIN(testVaultPIN))
+	if ack.Type != "ack" || ack.Action != "confirm" || *ack.Job.Unlock != (jobUnlock{Kind: "pin", Initialized: true}) {
+		t.Fatalf("reply with create_key = %+v", ack)
+	}
+	entryID := env.waitStatus(id, "succeeded")["vault_entry_id"].(string)
+	if info := env.keyInfo(); info.SecretKind != inheritvault.SecretKindPIN {
+		t.Fatalf("key = %+v", info)
+	}
+	expectOK(t, "reveal", env.reveal(entryID, pinOnly(testVaultPIN)))
+}
+
 // The accepted confirmation leaves the kind of the key it created, moved or
 // opened in the snapshot: in its answer, in later ones and in the stored
 // record.
