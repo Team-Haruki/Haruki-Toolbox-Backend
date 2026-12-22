@@ -8,15 +8,20 @@
 #
 # OAUTH2_ENFORCE_FRESH_LOGIN and OAUTH2_REMEMBER_LOGIN_SESSION (true or false) are taken from
 # the environment of `up`; the test reads them back from the .env written here and expects the
-# behaviour that belongs to them.
+# behaviour that belongs to them. Every other setting exported there is ignored.
 set -eu
 cd "$(dirname "$0")/../.."
 env_file=external/e2e/.env
+base=docker-compose.yml
+override=external/e2e/docker-compose.e2e.yml
 
-# Errors only: every ${...} of the access log format in .env.example is a warning otherwise.
 compose() {
+  # Compose prefers exported variables to its env files. Without this, a shell that has the
+  # settings of a real deployment loaded would connect the stack to that deployment.
+  unset $(grep -ohE '\$\{[A-Z][A-Z0-9_]*' "$base" "$override" | tr -d '${')
+  # Errors only: every ${...} of the access log format in .env.example is a warning otherwise.
   docker --log-level error compose -p haruki-identity-e2e --env-file .env.example --env-file "$env_file" \
-    -f docker-compose.yml -f external/e2e/docker-compose.e2e.yml "$@"
+    -f "$base" -f "$override" "$@"
 }
 
 secret() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }

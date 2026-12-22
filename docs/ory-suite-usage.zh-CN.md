@@ -1170,7 +1170,7 @@ external/e2e/stack.sh down    # 失败时先用 stack.sh logs 看各服务日志
 - 撤销授权后 access token 和 refresh token 都失效
 - RP 发起的登出，以及已登录时的 `prompt=login`
 
-后两项的结果取决于 `OAUTH2_REMEMBER_LOGIN_SESSION`（§10.2.1）和 `OAUTH2_ENFORCE_FRESH_LOGIN`（§10.2）。`stack.sh up` 从环境变量读取它们，测试按实际启动的值判断；`prompt=login` 的预期集中写在 `TestPromptLogin` 开头，规则变了只改那里。
+后两项的结果取决于 `OAUTH2_REMEMBER_LOGIN_SESSION`（§10.2.1）和 `OAUTH2_ENFORCE_FRESH_LOGIN`（§10.2）。`stack.sh up` 从环境变量读取它们（当前 shell 导出的其他部署变量一律忽略），测试按实际启动的值判断；`prompt=login` 的预期集中写在 `TestPromptLogin` 开头，规则变了只改那里。
 
 **没有真实前端，也没有真实浏览器。** 测试程序保存 cookie、跟随跳转，并发出前端页面会发的请求。因此 `SameSite`、CORS、前端页面本身、passkey、安全密钥和社交登录都不在覆盖范围内；设备授权见下一节。
 

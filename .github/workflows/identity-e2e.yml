@@ -12,6 +12,8 @@ on:
       - .github/workflows/identity-e2e.yml
       - Dockerfile
       - docker-compose.yml
+      - go.mod
+      - go.sum
       - haruki-toolbox-configs.example.yaml
       - external/**
       - api/**
@@ -61,6 +63,8 @@ jobs:
         env:
           OAUTH2_ENFORCE_FRESH_LOGIN: "true"
           OAUTH2_REMEMBER_LOGIN_SESSION: "true"
+          # stack.sh has to ignore this one: with it no verification code would arrive.
+          SMTP_CONNECTION_URI: smtp://deployment.invalid:25
         run: external/e2e/stack.sh up
       - name: Test with both settings on
         run: go test -mod=readonly -tags identity_e2e -count=1 -v ./internal/e2e
