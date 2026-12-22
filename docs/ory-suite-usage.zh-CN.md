@@ -558,6 +558,7 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 停用、撤销全部授权和删除客户端时，授权按 subject 撤销：
 
 - Hydra v25.4.0 的授权会话撤销接口（`DELETE /admin/oauth2/auth/sessions/consent`）只接受三种参数组合：只带 `consent_request_id`；`subject`+`client`；`subject`+`all=true`。按客户端整体撤销（`client=X&all=true`，或只带 `client`）返回 400，所以撤销一个客户端的授权要对每个 subject 各调用一次 `subject`+`client`
+- 清理刷新授权要直接访问 Hydra 的数据库，由 `oauth2.hydra_grant_store_url` 指定，角色只需读 `hydra_client`、`hydra_oauth2_flow` 并删除 `hydra_oauth2_refresh`。未设置时后端启动会警告；撤销全部授权、启用或恢复已停用的客户端返回 503 `oauth grant store is not configured`，停用则返回 200 且 `revocationComplete` 为 false
 - 停用或撤销全部授权时同时清理该客户端在 Hydra 中的刷新授权，覆盖没有本地账号或可枚举 consent 的历史记录。后端对本地用户的两个兼容 subject（`kratos_identity_id` 和 `users.id`）仍直接发起 consent 撤销。指定用户撤销也按该用户的 subject 直接操作，不先查授权列表：`POST /api/admin/users/:target_user_id/revoke-oauth` 带 `clientId` 时，列表里没有该客户端也照常撤销并返回 200（`revokedAuthorizations` 是撤销前列表里的数量，`revokedAuthorizationsExact` 恒为 false），只有 Hydra 不认识该客户端时才返回 404。
 - 查询串用 `url.Values` 构造，subject 中的 `+` 编码为 `%2B`。未编码的 `+` 会被 Hydra 解成空格，返回 204 但什么都没删
 - 撤销授权会话会级联删除该会话签发的 access token 和 refresh token，这才是真正的撤销。`DELETE /admin/oauth2/tokens?client_id=` 只删 access token，refresh token 仍能换出新的 access token，只作补充清理
@@ -1062,7 +1063,8 @@ backend 位于 Oathkeeper 之后，`c.IP()` 取到的是 Oathkeeper 的地址而
 
 **不要填 Docker、LAN 或 Tailscale 网段。** 那等于信任该网段内的每个容器和节点，
 其中任何一个都能伪造 `X-Forwarded-For`。不确定边缘代理地址时就保持 `false`：
-限流会退化成按 Oathkeeper 这一个地址计数，粗糙但不会被绕过。
+限流会退化成按 Oathkeeper 这一个地址计数，粗糙但不会被绕过。代价是所有用户共用每一项按地址计数的限额，
+正常访问也会互相挤占，所以关闭时后端启动会记一条警告；生产环境应当开启。
 开启后若 `BACKEND_TRUSTED_PROXIES` 为空、含空值或填了网段（不是 `/32`、`/128`），
 或 `BACKEND_PROXY_HEADER` 为空，backend 会拒绝启动。
 
@@ -1077,6 +1079,7 @@ backend 位于 Oathkeeper 之后，`c.IP()` 取到的是 Oathkeeper 的地址而
 - `oauth2.hydra_client_id`
 - `oauth2.hydra_client_secret`
 - `oauth2.hydra_request_timeout_seconds`
+- `oauth2.hydra_grant_store_url`（见下）
 - `oauth2.enforce_fresh_login`（§10.2）
 - `oauth2.remember_login_session`（§10.2.1）
 
@@ -1090,6 +1093,7 @@ backend 位于 Oathkeeper 之后，`c.IP()` 取到的是 Oathkeeper 的地址而
 - `HYDRA_CLIENT_ID`
 - `HYDRA_CLIENT_SECRET`
 - `HYDRA_REQUEST_TIMEOUT_SECONDS`
+- `HYDRA_GRANT_STORE_URL`
 - `OAUTH2_ENFORCE_FRESH_LOGIN`（compose 总会设置，默认 `false`）
 - `OAUTH2_REMEMBER_LOGIN_SESSION`（同上）
 

@@ -86,8 +86,11 @@ oauth2:
   hydra_public_url: "http://hydra-public:4444" # backend internal call target
   hydra_browser_url: "" # optional browser-facing public entrypoint; defaults to hydra_public_url
   hydra_admin_url: "http://hydra-admin:4445"
-  # Dedicated PostgreSQL role for client-wide refresh grant revocation.
-  hydra_grant_store_url: ""
+  # Hydra's own database, through a dedicated PostgreSQL role, for deleting all
+  # refresh grants of a client. Without it the backend warns at start, refuses to
+  # revoke everything of a client or to enable a disabled one (503), and reports
+  # disabling one as incomplete.
+  hydra_grant_store_url: "" # env HYDRA_GRANT_STORE_URL
   hydra_client_id: ""
   hydra_client_secret: ""
   hydra_request_timeout_seconds: 10
@@ -172,8 +175,10 @@ backend:
   # Do not set lowercase env vars that collide with these tag names.
   access_log: "[${time}] ${status} - ${latency} ${method} ${path}\n"
   access_log_path: "access.log"
-  # Keep disabled until the backend is placed behind a known edge proxy. When
-  # enabled, list only that proxy's exact IP (/32 or /128); trusting a LAN,
+  # Keep disabled until the backend is placed behind a known edge proxy. Behind a
+  # proxy but disabled, all clients share one address and with it every
+  # address-based limit; the backend warns about this at start. When enabled,
+  # list only that proxy's exact IP (/32 or /128); trusting a LAN,
   # Docker, or Tailscale subnet lets any peer spoof X-Forwarded-For and bypass
   # IP-based rate limits.
   enable_trust_proxy: false

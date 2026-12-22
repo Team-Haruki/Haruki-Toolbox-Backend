@@ -69,6 +69,9 @@ func acquireApplicationResources(cfg harukiConfig.Config, owner *Application) (*
 	resources.logger.Infof("%s", fmt.Sprintf("========================= Haruki Toolbox Backend %s =========================", harukiVersion.Version))
 	resources.logger.Infof("Build commit: %s, built at: %s", harukiVersion.Commit, harukiVersion.BuildDate)
 	resources.logger.Infof("Powered By Haruki Dev Team")
+	for _, warning := range configurationWarnings(cfg) {
+		resources.logger.Warnf("%s", warning)
+	}
 
 	resources.sekaiAPIClient = harukiSekaiAPIClient.NewHarukiSekaiAPIClientWithOptions(cfg.SekaiAPI.APIEndpoint, cfg.SekaiAPI.APIToken, sekaiAPIOptions(cfg.SekaiAPI))
 

@@ -231,6 +231,9 @@ func handleUpdateHydraOAuthClientActive(apiHelper *harukiAPIHelper.HarukiToolbox
 				return harukiAPIHelper.ErrorNotFound(c, "client not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientActiveUpdate, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateClientFailed, map[string]any{"hydraMode": true}))
+			if errors.Is(err, harukiOAuth2.ErrGrantStoreNotConfigured) {
+				return respondGrantStoreNotConfigured(c)
+			}
 			return harukiAPIHelper.ErrorInternal(c, "failed to update oauth client")
 		}
 		resp := adminOAuthClientActiveResponse{
