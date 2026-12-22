@@ -108,9 +108,7 @@ func (g *fakeInheritGame) called(call string) bool {
 
 func (g *fakeInheritGame) Bootstrap(context.Context) error {
 	g.record("bootstrap")
-	if g.progress != nil {
-		g.progress(harukiSekai.ProgressEvent{Step: harukiSekai.SubStepVersion, Status: harukiSekai.ProgressDone})
-	}
+	g.report(harukiSekai.SubStepVersion, harukiSekai.ProgressDone)
 	return nil
 }
 
@@ -127,13 +125,24 @@ func (g *fakeInheritGame) Preview(_ context.Context, code harukiSekai.InheritCod
 
 func (g *fakeInheritGame) Execute(context.Context, harukiSekai.InheritCode) (string, error) {
 	g.record("execute")
+	// Like the real session: running before the call, the result before it
+	// returns.
+	g.report(harukiSekai.SubStepInheritExecute, harukiSekai.ProgressRunning)
 	if g.onExecute != nil {
 		g.onExecute()
 	}
 	if g.executeErr != nil {
+		g.report(harukiSekai.SubStepInheritExecute, harukiSekai.ProgressFailed)
 		return "", g.executeErr
 	}
+	g.report(harukiSekai.SubStepInheritExecute, harukiSekai.ProgressDone)
 	return testGameCredential, nil
+}
+
+func (g *fakeInheritGame) report(step string, status harukiSekai.ProgressStatus) {
+	if g.progress != nil {
+		g.progress(harukiSekai.ProgressEvent{Step: step, Status: status})
+	}
 }
 
 func (g *fakeInheritGame) Login(_ context.Context, _ int64, credential string) error {

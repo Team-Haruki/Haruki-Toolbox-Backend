@@ -123,6 +123,41 @@ func (h failingSetHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHoo
 	}
 }
 
+// The credential exists only in memory until the vault has it. Nothing may come
+// in between, above all no job record write: a Redis that hangs would hold the
+// credential back for the length of its timeout.
+func TestCredentialIsStoredBeforeAnyJobRecordWrite(t *testing.T) {
+	env := newInheritTestEnv(t)
+	var answered, stored atomic.Bool
+	env.game.onExecute = func() { answered.Store(true) }
+	var tooEarly atomic.Int32
+	env.svc.redis.AddHook(failingSetHook{match: func(string) bool {
+		if answered.Load() && !stored.Load() {
+			if env.vaultClient.InheritVaultEntry.Query().CountX(t.Context()) == 0 {
+				tooEarly.Add(1)
+			} else {
+				stored.Store(true)
+			}
+		}
+		return false
+	}})
+	job := env.confirmAndWait(env.createJob(validJobRequest()), "succeeded", "failed")
+	if job["status"] != "succeeded" || !stored.Load() {
+		t.Fatalf("job = %v", job)
+	}
+	if n := tooEarly.Load(); n != 0 {
+		t.Fatalf("%d job record writes before the credential was stored", n)
+	}
+	// The owner still sees that the executing call was answered.
+	for _, step := range job["steps"].([]any) {
+		if step := step.(map[string]any); step["name"] == stepExecute {
+			if subs, _ := step["substeps"].([]any); len(subs) != 1 || subs[0].(map[string]any)["status"] != "done" {
+				t.Fatalf("execute step = %v", step)
+			}
+		}
+	}
+}
+
 func TestExecuteNeedsADurableMarker(t *testing.T) {
 	env := newInheritTestEnv(t)
 	env.svc.redis.AddHook(failingSetHook{match: func(body string) bool { return strings.Contains(body, `"code_state":"unknown"`) }})

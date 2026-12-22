@@ -307,7 +307,7 @@ func (s *inheritService) progressFor(rt *jobRuntime) harukiSekai.Progress {
 		step := rt.job.CurrentStep
 		rt.mu.Unlock()
 		s.logVersionRefresh(rt, step, e)
-		s.update(rt, &jobEvent{Step: step, Substep: e.Step, Status: string(e.Status), Note: e.Note, At: &now}, func(j *inheritJob) {
+		snap := s.updateLocal(rt, &jobEvent{Step: step, Substep: e.Step, Status: string(e.Status), Note: e.Note, At: &now}, func(j *inheritJob) {
 			st := j.step(step)
 			if st == nil {
 				return
@@ -320,6 +320,12 @@ func (s *inheritService) progressFor(rt *jobRuntime) harukiSekai.Progress {
 			}
 			st.Substeps = append(st.Substeps, jobSubstep{Name: e.Step, Status: string(e.Status), Note: e.Note, At: &now})
 		})
+		// The session reports the answer to the executing call before it hands
+		// over the credential. Waiting for Redis there would keep the only copy
+		// in memory; the next write of the record carries the event.
+		if e.Step != harukiSekai.SubStepInheritExecute {
+			_ = s.saveJobSnapshot(snap)
+		}
 	}
 }
 
