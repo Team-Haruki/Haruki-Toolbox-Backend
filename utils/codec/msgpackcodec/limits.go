@@ -17,9 +17,9 @@ type Limits struct {
 	MaxMaps int
 }
 
-// DefaultLimits leaves a wide margin over real documents. The largest JP suite
-// is about 24 MB as JSON, which is some 130,000 maps and cannot be much over
-// 350,000 even if every map in it were one of the smallest the game sends.
+// DefaultLimits leaves room over real documents. The largest ones measured in
+// production (December 2026) are JP suites of 15.5 MiB with 2.3 million values
+// and 325,000 maps; the next region has 254,000 maps.
 func DefaultLimits() Limits {
 	return Limits{MaxValues: 10_000_000, MaxMaps: 1_000_000}
 }

@@ -2,8 +2,9 @@ package nuverserestore
 
 import "fmt"
 
-// DefaultMaxRows bounds the rows restored from one document. The largest suite
-// holds some 130,000 rows and records in total, estimated from its size.
+// DefaultMaxRows bounds the rows restored from one document. The largest suite of
+// a region that needs restoring holds 44,000 rows and records in total, the
+// largest mysekai document 25,000 (measured in December 2026).
 const DefaultMaxRows = 1_000_000
 
 // RowLimitError refuses to restore a document. A positional row may be a single
