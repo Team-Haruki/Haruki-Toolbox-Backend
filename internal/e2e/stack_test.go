@@ -35,6 +35,9 @@ type identityStack struct {
 
 var stack *identityStack
 
+// direct sends the requests to the addresses above that are not public.
+var direct = &http.Client{Timeout: 5 * time.Second}
+
 func TestMain(m *testing.M) {
 	var err error
 	if stack, err = loadStack("../../external/e2e/.env"); err == nil {
@@ -114,7 +117,7 @@ func (s *identityStack) waitUntilReady(limit time.Duration) error {
 			err = get(client, s.api+"/.well-known/openid-configuration")
 		}
 		if err == nil {
-			err = get(http.DefaultClient, s.hydraAdmin+"/health/ready")
+			err = get(direct, s.hydraAdmin+"/health/ready")
 		}
 		if err == nil || time.Now().After(deadline) {
 			return err

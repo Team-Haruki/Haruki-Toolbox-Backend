@@ -64,7 +64,7 @@ func TestForgedIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header = forged
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := direct.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

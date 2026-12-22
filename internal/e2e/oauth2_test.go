@@ -44,7 +44,7 @@ func newApplication(t *testing.T) *application {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := http.Post(stack.hydraAdmin+"/admin/clients", "application/json", bytes.NewReader(body))
+	resp, err := direct.Post(stack.hydraAdmin+"/admin/clients", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func (a authorization) url(options ...oauth2.AuthCodeOption) string {
 func (a authorization) redeem(callback *url.URL) *oauth2.Token {
 	a.app.t.Helper()
 	query := callback.Query()
-	if query.Get("code") == "" || query.Get("state") != a.state {
+	if callback.Scheme+"://"+callback.Host+callback.Path != appCallback || query.Get("code") == "" || query.Get("state") != a.state {
 		a.app.t.Fatalf("callback: %s", callback)
 	}
 	token, err := a.app.Exchange(a.app.context(), query.Get("code"), oauth2.VerifierOption(a.verifier))

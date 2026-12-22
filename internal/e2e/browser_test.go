@@ -268,7 +268,7 @@ var codePattern = regexp.MustCompile(`\b[0-9]{6}\b`)
 func mailedCode(t *testing.T, address string) string {
 	t.Helper()
 	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		resp, err := http.Get(stack.mailbox + "/view/latest.txt?query=" + url.QueryEscape("to:"+address))
+		resp, err := direct.Get(stack.mailbox + "/view/latest.txt?query=" + url.QueryEscape("to:"+address))
 		if err != nil {
 			t.Fatal(err)
 		}
