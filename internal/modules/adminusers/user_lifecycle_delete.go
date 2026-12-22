@@ -10,6 +10,7 @@ import (
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/avatar"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/gamebindings"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
@@ -54,7 +55,7 @@ func handleDeleteUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hyd
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to delete user; retry the operation")
 		}
 		for _, binding := range bindings {
-			clearManagedBindingPublicCaches(ctx, apiHelper, binding.Server, binding.GameUserID)
+			gamebindings.ClearPublicCaches(ctx, apiHelper.DBManager, binding.Server, binding.GameUserID)
 		}
 		result, reason = harukiAPIHelper.SystemLogResultSuccess, "ok"
 		return harukiAPIHelper.Responses.SuccessResponse(c, "user permanently deleted", &struct {

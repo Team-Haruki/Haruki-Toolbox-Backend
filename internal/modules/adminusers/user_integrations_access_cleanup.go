@@ -2,28 +2,12 @@ package adminusers
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
-
-func clearManagedBindingPublicCaches(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, server, gameUserID string) {
-	if apiHelper == nil || apiHelper.DBManager == nil || apiHelper.DBManager.Redis == nil {
-		return
-	}
-	parsedUserID, err := strconv.ParseInt(strings.TrimSpace(gameUserID), 10, 64)
-	if err != nil {
-		harukiLogger.Warnf("Failed to parse managed binding game user id for cache clear: server=%s gameUserID=%s err=%v", server, gameUserID, err)
-		return
-	}
-	if err := apiHelper.DBManager.Redis.ClearPublicGameDataCaches(ctx, server, parsedUserID); err != nil {
-		harukiLogger.Warnf("Failed to clear managed binding public caches: server=%s gameUserID=%s err=%v", server, gameUserID, err)
-	}
-}
 
 // clearManagedUserSessions revokes the browser sessions of a user. Only Kratos
 // keeps sessions, so an account without a Kratos identity has none.
