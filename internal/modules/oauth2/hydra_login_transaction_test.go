@@ -308,7 +308,7 @@ func TestAnOrdinaryLoginWithTransactions(t *testing.T) {
 	if page.status != fiber.StatusOK || page.Data.Challenge != testLoginChallenge || page.Data.RedirectTo != "" || page.Data.FreshLoginRequired || page.cache != "no-store" {
 		t.Fatalf("login request = %+v", page)
 	}
-	if c := page.cookie; c == nil || !c.Secure || !c.HttpOnly || c.Path != "/" || c.Domain != "" || c.SameSite != http.SameSiteLaxMode || c.MaxAge != 0 || !c.Expires.IsZero() || len(c.Value) < 26 {
+	if c := page.cookie; c == nil || !c.Secure || !c.HttpOnly || c.Path != "/" || c.Domain != "" || c.SameSite != http.SameSiteLaxMode || c.MaxAge != 2*3600 || !c.Expires.IsZero() || len(c.Value) < 26 {
 		t.Fatalf("cookie = %+v", c)
 	}
 	if answer := env.accept(); answer.status != fiber.StatusUnauthorized {
@@ -316,7 +316,7 @@ func TestAnOrdinaryLoginWithTransactions(t *testing.T) {
 	}
 	env.signIn("session-1", "alice", "")
 	env.wantAccepted("signed in", "alice", "aal1")
-	if again := env.load(); again.cookie != nil || again.Data.RedirectTo != fakeHydraBrowserURL {
+	if again := env.load(); again.cookie == nil || again.cookie.Value != page.cookie.Value || again.cookie.MaxAge != page.cookie.MaxAge || again.Data.RedirectTo != fakeHydraBrowserURL {
 		t.Fatalf("the page of an answered request = %+v", again)
 	}
 	if account, err := env.store.HydraSession(t.Context(), fakeHydraLoginSessionID); err != nil || account != (idp.Account{IdentityID: "alice", SessionID: "session-1"}) {
@@ -495,8 +495,59 @@ func TestALoginPageBelongsToOneBrowser(t *testing.T) {
 			}
 		}
 	}
-	env.cookie = first
+	env.session = ""
+	env.now = lostAnswerGrace
+	env.wantRefused("signed out, but late", env.load(), fiber.StatusForbidden, "login_other_browser")
+	env.session, env.cookie = "session-1", first
 	env.wantAccepted("the first browser", "alice", "aal1")
+}
+
+// The answer that sets the cookie can get lost, or lose against that of another
+// page opened at the same moment. The browser is then known by its session, and
+// while it has none, for as long as it takes to repeat the request.
+func TestALostCookieDoesNotLoseTheLoginPage(t *testing.T) {
+	for name, test := range map[string]struct {
+		signedIn bool
+		cookie   string
+		later    time.Duration
+	}{
+		"signed out, the answer was lost":    {},
+		"signed out, another page's cookie":  {cookie: "of-the-other-page"},
+		"signed out, repeated after a while": {later: lostAnswerGrace - time.Second},
+		"signed in, the answer was lost":     {signedIn: true, later: time.Hour},
+		"signed in, another page's cookie":   {signedIn: true, cookie: "of-the-other-page", later: time.Hour},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newLoginTransactionEnv(t, fakeHydraBrowserURL, LoginPolicy{})
+			if test.signedIn {
+				env.signIn("session-1", "alice", "")
+			}
+			lost := env.load().cookie.Value
+			env.cookie, env.now = test.cookie, test.later
+			if again := env.load(); again.status != fiber.StatusOK || again.cookie == nil || again.cookie.Value == lost || (test.cookie != "" && again.cookie.Value != test.cookie) {
+				t.Fatalf("the repeated request = %+v, cookie %v", again, again.cookie)
+			}
+			if !test.signedIn {
+				env.signIn("session-1", "alice", loginPageOf(testLoginChallenge))
+			}
+			kept := env.cookie
+			env.cookie = lost
+			if test.signedIn {
+				env.session = "session-2"
+				env.signIn("session-2", "mallory", "")
+			}
+			env.wantRefused("the cookie of the lost answer", env.accept(), fiber.StatusForbidden, "login_other_browser")
+			env.session, env.cookie = "session-1", kept
+			env.wantAccepted("the browser goes on", "alice", "aal1")
+		})
+	}
+
+	// The accept may be the first request after the loss.
+	env := newLoginTransactionEnv(t, fakeHydraBrowserURL, LoginPolicy{})
+	env.signIn("session-1", "alice", "")
+	env.load()
+	env.cookie = "of-the-other-page"
+	env.wantAccepted("the other page's cookie", "alice", "aal1")
 }
 
 // Hydra takes many spellings of a challenge for the same request. All but its

@@ -28,6 +28,20 @@ func (_u *LoginTransactionUpdate) Where(ps ...predicate.LoginTransaction) *Login
 	return _u
 }
 
+// SetBrowserHash sets the "browser_hash" field.
+func (_u *LoginTransactionUpdate) SetBrowserHash(v string) *LoginTransactionUpdate {
+	_u.mutation.SetBrowserHash(v)
+	return _u
+}
+
+// SetNillableBrowserHash sets the "browser_hash" field if the given value is not nil.
+func (_u *LoginTransactionUpdate) SetNillableBrowserHash(v *string) *LoginTransactionUpdate {
+	if v != nil {
+		_u.SetBrowserHash(*v)
+	}
+	return _u
+}
+
 // SetAnsweredAt sets the "answered_at" field.
 func (_u *LoginTransactionUpdate) SetAnsweredAt(v time.Time) *LoginTransactionUpdate {
 	_u.mutation.SetAnsweredAt(v)
@@ -80,7 +94,20 @@ func (_u *LoginTransactionUpdate) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *LoginTransactionUpdate) check() error {
+	if v, ok := _u.mutation.BrowserHash(); ok {
+		if err := logintransaction.BrowserHashValidator(v); err != nil {
+			return &ValidationError{Name: "browser_hash", err: fmt.Errorf(`idppg: validator failed for field "LoginTransaction.browser_hash": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *LoginTransactionUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(logintransaction.Table, logintransaction.Columns, sqlgraph.NewFieldSpec(logintransaction.FieldID, field.TypeString))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -88,6 +115,9 @@ func (_u *LoginTransactionUpdate) sqlSave(ctx context.Context) (_node int, err e
 				ps[i](selector)
 			}
 		}
+	}
+	if value, ok := _u.mutation.BrowserHash(); ok {
+		_spec.SetField(logintransaction.FieldBrowserHash, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.AnsweredAt(); ok {
 		_spec.SetField(logintransaction.FieldAnsweredAt, field.TypeTime, value)
@@ -113,6 +143,20 @@ type LoginTransactionUpdateOne struct {
 	fields   []string
 	hooks    []Hook
 	mutation *LoginTransactionMutation
+}
+
+// SetBrowserHash sets the "browser_hash" field.
+func (_u *LoginTransactionUpdateOne) SetBrowserHash(v string) *LoginTransactionUpdateOne {
+	_u.mutation.SetBrowserHash(v)
+	return _u
+}
+
+// SetNillableBrowserHash sets the "browser_hash" field if the given value is not nil.
+func (_u *LoginTransactionUpdateOne) SetNillableBrowserHash(v *string) *LoginTransactionUpdateOne {
+	if v != nil {
+		_u.SetBrowserHash(*v)
+	}
+	return _u
 }
 
 // SetAnsweredAt sets the "answered_at" field.
@@ -180,7 +224,20 @@ func (_u *LoginTransactionUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *LoginTransactionUpdateOne) check() error {
+	if v, ok := _u.mutation.BrowserHash(); ok {
+		if err := logintransaction.BrowserHashValidator(v); err != nil {
+			return &ValidationError{Name: "browser_hash", err: fmt.Errorf(`idppg: validator failed for field "LoginTransaction.browser_hash": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *LoginTransactionUpdateOne) sqlSave(ctx context.Context) (_node *LoginTransaction, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(logintransaction.Table, logintransaction.Columns, sqlgraph.NewFieldSpec(logintransaction.FieldID, field.TypeString))
 	id, ok := _u.mutation.ID()
 	if !ok {
@@ -205,6 +262,9 @@ func (_u *LoginTransactionUpdateOne) sqlSave(ctx context.Context) (_node *LoginT
 				ps[i](selector)
 			}
 		}
+	}
+	if value, ok := _u.mutation.BrowserHash(); ok {
+		_spec.SetField(logintransaction.FieldBrowserHash, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.AnsweredAt(); ok {
 		_spec.SetField(logintransaction.FieldAnsweredAt, field.TypeTime, value)

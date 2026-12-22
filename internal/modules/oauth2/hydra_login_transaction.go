@@ -37,6 +37,11 @@ const (
 	// makes browsers refuse one that a sibling host tries to set.
 	loginTransactionCookie = "__Host-idp_txn"
 
+	// lostAnswerGrace is how long a signed-out browser may come back without
+	// that cookie: the answer that set it did not arrive. The login page gives
+	// up on a request after a minute and then repeats it.
+	lostAnswerGrace = 2 * time.Minute
+
 	// secondFactorMaxAge is how long a second factor counts after it was used.
 	secondFactorMaxAge = 12 * time.Hour
 
@@ -280,15 +285,35 @@ func (l *loginTransactions) open(c fiber.Ctx, challenge string, signedIn func() 
 		}
 	}
 	if subtle.ConstantTimeCompare([]byte(transaction.BrowserHash), []byte(browserHash)) != 1 {
-		return idp.Transaction{}, errLoginOtherBrowser
+		account, err := signedIn()
+		if err != nil {
+			return idp.Transaction{}, l.unavailable(err)
+		}
+		if !l.sameBrowser(transaction, account) {
+			return idp.Transaction{}, errLoginOtherBrowser
+		}
+		if err := l.store.Rebind(c.Context(), id, browserHash); err != nil {
+			return idp.Transaction{}, l.unavailable(err)
+		}
 	}
-	if unknown {
-		c.Cookie(&fiber.Cookie{
-			Name: loginTransactionCookie, Value: browser, Path: "/",
-			Secure: true, HTTPOnly: true, SameSite: fiber.CookieSameSiteLaxMode, SessionOnly: true,
-		})
-	}
+	// Renewed every time, so that it outlives the transactions of this browser.
+	c.Cookie(&fiber.Cookie{
+		Name: loginTransactionCookie, Value: browser, Path: "/", MaxAge: int(idp.TransactionTTL / time.Second),
+		Secure: true, HTTPOnly: true, SameSite: fiber.CookieSameSiteLaxMode,
+	})
 	return transaction, nil
+}
+
+// sameBrowser tells whether a request with another cookie than its transaction,
+// or with none, still comes from the browser that began it. The answer that set
+// the cookie may have been lost, or another page's answer may have replaced it.
+// The Kratos session of the start proves the browser. Without one there is no
+// proof, so a signed-out browser only gets a short time.
+func (l *loginTransactions) sameBrowser(transaction idp.Transaction, signedIn idp.Account) bool {
+	if signedIn != transaction.Original {
+		return false
+	}
+	return signedIn != idp.Account{} || l.now().Sub(transaction.StartedAt) < lostAnswerGrace
 }
 
 // answer gives Hydra the answer to a transaction, or starts the request over

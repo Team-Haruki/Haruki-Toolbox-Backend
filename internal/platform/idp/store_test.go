@@ -100,6 +100,19 @@ func TestATransactionIsAnsweredOnce(t *testing.T) {
 	}
 }
 
+func TestRebindChangesTheBrowserAlone(t *testing.T) {
+	store := newMigratedTestStore(t)
+	want := Transaction{ID: TransactionID("challenge"), BrowserHash: Hash("cookie"), StartedAt: time.Now().UTC().Truncate(time.Microsecond), Original: Account{IdentityID: "alice", SessionID: "session-1"}}
+	must[Transaction](t)(store.Begin(t.Context(), want))
+	want.BrowserHash = Hash("other cookie")
+	if err := store.Rebind(t.Context(), want.ID, want.BrowserHash); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := store.Transaction(t.Context(), want.ID); got != want || err != nil {
+		t.Errorf("after the change = %+v, %v, want %+v", got, err, want)
+	}
+}
+
 func TestSignedInForNeedsAFirstFactorOfThisSessionAndRequest(t *testing.T) {
 	began := time.Now().UTC().Truncate(time.Microsecond)
 	session := Session{Account: Account{IdentityID: "alice", SessionID: "session-1"}, IssuedAt: began}
@@ -216,6 +229,7 @@ func TestAMissingDatabaseIsUnavailable(t *testing.T) {
 		"record": store.RecordLogin(t.Context(), Login{IdentityID: "alice", AssuranceLevel: FirstFactor}),
 		"link":   store.LinkHydraSession(t.Context(), "sid", Account{IdentityID: "alice", SessionID: "s"}),
 		"reopen": store.Reopen(t.Context(), "t"),
+		"rebind": store.Rebind(t.Context(), "t", "b"),
 		"forget": store.ForgetHydraSession(t.Context(), "sid"),
 	} {
 		if !errors.Is(err, ErrUnavailable) {

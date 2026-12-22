@@ -178,6 +178,14 @@ func (s *Store) Transaction(ctx context.Context, id string) (Transaction, bool, 
 	}, true, nil
 }
 
+// Rebind gives a transaction to the browser with another cookie.
+func (s *Store) Rebind(ctx context.Context, id, browserHash string) error {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	return unavailable("rebind login transaction",
+		s.client.LoginTransaction.Update().Where(logintransaction.ID(id)).SetBrowserHash(browserHash).Exec(ctx))
+}
+
 // Answer marks a transaction as answered and tells whether this call did it.
 // Of several concurrent calls exactly one does.
 func (s *Store) Answer(ctx context.Context, id string) (bool, error) {

@@ -24,7 +24,7 @@ func (LoginTransaction) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("id").MaxLen(64).NotEmpty().Immutable().
 			Comment("SHA-256 of the login challenge; the challenge itself is not stored"),
-		field.String("browser_hash").MaxLen(64).NotEmpty().Immutable().
+		field.String("browser_hash").MaxLen(64).NotEmpty().
 			Comment("SHA-256 of the cookie of the browser that opened the page"),
 		field.Time("started_at").Immutable(),
 		field.String("original_identity_id").MaxLen(64).Default("").Immutable().
