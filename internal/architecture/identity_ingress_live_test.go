@@ -99,6 +99,8 @@ func (o *ingressOutput) entries(keep func(map[string]any) bool) []map[string]any
 
 func isOriginCheckEntry(entry map[string]any) bool { return entry["origin_check"] != nil }
 
+func isRequestEntry(entry map[string]any) bool { return entry["msg"] == "handled request" }
+
 // waitForOriginChecks returns the origin check lines once there are count of
 // them. Caddy writes a line after it has answered.
 func (o *ingressOutput) waitForOriginChecks(t *testing.T, count int) []map[string]any {
@@ -527,13 +529,16 @@ func TestIdentityIngressHealthCheck(t *testing.T) {
 	if !ok {
 		t.Fatalf("the health check %q does not ask the relay listener", check)
 	}
-	p := startIngress(t, ingressOptions{}) // healthy without any upstream
-	before := p.output.String()
+	p := startIngress(t, ingressOptions{mode: "enforce"}) // healthy without any upstream
 	if response := sendIngress(t, p.relay, rawIngressRequest("GET", path, "")); response.Status != http.StatusOK {
 		t.Errorf("status %d", response.Status)
 	}
-	if after := p.output.String(); after != before {
-		t.Errorf("every health check is logged:\n%s", strings.TrimPrefix(after, before))
+	// A refusal is always logged. Once its line is there, one of the health
+	// check would be there too.
+	sendIngress(t, p.kratos, rawIngressRequest("POST", "/", "", "Content-Length: 0"))
+	p.output.waitForOriginChecks(t, 1)
+	if entries := p.output.entries(isRequestEntry); len(entries) != 1 {
+		t.Errorf("every health check is logged: %v", entries)
 	}
 }
 
@@ -704,7 +709,7 @@ func TestIdentityIngressOriginCheck(t *testing.T) {
 			}
 			sendIngress(t, p.kratos, rawIngressRequest("POST", "/", "", "Content-Length: 0"))
 			p.output.waitForOriginChecks(t, logged+1)
-			if entries := p.output.entries(func(entry map[string]any) bool { return entry["msg"] == "handled request" }); len(entries) != logged+1 {
+			if entries := p.output.entries(isRequestEntry); len(entries) != logged+1 {
 				t.Errorf("%d requests logged, want %d", len(entries), logged+1)
 			}
 		})
