@@ -17,6 +17,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/hydrasession"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/loginrecord"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/logintransaction"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/logoutrequest"
 )
 
 // Client is the client that holds all ent builders.
@@ -30,6 +31,8 @@ type Client struct {
 	LoginRecord *LoginRecordClient
 	// LoginTransaction is the client for interacting with the LoginTransaction builders.
 	LoginTransaction *LoginTransactionClient
+	// LogoutRequest is the client for interacting with the LogoutRequest builders.
+	LogoutRequest *LogoutRequestClient
 }
 
 // NewClient creates a new client configured with the given options.
@@ -44,6 +47,7 @@ func (c *Client) init() {
 	c.HydraSession = NewHydraSessionClient(c.config)
 	c.LoginRecord = NewLoginRecordClient(c.config)
 	c.LoginTransaction = NewLoginTransactionClient(c.config)
+	c.LogoutRequest = NewLogoutRequestClient(c.config)
 }
 
 type (
@@ -139,6 +143,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		HydraSession:     NewHydraSessionClient(cfg),
 		LoginRecord:      NewLoginRecordClient(cfg),
 		LoginTransaction: NewLoginTransactionClient(cfg),
+		LogoutRequest:    NewLogoutRequestClient(cfg),
 	}, nil
 }
 
@@ -161,6 +166,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		HydraSession:     NewHydraSessionClient(cfg),
 		LoginRecord:      NewLoginRecordClient(cfg),
 		LoginTransaction: NewLoginTransactionClient(cfg),
+		LogoutRequest:    NewLogoutRequestClient(cfg),
 	}, nil
 }
 
@@ -192,6 +198,7 @@ func (c *Client) Use(hooks ...Hook) {
 	c.HydraSession.Use(hooks...)
 	c.LoginRecord.Use(hooks...)
 	c.LoginTransaction.Use(hooks...)
+	c.LogoutRequest.Use(hooks...)
 }
 
 // Intercept adds the query interceptors to all the entity clients.
@@ -200,6 +207,7 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	c.HydraSession.Intercept(interceptors...)
 	c.LoginRecord.Intercept(interceptors...)
 	c.LoginTransaction.Intercept(interceptors...)
+	c.LogoutRequest.Intercept(interceptors...)
 }
 
 // Mutate implements the ent.Mutator interface.
@@ -211,6 +219,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.LoginRecord.mutate(ctx, m)
 	case *LoginTransactionMutation:
 		return c.LoginTransaction.mutate(ctx, m)
+	case *LogoutRequestMutation:
+		return c.LogoutRequest.mutate(ctx, m)
 	default:
 		return nil, fmt.Errorf("idppg: unknown mutation type %T", m)
 	}
@@ -615,12 +625,145 @@ func (c *LoginTransactionClient) mutate(ctx context.Context, m *LoginTransaction
 	}
 }
 
+// LogoutRequestClient is a client for the LogoutRequest schema.
+type LogoutRequestClient struct {
+	config
+}
+
+// NewLogoutRequestClient returns a client for the LogoutRequest from the given config.
+func NewLogoutRequestClient(c config) *LogoutRequestClient {
+	return &LogoutRequestClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `logoutrequest.Hooks(f(g(h())))`.
+func (c *LogoutRequestClient) Use(hooks ...Hook) {
+	c.hooks.LogoutRequest = append(c.hooks.LogoutRequest, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `logoutrequest.Intercept(f(g(h())))`.
+func (c *LogoutRequestClient) Intercept(interceptors ...Interceptor) {
+	c.inters.LogoutRequest = append(c.inters.LogoutRequest, interceptors...)
+}
+
+// Create returns a builder for creating a LogoutRequest entity.
+func (c *LogoutRequestClient) Create() *LogoutRequestCreate {
+	mutation := newLogoutRequestMutation(c.config, OpCreate)
+	return &LogoutRequestCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of LogoutRequest entities.
+func (c *LogoutRequestClient) CreateBulk(builders ...*LogoutRequestCreate) *LogoutRequestCreateBulk {
+	return &LogoutRequestCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *LogoutRequestClient) MapCreateBulk(slice any, setFunc func(*LogoutRequestCreate, int)) *LogoutRequestCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &LogoutRequestCreateBulk{err: fmt.Errorf("calling to LogoutRequestClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*LogoutRequestCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &LogoutRequestCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for LogoutRequest.
+func (c *LogoutRequestClient) Update() *LogoutRequestUpdate {
+	mutation := newLogoutRequestMutation(c.config, OpUpdate)
+	return &LogoutRequestUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *LogoutRequestClient) UpdateOne(_m *LogoutRequest) *LogoutRequestUpdateOne {
+	mutation := newLogoutRequestMutation(c.config, OpUpdateOne, withLogoutRequest(_m))
+	return &LogoutRequestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *LogoutRequestClient) UpdateOneID(id string) *LogoutRequestUpdateOne {
+	mutation := newLogoutRequestMutation(c.config, OpUpdateOne, withLogoutRequestID(id))
+	return &LogoutRequestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for LogoutRequest.
+func (c *LogoutRequestClient) Delete() *LogoutRequestDelete {
+	mutation := newLogoutRequestMutation(c.config, OpDelete)
+	return &LogoutRequestDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *LogoutRequestClient) DeleteOne(_m *LogoutRequest) *LogoutRequestDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *LogoutRequestClient) DeleteOneID(id string) *LogoutRequestDeleteOne {
+	builder := c.Delete().Where(logoutrequest.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &LogoutRequestDeleteOne{builder}
+}
+
+// Query returns a query builder for LogoutRequest.
+func (c *LogoutRequestClient) Query() *LogoutRequestQuery {
+	return &LogoutRequestQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeLogoutRequest},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a LogoutRequest entity by its id.
+func (c *LogoutRequestClient) Get(ctx context.Context, id string) (*LogoutRequest, error) {
+	return c.Query().Where(logoutrequest.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *LogoutRequestClient) GetX(ctx context.Context, id string) *LogoutRequest {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *LogoutRequestClient) Hooks() []Hook {
+	return c.hooks.LogoutRequest
+}
+
+// Interceptors returns the client interceptors.
+func (c *LogoutRequestClient) Interceptors() []Interceptor {
+	return c.inters.LogoutRequest
+}
+
+func (c *LogoutRequestClient) mutate(ctx context.Context, m *LogoutRequestMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&LogoutRequestCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&LogoutRequestUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&LogoutRequestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&LogoutRequestDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("idppg: unknown LogoutRequest mutation op: %q", m.Op())
+	}
+}
+
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		HydraSession, LoginRecord, LoginTransaction []ent.Hook
+		HydraSession, LoginRecord, LoginTransaction, LogoutRequest []ent.Hook
 	}
 	inters struct {
-		HydraSession, LoginRecord, LoginTransaction []ent.Interceptor
+		HydraSession, LoginRecord, LoginTransaction, LogoutRequest []ent.Interceptor
 	}
 )

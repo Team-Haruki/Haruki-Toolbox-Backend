@@ -96,11 +96,33 @@ var (
 			},
 		},
 	}
+	// LogoutRequestsColumns holds the columns for the "logout_requests" table.
+	LogoutRequestsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Size: 64},
+		{Name: "identity_id", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "session_id", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "unnamed", Type: field.TypeBool, Default: false},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// LogoutRequestsTable holds the schema information for the "logout_requests" table.
+	LogoutRequestsTable = &schema.Table{
+		Name:       "logout_requests",
+		Columns:    LogoutRequestsColumns,
+		PrimaryKey: []*schema.Column{LogoutRequestsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "logoutrequest_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{LogoutRequestsColumns[4]},
+			},
+		},
+	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
 		HydraSessionsTable,
 		LoginRecordsTable,
 		LoginTransactionsTable,
+		LogoutRequestsTable,
 	}
 )
 
@@ -113,5 +135,8 @@ func init() {
 	}
 	LoginTransactionsTable.Annotation = &entsql.Annotation{
 		Table: "login_transactions",
+	}
+	LogoutRequestsTable.Annotation = &entsql.Annotation{
+		Table: "logout_requests",
 	}
 }

@@ -45,6 +45,18 @@ func (f LoginTransactionFunc) Mutate(ctx context.Context, m idppg.Mutation) (idp
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *idppg.LoginTransactionMutation", m)
 }
 
+// The LogoutRequestFunc type is an adapter to allow the use of ordinary
+// function as LogoutRequest mutator.
+type LogoutRequestFunc func(context.Context, *idppg.LogoutRequestMutation) (idppg.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f LogoutRequestFunc) Mutate(ctx context.Context, m idppg.Mutation) (idppg.Value, error) {
+	if mv, ok := m.(*idppg.LogoutRequestMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *idppg.LogoutRequestMutation", m)
+}
+
 // Condition is a hook condition function.
 type Condition func(context.Context, idppg.Mutation) bool
 

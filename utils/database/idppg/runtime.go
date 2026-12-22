@@ -9,6 +9,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/hydrasession"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/loginrecord"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/logintransaction"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/logoutrequest"
 )
 
 // The init function reads all schema descriptors with runtime code
@@ -172,6 +173,46 @@ func init() {
 	// logintransaction.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	logintransaction.IDValidator = func() func(string) error {
 		validators := logintransactionDescID.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(id string) error {
+			for _, fn := range fns {
+				if err := fn(id); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	logoutrequestFields := schema.LogoutRequest{}.Fields()
+	_ = logoutrequestFields
+	// logoutrequestDescIdentityID is the schema descriptor for identity_id field.
+	logoutrequestDescIdentityID := logoutrequestFields[1].Descriptor()
+	// logoutrequest.DefaultIdentityID holds the default value on creation for the identity_id field.
+	logoutrequest.DefaultIdentityID = logoutrequestDescIdentityID.Default.(string)
+	// logoutrequest.IdentityIDValidator is a validator for the "identity_id" field. It is called by the builders before save.
+	logoutrequest.IdentityIDValidator = logoutrequestDescIdentityID.Validators[0].(func(string) error)
+	// logoutrequestDescSessionID is the schema descriptor for session_id field.
+	logoutrequestDescSessionID := logoutrequestFields[2].Descriptor()
+	// logoutrequest.DefaultSessionID holds the default value on creation for the session_id field.
+	logoutrequest.DefaultSessionID = logoutrequestDescSessionID.Default.(string)
+	// logoutrequest.SessionIDValidator is a validator for the "session_id" field. It is called by the builders before save.
+	logoutrequest.SessionIDValidator = logoutrequestDescSessionID.Validators[0].(func(string) error)
+	// logoutrequestDescUnnamed is the schema descriptor for unnamed field.
+	logoutrequestDescUnnamed := logoutrequestFields[3].Descriptor()
+	// logoutrequest.DefaultUnnamed holds the default value on creation for the unnamed field.
+	logoutrequest.DefaultUnnamed = logoutrequestDescUnnamed.Default.(bool)
+	// logoutrequestDescUpdatedAt is the schema descriptor for updated_at field.
+	logoutrequestDescUpdatedAt := logoutrequestFields[4].Descriptor()
+	// logoutrequest.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	logoutrequest.DefaultUpdatedAt = logoutrequestDescUpdatedAt.Default.(func() time.Time)
+	// logoutrequestDescID is the schema descriptor for id field.
+	logoutrequestDescID := logoutrequestFields[0].Descriptor()
+	// logoutrequest.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	logoutrequest.IDValidator = func() func(string) error {
+		validators := logoutrequestDescID.Validators
 		fns := [...]func(string) error{
 			validators[0].(func(string) error),
 			validators[1].(func(string) error),

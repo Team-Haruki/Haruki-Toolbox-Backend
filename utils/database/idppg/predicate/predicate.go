@@ -14,3 +14,6 @@ type LoginRecord func(*sql.Selector)
 
 // LoginTransaction is the predicate function for logintransaction builders.
 type LoginTransaction func(*sql.Selector)
+
+// LogoutRequest is the predicate function for logoutrequest builders.
+type LogoutRequest func(*sql.Selector)

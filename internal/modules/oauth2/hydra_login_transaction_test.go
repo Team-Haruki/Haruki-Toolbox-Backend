@@ -825,7 +825,7 @@ func TestAMissingStoreOrKratosIsNoSignIn(t *testing.T) {
 
 func (env *loginTransactionEnv) dropTables() {
 	env.t.Helper()
-	for _, table := range []string{"login_transactions", "login_records", "hydra_sessions"} {
+	for _, table := range []string{"login_transactions", "login_records", "hydra_sessions", "logout_requests"} {
 		if _, err := env.sql.ExecContext(env.t.Context(), "DROP TABLE "+table); err != nil {
 			env.t.Fatal(err)
 		}

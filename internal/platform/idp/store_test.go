@@ -250,6 +250,25 @@ func TestHydraSessionsOfAKratosSession(t *testing.T) {
 	}
 }
 
+func TestTheLogoutSessionIsTheLastOneNoted(t *testing.T) {
+	store := newMigratedTestStore(t)
+	for _, want := range []LogoutSession{
+		{Unnamed: true},
+		{Account: Account{IdentityID: "alice", SessionID: "session-1"}, Unnamed: true},
+		{Account: Account{IdentityID: "bob", SessionID: "session-2"}},
+	} {
+		if err := store.RememberLogoutSession(t.Context(), "l", want); err != nil {
+			t.Fatal(err)
+		}
+		if got := must[LogoutSession](t)(store.LogoutSession(t.Context(), "l")); got != want {
+			t.Errorf("logout session = %+v, want %+v", got, want)
+		}
+	}
+	if got := must[LogoutSession](t)(store.LogoutSession(t.Context(), "unknown")); got != (LogoutSession{}) {
+		t.Errorf("an unknown request: %+v", got)
+	}
+}
+
 func TestCleanupDeletesOldRowsOnly(t *testing.T) {
 	store := newMigratedTestStore(t)
 	begin := time.Now()
@@ -257,13 +276,14 @@ func TestCleanupDeletesOldRowsOnly(t *testing.T) {
 	if err := errors.Join(
 		store.RecordLogin(t.Context(), Login{IdentityID: "alice", SessionID: "session-1", AssuranceLevel: SecondFactor, AuthenticatedAt: begin}),
 		store.LinkHydraSession(t.Context(), "sid", Account{IdentityID: "alice", SessionID: "session-1"}),
+		store.RememberLogoutSession(t.Context(), "l", LogoutSession{Unnamed: true}),
 	); err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range []struct {
 		after time.Duration
 		want  int
-	}{{TransactionTTL - time.Minute, 0}, {TransactionTTL + time.Minute, 1}, {sessionTTL - time.Minute, 0}, {sessionTTL + time.Minute, 2}} {
+	}{{TransactionTTL - time.Minute, 0}, {TransactionTTL + time.Minute, 2}, {sessionTTL - time.Minute, 0}, {sessionTTL + time.Minute, 2}} {
 		if got := must[int](t)(store.Cleanup(t.Context(), begin.Add(step.after))); got != step.want {
 			t.Errorf("after %v: %d rows deleted, want %d", step.after, got, step.want)
 		}
@@ -280,9 +300,10 @@ func TestAMissingDatabaseIsUnavailable(t *testing.T) {
 	_, sessionsErr := store.HydraSessions(t.Context(), "s")
 	_, identityErr := store.HydraSessionsOfIdentity(t.Context(), "alice")
 	_, loginsErr := store.Logins(t.Context(), Session{})
+	_, logoutErr := store.LogoutSession(t.Context(), "l")
 	for name, err := range map[string]error{
 		"begin": beginErr, "answer": answerErr, "signed in": signedInErr, "second factor": factorErr, "session": sessionErr, "sessions": sessionsErr,
-		"sessions of a user": identityErr, "logins": loginsErr,
+		"sessions of a user": identityErr, "logins": loginsErr, "logout": logoutErr,
 		"record": store.RecordLogin(t.Context(), Login{IdentityID: "alice", AssuranceLevel: FirstFactor}),
 		"link":   store.LinkHydraSession(t.Context(), "sid", Account{IdentityID: "alice", SessionID: "s"}),
 		"reopen": store.Reopen(t.Context(), "t"),
@@ -290,6 +311,7 @@ func TestAMissingDatabaseIsUnavailable(t *testing.T) {
 		"rebind": store.Rebind(t.Context(), "t", "b"),
 		"move":   store.MoveHydraSessions(t.Context(), "s", Account{IdentityID: "alice", SessionID: "s2"}),
 		"forget": store.ForgetHydraSession(t.Context(), "sid"),
+		"leave":  store.RememberLogoutSession(t.Context(), "l", LogoutSession{}),
 	} {
 		if !errors.Is(err, ErrUnavailable) {
 			t.Errorf("%s: %v, want ErrUnavailable", name, err)
@@ -319,7 +341,7 @@ func TestMaintenanceCreatesTheTables(t *testing.T) {
 // it was not done.
 func TestTablesAreOnlyCheckedWithoutAutoMigrate(t *testing.T) {
 	for _, statement := range []string{
-		"DROP TABLE login_transactions", "DROP TABLE login_records", "DROP TABLE hydra_sessions",
+		"DROP TABLE login_transactions", "DROP TABLE login_records", "DROP TABLE hydra_sessions", "DROP TABLE logout_requests",
 		"ALTER TABLE login_transactions DROP COLUMN answered_at",
 	} {
 		t.Run(statement, func(t *testing.T) {

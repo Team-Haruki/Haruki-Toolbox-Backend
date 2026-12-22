@@ -1,7 +1,7 @@
 // Package idp keeps what the identity provider has to remember about logins and
 // what neither Kratos nor Hydra tells: which sign-in answered which
-// authorization request, when a second factor was really checked, and which
-// Hydra sessions came from which Kratos session.
+// authorization request, when a second factor was really checked, which Hydra
+// sessions came from which Kratos session, and whose session a logout ends.
 //
 // The state lives in a PostgreSQL database of its own (ent/idp). Nothing in it
 // or in this package belongs to the toolbox, so that both can move to another
@@ -21,6 +21,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/hydrasession"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/loginrecord"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/logintransaction"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/logoutrequest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/predicate"
 )
 
@@ -35,7 +36,8 @@ const (
 
 	// TransactionTTL outlives a login challenge (Hydra ttl.login_consent_request,
 	// 30 minutes by default). Hydra refuses the challenge of a forgotten
-	// transaction, so it cannot be answered again.
+	// transaction, so it cannot be answered again. Logout requests are kept as
+	// long.
 	TransactionTTL = 2 * time.Hour
 	// sessionTTL is how long sign-ins and session links are kept. It has to be
 	// longer than a Kratos session lives.
@@ -83,6 +85,14 @@ type Login struct {
 type Session struct {
 	Account
 	IssuedAt time.Time // when the session began
+}
+
+// LogoutSession is the Kratos session of the browser that wants to sign out.
+type LogoutSession struct {
+	Account
+	// Unnamed says that Kratos did not tell which session it was. Account is then
+	// the likely one, if there is any.
+	Unnamed bool
 }
 
 // TransactionID is the name of the transaction of a login challenge. The
@@ -134,7 +144,10 @@ func (s *Store) readTables(ctx context.Context) error {
 	if _, err := s.client.LoginRecord.Query().Limit(1).All(ctx); err != nil {
 		return err
 	}
-	_, err := s.client.HydraSession.Query().Limit(1).All(ctx)
+	if _, err := s.client.HydraSession.Query().Limit(1).All(ctx); err != nil {
+		return err
+	}
+	_, err := s.client.LogoutRequest.Query().Limit(1).All(ctx)
 	return err
 }
 
@@ -310,19 +323,24 @@ func (s *Store) SecondFactorAt(ctx context.Context, sessionID string) (time.Time
 func (s *Store) LinkHydraSession(ctx context.Context, sid string, account Account) error {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
-	update := func() (int, error) {
+	return unavailable("link Hydra session", updateOrCreate(func() (int, error) {
 		return s.client.HydraSession.Update().Where(hydrasession.ID(sid)).
 			SetIdentityID(account.IdentityID).SetSessionID(account.SessionID).SetUpdatedAt(time.Now()).
 			Save(ctx)
-	}
+	}, func() error {
+		return s.client.HydraSession.Create().SetID(sid).SetIdentityID(account.IdentityID).SetSessionID(account.SessionID).Exec(ctx)
+	}))
+}
+
+// updateOrCreate writes a row that may exist or appear meanwhile.
+func updateOrCreate(update func() (int, error), create func() error) error {
 	changed, err := update()
 	if err == nil && changed == 0 {
-		err = s.client.HydraSession.Create().SetID(sid).SetIdentityID(account.IdentityID).SetSessionID(account.SessionID).Exec(ctx)
-		if idppg.IsConstraintError(err) {
+		if err = create(); idppg.IsConstraintError(err) {
 			_, err = update()
 		}
 	}
-	return unavailable("link Hydra session", err)
+	return err
 }
 
 // HydraSession returns whose Kratos session a Hydra session came from; the zero
@@ -375,18 +393,53 @@ func (s *Store) ForgetHydraSession(ctx context.Context, sid string) error {
 	return unavailable("forget Hydra session", err)
 }
 
+// RememberLogoutSession notes whose session the browser of a logout request has.
+// The ID is the hash of the logout challenge.
+func (s *Store) RememberLogoutSession(ctx context.Context, id string, session LogoutSession) error {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	return unavailable("remember logout session", updateOrCreate(func() (int, error) {
+		return s.client.LogoutRequest.Update().Where(logoutrequest.ID(id)).
+			SetIdentityID(session.IdentityID).SetSessionID(session.SessionID).SetUnnamed(session.Unnamed).SetUpdatedAt(time.Now()).
+			Save(ctx)
+	}, func() error {
+		return s.client.LogoutRequest.Create().SetID(id).
+			SetIdentityID(session.IdentityID).SetSessionID(session.SessionID).SetUnnamed(session.Unnamed).
+			Exec(ctx)
+	}))
+}
+
+// LogoutSession returns what RememberLogoutSession noted last; the zero value
+// when nobody was signed in.
+func (s *Store) LogoutSession(ctx context.Context, id string) (LogoutSession, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	row, err := s.client.LogoutRequest.Get(ctx, id)
+	if idppg.IsNotFound(err) {
+		return LogoutSession{}, nil
+	}
+	if err != nil {
+		return LogoutSession{}, unavailable("read logout session", err)
+	}
+	return LogoutSession{Account: Account{IdentityID: row.IdentityID, SessionID: row.SessionID}, Unnamed: row.Unnamed}, nil
+}
+
 // Cleanup deletes what nothing asks for any more and returns the number of rows.
 func (s *Store) Cleanup(ctx context.Context, now time.Time) (int, error) {
 	transactions, err := s.client.LoginTransaction.Delete().Where(logintransaction.StartedAtLT(now.Add(-TransactionTTL))).Exec(ctx)
 	if err != nil {
 		return 0, unavailable("delete login transactions", err)
 	}
+	logouts, err := s.client.LogoutRequest.Delete().Where(logoutrequest.UpdatedAtLT(now.Add(-TransactionTTL))).Exec(ctx)
+	if err != nil {
+		return transactions, unavailable("delete logout requests", err)
+	}
 	logins, err := s.client.LoginRecord.Delete().Where(loginrecord.CreatedAtLT(now.Add(-sessionTTL))).Exec(ctx)
 	if err != nil {
-		return transactions, unavailable("delete login records", err)
+		return transactions + logouts, unavailable("delete login records", err)
 	}
 	sessions, err := s.client.HydraSession.Delete().Where(hydrasession.UpdatedAtLT(now.Add(-sessionTTL))).Exec(ctx)
-	return transactions + logins + sessions, unavailable("delete Hydra sessions", err)
+	return transactions + logouts + logins + sessions, unavailable("delete Hydra sessions", err)
 }
 
 func unavailable(operation string, err error) error {

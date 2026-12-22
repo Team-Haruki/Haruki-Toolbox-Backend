@@ -18,6 +18,8 @@ type Tx struct {
 	LoginRecord *LoginRecordClient
 	// LoginTransaction is the client for interacting with the LoginTransaction builders.
 	LoginTransaction *LoginTransactionClient
+	// LogoutRequest is the client for interacting with the LogoutRequest builders.
+	LogoutRequest *LogoutRequestClient
 
 	// lazily loaded.
 	client     *Client
@@ -152,6 +154,7 @@ func (tx *Tx) init() {
 	tx.HydraSession = NewHydraSessionClient(tx.config)
 	tx.LoginRecord = NewLoginRecordClient(tx.config)
 	tx.LoginTransaction = NewLoginTransactionClient(tx.config)
+	tx.LogoutRequest = NewLogoutRequestClient(tx.config)
 }
 
 // txDriver wraps the given dialect.Tx with a nop dialect.Driver implementation.

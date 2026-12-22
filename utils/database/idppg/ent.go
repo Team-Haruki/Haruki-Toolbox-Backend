@@ -15,6 +15,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/hydrasession"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/loginrecord"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/logintransaction"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/logoutrequest"
 )
 
 // ent aliases to avoid import conflicts in user's code.
@@ -78,6 +79,7 @@ func checkColumn(t, c string) error {
 			hydrasession.Table:     hydrasession.ValidColumn,
 			loginrecord.Table:      loginrecord.ValidColumn,
 			logintransaction.Table: logintransaction.ValidColumn,
+			logoutrequest.Table:    logoutrequest.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)
