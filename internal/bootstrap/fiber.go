@@ -96,11 +96,13 @@ func refuseEncodedBody(c fiber.Ctx) error {
 	return c.Next()
 }
 
-// defaultRequestBodyLimit covers every route without a limit of its own. They
-// take small JSON or form bodies; the largest one, an avatar, has its own. The
-// body is held in memory before any handler or login check runs, so a route
-// that needs more is named in requestBodyLimit.
-const defaultRequestBodyLimit = 4 << 20
+// defaultRequestBodyLimit covers every method and every path, known or not,
+// without a limit of its own. Those routes take small JSON or form bodies, or a
+// game request that is passed on; the largest are a few KiB. fasthttp allocates
+// the whole Content-Length when it has read the headers, before routing, any
+// login check and the first byte of the body, so a route that needs more is
+// named in requestBodyLimit.
+const defaultRequestBodyLimit = 1 << 20
 
 // uploadBodyLimit is what a route that takes a game document accepts.
 func uploadBodyLimit(cfg harukiConfig.Config) int {
@@ -126,13 +128,13 @@ func requestBodyLimit(header *fasthttp.RequestHeader, uploadLimit int) int {
 		return defaultRequestBodyLimit
 	}
 	path := strings.ToLower(strings.TrimRight(string(uri.PathOriginal()), "/"))
-	if upload.TakesGameData(path) {
-		return uploadLimit
-	}
 	if id, hasID := strings.CutPrefix(path, admincontent.FriendLinkAdminPath+"/"); (header.IsPost() && path == admincontent.FriendLinkAdminPath) || (header.IsPut() && hasID && !strings.Contains(id, "/")) {
 		return admincontent.FriendLinkBodyLimit
 	}
 	if header.IsPost() {
+		if limit, ok := upload.GameDataBodyLimit(path, uploadLimit); ok {
+			return limit
+		}
 		if secret, ok := strings.CutPrefix(path, sponsor.AfdianCallbackPath+"/"); path == sponsor.AfdianCallbackPath || (ok && !strings.Contains(secret, "/")) {
 			return sponsor.AfdianCallbackBodyLimit
 		}

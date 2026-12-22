@@ -218,7 +218,7 @@ alternate route（统计、审计、风险、OAuth、工单等），并为普通
 - 单个文档的限额挡不住同时上传的多个文档，所以解码前还要估算它解码并还原后占用的内存（`msgpackcodec.Size`；有结构文件的区服把数组也按还原后的 map 计入）。估算不超过 64 MiB 的是普通文档，从不为此等待，数量由上传并发数（10）限制；更大的共享 `large_documents_mib`，数据写入后立即归还，单个超过总额时独占处理（`internal/platform/upload/decode_admission.go`）。普通上传不会被大文档挡住：大文档等待时让出上传并发名额
 - 大文档的请求最多等 30 秒，之后返回 503（`temporarily_unavailable`，可重试；浏览器和 OAuth2 上传接口附 `Retry-After`）；引继任务和 iOS 脚本上传有自己的期限，等到期限为止
 - 估算的是存活内存，按默认 GC 设置进程可能占到两倍左右。数据同步在后台另行解码，最多同时 2 份，不计入这个总额
-- 请求体在进入 handler 和登录检查之前就已读入内存，所以大请求体只对接收游戏数据的路由开放（`upload.TakesGameData`），其他路由一律 4 MiB 或更小，见 `internal/bootstrap/fiber.go` 的 `requestBodyLimit`。新路由默认取小限额，需要更大时在那里显式声明
+- 请求体在进入 handler 和登录检查之前就已读入内存，而且 fasthttp 读完请求头就按 `Content-Length` 一次分配，不等请求体到达。所以大请求体只对接收整份游戏数据的路由开放，iOS 脚本的分块路由为 12 MiB（分块最大 10 MiB），名单在 `upload.GameDataBodyLimit`，按完整路径匹配；其他路由、未知路径和其他方法一律 1 MiB 或更小，见 `internal/bootstrap/fiber.go` 的 `requestBodyLimit`。新路由默认取小限额，需要更大时在那里显式声明
 
 ### 上传后的推送
 

@@ -71,22 +71,58 @@ type Dependencies struct {
 	InternalUpload InternalUploadConfig
 }
 
-// gameDataPathPrefixes are the routes whose request body is a whole game
-// document, a chunk of one, or a game request passed on: iOS scripts choose
-// their chunk size, up to 10 MiB. No other route takes a large body.
-var gameDataPathPrefixes = []string{
-	"/api/manual/",
-	"/api/oauth2/game-data/",
-	"/harukiproxy/", "/api/harukiproxy/",
-	"/ios/script/", "/api/ios/script/",
-	"/ios/proxy/", "/api/ios/proxy/",
-	"/internal/upload/",
+// gameDataRoutes are the POST routes whose request body is a whole game document.
+// They include the retired version 2 of harukiproxy: its clients still send a
+// document and must see the 410 that tells them to update, not a 413.
+var gameDataRoutes = []string{
+	"/api/manual/:server/:user_id/:data_type/upload",
+	"/api/oauth2/game-data/:server/:data_type/:user_id",
+	"/harukiproxy/:server/:user_id/:data_type/upload",
+	"/api/harukiproxy/:server/:user_id/:data_type/upload",
+	"/harukiproxy/v3/:server/:user_id/:data_type/upload",
+	"/api/harukiproxy/v3/:server/:user_id/:data_type/upload",
+	InternalUploadPath,
 }
 
-// TakesGameData reports whether a lowercase POST or PUT path takes game data as
-// its body. The server allows such a request the upload body limit.
-func TakesGameData(path string) bool {
-	return slices.ContainsFunc(gameDataPathPrefixes, func(prefix string) bool { return strings.HasPrefix(path, prefix) })
+// scriptChunkRoutes take a document in chunks. Scripts and modules are generated
+// for a chunk size of at most 10 MiB, see the chunk parameter of modules/ios.
+var scriptChunkRoutes = []string{
+	"/ios/script/upload",
+	"/api/ios/script/upload",
+	"/ios/script/:upload_code/upload",
+	"/api/ios/script/:upload_code/upload",
+}
+
+const scriptChunkBodyLimit = 12 << 20
+
+// GameDataBodyLimit is what the server lets a request with a lowercase POST path
+// send, when its route takes game data; documentLimit is the limit of a whole
+// document. It reports false for every other path, also one that only looks like
+// an upload route: the body is in memory before routing and login checks.
+func GameDataBodyLimit(path string, documentLimit int) (int, bool) {
+	matches := func(route string) bool { return matchesRoute(route, path) }
+	if slices.ContainsFunc(gameDataRoutes, matches) {
+		return documentLimit, true
+	}
+	if slices.ContainsFunc(scriptChunkRoutes, matches) {
+		return min(scriptChunkBodyLimit, documentLimit), true
+	}
+	return 0, false
+}
+
+// matchesRoute compares a path with a route pattern of whole-segment parameters.
+func matchesRoute(route, path string) bool {
+	for {
+		want, moreRoute, _ := strings.Cut(route, "/")
+		got, morePath, _ := strings.Cut(path, "/")
+		if strings.HasPrefix(want, ":") && got == "" || !strings.HasPrefix(want, ":") && want != got {
+			return false
+		}
+		if moreRoute == "" || morePath == "" {
+			return moreRoute == morePath
+		}
+		route, path = moreRoute, morePath
+	}
 }
 
 func RegisterUploadRoutes(apiHelper *apiHelper.HarukiToolboxRouterHelpers, dependencies Dependencies) {
