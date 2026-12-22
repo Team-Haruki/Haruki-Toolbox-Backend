@@ -230,6 +230,7 @@ var (
 		{Name: "bg", Type: field.TypeString, Nullable: true, Size: 500},
 		{Name: "group_info", Type: field.TypeString, Size: 100},
 		{Name: "detail", Type: field.TypeString, Size: 300},
+		{Name: "url", Type: field.TypeString, Nullable: true, Size: 500},
 		{Name: "sort_order", Type: field.TypeInt, Default: 0},
 		{Name: "group_group_list", Type: field.TypeInt},
 	}
@@ -241,7 +242,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "group_lists_groups_group_list",
-				Columns:    []*schema.Column{GroupListsColumns[7]},
+				Columns:    []*schema.Column{GroupListsColumns[8]},
 				RefColumns: []*schema.Column{GroupsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},

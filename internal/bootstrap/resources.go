@@ -48,7 +48,7 @@ type applicationResources struct {
 // HTTP/module assembly. Each closer is registered immediately after acquisition
 // so a later Build failure unwinds the exact subset that was opened.
 func acquireApplicationResources(cfg harukiConfig.Config, owner *Application) (*applicationResources, error) {
-	restorer, restoreErr := nuverserestore.NewMysekai(cfg.MysekaiRestore.StructuresFile)
+	restorer, restoreErr := nuverserestore.NewMysekaiWithLimit(cfg.MysekaiRestore.StructuresFile, cfg.UploadLimits.MaxRestoredRows)
 	if restoreErr != nil {
 		return nil, restoreErr
 	}
@@ -69,6 +69,9 @@ func acquireApplicationResources(cfg harukiConfig.Config, owner *Application) (*
 	resources.logger.Infof("%s", fmt.Sprintf("========================= Haruki Toolbox Backend %s =========================", harukiVersion.Version))
 	resources.logger.Infof("Build commit: %s, built at: %s", harukiVersion.Commit, harukiVersion.BuildDate)
 	resources.logger.Infof("Powered By Haruki Dev Team")
+	for _, warning := range configurationWarnings(cfg) {
+		resources.logger.Warnf("%s", warning)
+	}
 
 	resources.sekaiAPIClient = harukiSekaiAPIClient.NewHarukiSekaiAPIClientWithOptions(cfg.SekaiAPI.APIEndpoint, cfg.SekaiAPI.APIToken, sekaiAPIOptions(cfg.SekaiAPI))
 
@@ -116,6 +119,9 @@ func acquireApplicationResources(cfg harukiConfig.Config, owner *Application) (*
 	resources.gameDataService = harukiGameData.NewServiceWithRestore(
 		resources.gameDataPool, resources.mysekaiRestorer,
 	)
+	gameDataLimits := harukiGameData.DefaultLimits()
+	gameDataLimits.MaxCompactColumns = cfg.UploadLimits.MaxCompactColumns
+	resources.gameDataService.SetLimits(gameDataLimits)
 
 	schemaCtx, cancelGameDataSchema := startupContext()
 	states, schemaErr := harukiGameData.EnsureSchema(
@@ -195,6 +201,10 @@ func prepareToolboxDatabase(cfg harukiConfig.Config, entClient *dbManager.Client
 		return err
 	}
 	if err := validateSponsorDurationSchema(uploadSchemaCtx, entClient); err != nil {
+		cancelUploadSchema()
+		return err
+	}
+	if err := validateFriendGroupLinkSchema(uploadSchemaCtx, entClient); err != nil {
 		cancelUploadSchema()
 		return err
 	}

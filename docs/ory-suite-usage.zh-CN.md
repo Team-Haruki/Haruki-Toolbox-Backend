@@ -116,6 +116,7 @@ Hydra 在当前项目里负责：
 4. 调用 `ConfigureIdentityProvider(...)` 注入 Kratos 配置
 5. 调用 `ConfigureAuthProxy(...)` 注入 Oathkeeper/Auth Proxy 配置
 6. 调用 `ConfigureAuthProxySessionHeader(...)` 设置代理会话头
+7. 调用 `ConfigureTrustedBrowserOrigins(...)` 设置可以用浏览器会话改状态的页面来源（见 §6.3）
 
 这意味着：
 
@@ -138,6 +139,8 @@ Hydra 在当前项目里负责：
 这一层映射很关键，因为项目里大量业务表、权限、日志、管理员能力仍然围绕本地 `users.id` 展开。
 
 对于已关联的 identity，SessionHandler 在同一请求内复用映射查询返回的 ID、名称、邮箱和 identity ID，供资料同步比较使用，避免重复读取。新建、按邮箱关联和自定义 resolver 分支仍重新读取资料。这不缓存会话、角色或权限；每次请求继续执行原有的身份和对象范围校验。
+
+会话只会把已验证的地址同步到 `users.email`（管理员直接设置的地址除外）。用户在 Kratos 改邮箱后，确认新地址之前这一列保留原地址，通知邮件和 OAuth2 的 `email` 也仍用原地址；`GET /api/user/me` 的 `emailInfo` 则始终描述会话中的地址，即新地址和 `verified: false`。原地址此时在 Kratos 中已经可以被别人使用：别人验证了它，后端就向 Kratos 查证原持有账号，把那一行改成它自己当前的已验证地址，让出该邮箱。它的新地址还没有验证时，这一列改存占位值 `<用户 ID>@unconfirmed.invalid`（`platformIdentity.UnconfirmedEmail`）：不会往那里发信，OAuth2 不下发 `email`，管理端会看到这个占位值；验证新地址后的下一次请求会写回真实地址。
 
 因此当前架构不是“完全无本地用户表”，而是：
 
@@ -173,7 +176,7 @@ Hydra 在当前项目里负责：
 - `X-Kratos-Identity-Id` 用于定位 Kratos identity
 - `X-Auth-Proxy-Session-Id` 用于管理员敏感操作的“会话级重认证标记”
 
-管理员角色变更、代重置密码、代撤销用户 OAuth 授权、轮换 OAuth 客户端密钥和修改 webhook 签名设置前，需先在当前会话完成管理员重认证。
+管理员角色变更、代重置密码、更改用户邮箱、删除用户、重新生成用户的 iOS 上传码、代撤销用户 OAuth 授权、轮换 OAuth 客户端密钥、创建或修改 webhook 端点和修改 webhook 签名设置前，需先在当前会话完成管理员重认证。更改邮箱后，原邮箱会收到一封通知邮件。
 
 Toolbox 和 Event Tracker 的受保护路由使用独立的代理凭据。运维资料另行维护。
 
@@ -210,6 +213,29 @@ Kratos 的会话校验要求达到身份已配置的最高认证等级。已启�
 
 - 启动时会强校验 `user_system.auth_proxy_session_header`
 - Oathkeeper 需要把会话 `id` 注入 header
+
+### 6.3 改状态的请求须来自受信任页面
+
+Kratos 会话 cookie 是 `SameSite=Lax`，挡不住同一注册域名下的其他子域。`VerifySessionToken` 因此在
+`GET`、`HEAD`、`OPTIONS` 之外的请求上先检查来源，再解析会话；WebSocket 升级虽是 `GET`，也按同样规则检查来源：
+
+- 带 `Origin` 时必须恰好一个，且属于 `user_system.frontend_url`、`user_system.trusted_browser_origins`
+  或启用中的 `oauth2.device_flow.allowed_origins`，否则 403 `untrusted request origin`；都未配置时只认前端自己
+- 没有 `Origin` 时放行：浏览器发这类请求必带 `Origin`，缺少它的是其他客户端
+- 请求体为 `application/x-www-form-urlencoded`、`multipart/form-data` 或 `text/plain` 时 415：
+  这三种是跨站页面不经预检就能发出的类型，没有浏览器会话接口需要它们。手动上传
+  `POST /api/manual/:server/:user_id/:data_type/upload` 读取原始请求体，同样受此限制：带会话 cookie 的脚本
+  须写明 `Content-Type: application/octet-stream`（`curl --data-binary` 默认发送的是表单类型，会得到 415）
+
+Auth Proxy 模式下所有请求都检查；直接 Kratos 模式下只检查由 cookie 携带会话的请求，
+`Authorization: Bearer` 与 `X-Session-Token` 客户端不受影响。OAuth2 中由登录用户操作的端点
+（登录、同意与设备授权的决定）同样经过它；令牌、设备码申请、撤销和登出端点，以及公开 API、iOS、
+webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授权的 lookup / approve / deny 先按
+自己的规则检查，这两种拒绝因此带 `updatedData.code`（见 §10.5.5）。
+
+`trusted_browser_origins`（环境变量 `TRUSTED_BROWSER_ORIGINS`，CSV）写成 `scheme://host[:port]`，
+不带路径，格式不对时 backend 拒绝启动。Oathkeeper 的 CORS 列表里如有需要用浏览器会话写数据的来源，
+须同时列在这里；管理端写请求仍只接受 `frontend_url`。
 
 ## 7. 浏览器登录、注册、找回密码、改密为什么大量返回 410
 
@@ -363,6 +389,13 @@ Kratos 的会话校验要求达到身份已配置的最高认证等级。已启�
 - 查询参数 `mode=suite|mysekai`（别名 `data_type`），默认 `suite`
 - 两种模式都只读 suite，只需要 suite 读权限：烤森组卡用到的 `userMysekaiGates`、`userMysekaiCanvases`、`userMysekaiFixtureGameCharacterPerformanceBonuses` 都是 suite 顶层键，MySekai 上传里没有组卡引擎要用的数据。`mode` 只为兼容保留，并写回响应：写回的是规范化后的值（去掉首尾空白、转小写后的 `suite` 或 `mysekai`，缺省为 `suite`）
 
+绑定的数据共享开关：
+
+- `PATCH /api/user/:toolbox_user_id/game-account/:server/:game_user_id` 只修改请求体里出现的部分：省略 `suite`、`mysekai` 或 `isDefault` 时保留原值；出现的开关对象整体替换，对象内缺少的开关视为关闭；`null` 关闭该对象的全部开关。管理端写入同一绑定（`PUT /api/admin/users/:target_user_id/game-account-bindings/:server/:game_user_id`）遵循同样的规则
+- 可选的 `expected`（`{"suite": {...}, "mysekai": {...}}`）写入页面当时显示的开关值。其中任何一项与已保存的值不同，返回 `409 binding settings changed` 且不做修改，客户端应重新读取绑定。v9.8.1 及更早版本会忽略 `expected`，并把省略的 `suite` / `mysekai` 清空，因此需要兼容旧后端的客户端应继续发送完整开关
+- 再次添加本人已验证的账号（`PUT` 同一路径）会保存本次提交的开关，省略与 `null` 的含义同上
+- 管理员转移绑定后，新所有者的开关全部为关闭，原所有者会收到一封通知邮件
+
 游戏账号数据授权（把账号数据的读或写授权给其他 Toolbox 用户）的读写规则见 [OAuth2 / OIDC 接入](oauth2-integration.zh-CN.md) §7.4。
 
 ### 9.2 会话级重认证支撑
@@ -413,7 +446,7 @@ Kratos 的会话校验要求达到身份已配置的最高认证等级。已启�
 
 `/api/oauth2/device/lookup`、`approve`、`deny` 是 `/device` 页面调用的浏览器端点（`hydra_device_browser.go`、`hydra_device_verification.go`），与 consent 一样经会话守卫：
 
-- 开头依次检查功能开关（关闭 403 `feature_disabled`）、`Content-Type: application/json`（否则 415）、`Origin` 在 `oauth2.device_flow.allowed_origins` 中（否则 403）、请求体 ≤ 1 KiB；错误一律放在 `updatedData.code`，`message` 是固定英文短句，从不转发 Hydra 的文本，处理函数自己从不返回 401
+- 会话守卫之前依次检查功能开关（关闭 403 `feature_disabled`）、`Content-Type: application/json`（否则 415）、`Origin` 在 `oauth2.device_flow.allowed_origins` 中（否则 403）、请求体 ≤ 1 KiB；错误一律放在 `updatedData.code`，`message` 是固定英文短句，从不转发 Hydra 的文本，处理函数自己从不返回 401
 - lookup 用 Redis Lua 认领用户码并返回审核卡与流程句柄；未知、过期、已被他人认领的码统一 400 `invalid_code` 并计入失败预算，格式错误的 `malformed_code` 不计
 - approve 先做认领者、会话、句柄与尝试次数的 CAS，再由后端在同一请求内用不跟随重定向、不保持连接的 `HydraConfig.DoWithoutRedirect` 和每次批准新建的内存 Cookie 容器走完 Hydra 的 verify → device accept → login accept → consent accept → 最后一跳（只校验不访问）；每一跳都校验流程标记 `haruki_dfl` 与 `client_id`，login `skip` 直接失败，login / consent 都以 `remember=false` 接受。consent accept 的请求体由 `buildHydraConsentAcceptBody` 构造，浏览器同意页共用它
 - deny 只写 Redis，不调用 Hydra 的 reject；流程已记录 `consent_request_id` 时随后按它撤销
@@ -442,6 +475,11 @@ Hydra 需要 subject。项目里的策略是：
 
 - **拒绝设备授权模式的 challenge**：Hydra 的 login / consent 请求不带设备授权标记，只能靠 `request_url` 识别（路径以 `/oauth2/device/verify` 结尾）。查询、接受、拒绝（含旧版 `authorize/consent` 的两个分支）一律返回 403（`updatedData.code` 为 `device_flow_challenge`），不向 Hydra 发出 accept / reject。设备授权的 challenge 只由设备授权专用端点处理，即使泄漏也不能从通用端点接受或拒绝。为此 login accept / reject 会先 GET 一次 login request。consent 端点先校验请求主体：不属于当前用户的请求仍返回原有的主体不符错误，不暴露它是不是设备授权流程。
 - **不转发浏览器提交的 `acr`**：login accept 只发送 `subject`、`remember`、`remember_for`，用户不能自报 id_token 里的认证强度。
+- **登录时间检查**（`oauth2.enforce_fresh_login`，默认关闭，`hydra_login_freshness.go`）：Hydra 收到 `prompt=login` 或过期的 `max_age` 时只会重新要一次 login accept，并把 accept 的时刻记为 `auth_time`；用户是否真的重新登录过，只有 Kratos 知道。开启后，accept 从 `request_url` 读取这两个参数，再用 Oathkeeper 注入的会话 ID 向 Kratos admin API 查该会话的 `authenticated_at`：早于授权请求的时间（`max_age` 则为早于 `现在 - max_age` 且早于授权请求）就返回 403 `fresh_login_required`，不发出 accept。查不到时返回 503，不放行。浏览器提交的时间一律不看。
+  - Hydra 的 login request 不包含 `requested_at`（v26.2.0 实测），所以用后端第一次看到该 challenge 的时间代替，存于 Redis `haruki:oauth2-login:seen:{hash}`，2 小时过期。登录页在用户登录之前就会查询 login request，因此未登录的用户只登录一次。记录丢失的后果是多登录一次，不会放过旧会话
+  - 只认查询串里的参数。Hydra 对 `POST` 表单里的 `prompt`、`max_age` 同样照办，但 `request_url` 只记录查询串，后端看不到（v26.2.0 实测，`TestHydraLoginLive`），重走授权请求时也会丢失。这一限制写在给接入方的 [`oidc-provider.zh-CN.md`](oidc-provider.zh-CN.md) 里；没有把 `/oauth2/auth` 限制为 `GET`，因为 OIDC 要求授权端点支持 `POST`
+  - `prompt=none` 且会话过旧时不能展示页面，后端直接 reject 为 `login_required`，返回的 `redirect_to` 照常跳转
+  - 前端契约见 [`oauth2-integration.zh-CN.md`](oauth2-integration.zh-CN.md) 第 5、7 步。不认识 `fresh_login_required` 的前端会让已登录的用户停在错误提示上，只能自行退出后重试，所以要先上线前端再开启
 - **停用的 client 不能完成 consent**：Hydra 不认识 `metadata.haruki.active`。consent accept 在主体校验之后、发出 accept 之前查 client，已停用或已删除都返回 403（`updatedData.code` 为 `client_disabled`，不区分两者），查询失败返回 503（措辞与 bearer 中间件相同）；OAuth2 webhook 扇出（`WebhookAuthorizer`）同样剔除停用的 client。已签发的 token 仍由 bearer 中间件按 client 状态拦截。
 
 ### 10.2.1 RP-Initiated Logout（2026-08-26 打通）
@@ -458,6 +496,10 @@ POST /api/oauth2/logout/reject   拒绝，Hydra 返回 204 无 body
 在最需要的时刻失败。challenge 本身就是凭证：Hydra 签发、一次性、指名要结束的会话。这与
 consent 端点要求登录的取舍不同，因为 consent 是在授予权限，登出是在收回。
 
+匿名意味着要限量：每个客户端地址对这三个端点合计每分钟 60 次，超出返回 429（`updatedData.code` 为 `rate_limited`，附 `Retry-After`）；Redis 不可用时放行，不妨碍退出。accept / reject 的请求体上限为 8 KiB，超出返回 413。
+
+登录、授权、登出的 challenge 超过 8 KiB 时后端直接返回 400（`challenge is too long`），不询问 Hydra。登出 challenge 是一个 UUID；登录和授权的 challenge 是加密后的整个流程，约 2.5 KiB，客户端授权 URL 里的内容（如很长的 `state`）另按约 4/3 倍计入。
+
 完整链条：
 
 ```text
@@ -468,6 +510,13 @@ RP 带 id_token_hint 请求 /oauth2/sessions/logout
   → accept 时前端同时注销 Kratos 会话
   → 浏览器跳回 RP 的 post_logout_redirect_uri
 ```
+
+**登出确认页依赖「记住登录」**（`oauth2.remember_login_session`，默认关闭）。Hydra 处理 `id_token_hint` 时按其中的 `sid` 查找登录会话，而且只认 `remember = TRUE` 的会话；找不到就直接跳回 RP，不产生 `logout_challenge`，也不展示 `/logout`（v26.2.0 实测，`TestHydraLoginLive`）。前端目前接受登录时不带 `remember`，所以开启这个开关之前签发的 ID Token 都走这条路：RP 看到的登出是「成功」的，Kratos 会话却还在。开启后：
+
+- 后端对每次 login accept 发送 `remember=true, remember_for=0`（用满 Hydra 的 `ttl.authentication_session`），忽略浏览器提交的值；设备授权链不受影响，仍然是 `remember=false`
+- 同一浏览器再次授权时 login request 会带 `skip=true`，accept 仍要求有效的 Kratos 会话，不会凭 Hydra 会话静默登录
+- 浏览器里换了 Toolbox 账号时，Hydra 会话还属于上一个用户。后端先按 `sid` 结束那个会话，再让浏览器重走原授权请求。如果直接 accept，Hydra 会自己给请求加上 `prompt=login`，变成客户端没有提过的重新登录要求
+- `prompt=none` 会进入登录页而不再直接返回 `login_required`；Kratos 会话已失效的用户会看到登录按钮
 
 **前端在 accept 时一并注销 Kratos 会话**，这是必需的：只结束 Hydra 会话而保留 Kratos 的话，
 用户下次授权会因 `skip=true` 被静默重新登录，等于没退出。
@@ -510,10 +559,13 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 - 公开客户端（`token_endpoint_auth_method=none`）拒绝轮换 secret
 - `PUT /admin/clients/{id}/lifespans` 会整体替换所有寿命字段，后端不调用它
 
+客户端 webhook 保存的 `bearer` 不会再显示。把 `callbackUrl` 改到另一个 origin（协议、主机或端口不同）时，请求必须同时带新的 `bearer`，或用 `clearBearer: true` 清除，否则返回 400 `bearer must be entered again when the callback origin changes`，不保存任何改动。只改路径不受影响。普通 webhook 端点的管理接口规则相同。
+
 停用、撤销全部授权和删除客户端时，授权按 subject 撤销：
 
 - Hydra v25.4.0 的授权会话撤销接口（`DELETE /admin/oauth2/auth/sessions/consent`）只接受三种参数组合：只带 `consent_request_id`；`subject`+`client`；`subject`+`all=true`。按客户端整体撤销（`client=X&all=true`，或只带 `client`）返回 400，所以撤销一个客户端的授权要对每个 subject 各调用一次 `subject`+`client`
-- 停用或撤销全部授权时同时清理该客户端在 Hydra 中的刷新授权，覆盖没有本地账号或可枚举 consent 的历史记录。后端对本地用户的两个兼容 subject（`kratos_identity_id` 和 `users.id`）仍直接发起 consent 撤销。指定用户撤销也按该用户的 subject 直接操作。
+- 清理刷新授权要直接访问 Hydra 的数据库，由 `oauth2.hydra_grant_store_url` 指定，角色只需读 `hydra_client`、`hydra_oauth2_flow` 并删除 `hydra_oauth2_refresh`。未设置时后端启动会警告；撤销全部授权、启用或恢复已停用的客户端返回 503 `oauth grant store is not configured`，停用则返回 200 且 `revocationComplete` 为 false
+- 停用或撤销全部授权时同时清理该客户端在 Hydra 中的刷新授权，覆盖没有本地账号或可枚举 consent 的历史记录。后端对本地用户的两个兼容 subject（`kratos_identity_id` 和 `users.id`）仍直接发起 consent 撤销。指定用户撤销也按该用户的 subject 直接操作，不先查授权列表：`POST /api/admin/users/:target_user_id/revoke-oauth` 带 `clientId` 时，列表里没有该客户端也照常撤销并返回 200（`revokedAuthorizations` 是撤销前列表里的数量，`revokedAuthorizationsExact` 恒为 false），只有 Hydra 不认识该客户端时才返回 404。
 - 查询串用 `url.Values` 构造，subject 中的 `+` 编码为 `%2B`。未编码的 `+` 会被 Hydra 解成空格，返回 204 但什么都没删
 - 撤销授权会话会级联删除该会话签发的 access token 和 refresh token，这才是真正的撤销。`DELETE /admin/oauth2/tokens?client_id=` 只删 access token，refresh token 仍能换出新的 access token，只作补充清理
 - 停用（`PUT /api/admin/oauth-clients/:client_id/active`，`active=false`）：先改 metadata，再逐 subject 撤销，最后删 access token。metadata 改完后一律返回 200，响应带 `revokedSubjects`（Hydra 接受撤销的 subject 数）、`failedSubjects`（撤销失败、且当前管理员有权管理的用户的 subject，以及管理员本人的 subject。这几个路由只有超级管理员能访问，所以目前不会过滤掉任何 subject；按角色层级过滤是纵深防御，防止将来放宽路由守卫后普通管理员看到超级管理员的 subject）和 `revocationComplete`（任何一步失败即为 false，包括已识别但撤销失败的 subject）。停用之后界面上只剩「启用」，没撤销完的授权用「撤销全部授权」补救
@@ -621,7 +673,7 @@ API = `https://toolbox-api-direct.haruki.seiunx.com`，FE = `https://haruki.seiu
 2. 功能闸门 `cfg.Active(ctx)`：明确关闭 ⇒ 400 `unauthorized_client`；运行时配置读取出错（且无 1 s 内缓存值）⇒ 503。
 3. H2，结果按 `client_id` 进程内缓存 5 s（存在与 404 都缓存）。404 ⇒ 计数 `auth-attempt:unknown-client`（只告警）并 401 `invalid_client`；Hydra admin 不可达 ⇒ 503。
 4. `auth-attempt:client:{hx}` 计数，**只告警不拒绝**：机密客户端的 secret 要到 H3 才由 Hydra 校验，按客户端拒绝会让带错误 secret 的匿名洪泛挡住真正的客户端。
-5. 校验允许名单、启用状态、设备授权许可和 scope 策略（§10.5.11）。公开客户端在 H3 前预占当期发码额度。机密客户端在 H3 前检查剩余额度，并受单客户端与机密客户端池的并发限制，认证通过后才预占发码额度。发码额度耗尽时返回 429 `temporarily_unavailable` 并附带 `Retry-After`。
+5. 校验允许名单、启用状态、设备授权许可和 scope 策略（§10.5.11）。公开客户端在 H3 前预占当期发码额度。机密客户端在 H3 前检查剩余额度，并受并发限制（见 §10.5.4 末尾），认证通过后才预占发码额度。发码额度耗尽时返回 429 `temporarily_unavailable` 并附带 `Retry-After`。
 6. H3 只发送 `client_id` 和 `scope`，转发原 `Authorization`。上游失败时释放公开客户端的预占。Hydra 的非 200 响应原样透传。已通过认证但未获发码额度的上游记录由清理服务处理。
 7. 自检：`normalizeDeviceUserCode(user_code)` 须成功且等于原值，否则 500 并记 `charset_mismatch`；`expires_in` 不得超过 `user_code_ttl` 5 s 以上，否则 500 并记 `ttl_mismatch`（Hydra 与后端配置漂移时失败关闭）。
 8. 生成 `fid`、`hdc`、密封值，`deviceFlowCreateScript`（`UC_COLLISION` ⇒ 500；Redis 失败 ⇒ 503，已产生的 Hydra 行交给清理服务）→ 200，`interval = max(Hydra interval, min_poll_interval_seconds)`。
@@ -631,6 +683,8 @@ API = `https://toolbox-api-direct.haruki.seiunx.com`，FE = `https://haruki.seiu
 #### 10.5.4 令牌端点兼容层 `POST /api/oauth2/token`
 
 `handleHydraTokenEndpoint`（`hydra_token_endpoint.go`）。不是表单、或 `grant_type` 不是设备授权许可的请求经 `handleHydraPublicProxy` 逐字节转发（§10.1）。设备分支从 Basic 用户名或表单 `client_id` 获取客户端 ID，校验参数、`hdc_`、`dc` 索引、流程归属及功能闸门。公开客户端在调用 Hydra 前运行 `deviceFlowPollScript`。机密客户端使用独立的并发预算，先把解封后的设备码交给 Hydra 认证，收到 `authorization_pending` 后才运行轮询脚本。Hydra 签发令牌后，后端重新读取客户端配置，校验客户端启用状态、设备授权许可和流程 scope，再执行 `deviceFlowSettleScript`。
+
+**并发限制按客户端地址分配**（`hydra_admission.go`）：令牌请求同时处理 16 个，单个地址最多 8 个；机密客户端的设备轮询与设备码签发各有独立的 8 个，单个地址最多 4 个，同一地址上的同一客户端最多同时签发 2 个。超出份额的请求排队，空出的名额由各地址轮流取得，最多等 2 秒，仍轮不到时返回 503 `temporarily_unavailable`，请求没有到达 Hydra，可以原样重试。同一 /64 的 IPv6 地址算作一个地址。`client_id` 是公开的，不能单独作为份额的依据，否则任何人都能用错误的密钥占满指定客户端的份额。
 
 | 条件 | 响应 | 状态变化 |
 | --- | --- | --- |
@@ -874,7 +928,7 @@ Redis 不可用时一律失败关闭（503）。仓库 compose 未设 `maxmemory
 
 | 分组 | 键（默认值；env） |
 | --- | --- |
-| 开关与地址 | `enabled`（`false`；`OAUTH2_DEVICE_FLOW_ENABLED`）、`client_allowlist`（`[]` = 所有持有设备授权许可的客户端；`OAUTH2_DEVICE_FLOW_CLIENT_ALLOWLIST`，CSV）、`verification_url`（空 ⇒ `{user_system.frontend_url}/device`；`OAUTH2_DEVICE_FLOW_VERIFICATION_URL`）、`hydra_issuer_url`（空 ⇒ `oauth2.hydra_browser_url`；`OAUTH2_DEVICE_FLOW_HYDRA_ISSUER_URL`）、`allowed_origins`（空 ⇒ `[origin(user_system.frontend_url)]`；`OAUTH2_DEVICE_FLOW_ALLOWED_ORIGINS`，CSV） |
+| 开关与地址 | `enabled`（`false`；`OAUTH2_DEVICE_FLOW_ENABLED`）、`client_allowlist`（`[]` = 所有持有设备授权许可的客户端；`OAUTH2_DEVICE_FLOW_CLIENT_ALLOWLIST`，CSV）、`verification_url`（空 ⇒ `{user_system.frontend_url}/device`；`OAUTH2_DEVICE_FLOW_VERIFICATION_URL`）、`hydra_issuer_url`（空 ⇒ `oauth2.hydra_browser_url`；`OAUTH2_DEVICE_FLOW_HYDRA_ISSUER_URL`）、`allowed_origins`（空 ⇒ `[origin(user_system.frontend_url)]`；`OAUTH2_DEVICE_FLOW_ALLOWED_ORIGINS`，CSV；启用时这些来源同时是会话守卫的受信任页面，见 §6.3） |
 | 用户码 | `user_code_charset`（`BCDFGHJKLMNPQRSTVWXZ`）、`user_code_length`（`8`）、`user_code_ttl`（`"10m"`，Go duration）；env `OAUTH2_DEVICE_FLOW_USER_CODE_*`，与 Hydra 同源（§12.9） |
 | 时序（无 env） | `min_poll_interval_seconds: 5`、`claim_ttl_seconds: 300`、`approve_lease_seconds: 30`、`approval_timeout_seconds: 15`、`min_remaining_seconds_to_approve: 30`、`max_approve_attempts: 3`、`record_grace_seconds: 1800`、`reaper_interval_seconds: 60`、`reaper_grace_seconds: 60` |
 | `limits`（无 env） | `auth_attempt_unknown_client_warn_per_10m: 6000`、`auth_attempt_client_warn_multiplier: 10`、`auth_issued_global_per_10m: 1200`、`auth_issued_public_per_10m: 600`、`auth_issued_confidential_per_10m: 600`、`auth_issued_client_default_per_10m: 60`、`lookup_user_per_10m: 30`、`lookup_fail_user_per_10m: 5`、`lookup_fail_user_per_day: 20`、`lookup_fail_global_per_10m: 150`、`decision_user_per_day: 20`、`max_slow_down: 30`、`max_interval_seconds: 60` |
@@ -935,6 +989,8 @@ compose 总会设置 7 个 backend `OAUTH2_DEVICE_FLOW_*` 变量（空串也算�
 - `KRATOS_SESSION_COOKIE`
 - `KRATOS_AUTO_LINK_BY_EMAIL`
 - `KRATOS_AUTO_PROVISION_USER`
+
+改密码（`selfservice.flows.settings.after.password.hooks`）和找回账号（`selfservice.flows.recovery.after.hooks`）都带 `revoke_active_sessions`：完成后该账号在其他设备上的 Kratos session 全部失效，当前会话保留。找回账号在验证码通过时就会执行，早于设置新密码。这只影响浏览器和直接使用 Kratos session 的客户端；已授权的 OAuth2 客户端仍用各自的令牌，要断开需在授权管理里撤销。这两段是 Kratos 自己的配置，更新后端不会改变已部署的 `kratos.yml`。
 
 #### 11.1.1 Sign in with Apple
 
@@ -998,6 +1054,7 @@ Kratos 通过 `courier.template_override_path`（compose 中为 `COURIER_TEMPLAT
 - `user_system.auth_proxy_email_verified_header`
 - `user_system.auth_proxy_user_id_header`
 - `user_system.auth_proxy_session_header`
+- `user_system.trusted_browser_origins`（见 §6.3）
 
 其中 `auth_proxy_session_header` 现在是运行必需项，不再是可选项。
 
@@ -1012,7 +1069,8 @@ backend 位于 Oathkeeper 之后，`c.IP()` 取到的是 Oathkeeper 的地址而
 
 **不要填 Docker、LAN 或 Tailscale 网段。** 那等于信任该网段内的每个容器和节点，
 其中任何一个都能伪造 `X-Forwarded-For`。不确定边缘代理地址时就保持 `false`：
-限流会退化成按 Oathkeeper 这一个地址计数，粗糙但不会被绕过。
+限流会退化成按 Oathkeeper 这一个地址计数，粗糙但不会被绕过。代价是所有用户共用每一项按地址计数的限额，
+正常访问也会互相挤占，所以关闭时后端启动会记一条警告；生产环境应当开启。
 开启后若 `BACKEND_TRUSTED_PROXIES` 为空、含空值或填了网段（不是 `/32`、`/128`），
 或 `BACKEND_PROXY_HEADER` 为空，backend 会拒绝启动。
 
@@ -1027,6 +1085,9 @@ backend 位于 Oathkeeper 之后，`c.IP()` 取到的是 Oathkeeper 的地址而
 - `oauth2.hydra_client_id`
 - `oauth2.hydra_client_secret`
 - `oauth2.hydra_request_timeout_seconds`
+- `oauth2.hydra_grant_store_url`（见下）
+- `oauth2.enforce_fresh_login`（§10.2）
+- `oauth2.remember_login_session`（§10.2.1）
 
 环境变量覆盖项：
 
@@ -1038,6 +1099,17 @@ backend 位于 Oathkeeper 之后，`c.IP()` 取到的是 Oathkeeper 的地址而
 - `HYDRA_CLIENT_ID`
 - `HYDRA_CLIENT_SECRET`
 - `HYDRA_REQUEST_TIMEOUT_SECONDS`
+- `HYDRA_GRANT_STORE_URL`
+- `OAUTH2_ENFORCE_FRESH_LOGIN`（compose 总会设置，默认 `false`）
+- `OAUTH2_REMEMBER_LOGIN_SESSION`（同上）
+
+#### 公开客户端强制 PKCE
+
+`external/hydra/hydra.yml` 设置了 `oauth2.pkce.enforced_for_public_clients: true`。Hydra 默认不强制，公开客户端不带
+`code_challenge` 也能换到令牌，与接入文档不符。机密客户端、刷新令牌与设备授权不受影响。
+
+把这项同步到实际部署前，先确认每个 `token_endpoint_auth_method` 为 `none` 的 client 都在授权请求里发送
+`code_challenge` 与 `code_challenge_method=S256`；没有发送的 client 在 Hydra 重启后会立刻无法登录。
 
 #### 设备授权（RFC 8628）的部署配置
 
@@ -1079,7 +1151,7 @@ Toolbox 使用公开 API 基址（`backend.backend_url`）作为 Hydra access to
 
 #### 真实 Hydra 集成测试（升级门禁）
 
-`internal/modules/oauth2/hydra_device_live_test.go`（build tag `hydra_live`，普通 `go test ./...` 不编译它）在真实的 non-dev Hydra + Postgres 18 上走完整个设备流程，并复核 §10.5.1 记录的 Hydra 行为（失败消息以「§10.5.1」开头）。后端在测试进程内按正式路由表启动（Redis 用 miniredis、用户库用 SQLite），只有 Hydra 与它的 Postgres 是真的。`external/hydra/it/docker-compose.device-it.yml` 与仓库 `docker-compose.yml` 同构（https issuer + 明文 http、仓库的 `hydra.yml`、同一组设备环境变量），差别只有：用户码 1 分钟过期（让过期类子测试一分钟内跑完）、没有清理服务（测试从 `docker-compose.yml` 提取清理 SQL 自己执行）。端口只绑 `127.0.0.1`（14444 / 14445 / 15432）。子测试 `GoXOAuth2Sample` 运行的就是 [OAuth2 / OIDC 接入](oauth2-integration.zh-CN.md) §4A.8 的 Go 示例，并注入一次 503 验证外层退避；普通 `go test` 里的 `TestIntegrationDocGoSampleMatchesLiveTest` 保证文档与测试代码一致。
+`internal/modules/oauth2/hydra_device_live_test.go`（build tag `hydra_live`，普通 `go test ./...` 不编译它）在真实的 non-dev Hydra + Postgres 18 上走完整个设备流程，并复核 §10.5.1 记录的 Hydra 行为（失败消息以「§10.5.1」开头）。后端在测试进程内按正式路由表启动（Redis 用 miniredis、用户库用 SQLite），只有 Hydra 与它的 Postgres 是真的。`external/hydra/it/docker-compose.device-it.yml` 与仓库 `docker-compose.yml` 同构（https issuer + 明文 http、仓库的 `hydra.yml`、同一组设备环境变量），差别只有：用户码 1 分钟过期（让过期类子测试一分钟内跑完）、没有清理服务（测试从 `docker-compose.yml` 提取清理 SQL 自己执行）。端口只绑 `127.0.0.1`（14444 / 14445 / 15432）。子测试 `GoXOAuth2Sample` 运行的就是 [OAuth2 / OIDC 接入](oauth2-integration.zh-CN.md) §4A.8 的 Go 示例，并注入一次 503 验证外层退避；普通 `go test` 里的 `TestIntegrationDocGoSampleMatchesLiveTest` 保证文档与测试代码一致。 `hydra_login_live_test.go`（`TestHydraLoginLive`）用同一个 Hydra 复核 §10.2.1 依赖的登录会话与登出行为。
 
 本地运行（每个版本各一遍，用完 `down -v`）：
 
@@ -1087,7 +1159,7 @@ Toolbox 使用公开 API 基址（`backend.backend_url`）作为 Hydra access to
 export COMPOSE_FILE=external/hydra/it/docker-compose.device-it.yml
 for v in v25.4.0 v26.2.0; do
   HYDRA_IT_VERSION=$v docker compose up -d --wait
-  HYDRA_IT_VERSION=$v go test -race -tags hydra_live -count=1 -run TestHydraDeviceFlowLive -v ./internal/modules/oauth2
+  HYDRA_IT_VERSION=$v go test -race -tags hydra_live -count=1 -run 'TestHydra(DeviceFlow|Login)Live' -v ./internal/modules/oauth2
   docker compose down -v
 done
 ```

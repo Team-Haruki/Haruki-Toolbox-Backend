@@ -55,7 +55,9 @@ var (
 	// ErrDecrypt means a seal did not open: wrong secret, wrong key, a
 	// tampered blob, or associated data that does not match.
 	ErrDecrypt = errors.New("inherit vault: decryption failed")
-	// ErrMasterKey reports an unusable master key file.
+	// ErrMasterKey reports a master key that cannot be used: an unusable key
+	// file, or a stored key that this master key does not open. The owner's
+	// secret has nothing to do with it.
 	ErrMasterKey = errors.New("inherit vault: invalid master key")
 )
 
@@ -290,22 +292,32 @@ func wrapPrivateKeyContext(ctx context.Context, master *MasterKey, userID string
 
 // UnwrapPrivateKey returns the raw private key. The caller must clear it as
 // soon as it is done. ErrDecrypt means secret is not the one the key was
-// wrapped with (or the record was tampered with).
+// wrapped with; ErrMasterKey that the outer layer, which only needs the master
+// key, did not open (another key file, or a damaged record).
 func UnwrapPrivateKey(master *MasterKey, k *WrappedKey, secret []byte) ([]byte, error) {
 	return unwrapPrivateKeyContext(context.Background(), master, k, secret)
+}
+
+// openOuter removes the master key's layer from k.
+func (m *MasterKey) openOuter(k *WrappedKey) ([]byte, error) {
+	if k.WrapScheme != KeyWrapScheme {
+		return nil, fmt.Errorf("inherit vault: unsupported key wrap scheme %q", k.WrapScheme)
+	}
+	if k.MasterKeyVersion != m.version {
+		return nil, fmt.Errorf("%w: key wrapped by master key v%d, loaded v%d", ErrMasterKey, k.MasterKeyVersion, m.version)
+	}
+	sealedBySecret, err := openGCM(m.aead, k.WrappedPrivate, keyMasterAD(k.UserID, k.KeyVersion, k.MasterKeyVersion))
+	if err != nil {
+		return nil, fmt.Errorf("%w: it does not open a stored key", ErrMasterKey)
+	}
+	return sealedBySecret, nil
 }
 
 func unwrapPrivateKeyContext(ctx context.Context, master *MasterKey, k *WrappedKey, secret []byte) ([]byte, error) {
 	if master == nil || k == nil {
 		return nil, ErrMasterKey
 	}
-	if k.WrapScheme != KeyWrapScheme {
-		return nil, fmt.Errorf("inherit vault: unsupported key wrap scheme %q", k.WrapScheme)
-	}
-	if k.MasterKeyVersion != master.version {
-		return nil, fmt.Errorf("%w: key wrapped by master key v%d, loaded v%d", ErrMasterKey, k.MasterKeyVersion, master.version)
-	}
-	sealedBySecret, err := openGCM(master.aead, k.WrappedPrivate, keyMasterAD(k.UserID, k.KeyVersion, k.MasterKeyVersion))
+	sealedBySecret, err := master.openOuter(k)
 	if err != nil {
 		return nil, err
 	}

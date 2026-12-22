@@ -88,10 +88,20 @@ selfservice:
       ui_url: "https://toolbox.example.com/user/settings"
       privileged_session_max_age: 15m
       required_aal: highest_available
+      # A new password signs out every other device, so whoever knew the old
+      # one does not stay in. The session that made the change stays.
+      after:
+        password:
+          hooks:
+            - hook: revoke_active_sessions
     recovery:
       enabled: true
       ui_url: "https://toolbox.example.com/user/recovery"
       use: code
+      # The same when the account is recovered through its mailbox.
+      after:
+        hooks:
+          - hook: revoke_active_sessions
     verification:
       enabled: true
       ui_url: "https://toolbox.example.com/user/verification"

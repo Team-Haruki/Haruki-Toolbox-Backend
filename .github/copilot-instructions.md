@@ -24,7 +24,7 @@
 - auth proxy 身份只信 Oathkeeper 注入的 `X-Kratos-Identity-Id`；客户端 `X-User-Id` 若存在必须等于解析结果，否则拒绝
 - 所有密钥、token、OTP、验证码用 `crypto/subtle.ConstantTimeCompare`，禁用 `==`/`!=`
 - 防 IDOR：per-user 读写 scope 到本人或数据属主，不信 body/param id；管理员对目标用户的读取和写入都过 `admincore.EnsureAdminCanManageTargetUser`
-- 不可信上传：解码前 `msgpackcodec.ValidateMaxDepth`，写库前 `gamedata.ValidateUploadFieldNames`，分配按长度封顶
+- 不可信上传：解码前 `msgpackcodec.ValidateGenericDecode`（深度与规模），写库前 `gamedata.ValidateUploadFieldNames`，分配按长度封顶
 - 限流/计数用原子 `IncrementWithTTL`，禁用 GetCache 后 SetCache
 - 对用户 URL 的出站请求在 dial 时拒绝私网 IP 并 pin 已校验 IP
 - introspection 固定 `access_token`，拒绝已禁用 client 的 token，禁用 client 时吊销其 token/consent

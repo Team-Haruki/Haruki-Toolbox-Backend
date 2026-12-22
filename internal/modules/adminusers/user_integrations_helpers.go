@@ -160,7 +160,7 @@ func resolveManageableTargetUser(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiT
 
 	targetUser, err := visibleAdminTargetUsers(apiHelper.DBManager.DB.User.Query(), actorRole).
 		Where(userSchema.IDEQ(targetUserID)).
-		Select(userSchema.FieldID, userSchema.FieldRole, userSchema.FieldKratosIdentityID).
+		Select(userSchema.FieldID, userSchema.FieldRole, userSchema.FieldKratosIdentityID, userSchema.FieldEmail).
 		Only(c.Context())
 	if err != nil {
 		if postgresql.IsNotFound(err) {

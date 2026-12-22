@@ -2,7 +2,10 @@ package bootstrap
 
 import (
 	"database/sql"
+	"errors"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 // openTunedSQLDB opens a database/sql pool with explicit sizing. Ent's generated
@@ -12,6 +15,13 @@ import (
 // site. ConnMaxLifetime recycles connections so a PG restart or a proxy in front of
 // PG does not leave stale connections in the pool.
 func openTunedSQLDB(driverName, dataSourceName string, maxOpen, maxIdle int) (*sql.DB, error) {
+	if driverName == "postgres" {
+		// Checked here because the driver's own error, on the first query, quotes
+		// the URL with its password.
+		if _, err := pq.NewConnector(dataSourceName); err != nil {
+			return nil, errors.New("the PostgreSQL URL cannot be parsed; percent-encode special characters in the user name and password")
+		}
+	}
 	db, err := sql.Open(driverName, dataSourceName)
 	if err != nil {
 		return nil, err

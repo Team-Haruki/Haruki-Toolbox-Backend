@@ -19,10 +19,11 @@ const (
 	SyncProcessed
 	SyncRestored
 	SyncDelivery
+	DocumentAdmission
 	stageCount
 )
 
-var names = [stageCount]string{"upload_decode", "upload_preprocess", "upload_persist", "fanout_admission", "sync_encode_wait", "sync_check", "sync_processed", "sync_restored", "sync_delivery"}
+var names = [stageCount]string{"upload_decode", "upload_preprocess", "upload_persist", "fanout_admission", "sync_encode_wait", "sync_check", "sync_processed", "sync_restored", "sync_delivery", "document_admission"}
 
 // Non-cumulative buckets: <=1ms, <=5ms, <=20ms, <=100ms, <=500ms, <=2s, >2s.
 var bounds = [...]time.Duration{time.Millisecond, 5 * time.Millisecond, 20 * time.Millisecond, 100 * time.Millisecond, 500 * time.Millisecond, 2 * time.Second}

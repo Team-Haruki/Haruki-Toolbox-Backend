@@ -103,6 +103,24 @@ func (r *SuiteRestorer) RestoreFieldsWithReport(data map[string]any) (map[string
 	return data, report
 }
 
+// RestoreFieldsWithLimit is RestoreFieldsWithReport for untrusted documents: it
+// changes nothing and answers a *RowLimitError when more than maxRows positional
+// rows, nested ones included, would be restored. A maxRows that is not positive
+// means DefaultMaxRows.
+func (r *SuiteRestorer) RestoreFieldsWithLimit(data map[string]any, maxRows int) (map[string]any, SuiteRestoreReport, error) {
+	rows := 0
+	for field, defs := range r.fields {
+		if items, ok := data[field].([]any); ok {
+			rows += countRows(items, defs)
+		}
+	}
+	if err := checkRows(rows, maxRows); err != nil {
+		return data, SuiteRestoreReport{}, err
+	}
+	restored, report := r.RestoreFieldsWithReport(data)
+	return restored, report, nil
+}
+
 func restoreSliceChanged(items []any, defs []fieldDef) ([]any, bool) {
 	result := make([]any, 0, len(items))
 	changed := false
@@ -145,8 +163,18 @@ func restoreSlice(items []any, defs []fieldDef) []any {
 
 // arrayToDict converts a single positional array into a keyed map,
 // handling nested sub-arrays recursively.
+//
+// The map is sized by what the row carries, not by the schema: an empty row is
+// one byte, and a map for 15 columns takes 1.2 KiB. Every row gets a map of its
+// own, because nested fields are restored in place.
 func arrayToDict(arr []any, defs []fieldDef) map[string]any {
-	dict := make(map[string]any, len(defs))
+	present := 0
+	for _, value := range arr[:min(len(arr), len(defs))] {
+		if value != nil {
+			present++
+		}
+	}
+	dict := make(map[string]any, present)
 	for i, def := range defs {
 		if i >= len(arr) || arr[i] == nil {
 			continue

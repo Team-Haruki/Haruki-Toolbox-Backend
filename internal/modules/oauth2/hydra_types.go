@@ -20,6 +20,8 @@ type hydraLoginRequestResponse struct {
 	RequestedScope               []string                `json:"requested_scope"`
 	RequestedAccessTokenAudience []string                `json:"requested_access_token_audience"`
 	Client                       hydraOAuthClientDetails `json:"client"`
+	// SessionID is Hydra's login session, the remembered one when Skip is set.
+	SessionID string `json:"session_id"`
 }
 
 type hydraConsentRequestResponse struct {

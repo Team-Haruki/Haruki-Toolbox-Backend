@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
@@ -254,35 +253,6 @@ func parseDeviceAuthorizationRequest(c fiber.Ctx) (deviceAuthorizationRequest, s
 	}, ""
 }
 
-var confidentialDeviceIssueAdmission = make(chan struct{}, 8)
-var confidentialIssueByClient = struct {
-	sync.Mutex
-	active map[string]int
-}{active: make(map[string]int)}
-
-func reserveConfidentialDeviceIssue(clientID string) func() {
-	confidentialIssueByClient.Lock()
-	defer confidentialIssueByClient.Unlock()
-	if confidentialIssueByClient.active[clientID] >= 2 {
-		return nil
-	}
-	select {
-	case confidentialDeviceIssueAdmission <- struct{}{}:
-	default:
-		return nil
-	}
-	confidentialIssueByClient.active[clientID]++
-	return func() {
-		confidentialIssueByClient.Lock()
-		defer confidentialIssueByClient.Unlock()
-		confidentialIssueByClient.active[clientID]--
-		if confidentialIssueByClient.active[clientID] == 0 {
-			delete(confidentialIssueByClient.active, clientID)
-		}
-		<-confidentialDeviceIssueAdmission
-	}
-}
-
 // handleHydraDeviceAuthorization proxies RFC 8628 device authorization
 // (POST /api/oauth2/device/auth) to Hydra, which cannot rate-limit, ignores
 // metadata.haruki.active and points verification_uri at the API host. The
@@ -390,8 +360,8 @@ func handleHydraDeviceAuthorization(hydraConfig *harukiOAuth2.HydraConfig, cfg D
 		}
 		confidential := clientType == oauthClientTypeConfidential
 		if confidential {
-			release := reserveConfidentialDeviceIssue(clientID)
-			if release == nil {
+			release, admitted := admitConfidentialDeviceIssue(c, clientID)
+			if !admitted {
 				return respondDeviceUnavailable(c)
 			}
 			defer release()

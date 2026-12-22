@@ -56,11 +56,11 @@ func TestCompactJSONExpansionHonorsByteBudget(t *testing.T) {
 	raw := []byte(`{"id":[1,2]}`)
 	want := []byte(`[{"id":1},{"id":2}]`)
 	out := compactJSONOutput{body: make([]byte, 0), limit: len(want)}
-	if err := renderCompactJSON(raw, &out); err != nil || !bytes.Equal(out.body, want) {
+	if err := renderCompactJSON(t.Context(), raw, &out, 0); err != nil || !bytes.Equal(out.body, want) {
 		t.Fatalf("renderCompactJSON = %s, %v", out.body, err)
 	}
 	sizing := compactJSONOutput{limit: len(want) - 1}
-	if err := renderCompactJSON(raw, &sizing); !errors.Is(err, ErrPublishedResponseTooLarge) || sizing.size > sizing.limit || sizing.body != nil {
+	if err := renderCompactJSON(t.Context(), raw, &sizing, 0); !errors.Is(err, ErrPublishedResponseTooLarge) || sizing.size > sizing.limit || sizing.body != nil {
 		t.Fatalf("sizing did not enforce its budget: size=%d, err=%v", sizing.size, err)
 	}
 }

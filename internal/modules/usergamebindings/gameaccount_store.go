@@ -129,7 +129,7 @@ func saveGameAccountBinding(ctx context.Context, apiHelper *harukiAPIHelper.Haru
 		err = apiHelper.DBManager.DB.ChangeGameAccountBinding(ctx, serverStr, gameUserIDStr, result.Transferred || !existing.Verified || previousOwnerID == "", func(db *postgresql.Client) error {
 			// A re-bound account becomes the new owner's default only when they have none.
 			update := db.GameAccountBinding.UpdateOneID(existing.ID).
-				SetVerified(true).SetSuite(req.Suite).SetMysekai(req.MySekai).
+				SetVerified(true).SetSuite(req.Suite.Value).SetMysekai(req.MySekai.Value).
 				SetIsDefault(!hasOtherDefault).SetUserID(userID)
 			if result.Transferred {
 				update.ClearSponsorFrameID()
@@ -153,8 +153,8 @@ func saveGameAccountBinding(ctx context.Context, apiHelper *harukiAPIHelper.Haru
 			SetServer(serverStr).
 			SetGameUserID(gameUserIDStr).
 			SetVerified(true).
-			SetSuite(req.Suite).
-			SetMysekai(req.MySekai).
+			SetSuite(req.Suite.Value).
+			SetMysekai(req.MySekai.Value).
 			SetIsDefault(!hasDefault).
 			SetUserID(userID).
 			Exec(ctx)

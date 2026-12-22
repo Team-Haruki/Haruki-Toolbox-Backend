@@ -24,6 +24,17 @@ func (ResponseBuilder) ResponseWithStruct[T any](c fiber.Ctx, status int, data T
 	return c.Status(status).JSON(data)
 }
 
+// The Error helpers write the answer and return nil once it is written, so
+// their result says nothing about success. Only a handler may return it. A
+// function that loads or checks something for a handler returns *fiber.Error
+// (or a handled flag) instead, and the handler answers with RespondError:
+// otherwise its caller takes the written error for success and overwrites it.
+
+// RespondError answers with the status and message of err.
+func RespondError(c fiber.Ctx, err *fiber.Error) error {
+	return Responses.UpdatedDataResponse[string](c, err.Code, err.Message, nil)
+}
+
 func ErrorBadRequest(c fiber.Ctx, message string) error {
 	return Responses.UpdatedDataResponse[string](c, fiber.StatusBadRequest, message, nil)
 }

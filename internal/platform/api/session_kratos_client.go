@@ -153,7 +153,7 @@ func (s *SessionHandler) resolveKratosSession(ctx context.Context, sessionToken 
 	if err != nil {
 		return nil, err
 	}
-	s.syncResolvedUserProfile(ctx, userID, identityID, email, displayNamePtr, profile)
+	s.syncResolvedUserProfile(ctx, userID, identityID, verifiedAddress(email, emailVerified), displayNamePtr, profile)
 	return &resolvedKratosSession{
 		SessionID:      strings.TrimSpace(whoami.ID),
 		AssuranceLevel: whoami.AssuranceLevel,

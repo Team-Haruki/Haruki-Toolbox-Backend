@@ -123,8 +123,8 @@ func createDefaultBindingTestUser(t *testing.T, client *postgresql.Client, ctx c
 func createBindingViaSave(t *testing.T, helper *harukiAPIHelper.HarukiToolboxRouterHelpers, ctx context.Context, server, gameUserID, owner string) {
 	t.Helper()
 	if _, err := saveGameAccountBinding(ctx, helper, nil, server, gameUserID, owner, harukiAPIHelper.CreateGameAccountBindingPayload{
-		Suite:   &harukiSchema.SuiteDataPrivacySettings{},
-		MySekai: &harukiSchema.MysekaiDataPrivacySettings{},
+		Suite:   harukiAPIHelper.SubmitSwitches(harukiSchema.SuiteDataPrivacySettings{}),
+		MySekai: harukiAPIHelper.SubmitSwitches(harukiSchema.MysekaiDataPrivacySettings{}),
 	}); err != nil {
 		t.Fatalf("saveGameAccountBinding(%s/%s) returned error: %v", server, gameUserID, err)
 	}
@@ -176,8 +176,8 @@ func TestTransferredBindingDropsPreviousOwnersDefaultFlag(t *testing.T) {
 		t.Fatalf("query existing binding returned error: %v", err)
 	}
 	if _, err := saveGameAccountBinding(ctx, helper, existing, "jp", "111", "new-owner", harukiAPIHelper.CreateGameAccountBindingPayload{
-		Suite:   &harukiSchema.SuiteDataPrivacySettings{},
-		MySekai: &harukiSchema.MysekaiDataPrivacySettings{},
+		Suite:   harukiAPIHelper.SubmitSwitches(harukiSchema.SuiteDataPrivacySettings{}),
+		MySekai: harukiAPIHelper.SubmitSwitches(harukiSchema.MysekaiDataPrivacySettings{}),
 	}); err != nil {
 		t.Fatalf("transfer saveGameAccountBinding returned error: %v", err)
 	}
@@ -205,8 +205,8 @@ func TestTransferredBindingBecomesDefaultWhenNewOwnerHasNone(t *testing.T) {
 		t.Fatalf("query existing binding returned error: %v", err)
 	}
 	if _, err := saveGameAccountBinding(ctx, helper, existing, "jp", "111", "new-owner", harukiAPIHelper.CreateGameAccountBindingPayload{
-		Suite:   &harukiSchema.SuiteDataPrivacySettings{},
-		MySekai: &harukiSchema.MysekaiDataPrivacySettings{},
+		Suite:   harukiAPIHelper.SubmitSwitches(harukiSchema.SuiteDataPrivacySettings{}),
+		MySekai: harukiAPIHelper.SubmitSwitches(harukiSchema.MysekaiDataPrivacySettings{}),
 	}); err != nil {
 		t.Fatalf("transfer saveGameAccountBinding returned error: %v", err)
 	}

@@ -68,6 +68,11 @@ func ValidateWebhookUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) 
 		if user == nil {
 			return harukiAPIHelper.ErrorForbidden(c, "Webhook user not found or credential mismatch")
 		}
+		// Deliveries stop for a disabled endpoint. Its token must not go on
+		// reading and collecting subscriptions either.
+		if !user.Enabled {
+			return harukiAPIHelper.ErrorForbidden(c, "Webhook endpoint is disabled")
+		}
 		c.Locals("webhook_id", user.ID)
 		return c.Next()
 	}

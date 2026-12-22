@@ -10,9 +10,9 @@ import (
 	"unicode/utf8"
 
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	botSecurityModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/botsecurity"
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
+	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 )
 
@@ -30,8 +30,13 @@ func validateUserSystemConfig(cfg harukiConfig.Config) error {
 	if strings.TrimSpace(cfg.UserSystem.KratosAdminURL) == "" {
 		return fmt.Errorf("user_system.kratos_admin_url is required")
 	}
-	if admincore.TrustedBrowserOrigin(cfg.UserSystem.FrontendURL) == "" {
+	if harukiAPIHelper.TrustedBrowserOrigin(cfg.UserSystem.FrontendURL) == "" {
 		return fmt.Errorf("user_system.frontend_url must be an HTTP(S) URL without user info")
+	}
+	for _, origin := range cfg.UserSystem.TrustedBrowserOrigins {
+		if !isPureOrigin(origin) {
+			return fmt.Errorf("user_system.trusted_browser_origins entry %q must be a scheme://host[:port] origin", origin)
+		}
 	}
 	if cfg.UserSystem.AuthProxyEnabled {
 		if strings.TrimSpace(cfg.UserSystem.AuthProxyTrustedHeader) == "" {
@@ -164,7 +169,7 @@ func validateOAuth2DeviceFlowConfig(cfg harukiConfig.Config) error {
 		origins = []string{deviceFlowOriginOf(cfg.UserSystem.FrontendURL)}
 	}
 	for _, origin := range origins {
-		if !isDeviceFlowPureOrigin(origin) {
+		if !isPureOrigin(origin) {
 			return fmt.Errorf("oauth2.device_flow.allowed_origins entry %q must be a scheme://host[:port] origin (empty uses user_system.frontend_url)", origin)
 		}
 	}
@@ -301,7 +306,7 @@ func deviceFlowOriginOf(raw string) string {
 	return parsed.Scheme + "://" + parsed.Host
 }
 
-func isDeviceFlowPureOrigin(raw string) bool {
+func isPureOrigin(raw string) bool {
 	parsed, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Opaque != "" {
 		return false

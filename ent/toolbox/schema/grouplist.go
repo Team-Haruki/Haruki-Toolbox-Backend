@@ -29,6 +29,11 @@ func (GroupList) Fields() []ent.Field {
 			MaxLen(100),
 		field.String("detail").
 			MaxLen(300),
+		field.String("url").
+			MaxLen(500).
+			Optional().
+			Nillable().
+			Comment("Website of the friend; http or https only."),
 		field.Int("sort_order").
 			Default(0).
 			Comment("Manual ordering weight; ascending, lower values appear first."),

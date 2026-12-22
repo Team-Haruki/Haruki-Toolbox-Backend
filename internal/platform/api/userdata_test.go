@@ -3,6 +3,7 @@ package api
 import (
 	"testing"
 
+	platformIdentity "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/identity"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 )
 
@@ -55,6 +56,14 @@ func TestBuildUserDataFromDBUserKratosFallbackEmailVerifiedTrue(t *testing.T) {
 	}
 	if !ud.EmailInfo.Verified {
 		t.Fatalf("EmailInfo.Verified = %v, want %v", ud.EmailInfo.Verified, true)
+	}
+}
+
+func TestBuildUserDataLeavesOutTheStandInOfAnUnconfirmedEmail(t *testing.T) {
+	dbUser := &postgresql.User{ID: "10005", Email: platformIdentity.UnconfirmedEmail("10005")}
+	ud := NewUserDataBuilder("https://assets.example.test").BuildFromDBUser(dbUser, nil)
+	if ud.EmailInfo == nil || *ud.EmailInfo != (EmailInfo{}) {
+		t.Fatalf("EmailInfo = %+v, want an empty one", ud.EmailInfo)
 	}
 }
 

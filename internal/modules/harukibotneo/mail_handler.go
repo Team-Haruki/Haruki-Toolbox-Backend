@@ -1,6 +1,7 @@
 package harukibotneo
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -8,12 +9,21 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
+	harukiSMTP "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/smtp"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 )
 
+type mailSender func(to []string, msg harukiSMTP.Message, displayName string) error
+
 func handleSendMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
+	return sendMailHandler(apiHelper, func(to []string, msg harukiSMTP.Message, displayName string) error {
+		return apiHelper.SMTPClient.SendMessage(to, msg, displayName)
+	})
+}
+
+func sendMailHandler(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, send mailSender) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		if !apiHelper.BotRegistrationEnabled {
 			return harukiAPIHelper.ErrorForbidden(c, "registration is currently disabled")
@@ -39,8 +49,8 @@ func handleSendMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber
 		ctx := c.Context()
 
 		// Rate limit
-		clientIP := c.IP()
-		limited, limitKey, limitMsg, rlErr := checkSendMailRateLimit(c, apiHelper, clientIP, qqStr)
+		limitKeys := sendMailRateLimitKeys(apiHelper, c.IP(), qqStr, actorID)
+		limited, limitKey, limitMsg, rlErr := checkSendMailRateLimit(c, apiHelper, limitKeys)
 		if rlErr != nil {
 			return harukiAPIHelper.ErrorInternal(c, "registration service unavailable")
 		}
@@ -52,27 +62,33 @@ func handleSendMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber
 		code, err := generateCode()
 		if err != nil {
 			harukiLogger.Errorf("Failed to generate verification code: %v", err)
-			releaseSendMailRateLimit(c, apiHelper, clientIP, qqStr)
+			releaseSendMailRateLimit(c, apiHelper, limitKeys)
 			return harukiAPIHelper.ErrorInternal(c, "failed to generate verification code")
 		}
 		redisKey := apiHelper.DBManager.Redis.KeyBuilder().BuildBotVerifyCodeKey(actorID, qqStr)
 		challenge := uuid.NewString() + "." + code
 		if err := apiHelper.DBManager.Redis.SetCache(ctx, redisKey, challenge, verifyCodeTTL); err != nil {
 			harukiLogger.Errorf("Failed to store verification code: %v", err)
-			releaseSendMailRateLimit(c, apiHelper, clientIP, qqStr)
+			releaseSendMailRateLimit(c, apiHelper, limitKeys)
 			return harukiAPIHelper.ErrorInternal(c, "failed to save verification code")
 		}
 		// Send email
 		email := fmt.Sprintf("%s@qq.com", qqStr)
 		msg, err := mailtemplate.Render(mailtemplate.BotVerificationCode(code, verifyCodeTTL))
+		notSent := err != nil
 		if err == nil {
-			err = apiHelper.SMTPClient.SendMessage([]string{email}, msg, botMailDisplayName)
+			err = send([]string{email}, msg, botMailDisplayName)
+			notSent = errors.Is(err, harukiSMTP.ErrMessageNotAccepted)
 		}
 		if err != nil {
-			if _, delErr := apiHelper.DBManager.Redis.DeleteCacheIfValueMatches(ctx, redisKey, challenge); delErr != nil {
-				harukiLogger.Warnf("Failed to rollback verification code for QQ %s: %v", qqStr, delErr)
+			// Without a reply from the mail server the message may have gone
+			// out. Its code then stays valid and the mail counts.
+			if notSent {
+				if _, delErr := apiHelper.DBManager.Redis.DeleteCacheIfValueMatches(ctx, redisKey, challenge); delErr != nil {
+					harukiLogger.Warnf("Failed to rollback verification code for QQ %s: %v", qqStr, delErr)
+				}
+				releaseSendMailRateLimit(c, apiHelper, limitKeys)
 			}
-			releaseSendMailRateLimit(c, apiHelper, clientIP, qqStr)
 			harukiLogger.Errorf("Failed to send email to %s: %v", email, err)
 			return harukiAPIHelper.ErrorInternal(c, "failed to send verification email")
 		}

@@ -121,10 +121,13 @@ func (s *inheritService) handleCaptchaWS(c fiber.Ctx) error {
 	}
 	identityID, _ := c.Locals("identityID").(string)
 	sessionID, _ := c.Locals("kratosSessionID").(string)
-	sessionCtx, cancel := context.WithTimeout(meta.context(context.Background()), 3*time.Second)
-	active := s.wsSessionActive(sessionCtx, meta.UserID, strings.Clone(identityID), strings.Clone(sessionID))
-	cancel()
-	if !active {
+	identityID, sessionID = strings.Clone(identityID), strings.Clone(sessionID)
+	sessionActive := func() bool {
+		ctx, cancel := context.WithTimeout(meta.context(context.Background()), 3*time.Second)
+		defer cancel()
+		return s.wsSessionActive(ctx, meta.UserID, identityID, sessionID)
+	}
+	if !sessionActive() {
 		return respondProblem(c, errUnauthenticated)
 	}
 	release := s.captchaSockets.reserve(meta.UserID)
@@ -140,7 +143,7 @@ func (s *inheritService) handleCaptchaWS(c fiber.Ctx) error {
 		}
 		defer release()
 		// This runs on fasthttp's hijack goroutine, which no middleware covers.
-		harukiBackground.Guard("inherit captcha websocket", func() { s.serveCaptchaWS(conn, server, upstream) })
+		harukiBackground.Guard("inherit captcha websocket", func() { s.serveCaptchaWS(conn, server, upstream, sessionActive) })
 	}); err != nil {
 		if pending.Stop() {
 			release()
@@ -156,7 +159,7 @@ func captchaStatus(kind, status string) []byte {
 	return body
 }
 
-func (s *inheritService) serveCaptchaWS(conn *websocket.Conn, server harukiUtils.SupportedInheritUploadServer, upstream string) {
+func (s *inheritService) serveCaptchaWS(conn *websocket.Conn, server harukiUtils.SupportedInheritUploadServer, upstream string, sessionActive func() bool) {
 	defer conn.Close()
 	client := &wsConn{conn: conn}
 	conn.SetReadLimit(captchaClientReadLimit)
@@ -196,7 +199,7 @@ func (s *inheritService) serveCaptchaWS(conn *websocket.Conn, server harukiUtils
 		harukiBackground.Guard("inherit captcha click relay", func() { relayCaptchaClicks(conn, service) })
 	}()
 
-	ping := time.NewTicker(wsPingInterval)
+	ping := time.NewTicker(s.captchaPingEvery)
 	defer ping.Stop()
 	limit := time.NewTimer(captchaSessionMax)
 	defer limit.Stop()
@@ -210,7 +213,7 @@ func (s *inheritService) serveCaptchaWS(conn *websocket.Conn, server harukiUtils
 			_ = client.writeRaw(captchaStatus("error", "timeout"))
 			return
 		case <-ping.C:
-			if client.control(websocket.PingMessage, nil) != nil {
+			if !sessionActive() || client.control(websocket.PingMessage, nil) != nil {
 				return
 			}
 		}

@@ -2,6 +2,7 @@ package adminusers
 
 import (
 	"context"
+	json "encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"entgo.io/ent"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 	"github.com/gofiber/fiber/v3"
@@ -140,6 +142,61 @@ func TestManagedBindingWritesRejectPromotionWhileWaiting(t *testing.T) {
 			if actual := <-result; (actual != http.StatusForbidden && actual != http.StatusNotFound) || db.GameAccountBinding.Query().OnlyX(ctx).Verified {
 				t.Fatalf("delayed binding mutation after promotion returned %d", actual)
 			}
+		})
+	}
+}
+
+// The admin's write follows the rule of the user's own page: what is left out
+// stays, null turns it off. The answer shows what is stored.
+func TestManagedBindingWriteLeavesUnsentSwitchesAlone(t *testing.T) {
+	helper := newAdminUserTicketNotificationTestHelper(t)
+	db := helper.DBManager.DB
+	app := newAdminUserRoutesTestApp(t, helper, func(c fiber.Ctx) error { return c.Next() })
+	for _, tc := range []struct {
+		name, body                 string
+		verified                   bool
+		suitePublic, mysekaiPublic bool
+	}{
+		{"nothing sent", `{}`, true, true, true},
+		{"one object replaced", `{"suite":{"allowSakura":true}}`, true, false, true},
+		{"null", `{"suite":null,"mysekai":null}`, true, false, false},
+		{"unverified claim taken over", `{}`, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db.GameAccountBinding.Delete().ExecX(t.Context())
+			db.GameAccountBinding.Create().SetUserID("target").SetServer("jp").SetGameUserID("42").SetVerified(tc.verified).
+				SetSuite(&schema.SuiteDataPrivacySettings{AllowPublicApi: true}).
+				SetMysekai(&schema.MysekaiDataPrivacySettings{AllowPublicApi: true}).ExecX(t.Context())
+			req := httptest.NewRequest(http.MethodPut, "/users-test/users/target/game-account-bindings/jp/42", strings.NewReader(tc.body))
+			req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			var answer struct {
+				UpdatedData struct {
+					Binding struct {
+						Suite   *schema.SuiteDataPrivacySettings   `json:"suite"`
+						Mysekai *schema.MysekaiDataPrivacySettings `json:"mysekai"`
+					} `json:"binding"`
+				} `json:"updatedData"`
+			}
+			if err := json.UnmarshalRead(resp.Body, &answer); err != nil || resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, %v", resp.StatusCode, err)
+			}
+			row := db.GameAccountBinding.Query().OnlyX(t.Context())
+			check := func(where string, suite *schema.SuiteDataPrivacySettings, mysekai *schema.MysekaiDataPrivacySettings) {
+				t.Helper()
+				if got := suite != nil && suite.AllowPublicApi; got != tc.suitePublic {
+					t.Errorf("%s: suite public = %v, want %v", where, got, tc.suitePublic)
+				}
+				if got := mysekai != nil && mysekai.AllowPublicApi; got != tc.mysekaiPublic {
+					t.Errorf("%s: mysekai public = %v, want %v", where, got, tc.mysekaiPublic)
+				}
+			}
+			check("stored", row.Suite, row.Mysekai)
+			check("answered", answer.UpdatedData.Binding.Suite, answer.UpdatedData.Binding.Mysekai)
 		})
 	}
 }
