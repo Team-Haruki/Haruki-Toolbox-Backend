@@ -125,23 +125,30 @@ type UserSystemConfig struct {
 }
 
 type BackendConfig struct {
-	Host             string   `yaml:"host"`
-	Port             int      `yaml:"port"`
-	SSL              bool     `yaml:"ssl"`
-	SSLCert          string   `yaml:"ssl_cert"`
-	SSLKey           string   `yaml:"ssl_key"`
-	AutoMigrate      bool     `yaml:"auto_migrate"`
-	ShutdownTimeout  int      `yaml:"shutdown_timeout_seconds"`
-	LogLevel         string   `yaml:"log_level"`
-	MainLogFile      string   `yaml:"main_log_file"`
-	AccessLog        string   `yaml:"access_log"`
-	AccessLogPath    string   `yaml:"access_log_path"`
-	CSPConnectSrc    []string `yaml:"csp_connect_src"`
-	EnableTrustProxy bool     `yaml:"enable_trust_proxy"`
-	TrustProxies     []string `yaml:"trusted_proxies"`
-	ProxyHeader      string   `yaml:"proxy_header"`
-	BackendURL       string   `yaml:"backend_url"`
-	BackendCDNURL    string   `yaml:"backend_cdn_url"`
+	Host            string `yaml:"host"`
+	Port            int    `yaml:"port"`
+	SSL             bool   `yaml:"ssl"`
+	SSLCert         string `yaml:"ssl_cert"`
+	SSLKey          string `yaml:"ssl_key"`
+	AutoMigrate     bool   `yaml:"auto_migrate"`
+	ShutdownTimeout int    `yaml:"shutdown_timeout_seconds"`
+	// TransferDrainTimeout bounds how long a stopping process waits, counted
+	// from the stop signal, for inherit jobs whose transfer the game has been
+	// asked to execute (default 150). Until such a job ends, the only copy of
+	// the account's new credential may be in this process. The wait is skipped
+	// when no such job is running. The container's stop grace period must be
+	// longer than this plus ShutdownTimeout.
+	TransferDrainTimeout int      `yaml:"transfer_drain_timeout_seconds"`
+	LogLevel             string   `yaml:"log_level"`
+	MainLogFile          string   `yaml:"main_log_file"`
+	AccessLog            string   `yaml:"access_log"`
+	AccessLogPath        string   `yaml:"access_log_path"`
+	CSPConnectSrc        []string `yaml:"csp_connect_src"`
+	EnableTrustProxy     bool     `yaml:"enable_trust_proxy"`
+	TrustProxies         []string `yaml:"trusted_proxies"`
+	ProxyHeader          string   `yaml:"proxy_header"`
+	BackendURL           string   `yaml:"backend_url"`
+	BackendCDNURL        string   `yaml:"backend_cdn_url"`
 	// ProfilingEnabled turns on opt-in performance instrumentation: a periodic
 	// PG pool + Go GC stats sampler and slow-request autopsies. Off by default;
 	// safe to flip on during an incident to diagnose resource saturation.

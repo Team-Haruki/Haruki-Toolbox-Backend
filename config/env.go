@@ -135,6 +135,9 @@ func applyEnvOverrides(cfg *Config) error {
 	if err := overrideInt(&cfg.Backend.ShutdownTimeout, "BACKEND_SHUTDOWN_TIMEOUT_SECONDS"); err != nil {
 		return err
 	}
+	if err := overrideInt(&cfg.Backend.TransferDrainTimeout, "BACKEND_TRANSFER_DRAIN_TIMEOUT_SECONDS"); err != nil {
+		return err
+	}
 	overrideString(&cfg.Backend.LogLevel, "BACKEND_LOG_LEVEL")
 	overrideString(&cfg.Backend.MainLogFile, "BACKEND_MAIN_LOG_FILE")
 	overrideString(&cfg.Backend.AccessLog, "BACKEND_ACCESS_LOG")

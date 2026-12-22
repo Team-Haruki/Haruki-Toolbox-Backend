@@ -416,3 +416,92 @@ func TestApplicationServeRejectsSecondCall(t *testing.T) {
 		t.Fatalf("Close returned error: %v", err)
 	}
 }
+
+// newShutdownTestApplication returns an application whose listener stops when
+// shutdownFn is called, with the given shutdown result.
+func newShutdownTestApplication(shutdownErr error) (*Application, <-chan struct{}) {
+	listening := make(chan struct{})
+	stopListener := make(chan struct{})
+	application := &Application{
+		serverType:           "HTTP",
+		shutdownTimeout:      30 * time.Millisecond,
+		transferDrainTimeout: 30 * time.Second,
+		listenFn: func() error {
+			close(listening)
+			<-stopListener
+			return nil
+		},
+		listenReady: listening,
+		shutdownFn: func(context.Context) error {
+			close(stopListener)
+			return shutdownErr
+		},
+		backgroundTasks: harukiBackground.NewTaskGroup(nil),
+	}
+	return application, listening
+}
+
+func TestApplicationTellsTasksToStopBeforeTheSlowPhases(t *testing.T) {
+	application, listening := newShutdownTestApplication(nil)
+	signalled := func(phase string) {
+		select {
+		case <-harukiBackground.ShutdownSignal(application.backgroundTasks):
+		default:
+			t.Errorf("tasks were not told about the shutdown before %q", phase)
+		}
+		if _, ok := harukiBackground.EnterCritical(application.backgroundTasks); ok {
+			t.Errorf("an irreversible step could still start during %q", phase)
+		}
+	}
+	shutdown := application.shutdownFn
+	application.stopWorkers = func() { signalled("stop workers") }
+	application.shutdownFn = func(ctx context.Context) error {
+		signalled("shutdown server")
+		return shutdown(ctx)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-listening; cancel() }()
+	if err := application.Serve(ctx); err != nil {
+		t.Fatalf("Serve returned error: %v", err)
+	}
+}
+
+func TestApplicationWaitsForACriticalTaskAlsoWhenOtherPhasesFail(t *testing.T) {
+	shutdownErr := errors.New("a request handler hangs")
+	application, listening := newShutdownTestApplication(shutdownErr)
+	workerRelease := make(chan struct{})
+	defer close(workerRelease)
+	application.stopWorkers = func() { <-workerRelease }
+	resourceClosed := false
+	application.addResourceCloser("database", func() error { resourceClosed = true; return nil })
+
+	leave, ok := application.backgroundTasks.EnterCritical()
+	if !ok {
+		t.Fatal("critical section refused before shutdown")
+	}
+	stored := make(chan struct{})
+	application.backgroundTasks.Go("inherit-job", func() {
+		defer leave()
+		<-harukiBackground.ShutdownSignal(application.backgroundTasks)
+		// Much longer than shutdownTimeout.
+		time.Sleep(300 * time.Millisecond)
+		close(stored)
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-listening; cancel() }()
+	if err := application.Serve(ctx); !errors.Is(err, shutdownErr) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Serve error = %v, want the server and worker errors", err)
+	}
+	select {
+	case <-stored:
+	default:
+		t.Fatal("Serve returned while the critical task was running")
+	}
+	if err := application.Close(); !errors.Is(err, shutdownErr) {
+		t.Fatalf("Close error = %v, want the shutdown error", err)
+	}
+	if resourceClosed {
+		t.Fatal("resources were closed although a worker and a handler may still use them")
+	}
+}
