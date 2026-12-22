@@ -76,8 +76,31 @@ func (f *flakyLLM) recover() { f.refuse.Store(nil) }
 
 func newRetryService(t *testing.T, llm *flakyLLM, workers int) (*Service, *postgresql.Client, *bytes.Buffer) {
 	t.Helper()
+	return newBacklogService(t, llm, workers, 0, 0)
+}
+
+// newBacklogService adds special stories to the fixture: old_00, old_01, ...
+// come after its other episodes, new_00, new_01, ... come first but have no
+// scenario file yet.
+func newBacklogService(t *testing.T, llm *flakyLLM, workers, old, unexported int) (*Service, *postgresql.Client, *bytes.Buffer) {
+	t.Helper()
+	masters, assets := sekaiFixture()
+	add := func(id int, name string, startAt int64) {
+		masters["jp"]["specialStories"] = append(masters["jp"]["specialStories"].([]map[string]any), map[string]any{
+			"id": id, "title": name, "assetbundleName": name, "startAt": startAt,
+			"episodes": []map[string]any{{"episodeNo": 1, "title": name, "assetbundleName": name, "scenarioId": name}},
+		})
+	}
+	for i := range old {
+		name := fmt.Sprintf("old_%02d", i)
+		add(100+i, name, past-10-int64(i))
+		assets["jp-assets/startapp/scenario/special/"+name+"/"+name+".json"] = talk([2]string{"ミク", name})
+	}
+	for i := range unexported {
+		add(500+i, fmt.Sprintf("new_%02d", i), past+10+int64(i))
+	}
 	db := newStoryDB(t)
-	cfg := testConfig(fakeSekai(t).URL, llm.url)
+	cfg := testConfig(serveSekai(t, masters, assets).URL, llm.url)
 	cfg.Translation.Concurrency = workers
 	var log bytes.Buffer
 	s, err := New(cfg, db, harukiLogger.NewLogger("StoryTest", "DEBUG", &log))
@@ -98,7 +121,13 @@ func storyRows(t *testing.T, db *postgresql.Client) string {
 	return strings.Join(out, " ")
 }
 
-const allStoriesDone = "event_02_01:done:1 event_02_02:done:1 sp_05_01:done:1"
+// passTime lets the time d pass for the episodes at which a run ended.
+func passTime(s *Service, d time.Duration) {
+	for id, stop := range s.stops {
+		stop.at = stop.at.Add(-d)
+		s.stops[id] = stop
+	}
+}
 
 func TestOutageStopsTheRunWithoutCountingAttempts(t *testing.T) {
 	for _, status := range []int{0, 401, 402, 403, 404, 429, 500, 503} {
@@ -127,9 +156,7 @@ func TestOutageStopsTheRunWithoutCountingAttempts(t *testing.T) {
 			}
 
 			llm.recover()
-			for id := range s.heldBack {
-				s.heldBack[id] = time.Now().Add(-failedRetryAfter)
-			}
+			passTime(s, failedRetryAfter)
 			s.translateRun(t.Context())
 			if rows := storyRows(t, db); rows != fmt.Sprintf("event_02_01:done:1 event_02_02:done:1 sp_05_01:done:%d", maxFailedAttempts) {
 				t.Fatalf("rows after the outage: %s", rows)
@@ -181,37 +208,130 @@ func TestTextFailureIsCountedAndTheRunGoesOn(t *testing.T) {
 	}
 }
 
+// One short outage must not cost the newest story its place in a backlog.
+func TestStoppedEpisodeReturnsToItsPlaceAfterTheOutage(t *testing.T) {
+	llm := newFlakyLLM(t)
+	s, db, _ := newBacklogService(t, llm, 1, 12, 0)
+	s.cfg.Translation.MaxEpisodesPerRun = 3
+	llm.answer(http.StatusServiceUnavailable, "")
+	s.translateRun(t.Context()) // ends at event_02_01
+	s.translateRun(t.Context()) // ends at event_02_02
+	if rows := storyRows(t, db); rows != "" {
+		t.Fatalf("rows during the outage = %s", rows)
+	}
+	llm.recover()
+	s.translateRun(t.Context())
+	if rows := storyRows(t, db); rows != "old_00:done:1 old_01:done:1 sp_05_01:done:1" {
+		t.Fatalf("rows after the first run of the working service = %s", rows)
+	}
+	s.translateRun(t.Context())
+	if rows := storyRows(t, db); !strings.HasPrefix(rows, "event_02_01:done:1 event_02_02:done:1 old_00:done:1 old_01:done:1 old_02:done:1 ") {
+		t.Fatalf("the episodes that met the outage did not come first: %s", rows)
+	}
+	s.translateRun(t.Context())
+	if len(s.stops) != 0 {
+		t.Fatalf("translated episodes are still remembered: %v", s.stops)
+	}
+}
+
 // Some gateways refuse one text with a 403 or a 5xx.
 func TestEpisodeThatLooksLikeAnOutageDoesNotBlockTheOthers(t *testing.T) {
 	llm := newFlakyLLM(t)
-	s, db, _ := newRetryService(t, llm, 1)
-	llm.answer(http.StatusForbidden, "ようこそ")
-	s.translateRun(t.Context())
-	if rows := storyRows(t, db); rows != "" {
-		t.Fatalf("rows after the first run = %s", rows)
+	s, db, log := newBacklogService(t, llm, 1, 12, 0)
+	s.cfg.Translation.MaxEpisodesPerRun = 3
+	llm.answer(http.StatusForbidden, "ようこそ") // in event_02_01
+	done := func() int {
+		return db.StoryTranslation.Query().Where(storytranslation.StatusEQ(storytranslation.StatusDone)).CountX(t.Context())
 	}
-	s.translateRun(t.Context())
-	if rows := storyRows(t, db); rows != "event_02_02:done:1 sp_05_01:done:1" {
-		t.Fatalf("rows after the second run = %s", rows)
+	// It ends the first run and, back at its place, the third one. From then on
+	// it comes behind the backlog, also when its wait is over.
+	for run, want := range []int{0, 3, 3, 6, 9} {
+		s.translateRun(t.Context())
+		if n := done(); n != want {
+			t.Fatalf("%d episodes done after run %d, want %d (%s)", n, run+1, want, storyRows(t, db))
+		}
 	}
+	passTime(s, failedRetryAfter)
+	log.Reset()
+	s.translateRun(t.Context())
+	s.translateRun(t.Context())
+	if n := done(); n != 14 || strings.Count(log.String(), "[ERROR]") != 1 {
+		t.Fatalf("%d episodes done after the wait, want all other 14:\n%s", n, log)
+	}
+
 	llm.calls.Store(0)
 	s.translateRun(t.Context())
 	if n := llm.calls.Load(); n != 0 {
 		t.Fatalf("the episode was sent again at once (%d requests)", n)
 	}
-
-	// After the wait it comes behind the episodes that never ended a run.
-	s.heldBack["event_02_01"] = time.Now().Add(-failedRetryAfter)
-	db.StoryTranslation.Delete().ExecX(t.Context())
-	s.translateRun(t.Context())
-	if rows := storyRows(t, db); !strings.Contains(rows, "event_02_02:done:1") {
-		t.Fatalf("rows after the wait = %s", rows)
-	}
 	llm.recover()
-	s.heldBack["event_02_01"] = time.Now().Add(-failedRetryAfter)
+	passTime(s, failedRetryAfter)
 	s.translateRun(t.Context())
-	if rows := storyRows(t, db); rows != allStoriesDone {
-		t.Fatalf("rows after the recovery = %s", rows)
+	if n := done(); n != 15 {
+		t.Fatalf("rows after the recovery = %s", storyRows(t, db))
+	}
+}
+
+// A suspect must not come to the front with the rest of its series.
+func TestSuspectIsTriedAfterItsSeriesAndAllOthers(t *testing.T) {
+	llm := newFlakyLLM(t)
+	s, db, _ := newRetryService(t, llm, 1)
+	s.stops["event_02_01"] = runStop{count: 2, at: time.Now().Add(-failedRetryAfter)}
+	llm.answer(http.StatusForbidden, "ようこそ")
+	s.translateRun(t.Context())
+	if rows := storyRows(t, db); rows != "event_02_02:done:1 sp_05_01:done:1" || s.stops["event_02_01"].count != 3 {
+		t.Fatalf("rows = %s, stops = %v", rows, s.stops)
+	}
+}
+
+func TestRunStopsTellAnOutageFromARefusedText(t *testing.T) {
+	stops := runStops{}
+	for range 10 { // a long outage with a single episode left
+		stops.add("a")
+	}
+	if stops["a"].count != 1 || !stops.waiting("a") || stops.waiting("b") {
+		t.Fatalf("one outage counted more than once: %v", stops)
+	}
+	stops.serviceWorked()
+	if stops.suspect("a") || stops.waiting("a") {
+		t.Fatal("the episode still waits although the outage is over")
+	}
+	for range maxFailedAttempts - 1 {
+		stops.add("a")
+		stops.serviceWorked()
+		if !stops.suspect("a") || !stops.waiting("a") {
+			t.Fatalf("a refused text is sent again at once: %v", stops)
+		}
+	}
+	passTime(&Service{stops: stops}, exhaustedRetryAfter-time.Hour)
+	if !stops.waiting("a") {
+		t.Fatal("the wait does not grow like that of a failed episode")
+	}
+}
+
+func TestEpisodesWithoutAFileTakeNoPlaceInARun(t *testing.T) {
+	llm := newFlakyLLM(t)
+	s, db, _ := newBacklogService(t, llm, 1, 3, 5)
+	s.cfg.Translation.MaxEpisodesPerRun = 2
+	s.translateRun(t.Context())
+	if rows := storyRows(t, db); rows != "event_02_01:done:1 event_02_02:done:1" {
+		t.Fatalf("rows after the first run = %s", rows)
+	}
+	s.translateRun(t.Context())
+	if rows := storyRows(t, db); rows != "event_02_01:done:1 event_02_02:done:1 old_00:done:1 sp_05_01:done:1" {
+		t.Fatalf("rows after the second run = %s", rows)
+	}
+}
+
+func TestParallelWorkersKeepTheLimitOfARun(t *testing.T) {
+	llm := newFlakyLLM(t)
+	s, db, _ := newBacklogService(t, llm, 4, 6, 0)
+	s.cfg.Translation.MaxEpisodesPerRun = 2
+	for run := 1; run <= 3; run++ {
+		s.translateRun(t.Context())
+		if n := db.StoryTranslation.Query().CountX(t.Context()); n != 2*run || int(llm.calls.Load()) != n {
+			t.Fatalf("%d episodes and %d requests after run %d, want %d", n, llm.calls.Load(), run, 2*run)
+		}
 	}
 }
 
@@ -368,7 +488,7 @@ func TestShutdownIsNotAnOutage(t *testing.T) {
 	}
 	llm.refuse.Store(&refuse)
 	s.translateRun(ctx)
-	if strings.Contains(log.String(), "[ERROR]") || len(s.heldBack) != 0 || storyRows(t, db) != "" {
-		t.Fatalf("held back %v, rows %q:\n%s", s.heldBack, storyRows(t, db), log)
+	if strings.Contains(log.String(), "[ERROR]") || len(s.stops) != 0 || storyRows(t, db) != "" {
+		t.Fatalf("stops %v, rows %q:\n%s", s.stops, storyRows(t, db), log)
 	}
 }
