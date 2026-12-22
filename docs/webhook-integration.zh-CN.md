@@ -30,6 +30,8 @@ X-Haruki-Suite-Webhook-Token: <token>
 
 > **token 的有效期与吊销**：webhook token 本身不带过期时间（无 `exp`），其有效性由服务端在每次请求时对绑定的 `_id` + credential 做数据库校验决定。因此**吊销方式是轮换 credential**——一旦 credential 变更或删除，旧 token 立即失效。请妥善保管 token；如需作废，更新对应的 credential 即可。管理端只在创建端点或更换 credential 时给出一次 token，之后不再显示；token 遗失时需更换 credential 以取得新的 token。
 
+端点被管理员停用期间不会收到回调，上述接口也一律返回 403 `Webhook endpoint is disabled`。已有订阅保留，重新启用后继续生效。
+
 ## 3. 查询当前订阅者
 
 `GET /api/webhook/subscribers`
