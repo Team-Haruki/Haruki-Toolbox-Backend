@@ -5,12 +5,12 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	core "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgtest"
 	"github.com/gofiber/fiber/v3"
 	_ "github.com/lib/pq"
 )
@@ -50,10 +50,7 @@ func TestAnalyticsFiltersAndDimensions(t *testing.T) {
 // Opt-in against any PostgreSQL test DB. All fixtures are transaction-local TEMP
 // tables and the transaction is rolled back, so no permanent schema is changed.
 func TestUploadAnalyticsPostgres(t *testing.T) {
-	dsn := os.Getenv("HARUKI_TEST_UPLOAD_ANALYTICS_DSN")
-	if dsn == "" {
-		t.Skip("set HARUKI_TEST_UPLOAD_ANALYTICS_DSN for PostgreSQL integration")
-	}
+	dsn := pgtest.Schema(t, "HARUKI_TEST_UPLOAD_ANALYTICS_DSN")
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		t.Fatal(err)

@@ -50,7 +50,7 @@ func handleResetUserPassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 				return harukiAPIHelper.ErrorNotFound(c, "user not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserResetPass, adminAuditTargetTypeUser, targetUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query target user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query target user")
 		}
 
 		if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, targetUser.ID, string(targetUser.Role)); err != nil {
@@ -69,7 +69,7 @@ func handleResetUserPassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 			generated, err := generateTemporaryPassword()
 			if err != nil {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserResetPass, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonGenerateTemporaryPasswordFailed, nil))
-				return harukiAPIHelper.ErrorInternal(c, "failed to generate temporary password")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to generate temporary password")
 			}
 			password = generated
 			temporaryPassword = generated
@@ -102,12 +102,12 @@ func handleResetUserPassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 					adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserResetPass, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonIdentityProviderUnavailable, map[string]any{
 						"provider": "kratos",
 					}))
-					return harukiAPIHelper.ErrorInternal(c, "identity provider unavailable")
+					return harukiAPIHelper.ErrorInternal(c, err, "identity provider unavailable")
 				default:
 					adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserResetPass, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdatePasswordFailed, map[string]any{
 						"provider": "kratos",
 					}))
-					return harukiAPIHelper.ErrorInternal(c, "failed to reset password")
+					return harukiAPIHelper.ErrorInternal(c, err, "failed to reset password")
 				}
 			}
 		}
@@ -128,16 +128,11 @@ func handleResetUserPassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 			clearedSessions := true
 			resp.ClearedSessions = &clearedSessions
 			if kratosManaged {
-				if err := apiHelper.SessionHandler.RevokeKratosSessionsByIdentityID(harukiAPIHelper.WithHTTPRequestMetadata(c.Context(), c.Get("User-Agent"), c.IP()), kratosIdentityID); err != nil {
+				if err := apiHelper.SessionHandler.RevokeKratosSessionsAfterChange(harukiAPIHelper.WithHTTPRequestMetadata(c.Context(), c.Get("User-Agent"), c.IP()), kratosIdentityID); err != nil {
 					clearedSessions = false
 					resp.ClearedSessions = &clearedSessions
 					sessionClearFailed = true
 				}
-			}
-			if err := harukiAPIHelper.ClearUserSessions(apiHelper.RedisClient(), targetUser.ID); err != nil {
-				clearedSessions = false
-				resp.ClearedSessions = &clearedSessions
-				sessionClearFailed = true
 			}
 		}
 

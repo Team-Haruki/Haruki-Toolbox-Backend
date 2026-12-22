@@ -3,6 +3,7 @@ package adminstats
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strconv"
 	"time"
 
@@ -76,33 +77,33 @@ func handleUploadAnalytics(helper *api.HarukiToolboxRouterHelpers) fiber.Handler
 		defer cancel()
 		db := helper.DBManager.DB.SQLDB()
 		if db == nil {
-			return api.ErrorInternal(c, "statistics database unavailable")
+			return api.ErrorInternal(c, errors.New("the client has no SQL connection"), "statistics database unavailable")
 		}
 		tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 		if err != nil {
-			return api.ErrorInternal(c, "statistics unavailable")
+			return api.ErrorInternal(c, err, "statistics unavailable")
 		}
 		defer func() { _ = tx.Rollback() }()
 		where, args := analyticsWhere(filters, actor, role)
 		response := uploadAnalyticsResponse{From: filters.From, To: filters.To, GroupBy: dims, Interval: interval, ByFailureStage: map[string]int64{}}
 		if err := tx.QueryRowContext(ctx, "SELECT "+analyticsMetricsSQL+" FROM upload_logs l WHERE "+where, args...).Scan(response.Summary.destinations()...); err != nil {
-			return api.ErrorInternal(c, "failed to aggregate uploads")
+			return api.ErrorInternal(c, err, "failed to aggregate uploads")
 		}
 		response.Summary.finish()
 		response.Groups, err = queryAnalyticsGroups(ctx, tx, where, args, dims, interval)
 		if err != nil {
-			return api.ErrorInternal(c, "failed to group uploads")
+			return api.ErrorInternal(c, err, "failed to group uploads")
 		}
 		if len(response.Groups) > 5000 {
 			return api.ErrorBadRequest(c, "too many groups; narrow the time range or filters")
 		}
 		response.Migration, err = queryUploadMigration(ctx, tx, where, args)
 		if err != nil {
-			return api.ErrorInternal(c, "failed to aggregate migration")
+			return api.ErrorInternal(c, err, "failed to aggregate migration")
 		}
 		rows, err := tx.QueryContext(ctx, "SELECT COALESCE(failure_stage,'unknown'),COUNT(*) FROM upload_logs l WHERE "+where+" AND NOT success GROUP BY failure_stage", args...)
 		if err != nil {
-			return api.ErrorInternal(c, "failed to aggregate failures")
+			return api.ErrorInternal(c, err, "failed to aggregate failures")
 		}
 		for rows.Next() {
 			var stage string
@@ -115,10 +116,10 @@ func handleUploadAnalytics(helper *api.HarukiToolboxRouterHelpers) fiber.Handler
 		rowErr := rows.Err()
 		_ = rows.Close()
 		if err != nil || rowErr != nil {
-			return api.ErrorInternal(c, "failed to read failures")
+			return api.ErrorInternal(c, errors.Join(err, rowErr), "failed to read failures")
 		}
 		if err = tx.Commit(); err != nil {
-			return api.ErrorInternal(c, "failed to complete statistics")
+			return api.ErrorInternal(c, err, "failed to complete statistics")
 		}
 		if core.NormalizeRole(role) == core.RoleSuperAdmin {
 			response.Ingress = queryProxyIngress(ctx, helper, filters.From, filters.To)

@@ -16,8 +16,8 @@ type RiskRule struct {
 
 func (RiskRule) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("rule_key").MaxLen(64).Unique(),
-		field.String("description").MaxLen(300).Optional().Nillable(),
+		field.String("rule_key").MaxRuneLen(64).Unique(),
+		field.String("description").MaxRuneLen(300).Optional().Nillable(),
 		field.JSON("config", map[string]any{}),
 		field.Time("created_at").Default(time.Now),
 		field.Time("updated_at").Default(time.Now).UpdateDefault(time.Now),

@@ -1,6 +1,7 @@
 package upload
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -8,7 +9,6 @@ import (
 	harukiDataHandler "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -16,7 +16,8 @@ import (
 // applyProxyResponseHeaders relays the game server's headers, session token and
 // cookies included: the game client continues its session with them. Its cache
 // headers are dropped, because the answer is one account's data under a URL
-// anybody can build from the game user ID.
+// anybody can build from the game user ID. An X-Request-ID of the game server
+// replaces ours in the answer; the logs keep ours.
 func applyProxyResponseHeaders(c fiber.Ctx, headers map[string][]string) {
 	for key, values := range headers {
 		if len(values) == 0 || isCacheHeader(key) {
@@ -95,21 +96,21 @@ func HandleProxyUpload(
 			mysekaiBirthdayPartyID,
 		)
 		if err != nil {
-			harukiLogger.Warnf("Proxy upload upstream call failed for %s/%s: %v", serverStr, dataType, err)
 			setProxyUploadResult(c, proxyUploadFailed, "game_server_unavailable")
-			return fiber.NewError(fiber.StatusInternalServerError, "proxy upstream request failed")
+			return harukiAPIHelper.InternalError(c, fmt.Errorf("%s/%s: %w", serverStr, dataType, err), "proxy upstream request failed")
 		}
+		// The game server's status is passed on, whatever it is.
+		harukiAPIHelper.SetErrorCause(c, fmt.Errorf("the game server answered %d", resp.StatusCode))
 		if dataType == harukiUtils.UploadDataTypeMysekaiBirthdayParty {
 			unpackedData, err := dependencies.ServerCryptor.Unpack(resp.RawBody, server)
 			if err != nil {
-				harukiLogger.Warnf("Proxy upload unpack failed for %s/%s/%s: %v", serverStr, userIDStr, dataType, err)
 				setProxyUploadResult(c, proxyUploadFailed, "invalid_upload_payload")
-				return fiber.NewError(fiber.StatusInternalServerError, "failed to parse proxy response")
+				return harukiAPIHelper.InternalError(c, fmt.Errorf("%s/%s/%s: %w", serverStr, userIDStr, dataType, err), "failed to parse proxy response")
 			}
 			dataMap, ok := unpackedData.(map[string]any)
 			if !ok {
 				setProxyUploadResult(c, proxyUploadFailed, "invalid_upload_payload")
-				return fiber.NewError(fiber.StatusInternalServerError, "invalid response data format")
+				return harukiAPIHelper.InternalError(c, fmt.Errorf("%s/%s/%s: unpacked to %T", serverStr, userIDStr, dataType, unpackedData), "invalid response data format")
 			}
 			// The same decision HandleUpload makes, taken before it: a delivery
 			// with nothing to store hands the game its own response even when
@@ -120,7 +121,7 @@ func HandleProxyUpload(
 				return c.Status(resp.StatusCode).Send(resp.RawBody)
 			}
 		}
-		attempt := newAttempt(harukiUtils.UploadMethodIOSProxy, len(resp.RawBody))
+		attempt := newRequestAttempt(c, harukiUtils.UploadMethodIOSProxy, len(resp.RawBody))
 		_, err = runUpload(ctx, resp.RawBody, server, dataType, &userID, nil, helper, dependencies, harukiUtils.UploadMethodIOSProxy, attempt)
 		if reason, skipped := uploadSkipReason(err); skipped {
 			applyProxyResponseHeaders(c, resp.NewHeaders)
@@ -131,10 +132,16 @@ func HandleProxyUpload(
 			_, code := uploadFailure(attempt)
 			setProxyUploadResult(c, proxyUploadFailed, code)
 			if mapped := mapUploadProcessingError(err); mapped != nil {
+				// The game server has already done what the game asked for, and a
+				// second attempt would ask for it again. A failure that is not about
+				// the document does not cost the game its answer.
+				if mapped.Code == fiber.StatusServiceUnavailable {
+					applyProxyResponseHeaders(c, resp.NewHeaders)
+					return c.Status(resp.StatusCode).Send(resp.RawBody)
+				}
 				return uploadProcessingErrorResponse(c, mapped)
 			}
-			harukiLogger.Warnf("Proxy upload persist failed for %s/%s/%s: %v", serverStr, userIDStr, dataType, err)
-			return fiber.NewError(fiber.StatusInternalServerError, "failed to process uploaded data")
+			return harukiAPIHelper.InternalError(c, fmt.Errorf("%s/%s/%s: %w", serverStr, userIDStr, dataType, err), "failed to process uploaded data")
 		}
 		applyProxyResponseHeaders(c, resp.NewHeaders)
 		setProxyUploadResult(c, proxyUploadOK, "")

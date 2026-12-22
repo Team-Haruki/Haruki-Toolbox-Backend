@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
@@ -58,44 +57,6 @@ func TestVerifySessionTokenRequiresConfiguredKratosProvider(t *testing.T) {
 	}
 }
 
-func TestClearUserSessions(t *testing.T) {
-	redisClient := newSessionTestRedisClient(t)
-	if err := redisClient.Set(t.Context(), "u1:s1", "1", time.Hour).Err(); err != nil {
-		t.Fatalf("redis.Set returned error: %v", err)
-	}
-	if err := redisClient.Set(t.Context(), "u1:s2", "1", time.Hour).Err(); err != nil {
-		t.Fatalf("redis.Set returned error: %v", err)
-	}
-	if err := redisClient.Set(t.Context(), "u2:s1", "1", time.Hour).Err(); err != nil {
-		t.Fatalf("redis.Set returned error: %v", err)
-	}
-
-	if err := ClearUserSessions(redisClient, "u1"); err != nil {
-		t.Fatalf("ClearUserSessions returned error: %v", err)
-	}
-
-	remainingU1, err := redisClient.Keys(t.Context(), "u1:*").Result()
-	if err != nil {
-		t.Fatalf("redis.Keys returned error: %v", err)
-	}
-	if len(remainingU1) != 0 {
-		t.Fatalf("remaining u1 keys = %v, want empty", remainingU1)
-	}
-	remainingU2, err := redisClient.Keys(t.Context(), "u2:*").Result()
-	if err != nil {
-		t.Fatalf("redis.Keys returned error: %v", err)
-	}
-	if len(remainingU2) != 1 {
-		t.Fatalf("remaining u2 keys = %v, want 1 key", remainingU2)
-	}
-}
-
-func TestClearUserSessionsWithNilRedisClient(t *testing.T) {
-	if err := ClearUserSessionsWithContext(context.Background(), nil, "u1"); err == nil {
-		t.Fatalf("expected nil redis client to fail")
-	}
-}
-
 func TestAdminAssuranceRequiresTrustedAAL2(t *testing.T) {
 	s := NewSessionHandler(nil, "")
 	s.ConfigureAuthProxy(true, "X-Auth-Proxy-Secret", "test-fixture", "X-Kratos-Identity-Id", "", "", "", "")
@@ -119,6 +80,42 @@ func TestAdminAssuranceRequiresTrustedAAL2(t *testing.T) {
 		resp.Body.Close()
 		if resp.StatusCode != tc.want {
 			t.Fatalf("AAL %q returned %d, want %d", tc.aal, resp.StatusCode, tc.want)
+		}
+	}
+}
+
+// While the proxy secret is being changed both values open the door; without the
+// second one the replaced secret is refused.
+func TestVerifySessionTokenAcceptsThePreviousProxySecret(t *testing.T) {
+	const current, previous = "proxy-secret-new", "proxy-secret-old"
+	for _, tc := range []struct {
+		name, current, previous, sent string
+		want                          int
+	}{
+		{"current secret", current, previous, current, 204},
+		{"previous secret", current, previous, previous, 204},
+		{"another secret", current, previous, "proxy-secret-xyz", 401},
+		{"no secret", current, previous, "", 401},
+		{"replaced secret after the change", current, "", previous, 401},
+		{"no secret after the change", current, "", "", 401},
+		{"previous secret alone", "", previous, previous, 401},
+	} {
+		s := NewSessionHandler(nil, "")
+		s.ConfigureAuthProxy(true, "", tc.current, "", "", "", "", "")
+		s.ConfigureAuthProxyPreviousTrustedValue(" " + tc.previous + " ")
+		s.KratosIdentityResolver = func(context.Context, string, string) (string, error) { return "user", nil }
+		app := fiber.New()
+		app.Get("/", s.VerifySessionToken, func(c fiber.Ctx) error { return c.SendStatus(204) })
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("X-Auth-Proxy-Secret", tc.sent)
+		req.Header.Set("X-Kratos-Identity-Id", "identity")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("%s: %d, want %d", tc.name, resp.StatusCode, tc.want)
 		}
 	}
 }

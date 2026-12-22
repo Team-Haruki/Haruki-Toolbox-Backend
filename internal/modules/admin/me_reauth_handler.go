@@ -42,7 +42,7 @@ func handleAdminReauth(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fi
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorUnauthorized(c, "invalid user session")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to verify account")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to verify account")
 		}
 
 		if apiHelper != nil && apiHelper.SessionHandler != nil && apiHelper.SessionHandler.UsesKratosProvider() {
@@ -68,12 +68,12 @@ func handleAdminReauth(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fi
 				}
 				if harukiAPIHelper.IsIdentityProviderUnavailableError(err) {
 					adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionMeReauth, adminAuditTargetTypeUser, userID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata("identity_provider_unavailable", nil))
-					return harukiAPIHelper.ErrorInternal(c, "failed to verify account")
+					return harukiAPIHelper.ErrorInternal(c, err, "failed to verify account")
 				}
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionMeReauth, adminAuditTargetTypeUser, userID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonPasswordMismatch, map[string]any{
 					"provider": "kratos",
 				}))
-				return harukiAPIHelper.ErrorInternal(c, "failed to verify account")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to verify account")
 			}
 		} else {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionMeReauth, adminAuditTargetTypeUser, userID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonInvalidUserSession, map[string]any{"reason": "managed_identity_required"}))
@@ -96,12 +96,12 @@ func handleAdminReauth(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fi
 				case fiber.StatusUnauthorized:
 					return harukiAPIHelper.ErrorUnauthorized(c, "invalid user session")
 				case fiber.StatusInternalServerError:
-					return harukiAPIHelper.ErrorInternal(c, "failed to save reauthentication state")
+					return harukiAPIHelper.ErrorInternal(c, err, "failed to save reauthentication state")
 				default:
 					return harukiAPIHelper.ErrorForbidden(c, "reauthentication required")
 				}
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to save reauthentication state")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to save reauthentication state")
 		}
 
 		resp := adminReauthResponse{ReauthenticatedAt: adminNowUTC()}

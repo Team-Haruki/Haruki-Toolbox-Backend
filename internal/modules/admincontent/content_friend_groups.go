@@ -30,7 +30,7 @@ func handleAdminListFriendGroups(apiHelper *harukiAPIHelper.HarukiToolboxRouterH
 			All(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroup, adminAuditTargetIDAll, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryFriendGroupsFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query friend groups")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query friend groups")
 		}
 
 		items := make([]adminFriendGroup, 0, len(rows))
@@ -79,7 +79,7 @@ func handleAdminCreateFriendGroup(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "friend group already exists", nil)
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroup, payload.Group, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCreateFriendGroupFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to create friend group")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create friend group")
 		}
 
 		resp := adminFriendGroupCreateResponse{ID: created.ID, Group: created.Group, SortOrder: created.SortOrder}
@@ -117,7 +117,7 @@ func handleAdminUpdateFriendGroup(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "friend group already exists", nil)
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroup, strconv.Itoa(groupID), harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateFriendGroupFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to update friend group")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update friend group")
 		}
 
 		resp := adminFriendGroupCreateResponse{ID: updated.ID, Group: updated.Group, SortOrder: updated.SortOrder}
@@ -138,12 +138,12 @@ func handleAdminDeleteFriendGroup(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 		tx, err := apiHelper.DBManager.DB.Tx(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroup, strconv.Itoa(groupID), harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonStartTransactionFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to start transaction")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to start transaction")
 		}
 		if _, err := tx.GroupList.Delete().Where(grouplist.HasGroupWith(group.IDEQ(groupID))).Exec(c.Context()); err != nil {
 			_ = tx.Rollback()
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroup, strconv.Itoa(groupID), harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDeleteGroupItemsFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to delete group items")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete group items")
 		}
 		if err := tx.Group.DeleteOneID(groupID).Exec(c.Context()); err != nil {
 			_ = tx.Rollback()
@@ -152,11 +152,11 @@ func handleAdminDeleteFriendGroup(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 				return harukiAPIHelper.ErrorNotFound(c, "friend group not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroup, strconv.Itoa(groupID), harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDeleteFriendGroupFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to delete friend group")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete friend group")
 		}
 		if err := tx.Commit(); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroup, strconv.Itoa(groupID), harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCommitTransactionFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to commit friend group deletion")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to commit friend group deletion")
 		}
 
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroup, strconv.Itoa(groupID), harukiAPIHelper.SystemLogResultSuccess, nil)
@@ -182,7 +182,7 @@ func handleAdminCreateFriendGroupItem(apiHelper *harukiAPIHelper.HarukiToolboxRo
 		exists, err := apiHelper.DBManager.DB.Group.Query().Where(group.IDEQ(groupID)).Exist(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroupItem, strconv.Itoa(groupID), harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryGroupFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query friend group")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query friend group")
 		}
 		if !exists {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroupItem, strconv.Itoa(groupID), harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonFriendGroupNotFound, nil))
@@ -199,7 +199,7 @@ func handleAdminCreateFriendGroupItem(apiHelper *harukiAPIHelper.HarukiToolboxRo
 					adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroupItem, strconv.Itoa(groupID), harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonResolveFriendGroupItemNextIdFailed, map[string]any{
 						"error": nextErr.Error(),
 					}))
-					return harukiAPIHelper.ErrorInternal(c, "failed to create friend group item")
+					return harukiAPIHelper.ErrorInternal(c, nextErr, "failed to create friend group item")
 				}
 
 				retryBuilder := buildAdminFriendGroupItemCreateBuilder(apiHelper, groupID, payload).SetID(nextID)
@@ -225,7 +225,7 @@ func handleAdminCreateFriendGroupItem(apiHelper *harukiAPIHelper.HarukiToolboxRo
 				}
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroupItem, strconv.Itoa(groupID), harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCreateFriendGroupItemFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to create friend group item")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create friend group item")
 		}
 
 		item := buildAdminFriendGroupItems([]*postgresql.GroupList{created})[0]
@@ -273,7 +273,7 @@ func handleAdminUpdateFriendGroupItem(apiHelper *harukiAPIHelper.HarukiToolboxRo
 				return harukiAPIHelper.ErrorNotFound(c, "friend group item not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroupItem, strconv.Itoa(itemID), harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryFriendGroupItemFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query friend group item")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query friend group item")
 		}
 
 		updater := existing.Update().
@@ -305,7 +305,7 @@ func handleAdminUpdateFriendGroupItem(apiHelper *harukiAPIHelper.HarukiToolboxRo
 		updated, err := updater.Save(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroupItem, strconv.Itoa(itemID), harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateFriendGroupItemFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to update friend group item")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update friend group item")
 		}
 
 		item := buildAdminFriendGroupItems([]*postgresql.GroupList{updated})[0]
@@ -343,7 +343,7 @@ func handleAdminDeleteFriendGroupItem(apiHelper *harukiAPIHelper.HarukiToolboxRo
 			Exec(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroupItem, strconv.Itoa(itemID), harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDeleteFriendGroupItemFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to delete friend group item")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete friend group item")
 		}
 		if affected == 0 {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminContentTargetTypeFriendGroupItem, strconv.Itoa(itemID), harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonFriendGroupItemNotFound, nil))

@@ -168,3 +168,53 @@ func TestTicketBodyLimitsAndOwnerList(t *testing.T) {
 	cache.FastForward(ticketNotificationWindow)
 	check(http.MethodPost, "/tickets/owner-ticket/messages", validReply, "", http.StatusOK)
 }
+
+func TestTicketTextLimitsCountCharacters(t *testing.T) {
+	db := enttest.Open(t, "sqlite3", "file:"+t.Name()+"?mode=memory&cache=shared&_fk=1")
+	defer db.Close()
+	helper := &api.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{DB: db}}
+	app := fiber.New()
+	app.Use(func(c fiber.Ctx) error { c.Locals("userID", "owner"); return c.Next() })
+	app.Post("/tickets", handleCreateOwnTicket(helper, tickets.NotificationConfig{}))
+	app.Post("/tickets/:ticket_id/messages", handleAppendOwnTicketMessage(helper, tickets.NotificationConfig{}))
+	post := func(path string, payload any, want int) {
+		t.Helper()
+		body, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(string(body)))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("POST %s: status %d, want %d", path, resp.StatusCode, want)
+		}
+	}
+	category := strings.Repeat("类", tickets.MaxCategoryRunes)
+	subject := strings.Repeat("题", tickets.MaxSubjectRunes)
+	message := strings.Repeat("文", tickets.MaxMessageRunes)
+
+	post("/tickets", createUserTicketPayload{Category: category + "类", Subject: subject, Message: message}, http.StatusBadRequest)
+	post("/tickets", createUserTicketPayload{Category: category, Subject: subject + "题", Message: message}, http.StatusBadRequest)
+	post("/tickets", createUserTicketPayload{Category: category, Subject: subject, Message: message + "文"}, http.StatusBadRequest)
+	if got := db.Ticket.Query().CountX(t.Context()); got != 0 {
+		t.Fatalf("text above the limit created %d tickets", got)
+	}
+
+	post("/tickets", createUserTicketPayload{Category: category, Subject: subject, Message: message}, http.StatusOK)
+	row := db.Ticket.Query().OnlyX(t.Context())
+	if row.Category == nil || *row.Category != category || row.Subject != subject {
+		t.Fatal("ticket category or subject was not stored unchanged")
+	}
+
+	post("/tickets/"+row.TicketID+"/messages", appendUserTicketMessagePayload{Message: message + "文"}, http.StatusBadRequest)
+	post("/tickets/"+row.TicketID+"/messages", appendUserTicketMessagePayload{Message: message}, http.StatusOK)
+	messages := row.QueryMessages().AllX(t.Context())
+	if len(messages) != 2 || messages[0].Message != message || messages[1].Message != message {
+		t.Fatalf("stored %d messages, want the first message and the reply unchanged", len(messages))
+	}
+}

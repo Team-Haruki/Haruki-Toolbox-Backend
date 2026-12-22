@@ -11,7 +11,6 @@ import (
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountdatagrant"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -49,8 +48,7 @@ func handleListOwnedGameAccountDataGrants(apiHelper *harukiAPIHelper.HarukiToolb
 		now := gameAccountGrantNowUTC()
 		records, err := apiHelper.DBManager.DB.ListOwnedGameAccountDataGrants(c.Context(), userID, now)
 		if err != nil {
-			harukiLogger.Errorf("Failed to list owned game account data grants: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to list game account data grants")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to list game account data grants")
 		}
 		items := buildGameAccountDataGrantItems(records)
 		resp := gameAccountDataGrantListResponse{
@@ -71,8 +69,7 @@ func handleListReceivedGameAccountDataGrants(apiHelper *harukiAPIHelper.HarukiTo
 		now := gameAccountGrantNowUTC()
 		records, err := apiHelper.DBManager.DB.ListReceivedGameAccountDataGrants(c.Context(), userID, now)
 		if err != nil {
-			harukiLogger.Errorf("Failed to list received game account data grants: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to list received game account data grants")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to list received game account data grants")
 		}
 		items := buildGameAccountDataGrantItems(records)
 		resp := gameAccountDataGrantListResponse{
@@ -107,7 +104,7 @@ func handleUpsertGameAccountDataGrant(apiHelper *harukiAPIHelper.HarukiToolboxRo
 		}
 		release, err := apiHelper.DBManager.DB.LockGameAccountMutation(c.Context(), string(server), gameUserID)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve grant update")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve grant update")
 		}
 		defer release()
 
@@ -120,7 +117,7 @@ func handleUpsertGameAccountDataGrant(apiHelper *harukiAPIHelper.HarukiToolboxRo
 		}
 		previous, err := apiHelper.DBManager.DB.GameAccountDataGrant.Query().Where(gameaccountdatagrant.OwnerUserIDEQ(ownerUserID), gameaccountdatagrant.GranteeUserIDEQ(granteeUserID), gameaccountdatagrant.ServerEQ(string(server)), gameaccountdatagrant.GameUserIDEQ(gameUserID), gameaccountdatagrant.DataTypeEQ(dataType)).Only(c.Context())
 		if err != nil && !postgresql.IsNotFound(err) {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query previous grant")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query previous grant")
 		}
 		// A grant saved before the limit existed can still be edited, as long as
 		// it does not get longer.
@@ -146,8 +143,7 @@ func handleUpsertGameAccountDataGrant(apiHelper *harukiAPIHelper.HarukiToolboxRo
 		case errors.Is(err, postgresql.ErrGameAccountDataGrantBindingUnverified):
 			return harukiAPIHelper.ErrorBadRequest(c, "binding is not verified yet")
 		case err != nil:
-			harukiLogger.Errorf("Failed to upsert game account data grant: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to save game account data grant")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to save game account data grant")
 		}
 		resp := gameAccountDataGrantMutationResponse{
 			GeneratedAt: gameAccountGrantNowUTC(),
@@ -178,8 +174,7 @@ func handleDeleteGameAccountDataGrant(apiHelper *harukiAPIHelper.HarukiToolboxRo
 		}
 		affected, err := apiHelper.DBManager.DB.DeleteGameAccountDataGrant(c.Context(), ownerUserID, granteeUserID, string(server), gameUserID, dataType)
 		if err != nil {
-			harukiLogger.Errorf("Failed to delete game account data grant: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to delete game account data grant")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete game account data grant")
 		}
 		if affected == 0 {
 			return harukiAPIHelper.ErrorNotFound(c, "game account data grant not found")

@@ -3,7 +3,6 @@ package gamedata
 import (
 	"context"
 	"fmt"
-	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -52,7 +51,7 @@ func TestHistoryProjectionReadsOnlyUploadedKeys(t *testing.T) {
 		before[key], _ = mustValue(t, original, ctx, id, "cn", key)
 	}
 	trace := &historyReadTrace{}
-	cfg, err := resolvePoolConfig(PoolConfig{URL: os.Getenv("GAMEDATA_WRITE_TEST_PG"), MaxConns: 2})
+	cfg, err := resolvePoolConfig(PoolConfig{URL: original.pool.Config().ConnString(), MaxConns: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

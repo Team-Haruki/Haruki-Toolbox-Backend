@@ -22,6 +22,7 @@
 ## 安全不变量（不得回退）
 
 - auth proxy 身份只信 Oathkeeper 注入的 `X-Kratos-Identity-Id`；客户端 `X-User-Id` 若存在必须等于解析结果，否则拒绝
+- 封禁不撤销 OAuth2 授权：每个会话路由和每处令牌校验都必须自己拒绝被封禁的用户
 - 所有密钥、token、OTP、验证码用 `crypto/subtle.ConstantTimeCompare`，禁用 `==`/`!=`
 - 防 IDOR：per-user 读写 scope 到本人或数据属主，不信 body/param id；管理员对目标用户的读取和写入都过 `admincore.EnsureAdminCanManageTargetUser`
 - 不可信上传：解码前 `msgpackcodec.ValidateGenericDecode`（深度与规模），写库前 `gamedata.ValidateUploadFieldNames`，分配按长度封顶

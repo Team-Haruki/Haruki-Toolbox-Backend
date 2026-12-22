@@ -2,6 +2,7 @@ package adminrisk
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -33,7 +34,7 @@ func handleListRiskRules(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) 
 			Order(riskrule.ByRuleKey(sql.OrderAsc())).
 			All(c.Context())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query risk rules")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query risk rules")
 		}
 
 		items := make([]riskRuleItem, 0, len(rows))
@@ -65,13 +66,26 @@ func handleUpsertRiskRules(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		if len(payload.Rules) > 100 {
 			return harukiAPIHelper.ErrorBadRequest(c, "too many rules in one request")
 		}
+		// Check every rule first: the rules are saved one by one, so a refusal
+		// later on would leave the earlier ones changed.
+		for i := range payload.Rules {
+			rule := &payload.Rules[i]
+			rule.Key = strings.TrimSpace(rule.Key)
+			rule.Description = strings.TrimSpace(rule.Description)
+			if rule.Key == "" {
+				return harukiAPIHelper.ErrorBadRequest(c, "rule key is required")
+			}
+			if utf8.RuneCountInString(rule.Key) > 64 {
+				return harukiAPIHelper.ErrorBadRequest(c, "rule key exceeds max length")
+			}
+			if utf8.RuneCountInString(rule.Description) > 300 {
+				return harukiAPIHelper.ErrorBadRequest(c, "description exceeds max length")
+			}
+		}
 
 		updated := make([]riskRuleItem, 0, len(payload.Rules))
 		for _, item := range payload.Rules {
-			key := strings.TrimSpace(item.Key)
-			if key == "" {
-				return harukiAPIHelper.ErrorBadRequest(c, "rule key is required")
-			}
+			key := item.Key
 			configValue := item.Config
 			if configValue == nil {
 				configValue = map[string]any{}
@@ -80,10 +94,10 @@ func handleUpsertRiskRules(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 				Where(riskrule.RuleKeyEQ(key)).
 				Only(c.Context())
 			if err != nil && !postgresql.IsNotFound(err) {
-				return harukiAPIHelper.ErrorInternal(c, "failed to upsert risk rule")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to upsert risk rule")
 			}
 
-			description := strings.TrimSpace(item.Description)
+			description := item.Description
 			if existing == nil || postgresql.IsNotFound(err) {
 				builder := apiHelper.DBManager.DB.RiskRule.Create().
 					SetRuleKey(key).
@@ -94,7 +108,7 @@ func handleUpsertRiskRules(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 				}
 				row, err := builder.Save(c.Context())
 				if err != nil {
-					return harukiAPIHelper.ErrorInternal(c, "failed to upsert risk rule")
+					return harukiAPIHelper.ErrorInternal(c, err, "failed to upsert risk rule")
 				}
 				updated = append(updated, normalizeRiskRuleItem(row))
 				continue
@@ -110,7 +124,7 @@ func handleUpsertRiskRules(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			}
 			row, err := update.Save(c.Context())
 			if err != nil {
-				return harukiAPIHelper.ErrorInternal(c, "failed to upsert risk rule")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to upsert risk rule")
 			}
 			updated = append(updated, normalizeRiskRuleItem(row))
 		}

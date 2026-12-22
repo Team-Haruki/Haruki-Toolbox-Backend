@@ -71,6 +71,7 @@ func processRestoredMsgpack(msgpackBytes []byte, server utils.SupportedDataUploa
 	if err != nil {
 		return nil, err
 	}
+	// The upload has already logged what does not match the schema.
 	restored, _, err := service.Restore(server, data, SuiteRestoreOptions{Purpose: SuiteRestorePurposeSync})
 	if err != nil {
 		return nil, fmt.Errorf("failed to restore suite data: %w", err)

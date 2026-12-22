@@ -2,8 +2,10 @@ package story
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,21 +23,32 @@ const TranslationLang = "zh-Hans"
 // failedRetryAfter keeps a failed episode out of the queue for a while.
 const failedRetryAfter = 6 * time.Hour
 
-// maxFailedAttempts stops retrying an episode that keeps failing.
+// maxFailedAttempts is how often an episode may fail before it is tried only
+// every exhaustedRetryAfter and the public API reports it as failed.
 const maxFailedAttempts = 5
+
+// exhaustedRetryAfter is long, so an episode that always fails costs little,
+// but it is not forever: a new model or prompt may manage the text.
+const exhaustedRetryAfter = 7 * 24 * time.Hour
+
+// maxStoredError is in bytes and stays below the limit of the error column.
+const maxStoredError = 1900
 
 const maxPendingRetranslations = 32
 
 // Service owns the translation worker.
 type Service struct {
-	cfg           config.StoryConfig
-	db            *postgresql.Client
-	logger        *harukiLogger.Logger
-	fetch         *fetcher
-	tr            *translator // nil when translation is disabled
-	gloss         glossaryCache
+	cfg    config.StoryConfig
+	db     *postgresql.Client
+	logger *harukiLogger.Logger
+	fetch  *fetcher
+	tr     *translator // nil when translation is disabled
+	gloss  glossaryCache
+	stops  runStops // only translateRun uses it
+
 	retranslate   chan string
 	retranslateMu sync.Mutex
+	queued        map[string]bool // what retranslate holds, under retranslateMu
 
 	mu      sync.RWMutex
 	catalog *Catalog
@@ -60,6 +73,8 @@ func New(cfg config.StoryConfig, db *postgresql.Client, logger *harukiLogger.Log
 		logger:      logger,
 		fetch:       newFetcher(cfg.RegistryBaseURL, cfg.AssetBaseURL, ua, httpClient),
 		retranslate: make(chan string, maxPendingRetranslations),
+		queued:      map[string]bool{},
+		stops:       runStops{},
 	}
 	if tc := cfg.Translation; tc.Enabled {
 		if tc.LLMBaseURL == "" || tc.LLMAPIKey == "" || tc.LLMModel == "" {
@@ -113,20 +128,35 @@ func (s *Service) Start(ctx context.Context) func() {
 }
 
 func (s *Service) translateQueuedEpisode(ctx context.Context, id string) {
+	s.retranslateMu.Lock()
+	delete(s.queued, id)
+	s.retranslateMu.Unlock()
+	if err := s.retranslateEpisode(ctx, id); err != nil {
+		s.logger.Warnf("story retranslation %s failed: %v", id, err)
+	}
+}
+
+func (s *Service) retranslateEpisode(ctx context.Context, id string) error {
 	catalog := s.currentCatalog()
 	if catalog == nil || !catalog.JPOnly(id) {
-		return
+		return nil
 	}
 	// Startup or a scheduled pass may have already rebuilt the deleted row.
 	exists, err := s.db.StoryTranslation.Query().
 		Where(storytranslation.ScenarioID(id), storytranslation.Lang(TranslationLang)).
 		Exist(ctx)
-	if err == nil && !exists {
-		err = s.translateEpisode(ctx, catalog, catalog.ByID[id])
+	if err != nil || exists {
+		return err
 	}
+	ep := catalog.ByID[id]
+	scn, err := s.scenario(ctx, ep)
 	if err != nil {
-		s.logger.Warnf("story retranslation %s failed: %v", id, err)
+		return err
 	}
+	if scn == nil {
+		return errors.New("the scenario is not exported yet")
+	}
+	return s.translateEpisode(ctx, catalog, ep, scn)
 }
 
 func (s *Service) refreshCatalog(ctx context.Context) (*Catalog, error) {
@@ -169,11 +199,16 @@ func (s *Service) translateRun(ctx context.Context) {
 		switch {
 		case r.Status == storytranslation.StatusDone:
 			skip[r.ScenarioID] = true
-		case r.Attempts >= maxFailedAttempts, time.Since(r.UpdatedAt) < failedRetryAfter:
+			delete(s.stops, r.ScenarioID)
+		case time.Since(r.UpdatedAt) < retryAfter(r.Attempts):
 			skip[r.ScenarioID] = true
 		}
 	}
-	pending := c.pendingOrder(func(id string) bool { return skip[id] })
+	s.stops.serviceWorked(s.tr.llm.workedAt())
+	left := func() []*Episode {
+		return c.pendingOrder(func(id string) bool { return skip[id] || s.stops.waiting(id) })
+	}
+	pending := left()
 	if len(pending) == 0 {
 		return
 	}
@@ -185,11 +220,49 @@ func (s *Service) translateRun(ctx context.Context) {
 	workers := max(1, s.cfg.Translation.Concurrency)
 	s.logger.Infof("story translation: %d JP-only episodes pending (this run: %d, %d at a time)", len(pending), thisRun, workers)
 
-	// Series run in parallel; a series stays on one worker, in episode order,
-	// so each episode sees the summaries of the ones before it.
+	run := &runState{limit: int64(limit)}
+	others, suspects := s.stops.split(pending)
+	// After an outage the others go one by one until the service answers. Then
+	// the episodes that met the outage have their place back, in this run: it
+	// may take the whole backlog, or all that a quota allows.
+	for s.stops.unproven() && len(others) > 0 && ctx.Err() == nil && !run.over() {
+		skip[others[0].ScenarioID] = true
+		s.translateSeries(ctx, c, others[:1], 1, run)
+		s.stops.serviceWorked(s.tr.llm.workedAt())
+		others, suspects = s.stops.split(left())
+	}
+	// Suspects start when the others are done, so they cannot cut them short.
+	s.translateSeries(ctx, c, others, workers, run)
+	s.translateSeries(ctx, c, suspects, workers, run)
+	s.stops.serviceWorked(s.tr.llm.workedAt())
+	if end := run.end.Load(); end != nil {
+		s.stops.add(end.ep.ScenarioID, end.at)
+	}
+}
+
+// runState is what the workers of one run share.
+type runState struct {
+	limit   int64                  // episodes the run may start; 0 = no limit
+	started atomic.Int64           // episodes that took one of these places
+	end     atomic.Pointer[runEnd] // set once the service failed
+}
+
+// runEnd is the episode that met a failure of the service, and when.
+type runEnd struct {
+	ep *Episode
+	at time.Time
+}
+
+func (r *runState) full(started int64) bool { return r.limit > 0 && started > r.limit }
+
+func (r *runState) over() bool { return r.end.Load() != nil || r.full(r.started.Load()+1) }
+
+// translateSeries runs series in parallel; a series stays on one worker, in
+// the given order, so each episode sees the summaries of the ones before it.
+func (s *Service) translateSeries(ctx context.Context, c *Catalog, episodes []*Episode, workers int, run *runState) {
 	var series [][]*Episode
 	at := map[string]int{}
-	for _, ep := range pending {
+	for _, ep := range episodes {
 		i, ok := at[ep.SeriesKey]
 		if !ok {
 			i = len(series)
@@ -199,19 +272,24 @@ func (s *Service) translateRun(ctx context.Context) {
 		series[i] = append(series[i], ep)
 	}
 	queue := make(chan []*Episode)
-	var started atomic.Int64
 	var wg sync.WaitGroup
-	for range workers {
+	for range min(workers, len(series)) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for eps := range queue {
 				for _, ep := range eps {
-					if ctx.Err() != nil || (limit > 0 && started.Add(1) > int64(limit)) {
+					if ctx.Err() != nil || run.over() {
 						break
 					}
-					err := harukiBackground.GuardErr("story translation", func() error { return s.translateEpisode(ctx, c, ep) })
-					if err != nil {
+					err := harukiBackground.GuardErr("story translation", func() error { return s.runEpisode(ctx, c, ep, run) })
+					var down errServiceDown
+					switch {
+					case errors.As(err, &down):
+						if run.end.CompareAndSwap(nil, &runEnd{ep: ep, at: time.Now()}) {
+							s.logger.Errorf("story translation run stopped at %s, the translation service failed: %v", ep.ScenarioID, err)
+						}
+					case err != nil:
 						s.logger.Warnf("story translation %s failed: %v", ep.ScenarioID, err)
 					}
 				}
@@ -219,7 +297,7 @@ func (s *Service) translateRun(ctx context.Context) {
 		}()
 	}
 	for _, eps := range series {
-		if ctx.Err() != nil || (limit > 0 && started.Load() >= int64(limit)) {
+		if ctx.Err() != nil || run.over() {
 			break
 		}
 		queue <- eps
@@ -228,21 +306,40 @@ func (s *Service) translateRun(ctx context.Context) {
 	wg.Wait()
 }
 
-func (s *Service) translateEpisode(ctx context.Context, c *Catalog, ep *Episode) error {
-	var scn *Scenario
+// runEpisode translates one episode of a run if a place is left.
+func (s *Service) runEpisode(ctx context.Context, c *Catalog, ep *Episode, run *runState) error {
+	scn, err := s.scenario(ctx, ep)
+	if err == nil && scn == nil {
+		return nil // not exported yet: it takes no place, a later run looks again
+	}
+	if run.end.Load() != nil || run.full(run.started.Add(1)) {
+		return nil // another worker was faster
+	}
+	if err != nil {
+		return err
+	}
+	return s.translateEpisode(ctx, c, ep, scn)
+}
+
+// retryAfter is how long an episode waits after its latest failure.
+func retryAfter(attempts int) time.Duration {
+	if attempts >= maxFailedAttempts {
+		return exhaustedRetryAfter
+	}
+	return failedRetryAfter
+}
+
+// scenario returns the episode's JP file; nil means it is not exported yet.
+func (s *Service) scenario(ctx context.Context, ep *Episode) (*Scenario, error) {
 	for _, p := range ep.Paths {
-		got, err := s.fetch.scenario(ctx, "jp", p)
-		if err != nil {
-			return err
-		}
-		if got != nil {
-			scn = got
-			break
+		if scn, err := s.fetch.scenario(ctx, "jp", p); err != nil || scn != nil {
+			return scn, err
 		}
 	}
-	if scn == nil {
-		return nil // not exported yet; picked up by a later run
-	}
+	return nil, nil
+}
+
+func (s *Service) translateEpisode(ctx context.Context, c *Catalog, ep *Episode, scn *Scenario) error {
 	gloss, err := s.gloss.get(ctx, s.fetch)
 	if err != nil {
 		return err
@@ -262,6 +359,9 @@ func (s *Service) translateEpisode(ctx context.Context, c *Catalog, ep *Episode)
 	}
 	started := time.Now()
 	res, terr := s.tr.translate(ctx, scn, promptContext{Episode: ep, Siblings: siblings, Summaries: summaries, Glossary: gloss})
+	if down := (errServiceDown{}); errors.As(terr, &down) {
+		return terr // not the episode's fault, so nothing is counted against it
+	}
 	if terr != nil {
 		return s.saveFailure(ctx, ep.ScenarioID, terr)
 	}
@@ -294,10 +394,7 @@ func (s *Service) save(ctx context.Context, id, hash string, res *translation) e
 }
 
 func (s *Service) saveFailure(ctx context.Context, id string, cause error) error {
-	msg := cause.Error()
-	if len(msg) > 1900 {
-		msg = msg[:1900]
-	}
+	msg := storedError(cause)
 	existing, err := s.db.StoryTranslation.Query().
 		Where(storytranslation.ScenarioID(id), storytranslation.Lang(TranslationLang)).Only(ctx)
 	switch {
@@ -311,4 +408,12 @@ func (s *Service) saveFailure(ctx context.Context, id string, cause error) error
 			SetStatus(storytranslation.StatusFailed).SetError(msg).SetAttempts(1).Exec(ctx)
 	}
 	return cause
+}
+
+// storedError is the error text for the database: cut between characters and
+// without the bytes PostgreSQL refuses in text, which would lose the failure.
+func storedError(err error) string {
+	msg := err.Error()
+	msg = strings.ToValidUTF8(msg[:min(len(msg), maxStoredError)], "")
+	return strings.ReplaceAll(msg, "\x00", "")
 }

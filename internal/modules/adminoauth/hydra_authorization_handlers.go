@@ -43,7 +43,7 @@ func handleListHydraOAuthClientAuthorizations(apiHelper *harukiAPIHelper.HarukiT
 				return harukiAPIHelper.ErrorNotFound(c, "client not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientAuthorizationsList, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryClientFailed, map[string]any{"hydraMode": true}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query oauth client")
 		}
 		records, err := collectHydraClientAuthorizationRecords(c.Context(), apiHelper, hydraConfig, clientID, actorRole)
 		if err != nil {
@@ -51,7 +51,7 @@ func handleListHydraOAuthClientAuthorizations(apiHelper *harukiAPIHelper.HarukiT
 			if errors.Is(err, errAuthorizationScanLimited) {
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusServiceUnavailable, "oauth authorization scan capacity exceeded", nil)
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to query oauth authorizations")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query oauth authorizations")
 		}
 		records = scopeHydraClientAuthorizationRecordsForActor(records, actorUserID, actorRole)
 		sort.Slice(records, func(i, j int) bool {
@@ -130,7 +130,7 @@ func handleGetHydraOAuthClientStatistics(apiHelper *harukiAPIHelper.HarukiToolbo
 				return harukiAPIHelper.ErrorNotFound(c, "client not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientStatisticsQuery, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryClientFailed, map[string]any{"hydraMode": true}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query oauth client")
 		}
 		records, err := collectHydraClientAuthorizationRecords(c.Context(), apiHelper, hydraConfig, clientID, actorRole)
 		if err != nil {
@@ -138,7 +138,7 @@ func handleGetHydraOAuthClientStatistics(apiHelper *harukiAPIHelper.HarukiToolbo
 			if errors.Is(err, errAuthorizationScanLimited) {
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusServiceUnavailable, "oauth authorization scan capacity exceeded", nil)
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to query oauth client statistics")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query oauth client statistics")
 		}
 		records = scopeHydraClientAuthorizationRecordsForActor(records, actorUserID, actorRole)
 		authorizationTimes := make([]time.Time, 0, len(records))

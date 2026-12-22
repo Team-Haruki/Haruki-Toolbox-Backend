@@ -436,7 +436,7 @@ loop:
 - 刷新令牌只存在本机，与其他凭据分开保存：文件权限 0600，或系统密钥库。例如 Haruki-Client 存在工作目录下单独的 `toolbox_oauth.json`（0600），与 Haruki Cloud 凭据、`configs.yaml` 分开。令牌与 `device_code` 都不写日志。
 - 同一时刻最多一个刷新请求在途：刷新令牌每次刷新都会轮换，并有重用检测，重复使用旧的刷新令牌会让整条授权链上的令牌全部作废。
 - 刷新与授权码令牌相同（§5.3，公开客户端带 `client_id`，保密客户端用 Basic）。
-- 访问令牌返回 401 时，先串行刷新一次；刷新仍失败（如 `invalid_grant`）就重新发起设备授权（4A.2）。
+- 访问令牌返回 401 时，先串行刷新一次；刷新仍失败（如 `invalid_grant`）就重新发起设备授权（4A.2）。刷新成功但新令牌仍返回 401 时停止重试并提示用户：账号可能已被封禁（§5.5）。
 - 用户可以在「已授权应用」里按设备撤销；撤销后访问令牌立即失效，刷新得到 `invalid_grant`，按上一条重新发起。
 - 停用该功能或卸载程序时，用刷新令牌调 `POST /api/oauth2/revoke`（§6），然后删除本地记录。
 
@@ -885,6 +885,8 @@ curl -X POST 'https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/token' \
 
 设备授权轮询的错误码（`authorization_pending`、`slow_down`、`access_denied`、`expired_token` 等）见 §4A.4。
 
+用户在 Toolbox 被封禁时，已有的授权不会被撤销：刷新照常成功，但 §7 的资源接口对该用户的令牌一律返回 401，也不再发送 §8 的回调。解封后原有授权恢复可用，无需重新授权。因此刷新成功后仍得到 401 时不要循环刷新。
+
 ---
 
 ## 6. 撤销 token
@@ -949,7 +951,7 @@ curl -X POST 'https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/revoke' \
 - `POST /api/oauth2/game-data/:server/:data_type/:user_id`
 - 需要 scope：`game-data:write`
 
-请求体是**原始游戏负载** —— 你从游戏抓到的、未解密的原文，与 `manual` / proxy / 脚本上传接口收的是同一种东西。`Content-Type` 不限，服务端读原始 body。成功返回与手动上传一致。请求体超过上限（默认 64 MiB）或解码后的规模超出限额时返回 413，不要重试；真实游戏数据远低于这两个限额。同时处理的大文档过多时返回 503 并附 `Retry-After`，数据没有写入，等待后可以重试。
+请求体是**原始游戏负载** —— 你从游戏抓到的、未解密的原文，与 `manual` / proxy / 脚本上传接口收的是同一种东西。`Content-Type` 不限，服务端读原始 body。成功返回与手动上传一致。请求体超过上限（默认 64 MiB）或解码后的规模超出限额时返回 413，不要重试；真实游戏数据远低于这两个限额。同时处理的上传过多，或者服务端暂时不可用时返回 503，数据没有写入，可以重试；带 `Retry-After` 时至少等待该秒数。
 
 `mysekai_birthday_party` 的投递响应如果没有刷新采集点（游戏响应的 `isRefreshed` 不是 true），上传会被跳过：返回 200、`updatedData` 为 `{"upload_result":"skipped","reason":"birthday_party_not_refreshed"}`，响应头带 `X-Haruki-Upload-Result: skipped` 与 `X-Haruki-Upload-Reason`。跳过不是失败，已保存的数据不变。刷新了采集点却没有采集点数据的投递仍返回 400。
 
@@ -1124,8 +1126,8 @@ station:room:write
 - 编辑时省略 `devicePolicy` 表示保留已保存的策略；传了就写入三项（省略的 `maxCodesPer10m` 按 60），`metadata.haruki.device` 下的其他键保留
 - 把公开客户端改成 `confidential` 时，更新响应会带一次性的 `clientSecret`，与创建时一样只返回这一次
 - 公开客户端没有 secret，对它调用 `rotate-secret` 返回 400，`updatedData.code` 为 `public_client_has_no_secret`
-- 停用客户端后，该客户端的 token 不能再访问本服务的资源接口（资源端会检查客户端是否启用），Sekai Station 也不再接受它的令牌；设备授权随即对它关闭（客户端状态有最多 5 秒的缓存）：发起返回 `unauthorized_client`，已批准未兑换的流程兑换时返回 `access_denied`。后端对所有仍有本地账号的用户按 Kratos subject 和旧 subject 撤销该客户端的授权，覆盖列表遗漏的授权。撤销到的授权的 access token 和 refresh token 一并失效。见 [ory-suite-usage.zh-CN.md](./ory-suite-usage.zh-CN.md) §10.4
-- 停用生效后返回 200。`revokedSubjects` 是 Hydra 接受撤销请求的 subject 数，含没有授权记录的本地 subject。`failedSubjects` 列出撤销失败的 subject。`revocationComplete` 表示本地 subject 撤销以及请求的令牌清理均成功。「撤销全部授权」部分失败时同样返回 200 和这三个字段；撤销失败且无法确认有任何授权成功撤销时返回 500
+- 停用客户端后，该客户端的 token 不能再访问本服务的资源接口（资源端会检查客户端是否启用），Sekai Station 也不再接受它的令牌；设备授权随即对它关闭（客户端状态有最多 5 秒的缓存）：发起返回 `unauthorized_client`，已批准未兑换的流程兑换时返回 `access_denied`。后端先清掉该客户端的全部 refresh token 和 access token，再撤销所有持有它的授权的 subject，包括授权列表不显示的授权和已没有本地账号的 subject。见 [ory-suite-usage.zh-CN.md](./ory-suite-usage.zh-CN.md) §10.4
+- 停用生效后返回 200。`revokedSubjects` 是 Hydra 接受撤销请求的 subject 数，即实际持有该客户端授权的 subject 数（服务端无法直接查询持有者时会逐个尝试本地用户，此时还含没有授权的 subject）。`failedSubjects` 列出没有确认撤销的 subject，包括 30 秒总时限内没有处理到的。`revocationComplete` 表示 subject 撤销以及请求的令牌清理全部完成；为 false 时用「撤销全部授权」继续（服务端没有配置授权库时它返回 503，要先配置；逐个尝试本地用户时，用户多则一次可能做不完，见 [ory-suite-usage.zh-CN.md](./ory-suite-usage.zh-CN.md) §12.8）。「撤销全部授权」部分失败时同样返回 200 和这三个字段；撤销失败且无法确认有任何授权成功撤销时返回 500
 - 删除客户端时，它的授权和 token 由 Hydra 一并删除
 
 公开客户端示例：

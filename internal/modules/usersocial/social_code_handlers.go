@@ -1,6 +1,7 @@
 package usersocial
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -11,7 +12,6 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -49,7 +49,7 @@ func handleGenerateVerificationCode(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		userAttempts, err := redis.IncrementWithTTL(ctx, harukiRedis.BuildSocialPlatformVerificationIssueKey(userID), socialPlatformVerifyTTL)
 		if err != nil {
 			reason = "issue_limit_unavailable"
-			return harukiAPIHelper.ErrorInternal(c, "failed to check issuance limit")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to check issuance limit")
 		}
 		if userAttempts > 15 {
 			reason = "issue_limit"
@@ -58,7 +58,7 @@ func handleGenerateVerificationCode(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		globalAttempts, err := redis.IncrementWithTTL(ctx, harukiRedis.BuildSocialPlatformVerificationIssueKey(""), socialPlatformVerifyTTL)
 		if err != nil {
 			reason = "issue_limit_unavailable"
-			return harukiAPIHelper.ErrorInternal(c, "failed to check issuance limit")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to check issuance limit")
 		}
 		if globalAttempts > 10000 {
 			reason = "issue_limit"
@@ -69,9 +69,8 @@ func handleGenerateVerificationCode(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		// is enforced by the unique index and surfaced as a conflict at verify/commit.
 		code, err := userEmailModule.GenerateCode(false)
 		if err != nil {
-			harukiLogger.Errorf("Failed to generate code: %v", err)
 			reason = "generate_code_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to generate verification code")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to generate verification code")
 		}
 		keys := redis.KeyBuilder()
 		storageKey := keys.BuildSocialVerificationChallengeKey(string(req.Platform), req.UserID, userID)
@@ -79,7 +78,7 @@ func handleGenerateVerificationCode(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		challenge, err := encodeSocialVerificationChallenge(keys, code, userID, statusToken)
 		if err != nil {
 			reason = "encode_verification_challenge_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to save verification state")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to save verification state")
 		}
 		statusTokenKey := harukiRedis.BuildStatusTokenKey(statusToken)
 		statusTokenOwnerKey := harukiRedis.BuildStatusTokenOwnerKey(statusToken)
@@ -90,14 +89,12 @@ func handleGenerateVerificationCode(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			{Key: statusTokenOwnerKey, Value: userID},
 			{Key: statusTokenBindingKey, Value: socialStatusTokenBinding{Platform: string(req.Platform), UserID: req.UserID}},
 		}, socialPlatformVerifyTTL); err != nil {
-			harukiLogger.Errorf("Failed to save social verification state: %v", err)
 			reason = "save_verification_state_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to save verification state")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to save verification state")
 		}
 		if err := addSocialChallengeOwner(ctx, redis, string(req.Platform), req.UserID, userID, time.Now()); err != nil {
-			harukiLogger.Errorf("Failed to save social verification owner: %v", err)
 			reason = "save_verification_state_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to save verification state")
+			return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("owner: %w", err), "failed to save verification state")
 		}
 
 		resp := harukiAPIHelper.GenerateSocialPlatformCodeResponse{
@@ -124,8 +121,7 @@ func handleVerificationStatus(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 		var ownerUserID string
 		found, err := apiHelper.DBManager.Redis.GetCache(ctx, statusTokenOwnerKey, &ownerUserID)
 		if err != nil {
-			harukiLogger.Errorf("Failed to get status token owner cache: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to get status")
+			return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("status token owner: %w", err), "failed to get status")
 		}
 		if !found || !statusTokenOwnedByUser(ownerUserID, userID) {
 			return harukiAPIHelper.ErrorBadRequest(c, "status token expired or not found")
@@ -135,8 +131,7 @@ func handleVerificationStatus(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 		var binding socialStatusTokenBinding
 		found, err = apiHelper.DBManager.Redis.GetCache(ctx, statusTokenBindingKey, &binding)
 		if err != nil {
-			harukiLogger.Errorf("Failed to get status token binding cache: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to get status")
+			return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("status token binding: %w", err), "failed to get status")
 		}
 		if !found || strings.TrimSpace(binding.Platform) == "" || strings.TrimSpace(binding.UserID) == "" {
 			return harukiAPIHelper.ErrorBadRequest(c, "status token expired or not found")
@@ -144,8 +139,7 @@ func handleVerificationStatus(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 		var status string
 		found, err = apiHelper.DBManager.Redis.GetCache(ctx, statusTokenKey, &status)
 		if err != nil {
-			harukiLogger.Errorf("Failed to get redis cache: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to get status")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to get status")
 		}
 		if !found {
 			return harukiAPIHelper.ErrorBadRequest(c, "status token expired or not found")
@@ -163,8 +157,7 @@ func handleVerificationStatus(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 				if postgresql.IsNotFound(err) {
 					return harukiAPIHelper.ErrorNotFound(c, "verified social platform binding not found")
 				}
-				harukiLogger.Errorf("Failed to query social platform info: %v", err)
-				return harukiAPIHelper.ErrorInternal(c, "failed to get social platform info")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to get social platform info")
 			}
 			ud := harukiAPIHelper.HarukiToolboxUserData{
 				SocialPlatformInfo: &harukiAPIHelper.SocialPlatformInfo{
@@ -175,6 +168,6 @@ func handleVerificationStatus(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			}
 			return harukiAPIHelper.Responses.SuccessResponse(c, "verification completed", &ud)
 		}
-		return harukiAPIHelper.ErrorInternal(c, "get status failed")
+		return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("unknown status %q", status), "get status failed")
 	}
 }

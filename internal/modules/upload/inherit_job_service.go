@@ -143,6 +143,7 @@ type requestMeta struct {
 	UserAgent     string
 	Path          string
 	Method        string
+	RequestID     string
 	EmailVerified bool
 }
 
@@ -559,7 +560,7 @@ func (s *inheritService) writeAudit(meta requestMeta, action, result, targetID s
 		Result: result, Metadata: metadata,
 	}
 	if meta.IP != "" {
-		entry.IP, entry.UserAgent, entry.Method, entry.Path = &meta.IP, &meta.UserAgent, &meta.Method, &meta.Path
+		entry.IP, entry.UserAgent, entry.Method, entry.Path, entry.RequestID = &meta.IP, &meta.UserAgent, &meta.Method, &meta.Path, &meta.RequestID
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

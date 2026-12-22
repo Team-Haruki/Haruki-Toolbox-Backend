@@ -36,7 +36,7 @@ func handleUpdateUserAllowCNMysekai(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		).Save(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateAllowCnMysekaiFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to update allow_cn_mysekai")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update allow_cn_mysekai")
 		}
 		if affected == 0 {
 			missErr := resolveManagedTargetUserUpdateMiss(c, apiHelper, actorUserID, actorRole, targetUser.ID)
@@ -56,7 +56,7 @@ func handleUpdateUserAllowCNMysekai(apiHelper *harukiAPIHelper.HarukiToolboxRout
 				return harukiAPIHelper.ErrorNotFound(c, "user not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query user")
 		}
 
 		resp := adminUserAllowCNMysekaiResponse{

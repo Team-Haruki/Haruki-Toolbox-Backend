@@ -50,7 +50,6 @@ import (
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/google/uuid"
 )
 
 // InternalUploadPath is the route pattern of the internal upload endpoint.
@@ -181,14 +180,13 @@ func internalUploadAttempt(c fiber.Ctx) *platform.Attempt {
 		return a
 	}
 	a := &platform.Attempt{
-		RequestID:    uuid.NewString(),
+		RequestID:    harukiAPIHelper.RequestID(c),
 		ReceivedAt:   time.Now().UTC(),
 		RequestBytes: int64(len(c.Request().Body())),
 		AuthMethod:   internalUploadAuthMethod,
 	}
 	a.Client.Platform = "not_applicable"
 	c.Locals(proxyAttemptKey{}, a)
-	c.Set("X-Request-ID", a.RequestID)
 	return a
 }
 
@@ -199,7 +197,7 @@ func registerInternalUploadRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 		return
 	}
 	logger := harukiLogger.NewLoggerFromGlobal("InternalUpload")
-	apiHelper.Router.Post(InternalUploadPath, handleInternalUpload(apiHelper, dependencies, time.Now, logger))
+	apiHelper.Router.Post(InternalUploadPath, harukiAPIHelper.NoRequestDeadline, handleInternalUpload(apiHelper, dependencies, time.Now, logger))
 }
 
 func handleInternalUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, dependencies Dependencies, now func() time.Time, logger *harukiLogger.Logger) fiber.Handler {
@@ -244,7 +242,7 @@ func handleInternalUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers,
 			return invalid(fiber.StatusBadRequest, "invalid user_id")
 		}
 
-		_, err = HandleUpload(c.Context(), body, server, dataType, &gameUserID, nil, apiHelper, dependencies, harukiUtils.UploadMethodInternal, a)
+		_, err = runUpload(c.Context(), body, server, dataType, &gameUserID, nil, apiHelper, dependencies, harukiUtils.UploadMethodInternal, a)
 		if err != nil {
 			if a.ErrorCode == "" {
 				classifyAttemptFailure(a, uploadStageBuildContext, err)
@@ -255,6 +253,7 @@ func handleInternalUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers,
 			if a.HTTPStatus == fiber.StatusForbidden {
 				message = "upload not allowed"
 			}
+			harukiAPIHelper.SetErrorCause(c, err)
 			return proxyResponse(c, a.HTTPStatus, a.ErrorCode, message, a.Retryable, nil)
 		}
 		logger.Infof("internal_upload event=accepted server=%s data_type=%s user_id=%d bytes=%d request_id=%s",

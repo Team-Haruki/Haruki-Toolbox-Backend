@@ -25,15 +25,19 @@ func NewSuiteFromBytes(schemaBytes []byte) (*SuiteRestorer, error) {
 	if !IsStructToolSchema(schemaBytes) {
 		return nil, fmt.Errorf("not a StructTool/custom Avro schema")
 	}
-	definitions, err := GenerateSuiteStructures(schemaBytes)
+	restorer, err := newSuiteFromSchema(schemaBytes)
 	if err != nil {
-		return nil, fmt.Errorf("generate suite structures from StructTool schema: %w", err)
-	}
-	restorer, err := NewSuiteFromDefinitions(definitions)
-	if err != nil {
-		return nil, fmt.Errorf("load generated suite structures: %w", err)
+		return nil, fmt.Errorf("read suite structures from StructTool schema: %w", err)
 	}
 	return restorer, nil
+}
+
+func newSuiteFromSchema(schemaBytes []byte) (*SuiteRestorer, error) {
+	lists, broken, err := parseSuiteSchema(schemaBytes)
+	if err != nil {
+		return nil, err
+	}
+	return newSuiteRestorer(lists, broken), nil
 }
 
 // IsStructToolSchema reports whether bytes look like a custom Avro record

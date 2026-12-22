@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
 )
 
 func TestSharedTicketValidation(t *testing.T) {
@@ -31,5 +32,24 @@ func TestSharedTicketValidation(t *testing.T) {
 	}
 	if _, err := NormalizeMessage(strings.Repeat("你", MaxMessageRunes+1)); !errors.Is(err, ErrMessageLength) {
 		t.Fatalf("long message error = %v", err)
+	}
+}
+
+func TestTicketSchemaLimitsMatchRequestLimits(t *testing.T) {
+	for _, tc := range []struct {
+		field    string
+		limit    int
+		validate func(string) error
+	}{
+		{"category", MaxCategoryRunes, ticket.CategoryValidator},
+		{"subject", MaxSubjectRunes, ticket.SubjectValidator},
+		{"message", MaxMessageRunes, ticketmessage.MessageValidator},
+	} {
+		if err := tc.validate(strings.Repeat("你", tc.limit)); err != nil {
+			t.Errorf("%s with %d characters: %v", tc.field, tc.limit, err)
+		}
+		if err := tc.validate(strings.Repeat("你", tc.limit+1)); err == nil {
+			t.Errorf("%s with %d characters was accepted", tc.field, tc.limit+1)
+		}
 	}
 }

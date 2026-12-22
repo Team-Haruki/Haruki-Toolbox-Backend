@@ -21,8 +21,8 @@ func (GameAccountBinding) Fields() []ent.Field {
 		// A catalog ID, never a client-supplied asset path.
 		field.String("sponsor_frame_id").MaxLen(128).Optional().Nillable(),
 		// At most one binding per user carries is_default=true (the user's
-		// global default account); enforced in application transactions, not by
-		// a DB constraint, so legacy rows may simply all be false.
+		// global default account); enforced by internal/platform/gamebindings,
+		// not by a DB constraint, so legacy rows may simply all be false.
 		field.Bool("is_default").Default(false),
 		field.JSON("suite", &SuiteDataPrivacySettings{}).Optional(),
 		field.JSON("mysekai", &MysekaiDataPrivacySettings{}).Optional(),

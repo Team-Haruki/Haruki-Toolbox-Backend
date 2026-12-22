@@ -1,8 +1,10 @@
 package usergamebindings
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -13,6 +15,7 @@ import (
 
 	harukiSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/gamebindings"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
@@ -23,6 +26,7 @@ import (
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
@@ -169,7 +173,7 @@ func TestSaveGameAccountBindingTransfersOwnerAndClearsOldGrants(t *testing.T) {
 		DBManager: &database.HarukiToolboxDBManager{DB: client},
 	}
 
-	saveResult, err := saveGameAccountBinding(ctx, helper, existing, "jp", "123456", "new-owner", harukiAPIHelper.CreateGameAccountBindingPayload{
+	saveResult, err := reserveAndSave(t, helper, existing, "jp", "123456", "new-owner", harukiAPIHelper.CreateGameAccountBindingPayload{
 		Suite:   harukiAPIHelper.SubmitSwitches(harukiSchema.SuiteDataPrivacySettings{AllowPublicApi: false}),
 		MySekai: harukiAPIHelper.SubmitSwitches(harukiSchema.MysekaiDataPrivacySettings{AllowPublicApi: false}),
 	})
@@ -266,12 +270,12 @@ func TestSaveGameAccountBindingRejectsTransferFromBannedOwner(t *testing.T) {
 		DBManager: &database.HarukiToolboxDBManager{DB: client},
 	}
 
-	_, err = saveGameAccountBinding(ctx, helper, existing, "jp", "123456", "new-owner", harukiAPIHelper.CreateGameAccountBindingPayload{
+	_, err = reserveAndSave(t, helper, existing, "jp", "123456", "new-owner", harukiAPIHelper.CreateGameAccountBindingPayload{
 		Suite:   harukiAPIHelper.SubmitSwitches(harukiSchema.SuiteDataPrivacySettings{AllowPublicApi: false}),
 		MySekai: harukiAPIHelper.SubmitSwitches(harukiSchema.MysekaiDataPrivacySettings{AllowPublicApi: false}),
 	})
-	if !errors.Is(err, errGameAccountBindingOwnerBanned) {
-		t.Fatalf("saveGameAccountBinding error = %v, want errGameAccountBindingOwnerBanned", err)
+	if !errors.Is(err, gamebindings.ErrOwnerBanned) {
+		t.Fatalf("saveGameAccountBinding error = %v, want ErrOwnerBanned", err)
 	}
 	updated, err := client.GameAccountBinding.Query().
 		Where(gameaccountbinding.IDEQ(binding.ID)).
@@ -531,7 +535,7 @@ func TestBindingTransferReservesNotificationBeforeConsumingCode(t *testing.T) {
 	if found, err := redis.GetCache(t.Context(), codeKey, &retained); err != nil || !found || retained != code {
 		t.Fatalf("unadmitted transfer consumed its challenge: found=%v err=%v", found, err)
 	}
-	binding, err := queryExistingBinding(t.Context(), env.helper, "tw", "123")
+	binding, err := gamebindings.Find(t.Context(), env.helper.DBManager.DB, "tw", "123")
 	if err != nil || bindingOwnerID(binding) != "owner" {
 		t.Fatalf("unadmitted transfer changed the binding: %v", err)
 	}
@@ -675,6 +679,82 @@ func TestConsumeGameAccountVerificationCode(t *testing.T) {
 	}
 	if exists != 0 {
 		t.Fatalf("expected verification and attempt keys to be removed, exists=%d", exists)
+	}
+}
+
+// The client learns that the verification service failed, the log also why.
+func TestVerificationServiceFailureKeepsItsCause(t *testing.T) {
+	const user, server, gameUser, code = "u1", "jp", "12345", "hello"
+	lookUp := func(ctx context.Context, helper *harukiAPIHelper.HarukiToolboxRouterHelpers) error {
+		_, err := getVerificationCode(ctx, helper, user, server, gameUser)
+		return err
+	}
+	consume := func(ctx context.Context, helper *harukiAPIHelper.HarukiToolboxRouterHelpers) error {
+		return consumeGameAccountVerificationCode(ctx, helper, user, server, gameUser, code)
+	}
+	keys := (&harukiRedis.HarukiRedisManager{}).KeyBuilder()
+	codeKey := harukiRedis.BuildGameAccountVerifyKey(user, server, gameUser)
+	for name, tc := range map[string]struct {
+		brokenKey string
+		call      func(context.Context, *harukiAPIHelper.HarukiToolboxRouterHelpers) error
+	}{
+		"code":     {codeKey, lookUp},
+		"attempts": {keys.BuildGameAccountVerifyAttemptKey(user, server, gameUser, code), lookUp},
+		"budget":   {keys.BuildGameAccountProfileCheckUserKey(user), lookUp},
+		"consume":  {codeKey, consume},
+	} {
+		t.Run(name, func(t *testing.T) {
+			helper, redis, ctx := newGameBindingRedisHelper(t)
+			if err := redis.SetCache(ctx, codeKey, code, time.Minute); err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(redis.Redis.Del(ctx, tc.brokenKey).Err(), redis.Redis.LPush(ctx, tc.brokenKey, "a list").Err()); err != nil {
+				t.Fatal(err)
+			}
+			err := tc.call(ctx, helper)
+			if !errors.Is(err, errGameAccountVerificationServiceUnstable) || !strings.Contains(err.Error(), "WRONGTYPE") {
+				t.Fatalf("error = %v", err)
+			}
+			if mapped := mapGameAccountVerificationCodeLookupError(err); mapped.Code != fiber.StatusInternalServerError || mapped.Message != "verification service unavailable" {
+				t.Fatalf("answer = %d %s", mapped.Code, mapped.Message)
+			}
+		})
+	}
+}
+
+// A binding that fails at the verification store has the store's error in its
+// one 500 line.
+func TestBindingLogsTheFailureOfTheVerificationStore(t *testing.T) {
+	helper, db, ctx := newDefaultBindingTestHelper(t, t.Name())
+	createDefaultBindingTestUser(t, db, ctx, "owner")
+	redisHelper, redis, _ := newGameBindingRedisHelper(t)
+	helper.DBManager.Redis = redisHelper.DBManager.Redis
+	if err := redis.Redis.LPush(ctx, harukiRedis.BuildGameAccountVerifyKey("owner", "jp", "42"), "a list").Err(); err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	previous := harukiLogger.DefaultLogger
+	harukiLogger.SetDefaultLogger(harukiLogger.NewLogger("Test", "INFO", &log))
+	defer harukiLogger.SetDefaultLogger(previous)
+	app := fiber.New()
+	app.Use(harukiAPIHelper.LogInternalErrors)
+	app.Post("/:server/:game_user_id", func(c fiber.Ctx) error {
+		c.Locals("userID", "owner")
+		return c.Next()
+	}, handleCreateGameAccountBinding(helper))
+	req := httptest.NewRequest(http.MethodPost, "/jp/42", strings.NewReader("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(body) != `{"status":500,"message":"verification service unavailable"}` {
+		t.Fatalf("answer = %s", body)
+	}
+	if !strings.Contains(log.String(), "500 POST /:server/:game_user_id: verification service unavailable: WRONGTYPE") {
+		t.Fatalf("log = %s", log.String())
 	}
 }
 

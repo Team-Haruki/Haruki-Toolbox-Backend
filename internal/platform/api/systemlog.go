@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"time"
 
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/redact"
 	"github.com/gofiber/fiber/v3"
 )
@@ -16,6 +18,15 @@ func BuildSystemLogEntryFromFiber(c fiber.Ctx, action string, result string, tar
 	actorType := SystemLogActorTypeAnonymous
 	if strings.TrimSpace(userID) != "" {
 		actorType = roleToActorType(userRole)
+	}
+
+	if clientID := ClientRequestID(c); clientID != "" {
+		// In a copy: the map belongs to the caller.
+		metadata = maps.Clone(metadata)
+		if metadata == nil {
+			metadata = make(map[string]any, 1)
+		}
+		metadata["clientRequestId"] = clientID
 	}
 
 	return SystemLogEntry{
@@ -30,11 +41,12 @@ func BuildSystemLogEntryFromFiber(c fiber.Ctx, action string, result string, tar
 		UserAgent:   ptrString(trimAndLimit(c.Get("User-Agent"), 1024)),
 		Method:      ptrString(trimAndLimit(c.Method(), 16)),
 		Path:        ptrString(trimAndLimit(c.Path(), 512)),
-		RequestID:   ptrString(trimAndLimit(c.Get("X-Request-ID"), 128)),
+		RequestID:   ptrString(RequestID(c)),
 		Metadata:    metadata,
 	}
 }
 
+// WriteSystemLog also writes when the deadline of the request has passed.
 func WriteSystemLog(ctx context.Context, apiHelper *HarukiToolboxRouterHelpers, entry SystemLogEntry) error {
 	if apiHelper == nil || apiHelper.DBManager == nil || apiHelper.DBManager.DB == nil {
 		return nil
@@ -89,6 +101,12 @@ func WriteSystemLog(ctx context.Context, apiHelper *HarukiToolboxRouterHelpers, 
 		builder.SetMetadata(entry.Metadata)
 	}
 
+	ctx, cancel := CleanupContext(ctx)
+	defer cancel()
 	_, err := builder.Save(ctx)
+	if err != nil {
+		// Most callers ignore the error.
+		harukiLogger.Errorf("Failed to write system log %s: %s", action, redact.Cause(err))
+	}
 	return err
 }

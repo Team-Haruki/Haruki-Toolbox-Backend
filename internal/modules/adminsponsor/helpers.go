@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	sql "entgo.io/ent/dialect/sql"
 
@@ -158,7 +159,7 @@ func trimOptional(value *string, max int, fieldName string) (*string, error) {
 		return nil, nil
 	}
 	trimmed := strings.TrimSpace(*value)
-	if max > 0 && len(trimmed) > max {
+	if max > 0 && utf8.RuneCountInString(trimmed) > max {
 		return nil, fiber.NewError(fiber.StatusBadRequest, fieldName+" exceeds max length")
 	}
 	return &trimmed, nil

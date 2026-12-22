@@ -2,12 +2,14 @@ package oauth2
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -240,6 +242,98 @@ func TestRevokeHydraConsentSessionsForSubjectsWithoutClientRevokesEveryClient(t 
 	}
 	if len(*rawQueries) != 1 {
 		t.Fatalf("queries = %#v, want no request without subjects", *rawQueries)
+	}
+}
+
+func numberedSubjects(count int) []string {
+	subjects := make([]string, count)
+	for i := range subjects {
+		subjects[i] = "subject-" + strconv.Itoa(i)
+	}
+	return subjects
+}
+
+func TestRevokeHydraClientConsentSessionsBoundsConcurrency(t *testing.T) {
+	const wave = hydraClientRevokeWorkers
+	arrived, release := make(chan struct{}, 10*wave), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		arrived <- struct{}{}
+		<-release
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	hydraConfig := harukiOAuth2.NewHydraConfig(harukiOAuth2.HydraConfigOptions{AdminURL: server.URL, RequestTimeout: time.Minute})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if revoked, failed, err := RevokeHydraClientConsentSessions(t.Context(), hydraConfig, "client-a", numberedSubjects(5*wave)); err != nil || revoked != 5*wave || len(failed) != 0 {
+			t.Errorf("revoked = %d, failed = %v, err = %v", revoked, failed, err)
+		}
+	}()
+	for range wave {
+		<-arrived
+	}
+	select {
+	case <-arrived:
+		t.Errorf("more than %d revocations at once", wave)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	<-done
+}
+
+// A Hydra that hangs costs one request timeout, not one for every subject.
+func TestRevokeHydraClientConsentSessionsGivesUpOnSilentHydra(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	hydraConfig := harukiOAuth2.NewHydraConfig(harukiOAuth2.HydraConfigOptions{AdminURL: server.URL, RequestTimeout: 200 * time.Millisecond})
+
+	subjects := numberedSubjects(500)
+	revoked, failed, err := RevokeHydraClientConsentSessions(t.Context(), hydraConfig, "client-a", subjects)
+	if !errors.Is(err, errHydraNotAnswering) || revoked != 0 || !slices.Equal(failed, subjects) {
+		t.Fatalf("revoked = %d, %d failed, err = %v; want every subject unconfirmed", revoked, len(failed), err)
+	}
+	if got := requests.Load(); got >= hydraClientRevokeMaxUnanswered+hydraClientRevokeWorkers {
+		t.Fatalf("%d requests to a Hydra that does not answer", got)
+	}
+}
+
+func TestRevokeHydraClientConsentSessionsReportsSubjectsNotReached(t *testing.T) {
+	hydraConfig, rawQueries := newHydraConsentRevokeRecorder(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 0)
+	defer cancel()
+
+	subjects := numberedSubjects(20)
+	revoked, failed, err := RevokeHydraClientConsentSessions(ctx, hydraConfig, "client-a", subjects)
+	if !errors.Is(err, context.DeadlineExceeded) || revoked != 0 || !slices.Equal(failed, subjects) || len(*rawQueries) != 0 {
+		t.Fatalf("revoked = %d, failed = %v, err = %v, %d requests", revoked, failed, err, len(*rawQueries))
+	}
+}
+
+// A refusal is an answer: however many subjects Hydra refuses, the others are tried.
+func TestRevokeHydraClientConsentSessionsTriesEverySubject(t *testing.T) {
+	subjects := numberedSubjects(60)
+	refused := subjects[:40]
+	hydraConfig, rawQueries := newHydraConsentRevokeRecorder(t, refused...)
+
+	revoked, failed, err := RevokeHydraClientConsentSessions(t.Context(), hydraConfig, "client-a", subjects)
+	if HydraRequestStatusCode(err) != http.StatusInternalServerError || revoked != 20 || !slices.Equal(failed, refused) {
+		t.Fatalf("revoked = %d, failed = %v, err = %v", revoked, failed, err)
+	}
+	if len(*rawQueries) != len(subjects) {
+		t.Fatalf("%d requests for %d subjects", len(*rawQueries), len(subjects))
+	}
+
+	if revoked, failed, err := RevokeHydraClientConsentSessions(t.Context(), hydraConfig, "client-a", nil); revoked != 0 || failed != nil || err != nil {
+		t.Fatalf("no subjects: %d, %v, %v", revoked, failed, err)
+	}
+	if _, _, err := RevokeHydraClientConsentSessions(t.Context(), hydraConfig, " ", subjects); err == nil || len(*rawQueries) != len(subjects) {
+		t.Fatalf("an empty client id must be refused: err = %v, %d requests", err, len(*rawQueries))
 	}
 }
 

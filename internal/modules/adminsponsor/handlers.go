@@ -41,13 +41,13 @@ func handleAdminListSponsors(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		rows, err := sharedSponsor.QuerySponsors(c.Context(), apiHelper.DBManager.DB)
 		if err != nil {
 			auditFailure(c, apiHelper, adminSponsorActionList, "all", "query_sponsors_failed", nil)
-			return harukiAPIHelper.ErrorInternal(c, "failed to query sponsors")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query sponsors")
 		}
 		now := time.Now().UTC()
 		items := make([]adminSponsorItem, 0, len(rows))
 		boundIDs, err := apiHelper.DBManager.DB.User.Query().Where(userSchema.AfdianUserIDNotNil()).Select(userSchema.FieldAfdianUserID).Strings(c.Context())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query sponsor bindings")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query sponsor bindings")
 		}
 		bound := make(map[string]bool, len(boundIDs))
 		for _, id := range boundIDs {
@@ -87,7 +87,7 @@ func loadSponsorOr404(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRoute
 			return nil, fiber.NewError(fiber.StatusNotFound, adminSponsorNotFoundMessage)
 		}
 		auditFailure(c, apiHelper, action, sponsorID, "query_sponsor_failed", nil)
-		return nil, fiber.NewError(fiber.StatusInternalServerError, adminSponsorQueryFailedMessage)
+		return nil, harukiAPIHelper.InternalError(c, err, adminSponsorQueryFailedMessage)
 	}
 	return row, nil
 }
@@ -99,7 +99,7 @@ func respondDetail(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 	resp, err := loadAdminSponsorDetail(c, apiHelper, sponsorID)
 	if err != nil {
 		auditFailure(c, apiHelper, action, sponsorID, "build_sponsor_detail_failed", meta)
-		return harukiAPIHelper.ErrorInternal(c, adminSponsorQueryFailedMessage)
+		return harukiAPIHelper.ErrorInternal(c, err, adminSponsorQueryFailedMessage)
 	}
 	adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminSponsorTargetType, sponsorID, harukiAPIHelper.SystemLogResultSuccess, meta)
 	return harukiAPIHelper.Responses.SuccessResponse(c, message, &resp)
@@ -138,7 +138,10 @@ func handleAdminCreateSponsor(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid request payload")
 		}
 		name, err := trimOptional(&payload.Name, 128, "name")
-		if err != nil || name == nil || *name == "" {
+		if err != nil {
+			return adminCoreModule.RespondFiberOrBadRequest(c, err, "invalid name")
+		}
+		if *name == "" {
 			return harukiAPIHelper.ErrorBadRequest(c, "name is required")
 		}
 		for _, field := range []struct {
@@ -158,7 +161,7 @@ func handleAdminCreateSponsor(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 		}, time.Now().UTC())
 		if err != nil {
 			auditFailure(c, apiHelper, adminSponsorActionCreate, "new", "create_sponsor_failed", nil)
-			return harukiAPIHelper.ErrorInternal(c, "failed to create sponsor")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create sponsor")
 		}
 		return respondDetail(c, apiHelper, adminSponsorActionCreate, row.ID, "sponsor created", nil)
 	}
@@ -242,7 +245,7 @@ func handleAdminUpdateSponsor(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 		updated, err := updater.Save(c.Context())
 		if err != nil {
 			auditFailure(c, apiHelper, adminSponsorActionUpdate, sponsorID, "update_sponsor_failed", nil)
-			return harukiAPIHelper.ErrorInternal(c, "failed to update sponsor")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update sponsor")
 		}
 
 		resp := adminSponsorMutationResponse{Sponsor: buildAdminSponsorItem(updated, time.Now().UTC())}
@@ -304,7 +307,7 @@ func respondManualError(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRou
 		return harukiAPIHelper.ErrorBadRequest(c, "invalid manual duration: amount must be positive, unit day or month, note required (max 500), and it may not start in the future after a gap")
 	default:
 		auditFailure(c, apiHelper, action, sponsorID, "manual_duration_failed", meta)
-		return harukiAPIHelper.ErrorInternal(c, adminSponsorManualFailedMessage)
+		return harukiAPIHelper.ErrorInternal(c, err, adminSponsorManualFailedMessage)
 	}
 }
 

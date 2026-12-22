@@ -103,7 +103,7 @@ Content-Type: application/octet-stream
 | 400 invalid_upload_payload | 检查目标与载荷，不重试 |
 | 413 invalid_upload_payload | 载荷解码后的规模超出限额；真实游戏数据不会触发，不重试 |
 | 413（无 error_code） | 请求体超过上传上限（默认 64 MiB），不重试 |
-| 503 temporarily_unavailable | 仅 retryable=true 时有限退避 |
+| 503 temporarily_unavailable | 仅 retryable=true 时有限退避；有 Retry-After 时至少等待该秒数 |
 | 500 internal_error | 可能已发生写入，不盲目重试 |
 | 429（边缘/限流层） | 尊重 Retry-After，有限退避 |
 

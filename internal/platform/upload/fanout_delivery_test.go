@@ -143,6 +143,14 @@ func TestFanoutQueuesWebhooksOnlyWhenOneIsRegistered(t *testing.T) {
 		t.Fatalf("Hydra was asked %d times, want 1", asked)
 	}
 
+	// The grants of a banned owner stay valid, so the ban itself has to keep the
+	// applications from hearing of the upload.
+	db.User.UpdateOneID("owner").SetBanned(true).ExecX(t.Context())
+	h.CallOAuth2Webhook(t.Context(), 123, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite)
+	if asked := authorizer.asked.Load(); asked != 1 {
+		t.Fatal("the applications of a banned owner were looked up")
+	}
+
 	// A database that cannot answer does not lose the push.
 	_ = db.Close()
 	upload(1)

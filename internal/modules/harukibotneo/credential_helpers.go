@@ -3,6 +3,7 @@ package harukibotneo
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"math/big"
 
@@ -11,6 +12,8 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 )
+
+var errBotDatabaseNotConfigured = errors.New("the bot database is not configured")
 
 func generateCode() (string, error) {
 	n, err := rand.Int(rand.Reader, big.NewInt(1000000))

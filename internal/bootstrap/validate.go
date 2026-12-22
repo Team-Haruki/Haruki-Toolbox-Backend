@@ -13,6 +13,7 @@ import (
 	botSecurityModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/botsecurity"
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	platformAuthHeader "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/authheader"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 )
 
@@ -46,10 +47,15 @@ func validateUserSystemConfig(cfg harukiConfig.Config) error {
 		if trustedValue == "" {
 			return fmt.Errorf("user_system.auth_proxy_trusted_value is required when auth_proxy_enabled=true")
 		}
-		// This single secret is the entire identity-forging trust boundary, so refuse
-		// to start with the shipped placeholder or an obviously weak value.
+		// This secret is the entire identity-forging trust boundary, so refuse
+		// to start with the shipped placeholder or an obviously weak value. The
+		// one being replaced opens the same door while it is set.
 		if harukiConfig.IsExampleCredential(trustedValue) || len(trustedValue) < 16 {
 			return fmt.Errorf("user_system.auth_proxy_trusted_value must be changed from the placeholder and be at least 16 characters")
+		}
+		if previousValue := strings.TrimSpace(cfg.UserSystem.AuthProxyPreviousTrustedValue); previousValue != "" &&
+			(harukiConfig.IsExampleCredential(previousValue) || len(previousValue) < 16) {
+			return fmt.Errorf("user_system.auth_proxy_previous_trusted_value must be empty, or at least 16 characters and not a placeholder")
 		}
 		if strings.TrimSpace(cfg.UserSystem.AuthProxySubjectHeader) == "" {
 			return fmt.Errorf("user_system.auth_proxy_subject_header is required when auth_proxy_enabled=true")
@@ -112,6 +118,10 @@ func validateBackendConfig(cfg harukiConfig.Config) error {
 			return fmt.Errorf("backend.ssl_cert and backend.ssl_key are required when backend.ssl=true")
 		}
 	}
+	// The diagnostics listener may be open before the server's own.
+	if port := cfg.Backend.DiagnosticsPort; port < 0 || port > math.MaxUint16 || port != 0 && (port == cfg.Backend.Port || port == cfg.Backend.InternalPort) {
+		return fmt.Errorf("backend.diagnostics_port must be a port other than backend.port and backend.internal_port")
+	}
 	if cfg.Backend.EnableTrustProxy {
 		if strings.TrimSpace(cfg.Backend.ProxyHeader) == "" {
 			return fmt.Errorf("backend.proxy_header is required when backend.enable_trust_proxy=true")
@@ -155,6 +165,29 @@ func validateInheritWAFSolverConfig(cfg harukiConfig.Config) error {
 	}
 	if strings.TrimSpace(cfg.InheritCaptchaServiceURL) == "" {
 		return fmt.Errorf("inherit_captcha_service_url is required as the manual fallback when inherit_waf_solver_url is set")
+	}
+	return nil
+}
+
+// maxLogRetentionDays keeps a typing error from becoming a date that
+// PostgreSQL cannot represent.
+const maxLogRetentionDays = 36500
+
+// validateLogRetentionConfig refuses a negative period: read as "forever" or as
+// "everything", it could only be a guess, and deleted rows do not come back.
+func validateLogRetentionConfig(cfg harukiConfig.Config) error {
+	for _, period := range []struct {
+		name string
+		days int
+	}{
+		{"upload_logs_days", cfg.LogRetention.UploadLogsDays},
+		{"system_logs_upload_days", cfg.LogRetention.SystemLogsUploadDays},
+		{"system_logs_days", cfg.LogRetention.SystemLogsDays},
+		{"risk_events_days", cfg.LogRetention.RiskEventsDays},
+	} {
+		if period.days < 0 || period.days > maxLogRetentionDays {
+			return fmt.Errorf("log_retention.%s must be between 0 (keep forever) and %d", period.name, maxLogRetentionDays)
+		}
 	}
 	return nil
 }
@@ -390,4 +423,10 @@ func internalAPISettings(cfg harukiConfig.Config) oauth2Module.InternalAPISettin
 func validateBotSecurityConfig(cfg harukiConfig.Config) error {
 	_, err := botSecurityModule.ParseIngestConfig(cfg.BotSecurity.IngestTokenSHA256)
 	return err
+}
+
+// eventTrackerBindingCheckToken parses event_tracker.binding_check_token_sha256:
+// empty disables the binding check; otherwise it must be 64 hex characters.
+func eventTrackerBindingCheckToken(cfg harukiConfig.Config) (platformAuthHeader.TokenHash, error) {
+	return platformAuthHeader.ParseTokenHash("event_tracker.binding_check_token_sha256", cfg.EventTracker.BindingCheckTokenSHA256)
 }

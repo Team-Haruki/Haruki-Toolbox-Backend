@@ -20,5 +20,5 @@ func RegisterAdminSponsorRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 	sponsors.Post("/:sponsor_id/manual-durations", handleAdminCreateManualDuration(apiHelper))
 	sponsors.Put("/:sponsor_id/manual-durations/:entry_id", handleAdminUpdateManualDuration(apiHelper))
 	sponsors.Delete("/:sponsor_id/manual-durations/:entry_id", handleAdminDeleteManualDuration(apiHelper))
-	sponsors.Post("/sync/afdian", adminCoreModule.RequireSuperAdmin(apiHelper), handleAdminSyncAfdianSponsors(apiHelper, afdianConfig))
+	sponsors.Post("/sync/afdian", harukiAPIHelper.RequestDeadline(harukiAPIHelper.AdminBulkTimeout), adminCoreModule.RequireSuperAdmin(apiHelper), handleAdminSyncAfdianSponsors(apiHelper, afdianConfig))
 }

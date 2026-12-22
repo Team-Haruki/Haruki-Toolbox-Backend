@@ -1,9 +1,12 @@
 package upload
 
 import (
+	"cmp"
 	"fmt"
+	"strings"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata/gamemerge"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/nuverserestore"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
@@ -27,6 +30,49 @@ type SuiteRestoreReport struct {
 	RestorerLoaded bool                `json:"restorerLoaded"`
 	RestoredFields int                 `json:"restoredFields"`
 	FailedFields   []string            `json:"failedFields,omitempty"`
+
+	Mismatches []nuverserestore.SuiteFieldMismatch `json:"mismatches,omitempty"`
+}
+
+// maxLoggedMismatches bounds the warning about one upload, because the uploader
+// decides what does not match.
+const maxLoggedMismatches = 20
+
+// warnAboutMismatches logs what the schema of the region does not cover, in one
+// line without any content. A line for every upload means that the game changed
+// and the schema file is due for an update. That is urgent if the line names a
+// history: its positional rows are not stored, and the game may stop sending
+// them.
+func (r SuiteRestoreReport) warnAboutMismatches(logger *harukiLogger.Logger) {
+	if len(r.Mismatches) == 0 {
+		return
+	}
+	listed := make([]string, 0, maxLoggedMismatches+1)
+	for _, mismatch := range r.Mismatches[:min(len(r.Mismatches), maxLoggedMismatches)] {
+		listed = append(listed, mismatch.String())
+	}
+	if more := len(r.Mismatches) - len(listed); more > 0 {
+		listed = append(listed, fmt.Sprintf("%d more", more))
+	}
+	consequence := "lists with rows that do not fit are stored as sent"
+	if histories := r.histories(); len(histories) > 0 {
+		consequence += fmt.Sprintf(", except that the positional rows of %s are not added to the saved history", strings.Join(histories, ", "))
+	}
+	cmp.Or(logger, harukiLogger.DefaultLogger).Warnf(
+		"Suite upload does not match the schema: server=%s fields=%d [%s]; %s; values after the last known column are dropped",
+		r.Region, len(r.Mismatches), strings.Join(listed, ", "), consequence)
+}
+
+// histories names the lists left as arrays that the database accumulates. The
+// merge takes records only, so it ignores their positional rows.
+func (r SuiteRestoreReport) histories() []string {
+	var names []string
+	for _, field := range r.FailedFields {
+		if gamemerge.IsMergedKey(field) {
+			names = append(names, field)
+		}
+	}
+	return names
 }
 
 // SuiteRestoreServiceOptions contains the immutable startup configuration for
@@ -77,6 +123,9 @@ func NewSuiteRestoreService(options SuiteRestoreServiceOptions) *SuiteRestoreSer
 			service.loadFailures[region] = err.Error()
 			continue
 		}
+		if broken := restorer.BrokenRecords(); len(broken) > 0 {
+			harukiLogger.Errorf("suite structure file for region %s (%s) is incomplete: rows of %s are not restored, because the integer keys of their columns are not 0, 1, 2 and so on", region, path, strings.Join(broken, ", "))
+		}
 		service.restorers[region] = restorer
 		service.sources[region] = path
 	}
@@ -124,7 +173,8 @@ func (s *SuiteRestoreService) Restore(
 		return data, report, err
 	}
 	report.RestoredFields = restoreReport.RestoredFields
-	report.FailedFields = append(report.FailedFields, restoreReport.FailedFields...)
+	report.FailedFields = restoreReport.FailedFields
+	report.Mismatches = restoreReport.Mismatches
 	return restored, report, nil
 }
 

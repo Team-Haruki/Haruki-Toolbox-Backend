@@ -30,7 +30,7 @@ func handleListAdminWebhooks(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 			All(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionList, adminWebhookTargetType, adminWebhookTargetIDAll, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminWebhookFailureReasonQueryWebhooksFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query webhooks")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query webhooks")
 		}
 
 		items := make([]adminWebhookItem, 0, len(rows))
@@ -73,7 +73,7 @@ func handleCreateAdminWebhook(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			nextID, err := resolveNextWebhookID(apiHelper, c)
 			if err != nil {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionCreate, adminWebhookTargetType, "", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminWebhookFailureReasonResolveNextWebhookIDFailed, nil))
-				return harukiAPIHelper.ErrorInternal(c, "failed to create webhook")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to create webhook")
 			}
 			webhookID = nextID
 		}
@@ -100,7 +100,7 @@ func handleCreateAdminWebhook(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			generatedCredential, err := generateWebhookCredential()
 			if err != nil {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionCreate, adminWebhookTargetType, webhookID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminWebhookFailureReasonGenerateCredentialFailed, nil))
-				return harukiAPIHelper.ErrorInternal(c, "failed to create webhook")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to create webhook")
 			}
 			credential = generatedCredential
 		}
@@ -125,7 +125,7 @@ func handleCreateAdminWebhook(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "webhook conflict", nil)
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionCreate, adminWebhookTargetType, webhookID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminWebhookFailureReasonCreateWebhookFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to create webhook")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create webhook")
 		}
 
 		resp := buildAdminWebhookMutationResponse(apiHelper, created, true)
@@ -158,7 +158,7 @@ func handleUpdateAdminWebhook(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 				return harukiAPIHelper.ErrorNotFound(c, "webhook not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionUpdate, adminWebhookTargetType, webhookID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminWebhookFailureReasonQueryWebhooksFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query webhook")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query webhook")
 		}
 
 		update := apiHelper.DBManager.DB.WebhookEndpoint.UpdateOneID(webhookID)
@@ -217,7 +217,7 @@ func handleUpdateAdminWebhook(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "webhook conflict", nil)
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionUpdate, adminWebhookTargetType, webhookID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminWebhookFailureReasonUpdateWebhookFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to update webhook")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update webhook")
 		}
 
 		updated.Edges.Subscriptions = current.Edges.Subscriptions
@@ -247,7 +247,7 @@ func handleDeleteAdminWebhook(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 				return harukiAPIHelper.ErrorNotFound(c, "webhook not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionDelete, adminWebhookTargetType, webhookID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminWebhookFailureReasonDeleteWebhookFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to delete webhook")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete webhook")
 		}
 
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminWebhookActionDelete, adminWebhookTargetType, webhookID, harukiAPIHelper.SystemLogResultSuccess, nil)

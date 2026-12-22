@@ -3,6 +3,7 @@ package adminsponsor
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -93,6 +94,21 @@ func TestAdminToolboxSponsorsPermissionsSearchAndPagination(t *testing.T) {
 	}
 }
 
+func TestAdminToolboxSponsorTextLimitsCountCharacters(t *testing.T) {
+	e := newAdminTestEnv(t, sponsor.AfdianConfig{})
+	path := toolboxUsersPath + "/user-1"
+	note := strings.Repeat("核", 1000)
+	expectStatus(t, e.do(t, "PUT", path, "admin-1", `{"access":"granted","note":"`+note+`核"}`), 400)
+	expectStatus(t, e.do(t, "PUT", path, "admin-1", `{"access":"granted","note":"`+note+`"}`), 200)
+	if stored := e.db.User.GetX(t.Context(), "user-1").SponsorAccessNote; stored == nil || *stored != note {
+		t.Fatal("note was not stored unchanged")
+	}
+
+	keyword := strings.Repeat("友", 128)
+	expectStatus(t, e.do(t, "GET", toolboxUsersPath+"?q="+url.QueryEscape(keyword), "admin-1", ""), 200)
+	expectStatus(t, e.do(t, "GET", toolboxUsersPath+"?q="+url.QueryEscape(keyword+"友"), "admin-1", ""), 400)
+}
+
 func TestSuperAdminCanSearchAndManageOwnSponsorship(t *testing.T) {
 	e := newAdminTestEnv(t, sponsor.AfdianConfig{})
 	ctx := t.Context()
@@ -141,7 +157,7 @@ func TestSuperAdminCanSearchAndManageOwnSponsorship(t *testing.T) {
 func TestAdminToolboxSponsorRejectsInvalidMutations(t *testing.T) {
 	e := newAdminTestEnv(t, sponsor.AfdianConfig{})
 	path := toolboxUsersPath + "/user-1"
-	for _, body := range []string{`null`, `not json`, `{}`, `{"access":"granted"}`, `{"access":"granted","note":" "}`, `{"access":"invalid","note":"x"}`, `{"access":"granted","note":"` + strings.Repeat("界", 334) + `"}`} {
+	for _, body := range []string{`null`, `not json`, `{}`, `{"access":"granted"}`, `{"access":"granted","note":" "}`, `{"access":"invalid","note":"x"}`, `{"access":"granted","note":"` + strings.Repeat("界", 1001) + `"}`} {
 		expectStatus(t, e.do(t, "PUT", path, "admin-1", body), 400)
 	}
 	if e.db.User.GetX(t.Context(), "user-1").SponsorAccessOverride != nil {

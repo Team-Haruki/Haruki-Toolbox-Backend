@@ -17,7 +17,7 @@ func (Group) Fields() []ent.Field {
 			Unique().
 			Immutable(),
 		field.String("group").
-			MaxLen(64).
+			MaxRuneLen(64).
 			Unique(),
 		field.Int("sort_order").
 			Default(0).

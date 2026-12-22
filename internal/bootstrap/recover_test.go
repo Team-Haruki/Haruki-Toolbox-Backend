@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http/httptest"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
+	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
@@ -98,5 +100,41 @@ func TestMiddlewarePanicIsAnswered(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != fiber.StatusInternalServerError {
 		t.Fatalf("status = %d", resp.StatusCode)
+	}
+}
+
+// Whichever way a request came to its 500, the log has one line about why, and
+// a panic only the one with its stack.
+func TestInternalErrorIsLoggedOnce(t *testing.T) {
+	for _, accessLog := range []string{"", "${method} ${path} ${status}\n"} {
+		var cfg harukiConfig.Config
+		cfg.Backend.AccessLog, cfg.Backend.AccessLogPath = accessLog, filepath.Join(t.TempDir(), "access.log")
+		app, closeLog, err := newFiberApp(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		app.Get("/answer/:id", func(c fiber.Ctx) error {
+			return harukiAPIHelper.ErrorInternal(c, errors.New("the reason"), "failed")
+		})
+		app.Get("/error/:id", func(fiber.Ctx) error { return errors.New("the reason") })
+		app.Get("/panic/:id", func(fiber.Ctx) error { panic("the reason") })
+		for _, route := range []string{"answer", "error", "panic"} {
+			log := captureDefaultLog(t)
+			resp, err := app.Test(httptest.NewRequest(fiber.MethodGet, "/"+route+"/FAKEid", nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != fiber.StatusInternalServerError {
+				t.Errorf("%s: status = %d", route, resp.StatusCode)
+			}
+			out := log.String()
+			if strings.Count(out, "GET /"+route+"/:id") != 1 || strings.Count(out, "the reason") != 1 {
+				t.Errorf("%s with access log %q: log = %s", route, accessLog, out)
+			}
+		}
+		if err := closeLog(); err != nil {
+			t.Error(err)
+		}
 	}
 }

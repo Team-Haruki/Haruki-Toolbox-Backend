@@ -6,7 +6,6 @@ import (
 
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -28,8 +27,7 @@ func respondStoreError(c fiber.Ctx, err error) error {
 	case errors.Is(err, errFavoritesRename), errors.Is(err, errFavoritesDelete):
 		return respond(c, fiber.StatusBadRequest, err.Error())
 	}
-	harukiLogger.Errorf("Playlist request failed: %v", err)
-	return respond(c, fiber.StatusInternalServerError, messageInternal)
+	return harukiAPIHelper.ErrorInternal(c, err, messageInternal)
 }
 
 // owned runs fn for the authenticated user. The user id comes from the

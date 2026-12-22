@@ -228,7 +228,7 @@ func SendEmailHandler(c fiber.Ctx, ownerID, email, challengeToken string, helper
 	}()
 	code, err := GenerateCode(false)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to generate verification code")
+		return harukiAPIHelper.InternalError(c, err, "failed to generate verification code")
 	}
 	msg, err := mailtemplate.Render(mailtemplate.EmailVerificationCode(code, emailCodeTTL))
 	if err != nil {
