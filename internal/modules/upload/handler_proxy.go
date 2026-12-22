@@ -79,7 +79,7 @@ func HandleProxyUpload(
 		}
 		var body []byte
 		if c.Method() == fiber.MethodPost || c.Method() == fiber.MethodPut || c.Method() == fiber.MethodPatch {
-			body = c.Body()
+			body = c.Request().Body()
 		}
 		params := c.Queries()
 		resp, err := proxyCallAPI(
