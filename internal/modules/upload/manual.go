@@ -33,7 +33,7 @@ func handleManualUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, d
 		if err != nil {
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid user_id")
 		}
-		_, err = HandleUpload(
+		_, err = runUpload(
 			ctx,
 			c.Request().Body(),
 			server,

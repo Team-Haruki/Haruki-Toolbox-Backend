@@ -2,21 +2,70 @@ package upload
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	platform "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
+	"net/http"
+	"sync/atomic"
 	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/perfstats"
 )
 
 var uploadSemaphore = make(chan struct{}, 10)
+
+// Every waiting upload keeps its whole body in memory and its client connected,
+// so both the wait and the number that wait are limited.
+const maxUploadWaiters = 32
+
+var (
+	uploadPlaceWait = 10 * time.Second
+	uploadWaiters   atomic.Int32
+)
+
+// errUploadsBusy refuses an upload that got no place among the running ones. It
+// says nothing about the document: the same upload can be sent again.
+var errUploadsBusy = errors.New("too many uploads are being processed")
+
+// errUploadUnavailable marks a failure of what an upload needs, such as a database
+// that does not answer, as opposed to one of the upload itself.
+var errUploadUnavailable = errors.New("upload is temporarily unavailable")
+
+// takeUploadPlace waits for a place among the running uploads. A patient upload
+// waits as long as ctx allows.
+func takeUploadPlace(ctx context.Context, patient bool) error {
+	select {
+	case uploadSemaphore <- struct{}{}:
+		return nil
+	default:
+	}
+	defer perfstats.Track(perfstats.UploadAdmission)()
+	if !patient {
+		waiting := uploadWaiters.Add(1)
+		defer uploadWaiters.Add(-1)
+		if waiting > maxUploadWaiters {
+			return fmt.Errorf("%w: %d others wait", errUploadsBusy, maxUploadWaiters)
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, uploadPlaceWait)
+		defer cancel()
+	}
+	select {
+	case uploadSemaphore <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("%w: %w", errUploadsBusy, ctx.Err())
+	}
+}
 
 // persistUpload is replaced in tests that run without a game database.
 var persistUpload = (*platform.DataHandler).PersistUploadData
 
 const (
 	uploadStageBuildContext     = "build_context"
+	uploadStageAdmission        = "upload_admission"
 	uploadStageAccountPolicy    = "account_policy"
 	uploadStageDecodePayload    = "decode_payload"
 	uploadStageValidateIdentity = "validate_payload_identity"
@@ -25,6 +74,8 @@ const (
 	uploadStageValidateResult   = "validate_result"
 )
 
+// HandleUpload runs one upload to its end or to asyncUploadTimeout, whether or not
+// ctx has a deadline of its own.
 func HandleUpload(
 	ctx context.Context,
 	data []byte,
@@ -37,6 +88,12 @@ func HandleUpload(
 	uploadMethod harukiUtils.UploadMethod,
 	attempts ...*platform.Attempt,
 ) (*harukiUtils.HandleDataResult, error) {
+
+	// The wait of a large document for room depends on whether the caller has set a
+	// deadline (platform.DocumentBudget), so it does not see this one.
+	callerCtx := ctx
+	ctx, cancel := context.WithTimeout(ctx, asyncUploadTimeout)
+	defer cancel()
 
 	attempt := newAttempt(uploadMethod, len(data))
 	if len(attempts) > 0 && attempts[0] != nil {
@@ -78,18 +135,20 @@ func HandleUpload(
 			)
 		}
 		writeUploadAudit(false, buildUploadAuditErrorMessage(err, result))
+		if attempt.HTTPStatus == http.StatusServiceUnavailable {
+			err = fmt.Errorf("%w: %w", errUploadUnavailable, err)
+		}
 		return result, err
 	}
 
 	placeHeld := false
 	takePlace := func() error {
-		select {
-		case uploadSemaphore <- struct{}{}:
-			placeHeld = true
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
+		// What a transfer job uploads exists nowhere else.
+		if err := takeUploadPlace(ctx, uploadMethod == harukiUtils.UploadMethodInherit); err != nil {
+			return err
 		}
+		placeHeld = true
+		return nil
 	}
 	leavePlace := func() {
 		if placeHeld {
@@ -99,7 +158,7 @@ func HandleUpload(
 	}
 	defer leavePlace()
 	if err := takePlace(); err != nil {
-		return fail(uploadStageAccountPolicy, nil, err)
+		return fail(uploadStageAdmission, nil, err)
 	}
 
 	authorize := func() error {
@@ -160,7 +219,7 @@ func HandleUpload(
 	// A large document waits for room without its place, so that ordinary
 	// uploads get past it. Whoever holds a place never waits for room, so the
 	// place comes back.
-	unpackedMap, releaseDocument, result, err := handler.DecodeUploadData(ctx, data, uploadCtx.Server, func(wait func() error) error {
+	unpackedMap, releaseDocument, result, err := handler.DecodeUploadData(callerCtx, data, uploadCtx.Server, func(wait func() error) error {
 		leavePlace()
 		if err := wait(); err != nil {
 			return err
@@ -237,7 +296,9 @@ func HandleUpload(
 		return fail(uploadStageValidateResult, result, err)
 	}
 	writeUploadAudit(true, nil)
-	if err = helper.DBManager.Redis.ClearUploadedGameDataCaches(ctx, string(uploadCtx.DataType), string(uploadCtx.Server), uploadCtx.ExpectedGameUserID); err != nil {
+	clearCtx, cancelClear := harukiAPIHelper.CleanupContext(ctx)
+	defer cancelClear()
+	if err = helper.DBManager.Redis.ClearUploadedGameDataCaches(clearCtx, string(uploadCtx.DataType), string(uploadCtx.Server), uploadCtx.ExpectedGameUserID); err != nil {
 		handler.Logger.Warnf("Failed to clear redis cache: %v", err)
 	}
 	document := releaseDocument

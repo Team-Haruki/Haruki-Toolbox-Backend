@@ -244,7 +244,7 @@ func handleInternalUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers,
 			return invalid(fiber.StatusBadRequest, "invalid user_id")
 		}
 
-		_, err = HandleUpload(c.Context(), body, server, dataType, &gameUserID, nil, apiHelper, dependencies, harukiUtils.UploadMethodInternal, a)
+		_, err = runUpload(c.Context(), body, server, dataType, &gameUserID, nil, apiHelper, dependencies, harukiUtils.UploadMethodInternal, a)
 		if err != nil {
 			if a.ErrorCode == "" {
 				classifyAttemptFailure(a, uploadStageBuildContext, err)

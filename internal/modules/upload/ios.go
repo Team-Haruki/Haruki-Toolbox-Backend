@@ -377,6 +377,7 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 			}
 			if err != nil {
 				status, code := uploadFailure(attempt)
+				setUploadRetryAfter(c, status)
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, status, code, nil)
 			}
 			return harukiAPIHelper.Responses.SuccessResponse[string](c, "Successfully uploaded data.", nil)
