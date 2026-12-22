@@ -168,7 +168,7 @@ func resolveManageableTargetUser(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiT
 			return nil, fiber.NewError(fiber.StatusNotFound, "user not found")
 		}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, nil))
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "failed to query target user")
+		return nil, harukiAPIHelper.InternalError(c, err, "failed to query target user")
 	}
 
 	if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, targetUser.ID, string(targetUser.Role)); err != nil {

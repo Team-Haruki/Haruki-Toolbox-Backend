@@ -3,6 +3,7 @@ package adminoauth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
@@ -49,7 +50,7 @@ func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 				return harukiAPIHelper.ErrorNotFound(c, "client not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRevoke, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryClientFailed, map[string]any{"hydraMode": true}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query oauth client")
 		}
 		var targetUser *postgresql.User
 		if options.TargetUserID != "" {
@@ -60,7 +61,7 @@ func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 					return harukiAPIHelper.ErrorNotFound(c, "target user not found")
 				}
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRevoke, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, map[string]any{"hydraMode": true}))
-				return harukiAPIHelper.ErrorInternal(c, "failed to query target user")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to query target user")
 			}
 			if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, targetUser.ID, string(targetUser.Role)); err != nil {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRevoke, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonPermissionDenied, map[string]any{
@@ -78,7 +79,7 @@ func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 		}
 		unlock, lockErr := hydraConfig.LockClientGrants(c.Context(), clientID, true)
 		if lockErr != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve oauth revocation")
+			return harukiAPIHelper.ErrorInternal(c, lockErr, "failed to reserve oauth revocation")
 		}
 		defer unlock()
 		ctx, cancel := context.WithTimeout(c.Context(), hydraClientRevocationTimeout)
@@ -89,7 +90,7 @@ func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 				if errors.Is(err, harukiOAuth2.ErrGrantStoreNotConfigured) {
 					return respondGrantStoreNotConfigured(c)
 				}
-				return harukiAPIHelper.ErrorInternal(c, "failed to revoke refresh grants")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to revoke refresh grants")
 			}
 		}
 		revokedTokens := 0
@@ -122,7 +123,7 @@ func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 				revoked, _, err := oauth2Module.RevokeHydraConsentSessionsForSubjects(ctx, hydraConfig, clientID, subjects)
 				if err != nil {
 					adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRevoke, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonRevokeAuthorizationsFailed, map[string]any{"hydraMode": true}))
-					return harukiAPIHelper.ErrorInternal(c, "failed to revoke oauth authorizations")
+					return harukiAPIHelper.ErrorInternal(c, err, "failed to revoke oauth authorizations")
 				}
 				revokedSubjects = revoked
 			} else {
@@ -133,7 +134,7 @@ func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 				revocation, err := revokeHydraClientGrantsPerSubject(ctx, apiHelper, hydraConfig, clientID, true)
 				if err != nil {
 					adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRevoke, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryAuthorizationsFailed, failure))
-					return harukiAPIHelper.ErrorInternal(c, "failed to revoke oauth authorizations")
+					return harukiAPIHelper.ErrorInternal(c, err, "failed to revoke oauth authorizations")
 				}
 				if revocation.recordsErr != nil {
 					harukiLogger.Warnf("Failed to count grants of oauth client %s: %v", clientID, revocation.recordsErr)
@@ -144,7 +145,7 @@ func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 					failure["revokedSubjects"] = revocation.revoked
 					failure["failedSubjects"] = len(revocation.failed)
 					adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRevoke, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonRevokeAuthorizationsFailed, failure))
-					return harukiAPIHelper.ErrorInternal(c, "failed to revoke oauth authorizations")
+					return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("no grant is confirmed revoked, %d subjects failed", len(revocation.failed)), "failed to revoke oauth authorizations")
 				}
 				revokedAuthorizations = revocation.revokedAuthorizations()
 				revokedSubjects = revocation.revoked
@@ -154,7 +155,7 @@ func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 		}
 		if revokeTokensErr != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRevoke, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonRevokeTokensFailed, map[string]any{"hydraMode": true, "revokedSubjects": revokedSubjects, "failedSubjects": failedSubjectCount}))
-			return harukiAPIHelper.ErrorInternal(c, "failed to revoke oauth tokens")
+			return harukiAPIHelper.ErrorInternal(c, revokeTokensErr, "failed to revoke oauth tokens")
 		}
 		var targetUserID *string
 		if targetUser != nil {
@@ -211,7 +212,7 @@ func handleRestoreHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRoute
 		}
 		unlock, err := hydraConfig.LockClientGrants(c.Context(), clientID, true)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve oauth client")
 		}
 		defer unlock()
 		updatedClient, err := oauth2Module.SetHydraOAuthClientActive(c.Context(), hydraConfig, clientID, true)
@@ -224,7 +225,7 @@ func handleRestoreHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRoute
 			if errors.Is(err, harukiOAuth2.ErrGrantStoreNotConfigured) {
 				return respondGrantStoreNotConfigured(c)
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to restore oauth client")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to restore oauth client")
 		}
 		resp := adminOAuthClientRestoreResponse{ClientID: updatedClient.ClientID, Active: oauth2Module.HydraOAuthClientActive(updatedClient)}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRestore, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{"hydraMode": true})

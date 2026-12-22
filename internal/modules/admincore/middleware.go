@@ -148,7 +148,7 @@ func requireAnyRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, looku
 	return func(c fiber.Ctx) error {
 		if len(allowed) == 0 {
 			logAdminAccessDenied(c, apiHelper, adminFailureReasonRoleMiddlewareMisconfigured, nil, "")
-			return harukiAPIHelper.ErrorInternal(c, "role middleware misconfigured")
+			return harukiAPIHelper.ErrorInternal(c, errors.New("no valid role is allowed"), "role middleware misconfigured")
 		}
 
 		userID, ok := c.Locals("userID").(string)

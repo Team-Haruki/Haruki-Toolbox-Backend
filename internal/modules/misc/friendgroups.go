@@ -26,7 +26,7 @@ func handleGetFriendGroups(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			).
 			All(ctx)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "Failed to fetch friend groups")
+			return harukiAPIHelper.ErrorInternal(c, err, "Failed to fetch friend groups")
 		}
 		var result []FriendGroupData
 		for _, g := range groups {

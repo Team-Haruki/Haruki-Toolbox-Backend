@@ -312,7 +312,7 @@ func queryManageableTargetUserByID(ctx fiber.Ctx, apiHelper *harukiAPIHelper.Har
 		if postgresql.IsNotFound(err) {
 			return nil, fiber.NewError(fiber.StatusNotFound, "target user not found")
 		}
-		return nil, fiber.NewError(fiber.StatusInternalServerError, "failed to query target user")
+		return nil, harukiAPIHelper.InternalError(ctx, err, "failed to query target user")
 	}
 
 	if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, targetUser.ID, string(targetUser.Role)); err != nil {

@@ -60,7 +60,7 @@ func (s *Service) handleList(c fiber.Ctx) error {
 		Select(storytranslation.FieldScenarioID, storytranslation.FieldUpdatedAt).
 		All(c.Context())
 	if err != nil {
-		return harukiAPIHelper.ErrorInternal(c, "failed to list translations")
+		return harukiAPIHelper.ErrorInternal(c, err, "failed to list translations")
 	}
 	items := make([]TranslationItem, 0, len(rows))
 	for _, r := range rows {
@@ -79,7 +79,7 @@ func (s *Service) handleTranslation(c fiber.Ctx) error {
 		Where(storytranslation.ScenarioID(id), storytranslation.Lang(TranslationLang)).
 		Only(c.Context())
 	if err != nil && !postgresql.IsNotFound(err) {
-		return harukiAPIHelper.ErrorInternal(c, "failed to read translation")
+		return harukiAPIHelper.ErrorInternal(c, err, "failed to read translation")
 	}
 	if row == nil || row.Status != storytranslation.StatusDone {
 		// pending: a JP-only episode the worker will get to; failed: one it
@@ -121,7 +121,7 @@ func (s *Service) handleRetranslate(c fiber.Ctx) error {
 		Where(storytranslation.ScenarioID(id), storytranslation.Lang(TranslationLang)).
 		Exec(c.Context())
 	if err != nil {
-		return harukiAPIHelper.ErrorInternal(c, "failed to reset translation")
+		return harukiAPIHelper.ErrorInternal(c, err, "failed to reset translation")
 	}
 	// The missing row also makes this episode eligible after a process restart.
 	// There may have been none before: a failure of the translation service

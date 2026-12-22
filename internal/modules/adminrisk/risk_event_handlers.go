@@ -31,14 +31,14 @@ func handleListRiskEvents(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers)
 		}
 		total, err := baseQuery.Clone().Count(c.Context())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to count risk events")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to count risk events")
 		}
 		rows, err := applyRiskEventSort(baseQuery.Clone(), filters.Sort).
 			Offset((filters.Page - 1) * filters.PageSize).
 			Limit(filters.PageSize).
 			All(c.Context())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query risk events")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query risk events")
 		}
 
 		totalPages := platformPagination.CalculateTotalPages(total, filters.PageSize)
@@ -120,7 +120,7 @@ func handleCreateRiskEvent(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		row, err := builder.Save(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionRiskEventCreate, adminAuditTargetTypeRiskEvent, "", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCreateEventFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to create risk event")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create risk event")
 		}
 
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionRiskEventCreate, adminAuditTargetTypeRiskEvent, strconv.Itoa(row.ID), harukiAPIHelper.SystemLogResultSuccess, map[string]any{
@@ -160,7 +160,7 @@ func handleResolveRiskEvent(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelper
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorNotFound(c, "risk event not found")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to query risk event")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query risk event")
 		}
 		if err := ensureRiskEventUserReferencesManageable(
 			c.Context(),
@@ -200,7 +200,7 @@ func handleResolveRiskEvent(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelper
 			return harukiAPIHelper.ErrorNotFound(c, "risk event not found")
 		}
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to resolve risk event")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to resolve risk event")
 		}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionRiskEventResolve, adminAuditTargetTypeRiskEvent, strconv.Itoa(updated.ID), harukiAPIHelper.SystemLogResultSuccess, map[string]any{
 			"status": string(updated.Status),

@@ -254,7 +254,7 @@ func (s *deviceTokenShim) handle(c fiber.Ctx, form url.Values) error {
 	hydraDeviceCode, err := openHydraDeviceCode(raw, flowID, client.ClientID, poll.SealedDeviceCode)
 	if err != nil {
 		logDeviceEvent(s.logger(), "error", "poll", flowID, client.ClientID, "reason=unseal_failed")
-		return respondDeviceOAuthError(c, fiber.StatusInternalServerError, oauthErrorServerError, deviceServerErrorText)
+		return respondDeviceServerError(c, err)
 	}
 	// H12: the flow's client ID (equal to the requesting client) and the
 	// caller's Authorization, so Hydra authenticates the client itself.

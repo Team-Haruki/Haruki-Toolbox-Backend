@@ -195,7 +195,7 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorUnauthorized(c, "invalid upload code")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to validate upload code")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to validate upload code")
 		}
 		toolboxUserID := record.UserID
 		if delay := openUploadLimiter.retryAfter(ctx, apiHelper, iosScriptUploadRateBucket(toolboxUserID), now); delay > 0 {
@@ -232,7 +232,7 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 		}
 		access, err := apiHelper.DBManager.DB.CanWriteGameAccountData(ctx, toolboxUserID, string(server), strconv.FormatInt(gameUserId, 10), string(uploadType), time.Now().UTC())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to check upload permission")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to check upload permission")
 		}
 		if !access.Allowed {
 			return harukiAPIHelper.ErrorForbidden(c, "upload not allowed")
@@ -242,14 +242,13 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 			return harukiAPIHelper.ErrorBadRequest(c, "empty upload body")
 		}
 		if apiHelper == nil || apiHelper.DBManager == nil || apiHelper.DBManager.Redis == nil || apiHelper.DBManager.Redis.Redis == nil {
-			return harukiAPIHelper.ErrorInternal(c, "upload store unavailable")
+			return harukiAPIHelper.ErrorInternal(c, errors.New("redis is not configured"), "upload store unavailable")
 		}
 		redisClient := apiHelper.DBManager.Redis.Redis
 		uploadKey := buildChunkUploadKey(toolboxUserID, server, gameUserId, fmt.Sprintf("%d:%x:%s:%s", record.ID, sha256.Sum256([]byte(record.UploadCode)), uploadType, header.UploadId))
 		persistResult, err := persistIOSUploadChunk(ctx, redisClient, uploadKey, header.TotalChunks, header.ChunkIndex, body)
 		if err != nil {
-			logger.Errorf("Failed to persist upload chunk for %s: %v", uploadKey, err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to store upload chunk")
+			return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("chunk %s: %w", uploadKey, err), "failed to store upload chunk")
 		}
 		switch persistResult.State {
 		case iosUploadChunkStateInconsistentTotal:
@@ -379,6 +378,7 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 				// No Retry-After: the stored chunks are gone, so sending the last
 				// one again would only start an upload that never completes.
 				status, code := uploadFailure(attempt)
+				harukiAPIHelper.SetErrorCause(c, err)
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, status, code, nil)
 			}
 			return harukiAPIHelper.Responses.SuccessResponse[string](c, "Successfully uploaded data.", nil)

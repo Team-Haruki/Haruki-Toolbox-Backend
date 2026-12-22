@@ -64,3 +64,17 @@ func TestWriteSystemLogRedactsCredentialPaths(t *testing.T) {
 		}
 	}
 }
+
+// The callers ignore the error.
+func TestWriteSystemLogLogsItsFailure(t *testing.T) {
+	db := enttest.Open(t, "sqlite3", fmt.Sprintf("file:%s?mode=memory&cache=shared&_fk=1", t.Name()))
+	_ = db.Close()
+	helper := &HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{DB: db}}
+	out := captureDefaultLog(t)
+	if err := WriteSystemLog(context.Background(), helper, SystemLogEntry{Action: "user.test"}); err == nil {
+		t.Fatal("a closed database took the entry")
+	}
+	if !strings.Contains(out.String(), "ERROR") || !strings.Contains(out.String(), "Failed to write system log user.test: ") || strings.Count(out.String(), "\n") != 1 {
+		t.Errorf("log = %q", out)
+	}
+}

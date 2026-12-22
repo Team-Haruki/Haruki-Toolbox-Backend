@@ -253,6 +253,7 @@ func handleInternalUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers,
 			if a.HTTPStatus == fiber.StatusForbidden {
 				message = "upload not allowed"
 			}
+			harukiAPIHelper.SetErrorCause(c, err)
 			return proxyResponse(c, a.HTTPStatus, a.ErrorCode, message, a.Retryable, nil)
 		}
 		logger.Infof("internal_upload event=accepted server=%s data_type=%s user_id=%d bytes=%d request_id=%s",

@@ -39,7 +39,7 @@ func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 		successCount := 0
 		release, visibleIDs, err := lockVisibleAdminTargets(c.Context(), apiHelper.DBManager.DB, actorRole, userIDs...)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve batch user operation")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve batch user operation")
 		}
 		defer release()
 
@@ -47,7 +47,7 @@ func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 		userMap, err := batchFetchUsers(c.Context(), apiHelper, visibleIDs, actorRole)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBatchPrefix+action, adminAuditTargetTypeUser, "", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDatabaseError, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to fetch users")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to fetch users")
 		}
 
 		for _, targetUserID := range userIDs {

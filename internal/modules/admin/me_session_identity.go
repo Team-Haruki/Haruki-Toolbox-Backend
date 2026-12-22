@@ -113,7 +113,7 @@ func resolveCurrentAdminSessionMarker(c fiber.Ctx, apiHelper *harukiAPIHelper.Ha
 	sessionID, err := resolveCurrentKratosSessionID(harukiAPIHelper.WithHTTPRequestMetadata(c.Context(), c.Get("User-Agent"), c.IP()), apiHelper, bearerToken, kratosHeaderToken, cookieHeader)
 	if err != nil {
 		if harukiAPIHelper.IsIdentityProviderUnavailableError(err) {
-			return "", fiber.NewError(fiber.StatusInternalServerError, "identity provider unavailable")
+			return "", harukiAPIHelper.InternalError(c, err, "identity provider unavailable")
 		}
 		return "", fiber.NewError(fiber.StatusUnauthorized, "invalid user session")
 	}

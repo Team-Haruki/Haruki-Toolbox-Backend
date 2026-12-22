@@ -2,6 +2,7 @@ package upload
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"sync"
@@ -126,7 +127,7 @@ func (l *openUploadRateLimiter) retryAfter(ctx context.Context, apiHelper *haruk
 
 func (l *openUploadRateLimiter) consumeRedis(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, bucketKey string, now time.Time) (bool, int, error) {
 	if apiHelper == nil || apiHelper.DBManager == nil || apiHelper.DBManager.Redis == nil || apiHelper.DBManager.Redis.Redis == nil {
-		return false, 0, fiber.NewError(fiber.StatusInternalServerError, "redis rate limiter not initialized")
+		return false, 0, errors.New("redis rate limiter not initialized")
 	}
 
 	windowSlot := now.UnixNano() / int64(l.window)

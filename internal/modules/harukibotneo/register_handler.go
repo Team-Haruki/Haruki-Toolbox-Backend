@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -13,7 +14,6 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/neopg"
 	botUser "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/neopg/user"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 	"golang.org/x/crypto/bcrypt"
@@ -39,8 +39,7 @@ func handleRegister(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber
 			return harukiAPIHelper.ErrorForbidden(c, "registration is currently disabled")
 		}
 		if apiHelper.DBManager.BotDB == nil {
-			harukiLogger.Errorf("bot database is not configured")
-			return harukiAPIHelper.ErrorInternal(c, "registration service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, errBotDatabaseNotConfigured, "registration service unavailable")
 		}
 
 		var payload registerPayload
@@ -65,8 +64,7 @@ func handleRegister(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber
 		rlKey := apiHelper.DBManager.Redis.KeyBuilder().BuildBotRegisterRateLimitUserKey(actorID)
 		count, err := apiHelper.DBManager.Redis.IncrementWithTTL(ctx, rlKey, registerRateLimitWindow)
 		if err != nil {
-			harukiLogger.Errorf("Failed to check register rate limit: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "registration service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("check register rate limit: %w", err), "registration service unavailable")
 		}
 		if count > int64(registerActorLimit) {
 			return respondRateLimited(c, rlKey, "too many registration attempts", apiHelper, registerRateLimitWindow)
@@ -77,8 +75,7 @@ func handleRegister(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber
 		var storedCode string
 		found, err := apiHelper.DBManager.Redis.GetCache(ctx, codeKey, &storedCode)
 		if err != nil {
-			harukiLogger.Errorf("Failed to get verification code: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "registration service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("get verification code: %w", err), "registration service unavailable")
 		}
 		if !found {
 			return harukiAPIHelper.ErrorBadRequest(c, "verification code not found or expired")
@@ -91,8 +88,7 @@ func handleRegister(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber
 		if subtle.ConstantTimeCompare([]byte(payload.VerificationCode), []byte(code)) != 1 {
 			limited, err := recordInvalidVerificationAttempt(ctx, apiHelper.DBManager.Redis, attemptKey, codeKey, storedCode)
 			if err != nil {
-				harukiLogger.Errorf("Failed to track verification attempts: %v", err)
-				return harukiAPIHelper.ErrorInternal(c, "registration service unavailable")
+				return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("track verification attempts: %w", err), "registration service unavailable")
 			}
 			if limited {
 				return harukiAPIHelper.ErrorBadRequest(c, "too many verification attempts, please request a new code")
@@ -109,15 +105,13 @@ func handleRegister(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber
 		// Generate new credential
 		credentialRaw := make([]byte, credentialBytes)
 		if _, err := rand.Read(credentialRaw); err != nil {
-			harukiLogger.Errorf("Failed to generate credential: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to generate credential")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to generate credential")
 		}
 		credentialPlain := base64.URLEncoding.EncodeToString(credentialRaw)
 
 		hashedCredential, err := bcrypt.GenerateFromPassword([]byte(credentialPlain), bcrypt.DefaultCost)
 		if err != nil {
-			harukiLogger.Errorf("Failed to hash credential: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to process credential")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to process credential")
 		}
 
 		// Check if already registered — update credential if so, otherwise create new
@@ -125,8 +119,7 @@ func handleRegister(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber
 			Where(botUser.OwnerUserIDEQ(payload.QQNumber)).
 			Only(ctx)
 		if err != nil && !neopg.IsNotFound(err) {
-			harukiLogger.Errorf("Failed to check bot registration: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "registration service unavailable")
+			return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("check bot registration: %w", err), "registration service unavailable")
 		}
 
 		var botIDStr string
@@ -139,8 +132,7 @@ func handleRegister(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber
 				SetCredential(string(hashedCredential)).
 				Save(ctx)
 			if err != nil {
-				harukiLogger.Errorf("Failed to update bot credential: %v", err)
-				return harukiAPIHelper.ErrorInternal(c, "failed to update credential")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to update credential")
 			}
 			botIDStr = strconv.Itoa(existing.BotID)
 			statusCode = fiber.StatusOK
@@ -149,8 +141,7 @@ func handleRegister(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber
 			// Generate bot_id for new registration
 			botID, err := generateUniqueBotID(ctx, apiHelper.DBManager.BotDB)
 			if err != nil {
-				harukiLogger.Errorf("Failed to generate bot_id: %v", err)
-				return harukiAPIHelper.ErrorInternal(c, "failed to generate bot ID")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to generate bot ID")
 			}
 			_, err = apiHelper.DBManager.BotDB.User.Create().
 				SetOwnerUserID(payload.QQNumber).
@@ -158,8 +149,7 @@ func handleRegister(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber
 				SetCredential(string(hashedCredential)).
 				Save(ctx)
 			if err != nil {
-				harukiLogger.Errorf("Failed to create bot registration: %v", err)
-				return harukiAPIHelper.ErrorInternal(c, "failed to create registration")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to create registration")
 			}
 			botIDStr = strconv.Itoa(botID)
 			statusCode = fiber.StatusCreated
@@ -169,8 +159,7 @@ func handleRegister(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber
 		// Sign credential as JWT
 		credentialJWT, err := signCredentialJWT(apiHelper.BotCredentialSignToken, botIDStr, credentialPlain)
 		if err != nil {
-			harukiLogger.Errorf("Failed to sign credential JWT: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to sign credential")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to sign credential")
 		}
 
 		// Cleanup Redis

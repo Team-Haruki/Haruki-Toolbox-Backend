@@ -103,9 +103,8 @@ func handleUpdateProfile(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 				reason = "user_not_found"
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusUnauthorized, "invalid user session", nil)
 			}
-			harukiLogger.Errorf("Failed to query current user profile: %v", err)
 			reason = "query_user_failed"
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to update profile", nil)
+			return harukiAPIHelper.ErrorInternal(c, err, "Failed to update profile")
 		}
 		oldAvatarPath := ""
 		if currentUser.AvatarPath != nil {
@@ -167,15 +166,13 @@ func handleUpdateProfile(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 			}
 			avatarFileName = uuid.NewString() + ext
 			if err := ensureAvatarSaveDir(profileConfig.AvatarSaveDir()); err != nil {
-				harukiLogger.Errorf("Failed to prepare avatar directory: %v", err)
 				reason = "save_avatar_failed"
-				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to save avatar", nil)
+				return harukiAPIHelper.ErrorInternal(c, err, "Failed to save avatar")
 			}
 			savePath := buildAvatarFilePath(profileConfig.AvatarSaveDir(), avatarFileName)
 			if err := os.WriteFile(savePath, decodedAvatar, 0644); err != nil {
-				harukiLogger.Errorf("Failed to save avatar file: %v", err)
 				reason = "save_avatar_failed"
-				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to save avatar", nil)
+				return harukiAPIHelper.ErrorInternal(c, err, "Failed to save avatar")
 			}
 			newAvatarSavePath = savePath
 			ub = ub.SetAvatarPath(avatarFileName)
@@ -191,9 +188,8 @@ func handleUpdateProfile(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 				reason = "avatar_concurrently_changed"
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "Avatar changed, please retry", nil)
 			}
-			harukiLogger.Errorf("Failed to update user profile: %v", err)
 			reason = "update_profile_failed"
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusInternalServerError, "Failed to update profile", nil)
+			return harukiAPIHelper.ErrorInternal(c, err, "Failed to update profile")
 		}
 		updatedAvatar = newAvatarSavePath != ""
 		if updatedAvatar && oldAvatarPath != "" && oldAvatarPath != avatarFileName {

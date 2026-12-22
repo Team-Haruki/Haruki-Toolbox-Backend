@@ -3,13 +3,13 @@ package oauth2
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -18,8 +18,7 @@ func handleHydraAuthorizeRedirect(hydraConfig *harukiOAuth2.HydraConfig) fiber.H
 	return func(c fiber.Ctx) error {
 		targetURL, err := hydraConfig.BrowserEndpoint("/oauth2/auth")
 		if err != nil {
-			harukiLogger.Errorf("Hydra authorize endpoint is not configured: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "oauth2 provider is not configured")
+			return harukiAPIHelper.ErrorInternal(c, err, "oauth2 provider is not configured")
 		}
 		rawQuery := string(c.Request().URI().QueryString())
 		if rawQuery != "" {
@@ -42,8 +41,7 @@ func handleHydraPublicProxy(hydraConfig *harukiOAuth2.HydraConfig, endpointPath 
 		}
 		resp, failure, err := forwardHydraPublicRequest(c.Context(), hydraConfig, c.Method(), endpointPath, string(c.Request().URI().QueryString()), c.Request().Body(), header)
 		if err != nil {
-			harukiLogger.Errorf("Hydra public proxy to %s failed (%s): %v", endpointPath, failure, err)
-			return harukiAPIHelper.ErrorInternal(c, failure)
+			return harukiAPIHelper.ErrorInternal(c, err, failure)
 		}
 		return writeHydraPublicResponse(c, resp)
 	}
@@ -101,12 +99,18 @@ func forwardHydraPublicRequest(ctx context.Context, hydraConfig *harukiOAuth2.Hy
 }
 
 func writeHydraPublicResponse(c fiber.Ctx, resp *hydraPublicResponse) error {
+	setHydraStatusCause(c, resp.Status)
 	copyHydraResponseHeaders(c, resp.Header)
 	c.Status(resp.Status)
 	if len(resp.Body) == 0 {
 		return nil
 	}
 	return c.Send(resp.Body)
+}
+
+// setHydraStatusCause is for answers that relay Hydra's own.
+func setHydraStatusCause(c fiber.Ctx, status int) {
+	harukiAPIHelper.SetErrorCause(c, fmt.Errorf("status %d of Hydra", status))
 }
 
 func copyHydraResponseHeaders(c fiber.Ctx, header http.Header) {

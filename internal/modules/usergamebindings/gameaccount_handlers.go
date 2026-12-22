@@ -44,14 +44,14 @@ func handleGenerateGameAccountVerificationCode(apiHelper *harukiAPIHelper.Haruki
 		serverStr, gameUserIDStr = string(server), strconv.FormatInt(numericID, 10)
 		count, err := apiHelper.DBManager.Redis.IncrementWithTTL(ctx, harukiRedis.BuildGameAccountVerificationIssueKey(userID), gameAccountVerificationTTL)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to check issuance limit")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to check issuance limit")
 		}
 		if count > 10 {
 			return c.SendStatus(fiber.StatusTooManyRequests)
 		}
 		count, err = apiHelper.DBManager.Redis.IncrementWithTTL(ctx, harukiRedis.BuildGameAccountVerificationTargetIssueKey(serverStr, gameUserIDStr), gameAccountVerificationTTL)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to check issuance limit")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to check issuance limit")
 		}
 		if count > gameAccountVerificationTargetLimit {
 			return c.SendStatus(fiber.StatusTooManyRequests)
@@ -59,8 +59,7 @@ func handleGenerateGameAccountVerificationCode(apiHelper *harukiAPIHelper.Haruki
 		code := newGameAccountVerificationCode()
 		storageKey := harukiRedis.BuildGameAccountVerifyKey(userID, serverStr, gameUserIDStr)
 		if err := apiHelper.DBManager.Redis.SetCache(ctx, storageKey, code, gameAccountVerificationTTL); err != nil {
-			harukiLogger.Errorf("Failed to set redis cache: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to save code")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to save code")
 		}
 		resp := harukiAPIHelper.GenerateGameAccountCodeResponse{
 			Status:          fiber.StatusOK,
@@ -118,9 +117,8 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		}
 		existing, err := gamebindings.Find(ctx, apiHelper.DBManager.DB, serverStr, gameUserIDStr)
 		if err != nil {
-			harukiLogger.Errorf("Failed to query existing binding: %v", err)
 			reason = "query_existing_binding_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to query existing binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query existing binding")
 		}
 		harukiLogger.Infof("[GameAccountBinding] existing binding: %v", existing != nil)
 
@@ -131,15 +129,13 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 					reason = "binding_owner_changed"
 					return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "binding owner changed", nil)
 				}
-				harukiLogger.Errorf("Failed to update the verified binding: %v", err)
 				reason = "update_binding_failed"
-				return harukiAPIHelper.ErrorInternal(c, "failed to update binding")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to update binding")
 			}
 			bindings, err := getUserBindings(ctx, apiHelper, userID)
 			if err != nil {
-				harukiLogger.Errorf("Failed to get user bindings: %v", err)
 				reason = "query_bindings_failed"
-				return harukiAPIHelper.ErrorInternal(c, "failed to query bindings")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to query bindings")
 			}
 			ud := harukiAPIHelper.HarukiToolboxUserData{
 				GameAccountBindings: &bindings,
@@ -160,8 +156,8 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		if err != nil {
 			reason = "verification_code_missing"
 			mapped := mapGameAccountVerificationCodeLookupError(err)
-			if mapped.Code >= fiber.StatusInternalServerError {
-				harukiLogger.Errorf("[GameAccountBinding] verification code lookup failed: %v", err)
+			if mapped.Code == fiber.StatusInternalServerError {
+				harukiAPIHelper.SetErrorCause(c, err)
 			} else {
 				harukiLogger.Infof("[GameAccountBinding] verification code lookup rejected: %v", err)
 			}
@@ -172,9 +168,12 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		if err := verifyGameAccountOwnership(ctx, apiHelper, gameUserIDStr, serverStr, code); err != nil {
 			reason = "verify_ownership_failed"
 			mapped := mapGameAccountOwnershipVerificationError(err)
-			if mapped.Code >= fiber.StatusInternalServerError {
+			switch {
+			case mapped.Code == fiber.StatusInternalServerError:
+				harukiAPIHelper.SetErrorCause(c, err)
+			case mapped.Code > fiber.StatusInternalServerError:
 				harukiLogger.Errorf("[GameAccountBinding] verifyGameAccountOwnership failed: %v", err)
-			} else {
+			default:
 				harukiLogger.Infof("[GameAccountBinding] verifyGameAccountOwnership rejected: %v", err)
 			}
 			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, mapped.Code, mapped.Message, nil)
@@ -183,13 +182,12 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		ownerID := bindingOwnerID(existing)
 		reservation, err := gamebindings.Reserve(ctx, apiHelper.DBManager, serverStr, gameUserIDStr, userID, ownerID)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve binding")
 		}
 		defer reservation.Release()
 		existing, err = reservation.Binding(ctx)
 		if err != nil {
-			harukiLogger.Errorf("Failed to query existing binding: %v", err)
-			return harukiAPIHelper.ErrorInternal(c, "failed to query existing binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query existing binding")
 		}
 		if bindingOwnerID(existing) != ownerID {
 			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "binding owner changed", nil)
@@ -211,8 +209,8 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 
 		if err := consumeGameAccountVerificationCode(ctx, apiHelper, userID, serverStr, gameUserIDStr, code); err != nil {
 			mapped := mapGameAccountVerificationCodeLookupError(err)
-			if mapped.Code >= fiber.StatusInternalServerError {
-				harukiLogger.Errorf("Failed to consume game account verification code: %v", err)
+			if mapped.Code == fiber.StatusInternalServerError {
+				harukiAPIHelper.SetErrorCause(c, err)
 				reason = "verification_code_consume_failed"
 			} else {
 				reason = "verification_code_expired"
@@ -226,9 +224,8 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 				reason = "binding_owner_banned"
 				return harukiAPIHelper.ErrorForbidden(c, "this account is bound by a banned user")
 			}
-			harukiLogger.Errorf("Failed to save game account binding: %v", err)
 			reason = "save_binding_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to save binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to save binding")
 		}
 		if saveResult != nil && saveResult.Transferred {
 			previousOwnerUserID = saveResult.PreviousOwnerUserID
@@ -248,9 +245,8 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 
 		bindings, err := getUserBindings(ctx, apiHelper, userID)
 		if err != nil {
-			harukiLogger.Errorf("Failed to get user bindings: %v", err)
 			reason = "query_bindings_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to query bindings")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query bindings")
 		}
 		ud := harukiAPIHelper.HarukiToolboxUserData{
 			GameAccountBindings: &bindings,
@@ -301,15 +297,14 @@ func handleUpdateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		}
 		reservation, err := gamebindings.Reserve(ctx, apiHelper.DBManager, serverStr, gameUserIDStr, affected...)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve binding")
 		}
 		defer reservation.Release()
 
 		existing, err := reservation.Binding(ctx)
 		if err != nil {
-			harukiLogger.Errorf("Failed to query game account binding: %v", err)
 			reason = "query_binding_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to query binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query binding")
 		}
 		if !isBindingOwnedByUser(existing, userID) {
 			reason = "binding_not_found"
@@ -333,16 +328,14 @@ func handleUpdateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorNotFound(c, "binding not found")
 			}
-			harukiLogger.Errorf("Failed to update game account binding: %v", err)
 			reason = "update_binding_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to update binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update binding")
 		}
 
 		bindings, err := getUserBindings(ctx, apiHelper, userID)
 		if err != nil {
-			harukiLogger.Errorf("Failed to get user bindings: %v", err)
 			reason = "query_bindings_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to query bindings")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query bindings")
 		}
 		ud := harukiAPIHelper.HarukiToolboxUserData{
 			GameAccountBindings: &bindings,
@@ -380,14 +373,13 @@ func handleDeleteGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		serverStr, gameUserIDStr = string(server), strconv.FormatInt(gameID, 10)
 		reservation, err := gamebindings.Reserve(ctx, apiHelper.DBManager, serverStr, gameUserIDStr)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve binding")
 		}
 		defer reservation.Release()
 		existing, err := reservation.Binding(ctx)
 		if err != nil {
-			harukiLogger.Errorf("Failed to query game account binding: %v", err)
 			reason = "query_binding_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to query binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query binding")
 		}
 		if !isBindingOwnedByUser(existing, userID) {
 			reason = "binding_not_found"
@@ -397,16 +389,14 @@ func handleDeleteGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorNotFound(c, "binding not found")
 			}
-			harukiLogger.Errorf("Failed to delete game account binding: %v", err)
 			reason = "delete_binding_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to delete binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete binding")
 		}
 
 		bindings, err := getUserBindings(ctx, apiHelper, userID)
 		if err != nil {
-			harukiLogger.Errorf("Failed to get user bindings: %v", err)
 			reason = "query_bindings_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to query bindings")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query bindings")
 		}
 		ud := harukiAPIHelper.HarukiToolboxUserData{
 			GameAccountBindings: &bindings,

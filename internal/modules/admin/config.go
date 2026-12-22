@@ -118,7 +118,7 @@ func clearPublicAccessCache(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelper
 func handlePurgeGameDataCache(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		if err := clearPublicAccessCache(apiHelper, c); err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to purge game data cache")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to purge game data cache")
 		}
 		return c.JSON(fiber.Map{"purged": true})
 	}
@@ -148,13 +148,13 @@ func handleUpdatePublicAPIAllowedKeys(apiHelper *harukiAPIHelper.HarukiToolboxRo
 
 		if err := clearPublicAccessCache(apiHelper, c); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionConfigPublicAPIKeysUpdate, adminAuditTargetTypeConfig, "public_api_allowed_keys", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonClearPublicCacheFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to clear public api cache")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to clear public api cache")
 		}
 		if err := apiHelper.UpdateRuntimeConfig(harukiAPIHelper.RuntimeConfigUpdate{
 			AllowedKeys: &sanitizedKeys,
 		}); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionConfigPublicAPIKeysUpdate, adminAuditTargetTypeConfig, "public_api_allowed_keys", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonPersistRuntimeConfigFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to persist runtime config")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to persist runtime config")
 		}
 
 		resp := publicAPIKeysResponse{AllowedKeys: sanitizedKeys}
@@ -222,12 +222,12 @@ func handleUpdateRuntimeConfig(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 		if update.AllowedKeys != nil {
 			if err := clearPublicAccessCache(apiHelper, c); err != nil {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionConfigRuntimeUpdate, adminAuditTargetTypeConfig, "runtime", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonClearPublicCacheFailed, nil))
-				return harukiAPIHelper.ErrorInternal(c, "failed to clear public api cache")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to clear public api cache")
 			}
 		}
 		if err := apiHelper.UpdateRuntimeConfig(update); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionConfigRuntimeUpdate, adminAuditTargetTypeConfig, "runtime", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonPersistRuntimeConfigFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to persist runtime config")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to persist runtime config")
 		}
 
 		resp := buildRuntimeConfigResponse(c.Context(), apiHelper)

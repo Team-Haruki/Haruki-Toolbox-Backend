@@ -126,7 +126,7 @@ func handleGetUserDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorNotFound(c, "user not found")
 			}
-			return harukiAPIHelper.ErrorInternal(c, "failed to query user detail")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query user detail")
 		}
 
 		// The detail response includes the iOS upload code (a session-less bearer
@@ -142,7 +142,7 @@ func handleGetUserDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 
 		activitySummary, err := queryAdminUserDetailActivitySummary(c, apiHelper, targetUserID, actorRole, adminNow())
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to query user activity summary")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query user activity summary")
 		}
 
 		var createdAt *time.Time
@@ -191,7 +191,7 @@ func handleForceLogoutUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 				return harukiAPIHelper.ErrorNotFound(c, "user not found")
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserForceLogout, adminAuditTargetTypeUser, targetUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query target user")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query target user")
 		}
 
 		if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, targetUser.ID, string(targetUser.Role)); err != nil {

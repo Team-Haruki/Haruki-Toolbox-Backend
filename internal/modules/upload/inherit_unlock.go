@@ -136,7 +136,7 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 			return nil, res, errStoreUnavailable
 		}
 		if err != nil {
-			return nil, res, errInternal
+			return nil, res, internalProblem(err)
 		}
 		res.created = true
 		return u, res, nil
@@ -176,7 +176,7 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 		res.untried = true
 		return nil, res, errVaultUnavailable
 	case !errors.Is(err, inheritvault.ErrDecrypt):
-		return nil, res, errInternal
+		return nil, res, internalProblem(err)
 	case move:
 		return nil, res, errPreviousPwInvalid
 	case info.SecretKind == inheritvault.SecretKindPIN:
@@ -200,7 +200,7 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 		return nil, res, errStoreUnavailable
 	}
 	if err != nil {
-		return nil, res, errInternal
+		return nil, res, internalProblem(err)
 	}
 	res.rewrapped = true
 	return u, res, nil

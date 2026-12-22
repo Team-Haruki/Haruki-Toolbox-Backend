@@ -28,7 +28,7 @@ func handleListUserGameAccountBindings(apiHelper *harukiAPIHelper.HarukiToolboxR
 			All(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryBindingsFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query game account bindings")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query game account bindings")
 		}
 
 		resp := adminUserGameBindingsResponse{
@@ -78,7 +78,7 @@ func handleUpsertUserGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolbox
 		}
 		reservation, err := gamebindings.Reserve(c.Context(), apiHelper.DBManager, string(server), gameUserID, targetUser.ID)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve binding")
 		}
 		defer reservation.Release()
 		targetUser, err = resolveManageableTargetUser(c, apiHelper, action)
@@ -89,7 +89,7 @@ func handleUpsertUserGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolbox
 		existing, err := reservation.Binding(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryBindingFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query existing binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query existing binding")
 		}
 
 		if existing != nil && (existing.Edges.User == nil || existing.Edges.User.ID != targetUser.ID) {
@@ -113,14 +113,14 @@ func handleUpsertUserGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolbox
 		if err != nil {
 			if !created {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateBindingFailed, nil))
-				return harukiAPIHelper.ErrorInternal(c, "failed to update game account binding")
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to update game account binding")
 			}
 			if postgresql.IsConstraintError(err) {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonBindingConflict, nil))
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "binding conflict", nil)
 			}
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonCreateBindingFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to create game account binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create game account binding")
 		}
 
 		resp := adminUserGameBindingUpsertResponse{
@@ -173,7 +173,7 @@ func handleDeleteUserGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolbox
 		gameUserID = strconv.FormatInt(numericID, 10)
 		reservation, err := gamebindings.Reserve(c.Context(), apiHelper.DBManager, string(server), gameUserID, targetUser.ID)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, "failed to reserve binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve binding")
 		}
 		defer reservation.Release()
 		targetUser, err = resolveManageableTargetUser(c, apiHelper, action)
@@ -183,7 +183,7 @@ func handleDeleteUserGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolbox
 		existing, err := reservation.Binding(c.Context())
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryBindingFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to query binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query binding")
 		}
 		if existing == nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonBindingNotFound, nil))
@@ -200,7 +200,7 @@ func handleDeleteUserGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolbox
 
 		if err := reservation.Unbind(c.Context(), existing); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDeleteBindingFailed, nil))
-			return harukiAPIHelper.ErrorInternal(c, "failed to delete binding")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete binding")
 		}
 
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{

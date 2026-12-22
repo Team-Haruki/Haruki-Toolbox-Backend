@@ -7,7 +7,6 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -47,9 +46,8 @@ func handleUpdateAuthorizeSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 				reason = "authorized_social_platform_not_found"
 				return harukiAPIHelper.ErrorNotFound(c, "authorized social platform not found")
 			}
-			harukiLogger.Errorf("Failed to query authorized social platform: %v", err)
 			reason = "query_authorized_social_platform_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to query social platform")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query social platform")
 		}
 
 		_, err = client.UpdateOne(existing).
@@ -63,15 +61,13 @@ func handleUpdateAuthorizeSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 				reason = "authorized_social_platform_conflict"
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "authorized social platform conflict", nil)
 			}
-			harukiLogger.Errorf("Failed to update authorized social platform: %v", err)
 			reason = "update_authorized_social_platform_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to update social platform")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update social platform")
 		}
 		ud, err := buildAuthorizedSocialPlatformUserData(c, client, toolboxUserID)
 		if err != nil {
-			harukiLogger.Errorf("Failed to query authorized social platforms: %v", err)
 			reason = "query_authorized_social_platforms_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to fetch authorized social platforms")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to fetch authorized social platforms")
 		}
 		result = harukiAPIHelper.SystemLogResultSuccess
 		reason = "ok"
@@ -103,9 +99,8 @@ func handleCreateAuthorizeSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 			Select(authorizesocialplatforminfo.FieldPlatformID).
 			Ints(ctx)
 		if err != nil {
-			harukiLogger.Errorf("Failed to query authorized social platforms: %v", err)
 			reason = "query_authorized_social_platforms_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to query social platforms")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query social platforms")
 		}
 		var used [maxUserSocialGrants + 1]bool
 		for _, id := range ids {
@@ -137,15 +132,13 @@ func handleCreateAuthorizeSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 				reason = "authorized_social_platform_conflict"
 				return harukiAPIHelper.ErrorBadRequest(c, "a social platform entry with this platform_id already exists for the user")
 			}
-			harukiLogger.Errorf("Failed to create authorized social platform: %v", err)
 			reason = "create_authorized_social_platform_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to create social platform")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create social platform")
 		}
 		ud, err := buildAuthorizedSocialPlatformUserData(c, client, toolboxUserID)
 		if err != nil {
-			harukiLogger.Errorf("Failed to query authorized social platforms: %v", err)
 			reason = "query_authorized_social_platforms_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to fetch authorized social platforms")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to fetch authorized social platforms")
 		}
 		result = harukiAPIHelper.SystemLogResultSuccess
 		reason = "ok"
@@ -199,16 +192,14 @@ func handleCreateAuthorizeSocialPlatformAtID(apiHelper *harukiAPIHelper.HarukiTo
 				reason = "authorized_social_platform_conflict"
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "authorized social platform conflict", nil)
 			}
-			harukiLogger.Errorf("Failed to create authorized social platform: %v", err)
 			reason = "create_authorized_social_platform_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to create social platform")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to create social platform")
 		}
 
 		ud, err := buildAuthorizedSocialPlatformUserData(c, client, toolboxUserID)
 		if err != nil {
-			harukiLogger.Errorf("Failed to query authorized social platforms: %v", err)
 			reason = "query_authorized_social_platforms_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to fetch authorized social platforms")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to fetch authorized social platforms")
 		}
 		result = harukiAPIHelper.SystemLogResultSuccess
 		reason = "ok"
@@ -243,9 +234,8 @@ func handleDeleteAuthorizeSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 			).
 			Exec(ctx)
 		if err != nil {
-			harukiLogger.Errorf("Failed to delete authorized social platform: %v", err)
 			reason = "delete_authorized_social_platform_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to delete authorized social platform")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete authorized social platform")
 		}
 		if affected == 0 {
 			reason = "authorized_social_platform_not_found"
@@ -253,9 +243,8 @@ func handleDeleteAuthorizeSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 		}
 		ud, err := buildAuthorizedSocialPlatformUserData(c, client, toolboxUserID)
 		if err != nil {
-			harukiLogger.Errorf("Failed to query authorized social platforms: %v", err)
 			reason = "query_authorized_social_platforms_failed"
-			return harukiAPIHelper.ErrorInternal(c, "failed to fetch authorized social platforms")
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to fetch authorized social platforms")
 		}
 		result = harukiAPIHelper.SystemLogResultSuccess
 		reason = "ok"
