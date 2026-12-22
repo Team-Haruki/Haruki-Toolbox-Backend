@@ -143,11 +143,17 @@ func authenticateOAuth2BearerToken(c fiber.Ctx, hydraConfig *HydraConfig, db *po
 	return result, nil
 }
 
+// bearerCheckTimeout bounds the two Hydra requests and the user lookup of one
+// check together. Out of time, the check answers 503.
+const bearerCheckTimeout = 5 * time.Second
+
 // authenticateOAuth2AccessToken validates an access token through Hydra admin
 // introspection: active, an access token (not a refresh token), unexpired, a
 // subject that resolves to a local user who is not banned, and a client that
 // is still enabled. Each caller also checks its own resource audience.
 func authenticateOAuth2AccessToken(ctx context.Context, hydraConfig *HydraConfig, db *postgresql.Client, tokenStr, requiredScope string, clientActiveChecker ClientActiveChecker) (*oauth2BearerAuthResult, *oauth2BearerAuthFailure) {
+	ctx, cancel := context.WithTimeout(ctx, bearerCheckTimeout)
+	defer cancel()
 	introspection, err := introspectHydraToken(ctx, hydraConfig, tokenStr)
 	if err != nil {
 		harukiLogger.Errorf("OAuth2 introspection failed: %v", err)

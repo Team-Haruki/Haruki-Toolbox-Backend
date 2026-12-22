@@ -20,6 +20,7 @@ haruki-suite-configs*.yaml
 !haruki-suite-configs.example.yaml
 *.env
 .env.*
+**/.env
 
 # Current configuration name and private local upload samples
 haruki-toolbox-configs*.yaml

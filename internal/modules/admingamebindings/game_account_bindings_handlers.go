@@ -1,10 +1,6 @@
 package admingamebindings
 
 import (
-	"context"
-	"strconv"
-	"strings"
-
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	platformPagination "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/pagination"
@@ -16,17 +12,6 @@ import (
 
 // Seam for tests.
 var mailAffectedUser = adminCoreModule.MailAffectedUser
-
-func clearGlobalBindingPublicCaches(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, server, gameUserID string) {
-	if apiHelper == nil || apiHelper.DBManager == nil || apiHelper.DBManager.Redis == nil {
-		return
-	}
-	parsedUserID, err := strconv.ParseInt(strings.TrimSpace(gameUserID), 10, 64)
-	if err != nil {
-		return
-	}
-	_ = apiHelper.DBManager.Redis.ClearPublicGameDataCaches(ctx, server, parsedUserID)
-}
 
 func handleAdminListGlobalGameAccountBindings(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
 	return func(c fiber.Ctx) error {

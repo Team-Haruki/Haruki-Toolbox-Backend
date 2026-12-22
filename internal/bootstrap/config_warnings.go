@@ -16,5 +16,8 @@ func configurationWarnings(cfg harukiConfig.Config) []string {
 	if strings.TrimSpace(cfg.OAuth2.HydraGrantStoreURL) == "" {
 		warnings = append(warnings, "oauth2.hydra_grant_store_url (HYDRA_GRANT_STORE_URL) is not set: revoking all grants of an OAuth2 client and enabling a disabled client will be refused, and disabling one stays incomplete")
 	}
+	if cfg.Backend.AccessLog != "" && !strings.Contains(cfg.Backend.AccessLog, "${"+accessLogRequestIDTag+"}") {
+		warnings = append(warnings, "backend.access_log has no ${"+accessLogRequestIDTag+"}: its lines cannot be matched with the X-Request-ID of an answer, the system log or the upload log")
+	}
 	return warnings
 }

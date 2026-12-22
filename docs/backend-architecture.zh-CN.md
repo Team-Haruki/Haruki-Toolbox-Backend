@@ -26,7 +26,8 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | --- | --- |
 | `internal/platform/api` | HTTP 公共响应、会话验证、身份集成、审计及游戏数据访问；`data`、`ios` 为子包 |
 | `internal/platform/upload` | 游戏上传预处理、Suite 复原编排、同步与通知 |
-| `internal/platform/runtimeconfig` | Redis 中可由管理员修改的运行期设置（如 `oauth2DeviceFlowEnabled`） |
+| `internal/platform/gamebindings` | 游戏账号绑定的规则：绑定、转移、解绑与默认账号，用户端与管理端共用 |
+| `internal/platform/runtimeconfig` | 可由管理员修改的运行期设置（如 `oauth2DeviceFlowEnabled`、`diagnosticsEnabled`） |
 | `internal/platform/mailnotify` | 有界的通知邮件派发 |
 | `internal/platform/mailtemplate` | 所有邮件（含生成的 Kratos 邮件模板）的统一版式与内容 |
 | `internal/platform/{authheader,filtering,identity,pagination,timeutil}` | bearer 头解析、CSV 过滤值、邮箱规范化、分页与时间范围工具 |
@@ -39,6 +40,7 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | `utils/{http,smtp,cloudflare,logger,background,perfstats,perfdebug,redact}` | 网络、邮件、外部适配、日志、日志脱敏与运行期基础设施 |
 | `utils/circuitbreaker` | 按 key（通常是游戏服务器）独立计数的上游熔断器，供引继上传与 SekaiAPI 资料查询使用 |
 | `internal/platform/inheritvault` | 引继码保险库：用户密钥对的生成、包裹与迁移，凭据与引继码的密封、Redis 暂存与回填，回收器 |
+| `internal/platform/logretention` | `upload_logs`、`system_logs`、`risk_events` 的保留期：每天小批量删除过期的行，同一时间只有一个实例执行；天数在 `log_retention`，0 表示永久保留 |
 
 ### 引继任务与保险库的代码落点
 
@@ -48,7 +50,7 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | --- | --- |
 | `utils/game/sekai/inherit_*.go` | `InheritSession`：一次引继会话的全部游戏请求，按步骤暴露（`Bootstrap`、`Preview`、`Execute`、`Login`、`IssueInheritCode`、`FetchSuite`、`FetchMysekai`）；JP/EN 差异在 `inheritRegions`；不写日志，子步骤经 `Progress` 回调上报 |
 | `internal/modules/upload/inherit_job*.go` | 任务模型与 Redis 记录、步骤编排（`runPhases`）、HTTP 与 WebSocket 接口、一次性 WebSocket 票据 |
-| `internal/modules/upload/inherit_unlock.go` | 二次验证：Kratos 密码或保险库 PIN，首次使用时创建密钥，改密码后用旧密码迁移 |
+| `internal/modules/upload/inherit_unlock*.go` | 二次验证：Kratos 密码或保险库 PIN，首次使用时创建密钥，改密码后用旧密码迁移；旧密码加新 PIN 把密钥改为 PIN（不经 Kratos） |
 | `internal/modules/upload/inherit_vault_handlers.go` | 保险库列表、查看、重新签发、销毁与重置，邮件提醒 |
 | `internal/platform/inheritvault` | 加密格式、存储、Redis 暂存与回收器；主密钥由 `inherit_vault.master_key_file` 指定，缺失或打不开已存密钥时只关闭本功能 |
 
@@ -99,7 +101,7 @@ main -> bootstrap -> api -> modules -> platform
 - 跨域调用依赖由消费方定义的窄接口，通过 `internal/bootstrap` 注入；不得新增可变包级回调或服务定位器字段。
 - 业务代码不直接依赖另一个模块的 HTTP handler、Fiber 路由或响应类型。
 
-仓库中的架构测试（`internal/architecture`）守卫：`utils/**`、`internal/platform/**` 不 import `internal/modules/**`；`utils/**` 不 import `internal/platform/**`；`api`、`internal/modules`、`internal/platform`、`utils` 不新增全局 `config.Cfg` 读取（遗留读取按白名单只减不增）；`HarukiToolboxRouterHelpers` 与 `HarukiToolboxDBManager` 不新增字段。
+仓库中的架构测试（`internal/architecture`）守卫：`utils/**`、`internal/platform/**` 不 import `internal/modules/**`；`utils/**` 不 import `internal/platform/**`；`api`、`internal/modules`、`internal/platform`、`utils` 不新增全局 `config.Cfg` 读取（遗留读取按白名单只减不增）；`HarukiToolboxRouterHelpers` 与 `HarukiToolboxDBManager` 不新增字段。`internal/modules` 各模块之间现有的 import 列在 `module_edges_test.go` 中，同样只减不增，可以新增的只有对共享模块 `admincore`、`usercore` 的 import。
 
 ## 3. Composition root 与生命周期
 
@@ -114,7 +116,7 @@ main -> bootstrap -> api -> modules -> platform
 `Application.Serve` 只负责运行并响应取消；`Application.Close` 幂等完成关闭。收到停止信号后依次执行：
 
 1. **通知任务组**（`TaskGroup.BeginShutdown`）：立即执行，先于任何可能耗时的阶段。此后不再有任务能进入不可逆步骤（`background.EnterCritical` 返回 false），只在等待的任务（等确认、等验证码、等重试）马上结束。任务组这时仍接受新任务，因为正在收尾的请求可能还要派生后续工作。
-2. **停止长期 scheduler**：爱发电同步、OAuth2 设备授权回收器（`oauth2.device_flow.enabled=true` 时启动，不受运行时总开关影响）、性能采样等。
+2. **停止长期 scheduler**：爱发电同步、OAuth2 设备授权回收器（`oauth2.device_flow.enabled=true` 时启动，不受运行时总开关影响）、日志保留期清理、性能采样、诊断监听器等。
 3. **Fiber 停止接收请求并完成 handler drain**。
 4. **封口任务组并有界等待**（`TaskGroup.Drain`）：upload audit、上传 fanout、birthday/webhook 通知、iOS 异步组包、引继任务都属于请求派生的有限任务。
 
@@ -125,6 +127,21 @@ main -> bootstrap -> api -> modules -> platform
 **500 的原因**：响应通常只给客户端一句固定文案，原因写在日志里。`internal/platform/api/error_cause.go` 的 `LogInternalErrors` 对每个 500 响应记一行（方法、路由模式、脱敏后的错误），panic 除外，它由 `recoverPanics` 连同堆栈记录。原因由决定返回 500 的代码经 `ErrorInternal`、`InternalError` 或 `SetErrorCause` 交出；日志里出现 `no cause was given` 说明某处漏了。
 
 **panic 边界**：HTTP handler 的 panic 由 `internal/bootstrap/recover.go` 捕获，记录堆栈并返回常规 JSON 格式的 500。recover 只对自己所在的 goroutine 有效，中间件救不了 handler 启动的 goroutine、WebSocket 的 hijack goroutine 和 `errgroup`，任何一个漏网都会结束整个进程，连同其中正在进行的上传与引继任务。因此新启动的 goroutine 一律经 `utils/background` 的 `Guard` / `GuardErr` / `RecoverErr` 或任务组运行。内存或栈耗尽无法 recover，只能靠输入限额预防。
+
+**请求期限**：每个请求的 `c.Context()` 都有期限，数据库或 Ory 失去响应时请求按该 handler 已有的错误结束，不会一直占着连接（`internal/platform/api/request_deadline.go`）。
+
+| 范围 | 期限 | 声明位置 |
+| --- | --- | --- |
+| 所有路由的缺省值 | 30 秒 | `newFiberApp` |
+| 管理员接口，含日志导出与统计 | 60 秒 | `admincore.AdminRootGroup` |
+| 逐个处理许多用户、绑定、授权或订单的管理员操作 | 10 分钟 | 注册路由处的 `RequestDeadline(AdminBulkTimeout)` |
+| 接收整份游戏数据的上传、WebSocket | 无，由 handler 自己限制（上传 2 分钟） | 注册路由处的 `NoRequestDeadline` |
+| 封禁与管理员角色检查；会话与 bearer 检查 | 3 秒；5 秒 | 检查自身，超时返回 503 |
+
+- 缺省值不合适的新路由（长时间处理、流式响应、长连接）在注册处显式声明，并加进 `TestRoutesWithADeadlineOfTheirOwn` 的清单
+- 这个 context 在请求结束时取消。响应之后继续的工作（任务组、通知、引继任务、升级后的 WebSocket）不得使用它，要从 `context.Background()` 取得自己的期限
+- 期限已过也必须完成的收尾（审计日志、归还限流名额、清除缓存、撤销刚签发的会话）使用 `CleanupContext`
+- 改动已经写入、后续步骤必须做完而 `CleanupContext` 的 5 秒不够时（改密码或封禁后撤销旧会话、已经开始的设备授权批准、用设备码换取令牌），用 `context.WithoutCancel` 脱离请求的期限，但每一步都要有自己的时限
 
 ## 4. 配置所有权
 
@@ -153,6 +170,15 @@ main -> bootstrap -> api -> modules -> platform
 - 不为每张表预先创建通用 repository；只为具体用例抽取最小接口。
 - `owner_user_id` 等名字相似的字段不构成跨数据库外键，禁止据此合库。
 - schema 或数据语义变化独立于结构重构，使用 expand、backfill、switch、contract 的数据库演进流程。
+
+### PostgreSQL 连接的时限
+
+由 `internal/bootstrap/database.go` 设置，不需要改数据库 URL；URL 里写明的 `connect_timeout`、`statement_timeout`、`lock_timeout` 优先。
+
+- 建立连接最多 5 秒，Toolbox 与 Bot 的连接池都适用
+- Toolbox 的会话带 `statement_timeout`（60 秒）与 `lock_timeout`（15 秒），引继锁与 Hydra 授权锁的连接也一样；后者不短于启动迁移一步的时间，也长于代码里等待 advisory lock 的时间。两个值作为启动参数发送：经 PgBouncer 连接时，要把它们加进它的 `ignore_startup_parameters`，否则连接会被拒绝
+- 不要设置 `idle_in_transaction_session_timeout`：引继任务和 Hydra 授权锁靠空闲的事务持有 advisory lock，被服务器结束会让锁提前失效
+- lib/pq 在 context 结束后只请求服务器取消查询，仍然等待回答。`postgres_conn.go` 在 context 结束 1 秒后让这条连接的读写失败，连接随即被丢弃
 
 ### 游戏数据存储约束
 
@@ -216,11 +242,34 @@ alternate route（统计、审计、风险、OAuth、工单等），并为普通
 | `large_documents_mib` | 512 | 所有正在处理的大文档合计占用的内存，按内容估算 |
 
 - 超限返回 413，`error_code` 仍是 `invalid_upload_payload`，不可重试。日志与上传审计只记录规模（字节数、值数、map 数、待还原行数、列数）和限额，不记录内容；真实文档被误拒时按日志里的规模调高限额
+- 请求体超过路由的字节上限时，后端先读掉并丢弃剩余的请求体，再返回 413，否则经过代理的客户端会随机收到 502 或连接中断。丢弃有上限：128 MiB、10 秒、对方停发 2 秒、同时 16 个；超出时立即拒绝（`internal/bootstrap/refused_request.go`）
 - 读取已存的 compact 值时，展开耗时与输入输出成正比，并随请求的 context 结束；公开接口遇到超限的值返回 422
 - 单个文档的限额挡不住同时上传的多个文档，所以解码前还要估算它解码并还原后占用的内存（`msgpackcodec.Size`；有结构文件的区服把数组也按还原后的 map 计入）。估算不超过 64 MiB 的是普通文档，从不为此等待，数量由上传并发数（10）限制；更大的共享 `large_documents_mib`，数据写入后立即归还，单个超过总额时独占处理（`internal/platform/upload/decode_admission.go`）。普通上传不会被大文档挡住：大文档等待时让出上传并发名额
-- 大文档的请求最多等 30 秒，之后返回 503（`temporarily_unavailable`，可重试；浏览器和 OAuth2 上传接口附 `Retry-After`）；引继任务和 iOS 脚本上传有自己的期限，等到期限为止
+- 同时处理的上传最多 10 个。其余的排队，最多等 10 秒，等待的也最多 32 个，超出就返回 503：每个等待者都占着整个请求体的内存。引继任务和 iOS 脚本的上传不受这两个限制，因为它们的数据没有别的副本：脚本的分块在组装时已经删除，同时组装的最多 2 个
+- 大文档的请求最多等 30 秒，之后返回 503；引继任务和 iOS 脚本上传有自己的期限，等到期限为止
+- 上传处理返回的 503 可重试并附 `Retry-After`（错误码 `temporarily_unavailable`）；数据库暂时不可用时也是如此，不会当成载荷错误返回 400。有两个例外：
+  - iOS 脚本上传的 503 不附 `Retry-After`：分块已经删除，只重发最后一块不会成功，要从第一块重新上传
+  - iOS 代理上传不返回 503：游戏服务器已经执行了这个请求，重试会让它再执行一次。游戏照常收到游戏服务器的响应，上传失败写在 `X-Haruki-Upload-Result: failed` 与 `X-Haruki-Upload-Error: temporarily_unavailable` 里
 - 估算的是存活内存，按默认 GC 设置进程可能占到两倍左右。数据同步在后台另行解码，最多同时 2 份，不计入这个总额
 - 请求体在进入 handler 和登录检查之前就已读入内存，而且 fasthttp 读完请求头就按 `Content-Length` 一次分配，不等请求体到达。所以大请求体只对接收整份游戏数据的路由开放，iOS 脚本的分块路由为 12 MiB（分块最大 10 MiB），名单在 `upload.GameDataBodyLimit`，按完整路径匹配；其他路由、未知路径和其他方法一律 1 MiB 或更小，见 `internal/bootstrap/fiber.go` 的 `requestBodyLimit`。新路由默认取小限额，需要更大时在那里显式声明
+
+### Suite 复原与结构文件不一致
+
+配置了 `restore_suite` 的区服把部分列表的每一行作为没有列名的数组发送，列名来自结构文件。游戏先于结构文件更新时，按位置取列名会错位，所以 `utils/game/nuverserestore` 在还原前先核对每一行（`suite_survey.go`）：
+
+| 行的情况 | 处理 |
+| --- | --- |
+| 某个值的类型与该列不符，或结构文件里这个记录没有列位置 | 整个列表保持游戏发送的数组形式。嵌套列表与外层分开判断，外层照常还原；同一路径的嵌套列表（例如所有卡牌的 `episodes`）是同一种记录，一起判断 |
+| 值比已知的列多 | 还原已知的列，多余的值丢弃，不在数据里增加新字段；更新结构文件后，用户下次上传即恢复。历史列表除外，见下 |
+| 值比已知的列少 | 有几列还原几列。历史列表除外，见下 |
+
+`nil` 与任何类型相符。列在同类型的列之间移动时，值的类型看不出来，最多只有长度变化能提示，所以以上三种情况都会记录。
+
+`userEvents`、`userWorldBlooms`、`userGachas` 是历史列表：上传的记录并入已存的历史而不是替换它（`utils/database/gamedata/gamemerge`），列名错位的记录一旦并入就不会再被纠正。所以这三个列表的行必须与结构文件完全一致，长度不同也算不符，整个列表保持数组形式；合并只接受带列名的记录，数组形式的行因此不入库，已存的历史不变。更新结构文件之前游戏已不再发送的记录会缺失，警告里点名历史列表时应尽快更新。数据同步仍按原样发送这些数组。
+
+- 每次上传最多一行 `Suite upload does not match the schema` 警告，只含区服、字段路径和行数，不含内容。某个区服每次上传都出现时，说明该更新结构文件了
+- 加载结构文件时检查每个记录的整数键是否为 0、1、2……连续；不连续的记录记一行错误日志并只停用它自己，其他字段照常还原
+- 换上新的结构文件前，用 `go run ./cmd/nuverse-restore-compare -schema <新文件> -sample <样本>` 核对，不一致的字段列在 `fieldRestoreFailed`，整数键不连续的记录列在 `brokenRecords`（与样本无关）
 
 ### 公开读取的并发
 
@@ -258,6 +307,13 @@ iOS 上传脚本（1.1.3 起）向 `POST /ios/script/upload` 提交，上传码�
 不进入 URL，也就不会留在 CDN 日志里。`/ios/script/{upload_code}/upload` 为已安装的旧模块保留。
 
 `api/testdata/routes.golden` 固定完整路由清单。任何预期的 API 变化都应单独评审，并同步 Oathkeeper 规则和对接文档。
+
+### 运行情况的观测
+
+- **请求 ID**：后端为每个请求生成一个 ID（`internal/platform/api/request_id.go`），写入响应头 `X-Request-ID`。access log 的 `${requestID}`、system log 与上传日志的 `requestId`、上传失败和 handler panic 的日志行都是同一个值，凭用户报告的响应头即可找到对应记录。客户端自带的 `X-Request-ID` 清理并截断到 64 个字符后单独记录（access log 的 `${clientRequestID}`、system log 元数据的 `clientRequestId`）。两个例外：iOS 代理上传转发游戏服务器自己的 `X-Request-ID` 响应头（如果有），日志仍用后端的 ID；引继任务的上传在请求结束之后进行，有自己的 ID。HTTP 服务器在进入任何 handler 之前就拒绝的请求（例如请求体过大）没有 ID，也不在 access log 里
+- **慢语句**：耗时 500 毫秒以上的数据库语句记一行（`utils/database/slowlog`），含数据库名、动词与表名、耗时、是否失败；不含参数、语句文本和错误内容。等待连接池的时间不计入
+- **运行数据**：采样器（`internal/bootstrap/stats_sampler.go`）始终运行，每 5 分钟记录一次 PostgreSQL 与 Redis 连接池、正在处理与等待名额的上传、上传后的推送队列、后台任务、各处理阶段的耗时分布和 Go 运行时；`backend.profiling_enabled=true` 时改用 `profiling_interval_seconds`。这些数据只有计数、大小和时间，不得加入用户、账号或请求的标识
+- **诊断监听器**：`internal/bootstrap/diagnostics.go` 提供 pprof（`/debug/pprof/`）和 `/debug/vars`（与采样器相同的数据，当场读取）。它与对外的 HTTP 服务分开，没有登录检查，所以只监听 `127.0.0.1`，端口为 `backend.diagnostics_port`（默认 6060，`backend.port` 是 6060 时为 6061）。缺省关闭，由运行期设置 `diagnosticsEnabled` 开关（`PUT /api/admin/config/runtime`，需要超级管理员近期重新验证），各实例在 10 秒内生效，不需要重启；读不到设置时保持原状。不提供进程的命令行。用完后应关闭：抓取 profile 和 trace 会占用 CPU
 
 ## 8. 渐进迁移顺序
 

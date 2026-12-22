@@ -83,6 +83,8 @@ Oathkeeper 在当前项目里不是 OAuth2 server，也不是用户数据库，�
 
 其中 `auth_proxy_session_header` 现在是强制项，原因是后台某些敏感操作不只需要知道“是谁”，还需要知道“是哪个浏览器会话完成了重认证”。
 
+更换代理密钥时，可以用 `auth_proxy_previous_trusted_value` 暂时保留旧值：backend 同时接受两个值，Oathkeeper 与 backend 不必在同一时刻切换。对应的环境变量是 `AUTH_PROXY_PREVIOUS_TRUSTED_VALUE` 或 `OATHKEEPER_PREVIOUS_SHARED_SECRET`（仓库自带的 compose 从 `.env` 传入后者），非空时覆盖 YAML 中的值，为空时 YAML 中的值仍然生效。设置期间每次启动都会记录一条警告，更换完成后两处都必须清空，否则旧值仍能冒充任何用户。
+
 ### 3.3 Hydra
 
 Hydra 在当前项目里负责：
@@ -239,96 +241,44 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 
 ## 7. 浏览器登录、注册、找回密码、改密为什么大量返回 410
 
-当前项目对“旧浏览器认证接口”的策略非常明确：
+这些流程由前端直接走 Kratos self-service flow，后端没有自己的实现。旧入口只为仍在调用它们的客户端保留，
+无论配置如何都返回 `410 Gone` 和统一提示
+`browser identity is managed by Ory Kratos; use Kratos self-service flows instead`：
 
-- 当项目处于 `Kratos` / managed browser auth 模式时，旧本地浏览器认证入口应被禁用
-- 前端应该直接走 Kratos self-service flow
+- `POST /api/user/login`
+- `POST /api/user/register`
+- `POST /api/user/reset-password/send`
+- `POST /api/user/reset-password`
+- `PUT /api/user/:toolbox_user_id/change-password`
 
-示例：
+处理函数是 `internal/modules/userauth/managed_identity.go` 的 `LegacyAuthDisabledHandler`，
+由 `userauth`、`userpasswordreset`、`userprofile` 三个模块各自注册。
 
-- `internal/modules/userauth/route.go`
-- `internal/modules/userpasswordreset/routes.go`、`send_handler.go`、`apply_handler.go`
-- `internal/modules/userprofile/account.go`
-- `internal/modules/userauth/managed_identity.go`
-
-禁用后的统一提示是：
-
-`browser identity is managed by Ory Kratos; use Kratos self-service flows instead`
-
-### 7.1 被禁用的典型入口
-
-在 managed browser auth 模式下，以下入口会被禁用或返回 `410 Gone`：
-
-- `/api/user/login`
-- `/api/user/register`
-- `/api/user/reset-password/send`
-- `/api/user/reset-password`
-- `/api/user/:toolbox_user_id/change-password`
-
-### 7.2 为什么代码里还保留了 Kratos 版实现
-
-虽然路由层会在 managed browser auth 模式下直接禁用旧入口，但代码里仍保留了：
-
-- `handleLoginViaKratos`
-- `handleRegisterViaKratos`
-- `handleSendResetPasswordViaKratos`
-- `handleResetPasswordViaKratos`
-- `handleChangePasswordViaKratos`
-
-这些实现的价值主要在于：
-
-- 单元测试
-- 受控兼容场景
-- 模块内统一复用 SessionHandler 能力
-
-但对当前标准浏览器接入路径来说，前端仍应直连 Kratos self-service flow。
+没有配置可以恢复本地登录：`user_system.auth_provider` 设为 `kratos` 以外的值，或缺少
+`user_system.kratos_public_url`、`user_system.kratos_admin_url` 时，后端拒绝启动
+（`internal/bootstrap/validate.go` 的 `validateUserSystemConfig`）。
 
 ## 8. Kratos 在项目里的具体使用方式
 
-### 8.1 登录
+### 8.1 从 Kratos 身份到本地用户
 
-项目里存在通过 `SessionHandler.LoginWithKratosPassword(...)` 走 Kratos 密码登录的能力。
+用户在 Kratos 登录或注册后，后端在第一个带会话的请求里把 Kratos identity 解析成本地用户
+（`SessionHandler.resolveKratosIdentityWithProfile`）：
 
-核心行为：
+- `users.kratos_identity_id` 已关联时直接使用
+- 未关联但邮箱已验证时，按 `kratos_auto_link_by_email` 关联同邮箱的旧账号，或按 `kratos_auto_provision_user` 新建账号
+- 邮箱未验证时不关联也不新建
 
-- 接收邮箱 / 密码
-- 调 Kratos 登录
-- 取得 Kratos session token
-- 再通过 session token 反查本地用户
-- 返回本地业务用户数据
+### 8.2 后端自己调用 Kratos 的地方
 
-### 8.2 注册
+除了用 `whoami` 验证会话（§6），主要有：
 
-项目里存在通过 `SessionHandler.RegisterWithKratosPassword(...)` 走 Kratos 注册的能力。
+- 校验密码（`VerifyKratosPasswordByIdentityID`）：管理员二次确认和引继码保险库。后端走一次 native 登录流程，随后撤销这次登录产生的临时会话
+- 管理员重置用户密码、修改用户邮箱
+- 撤销会话（`RevokeKratosSessionsByIdentityID`）：封禁、强制下线、管理员重置密码、管理员改邮箱。浏览器会话只存在于 Kratos
+- 删除登录身份（`DeleteKratosIdentity`）：永久删除账号
 
-核心行为：
-
-- 把邮箱 / 密码 / traits 交给 Kratos
-- 注册成功后拿到 Kratos session token
-- 通过 session token 解析本地 user
-- 继续加载本地业务用户信息
-
-也就是说，项目并不是注册完只留在 Kratos 里，而是要求注册后的 Kratos identity 能与本地业务用户关联起来。
-
-### 8.3 找回密码
-
-项目里保留了通过 `SessionHandler.StartKratosRecoveryByEmail(...)` 和 `ResetKratosPasswordByRecoveryCode(...)` 与 Kratos recovery flow 交互的能力。
-
-但浏览器标准路径仍然应使用 Kratos 自己的 recovery self-service flow。
-
-### 8.4 改密码
-
-项目里保留了：
-
-- 通过 Kratos 校验旧密码
-- 通过 Kratos 更新新密码
-- 成功后撤销 Kratos sessions
-
-的实现。
-
-但在 managed browser auth 模式下，浏览器侧标准用法仍应是 Kratos settings flow。
-
-### 8.5 邮箱验证状态
+### 8.3 邮箱验证状态
 
 项目使用 Kratos identity 上的：
 
@@ -391,7 +341,8 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 
 绑定的数据共享开关：
 
-- `PATCH /api/user/:toolbox_user_id/game-account/:server/:game_user_id` 只修改请求体里出现的部分：省略 `suite`、`mysekai` 或 `isDefault` 时保留原值；出现的开关对象整体替换，对象内缺少的开关视为关闭；`null` 关闭该对象的全部开关。管理端写入同一绑定（`PUT /api/admin/users/:target_user_id/game-account-bindings/:server/:game_user_id`）遵循同样的规则
+- `PATCH /api/user/:toolbox_user_id/game-account/:server/:game_user_id` 只修改请求体里出现的部分：省略 `suite`、`mysekai` 或 `isDefault` 时保留原值；出现的开关对象整体替换，对象内缺少的开关视为关闭；`null` 关闭该对象的全部开关。管理端写入同一绑定（`PUT /api/admin/users/:target_user_id/game-account-bindings/:server/:game_user_id`）时，`suite` 与 `mysekai` 遵循同样的规则
+- 只有上述 `PATCH` 读取 `isDefault`；用户端与管理端的 `PUT` 都忽略它：新增的账号，或由此完成验证的账号，在该用户没有默认账号时成为默认账号
 - 可选的 `expected`（`{"suite": {...}, "mysekai": {...}}`）写入页面当时显示的开关值。其中任何一项与已保存的值不同，返回 `409 binding settings changed` 且不做修改，客户端应重新读取绑定。v9.8.1 及更早版本会忽略 `expected`，并把省略的 `suite` / `mysekai` 清空，因此需要兼容旧后端的客户端应继续发送完整开关
 - 再次添加本人已验证的账号（`PUT` 同一路径）会保存本次提交的开关，省略与 `null` 的含义同上
 - 管理员转移绑定后，新所有者的开关全部为关闭，原所有者会收到一封通知邮件
@@ -564,12 +515,14 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 停用、撤销全部授权和删除客户端时，授权按 subject 撤销：
 
 - Hydra v25.4.0 的授权会话撤销接口（`DELETE /admin/oauth2/auth/sessions/consent`）只接受三种参数组合：只带 `consent_request_id`；`subject`+`client`；`subject`+`all=true`。按客户端整体撤销（`client=X&all=true`，或只带 `client`）返回 400，所以撤销一个客户端的授权要对每个 subject 各调用一次 `subject`+`client`
-- 清理刷新授权要直接访问 Hydra 的数据库，由 `oauth2.hydra_grant_store_url` 指定，角色只需读 `hydra_client`、`hydra_oauth2_flow` 并删除 `hydra_oauth2_refresh`。未设置时后端启动会警告；撤销全部授权、启用或恢复已停用的客户端返回 503 `oauth grant store is not configured`，停用则返回 200 且 `revocationComplete` 为 false
-- 停用或撤销全部授权时同时清理该客户端在 Hydra 中的刷新授权，覆盖没有本地账号或可枚举 consent 的历史记录。后端对本地用户的两个兼容 subject（`kratos_identity_id` 和 `users.id`）仍直接发起 consent 撤销。指定用户撤销也按该用户的 subject 直接操作，不先查授权列表：`POST /api/admin/users/:target_user_id/revoke-oauth` 带 `clientId` 时，列表里没有该客户端也照常撤销并返回 200（`revokedAuthorizations` 是撤销前列表里的数量，`revokedAuthorizationsExact` 恒为 false），只有 Hydra 不认识该客户端时才返回 404。
+- 清理刷新授权、查出哪些 subject 持有某个客户端的授权，都要直接访问 Hydra 的数据库（下称授权库），由 `oauth2.hydra_grant_store_url` 指定，角色只需读 `hydra_client`、`hydra_oauth2_flow` 并删除 `hydra_oauth2_refresh`。未设置时后端启动会警告；撤销全部授权、启用或恢复已停用的客户端返回 503 `oauth grant store is not configured`，停用则返回 200 且 `revocationComplete` 为 false
+- 停用或撤销全部授权时，先清掉该客户端在 Hydra 中的全部刷新授权和 access token（各一次调用，访问随即停止），再撤销授权会话。要撤销的 subject 从授权库的 `hydra_oauth2_flow` 查出，条件与 Hydra 自己撤销时相同，所以包括授权列表不显示的授权和没有本地账号的 subject；没有授权的用户不会被问到。未配置授权库、角色没有读 `hydra_oauth2_flow` 的权限、授权库里没有这个客户端或查询失败时，退回到对每个本地用户的两个兼容 subject（`kratos_identity_id` 和 `users.id`）各撤销一次，这时覆盖不到没有本地账号的 subject，用户多时也可能在时限内做不完。每次退回扫描都从随机的用户开始。授权库已配置但读不到时，重复「撤销全部授权」能逐步覆盖所有人，但只要一次做不完，`revocationComplete` 就一直是 false；解决办法是让授权库可读。未配置授权库时只有停用会扫描，撤销全部授权返回 503，要先配置授权库
+- 撤销以 8 个并发进行。停用和撤销全程持有该客户端的独占锁，所以整个操作（从拿到锁算起）最多 30 秒；Hydra 连续 8 个请求没有应答时提前结束。授权库没有应答时也按时结束：停用时清刷新授权、查出 subject 两步各最多占时限的三分之一，不影响其余由 Hydra 完成的步骤。没来得及处理的 subject 与撤销失败的一样计入 `failedSubjects`
+- 指定用户撤销按该用户的 subject 直接操作，不先查授权列表：`POST /api/admin/users/:target_user_id/revoke-oauth` 带 `clientId` 时，列表里没有该客户端也照常撤销并返回 200（`revokedAuthorizations` 是撤销前列表里的数量，`revokedAuthorizationsExact` 恒为 false），只有 Hydra 不认识该客户端时才返回 404。
 - 查询串用 `url.Values` 构造，subject 中的 `+` 编码为 `%2B`。未编码的 `+` 会被 Hydra 解成空格，返回 204 但什么都没删
 - 撤销授权会话会级联删除该会话签发的 access token 和 refresh token，这才是真正的撤销。`DELETE /admin/oauth2/tokens?client_id=` 只删 access token，refresh token 仍能换出新的 access token，只作补充清理
-- 停用（`PUT /api/admin/oauth-clients/:client_id/active`，`active=false`）：先改 metadata，再逐 subject 撤销，最后删 access token。metadata 改完后一律返回 200，响应带 `revokedSubjects`（Hydra 接受撤销的 subject 数）、`failedSubjects`（撤销失败、且当前管理员有权管理的用户的 subject，以及管理员本人的 subject。这几个路由只有超级管理员能访问，所以目前不会过滤掉任何 subject；按角色层级过滤是纵深防御，防止将来放宽路由守卫后普通管理员看到超级管理员的 subject）和 `revocationComplete`（任何一步失败即为 false，包括已识别但撤销失败的 subject）。停用之后界面上只剩「启用」，没撤销完的授权用「撤销全部授权」补救
-- 撤销全部授权（`POST /api/admin/oauth-clients/:client_id/revoke`，不指定用户）同样逐 subject 撤销。读取本地用户失败，或者已知授权全部无法确认撤销时，返回 500，也不再删 access token。Hydra 授权列表读取失败时仍会按本地 subject 撤销。`revokedSubjects` 包含 Hydra 已接受的空 subject 撤销，确认撤销的授权单独计数。部分撤销成功时返回 200 和上述字段。逐 subject 撤销是幂等操作，可重试失败的请求
+- 停用（`PUT /api/admin/oauth-clients/:client_id/active`，`active=false`）：先改 metadata，再清刷新授权和 access token，最后逐 subject 撤销。metadata 改完后一律返回 200，响应带 `revokedSubjects`（Hydra 接受撤销的 subject 数：从授权库查出时就是实际持有授权的 subject 数；退回到逐个尝试本地用户时，还包含没有任何授权的 subject）、`failedSubjects`（没有确认撤销的 subject：Hydra 拒绝、没有应答或时限内没轮到。只列当前管理员有权管理的用户的 subject 和管理员本人的 subject；没有本地用户的 subject 只列给超级管理员。这几个路由只有超级管理员能访问，所以目前不会过滤掉任何 subject；按角色层级过滤是纵深防御，防止将来放宽路由守卫后普通管理员看到超级管理员的 subject）和 `revocationComplete`（任何一步失败或没做完即为 false，此时 `failedSubjects` 可能为空，例如时限在查出 subject 之前就已用完）。停用之后界面上只剩「启用」，没撤销完的授权用「撤销全部授权」补救（需要已配置授权库）
+- 撤销全部授权（`POST /api/admin/oauth-clients/:client_id/revoke`，不指定用户）同样先清刷新授权和 access token，再逐 subject 撤销。读取本地用户失败，或者没有任何授权能确认撤销时，返回 500 `failed to revoke oauth authorizations`。这时刷新授权已经清掉；access token 只在 `revokeTokens` 为 true 时清理，而且这一步本身也可能失败（审计日志带 `revokeTokensFailed`），所以客户端仍启用时要重试到成功为止。`revokedAuthorizations` 是撤销前从 Hydra 授权列表数出的、已确认撤销的本地用户授权数，尽力而为：列表读取失败或超过总时限的三分之一时为 0，不影响撤销。退回到逐个尝试本地用户时，本地用户不超过 1024 个才数，并先撤销列表里查到的持有者；用户更多时不数（为 0），时间全部留给撤销。`revokedSubjects` 的含义与停用相同。部分撤销成功时返回 200 和上述字段。逐 subject 撤销是幂等操作，可重试失败的请求
 - 删除客户端时，Hydra 通过外键级联删除它的授权会话和 token，后端不再先调用撤销接口；`deletedAuthorizations` 仍按枚举到的授权数计
 
 实现主要在：
@@ -796,7 +749,7 @@ consent accept 的请求体由 `buildHydraConsentAcceptBody` 构造，浏览器�
 
 密封：`key = HKDF-SHA256(raw32, salt=fid, info="haruki/oauth2-device/dc-wrap/v1")`；AES-256-GCM，12 字节随机 nonce，AAD = `"v1|" + fid + "|" + cid`。Redis 里只有密文 `wdc`，没有 `hdc` 解不开。
 
-`hx(d, v)` = hex(HMAC-SHA256(`user_system.session_sign_token`, d + "\x00" + v))，**不 trim、不转小写**（`hdc` 区分大小写）。设备流程启用时启动校验要求该密钥非空且 ≥ 16 字符，不接受无密钥的 SHA-256 退化（否则拿到 Redis 转储即可离线穷举 2.56×10^10 的码空间）。更换它会让进行中的设备流程（以及邮箱验证码、重置链接、QQ 验证码）失效。
+`hx(d, v)` = hex(HMAC-SHA256(`user_system.session_sign_token`, d + "\x00" + v))，**不 trim、不转小写**（`hdc` 区分大小写）。设备流程启用时启动校验要求该密钥非空且 ≥ 16 字符，不接受无密钥的 SHA-256 退化（否则拿到 Redis 转储即可离线穷举 2.56×10^10 的码空间）。更换它会让进行中的设备流程（以及邮箱验证码、QQ 验证码）失效。
 
 | Key | 类型 | 值 | TTL |
 | --- | --- | --- | --- |
@@ -942,7 +895,7 @@ compose 总会设置 7 个 backend `OAUTH2_DEVICE_FLOW_*` 变量（空串也算�
 5. `user_code_ttl` 可解析且在 1–30 min，并通过 §10.5.10 的预算公式。
 6. `user_system.session_sign_token`（env `SESSION_SIGN_TOKEN`）trim 后至少 16 个字符。
 
-**`session_sign_token` 是什么**：它**不是**会话签名密钥（`NewSessionHandler` 忽略该参数，登录会话由 Kratos 管理），现在唯一的用途是 Redis 键名里邮箱、QQ 等标识的 HMAC 化名密钥，设备流程的 `hx` 也用它。设置或更改它只会让当时进行中的邮箱验证码、重置链接、QQ 验证码与设备流程作废、限流计数归零，**不会让任何人掉登录**。所以在首次启用设备授权时生成写入，之后不再更改、不打印。
+**`session_sign_token` 是什么**：它**不是**会话签名密钥（`NewSessionHandler` 忽略该参数，登录会话由 Kratos 管理），现在唯一的用途是 Redis 键名里邮箱、QQ 等标识的 HMAC 化名密钥，设备流程的 `hx` 也用它。设置或更改它只会让当时进行中的邮箱验证码、QQ 验证码与设备流程作废、限流计数归零，**不会让任何人掉登录**，也不影响找回密码：恢复码由 Kratos 签发和保存。所以在首次启用设备授权时生成写入，之后不再更改、不打印。
 
 #### 10.6.2 开关层级与运行时总开关
 
@@ -951,7 +904,7 @@ compose 总会设置 7 个 backend `OAUTH2_DEVICE_FLOW_*` 变量（空串也算�
 | 运行时总开关 `oauth2DeviceFlowEnabled` | `PUT /api/admin/config/runtime`（需二次认证） | 否，最多 1 s 后生效 | device/auth `unauthorized_client`；lookup / approve / deny 403 `feature_disabled`；兼容层对 `hdc_` 回答 `expired_token`；非设备授权许可与回收器不受影响 |
 | 启动开关 `OAUTH2_DEVICE_FLOW_ENABLED` | 改 env 后重启 backend | 是 | 同上；另外回收器不启动 |
 | 客户端允许名单 `OAUTH2_DEVICE_FLOW_CLIENT_ALLOWLIST` | 同上（CSV） | 是 | 名单外客户端 `unauthorized_client`；空 = 全部持有许可的客户端 |
-| 单个客户端的设备授权许可 / 配额；停用客户端 | 管理端（JSON Patch；停用时逐 subject 撤销） | 否 | 只影响该客户端，客户端缓存最多 5 s 后生效；停用还拦截已批准流程的兑换并撤销已有授权会话（列表找不到的授权只被拦截、不被撤销，见 §10.4） |
+| 单个客户端的设备授权许可 / 配额；停用客户端 | 管理端（JSON Patch；停用时逐 subject 撤销） | 否 | 只影响该客户端，客户端缓存最多 5 s 后生效；停用还拦截已批准流程的兑换并撤销已有授权会话（见 §10.4） |
 
 生效 = 启动开关 ∧ 运行时总开关。运行时总开关是三态：明确开；明确关（`false` **或字段缺失**）；读取出错（503）。字段缺失视为关闭，使开关在状态丢失时失败关闭：Redis 运行时键丢失时种子快照来自启动配置（没有该字段）；Redis 以 `--save 60 1` 持久化，崩溃前 60 s 内的 `PUT false` 可能丢失；旧镜像修改运行时配置时会丢掉该字段。三种情况都回到「关」，不会悄悄重新打开在钓鱼事件中关掉的开关。`Active(ctx)` 把**成功**读取的结果缓存 1 s（出错不缓存），避免匿名洪泛拖住同一把锁后面的私有 API 鉴权。已签发的设备令牌在开关关闭后仍然有效，需要时按授权会话或按客户端撤销。
 
@@ -1048,6 +1001,7 @@ Kratos 通过 `courier.template_override_path`（compose 中为 `COURIER_TEMPLAT
 - `user_system.auth_proxy_enabled`
 - `user_system.auth_proxy_trusted_header`
 - `user_system.auth_proxy_trusted_value`
+- `user_system.auth_proxy_previous_trusted_value`（只在更换密钥期间设置，见 §3.2）
 - `user_system.auth_proxy_subject_header`
 - `user_system.auth_proxy_name_header`
 - `user_system.auth_proxy_email_header`
@@ -1149,6 +1103,33 @@ Toolbox 使用公开 API 基址（`backend.backend_url`）作为 Hydra access to
 
 仓库的 `docker-compose.yml`、`external/hydra/hydra.yml` 与 `external/oathkeeper/access-rules.yml` 是部署配置的参考来源。同步到实际部署时，Hydra 与 backend 的字符集 / 长度变量必须在同一次 `up -d hydra backend` 中生效。
 
+#### 整套身份服务的端到端测试
+
+`internal/e2e`（build tag `identity_e2e`，普通 `go test ./...` 不编译它）对着真实运行的整套服务测试登录与授权：PostgreSQL、Redis、Kratos、Hydra、Oathkeeper（版本取自 `.env.example` 的 `ORY_VERSION`）和用当前代码构建的 backend。
+
+```bash
+external/e2e/stack.sh up      # 全新的数据库与随机密钥，构建 backend 并启动
+go test -tags identity_e2e -count=1 ./internal/e2e
+external/e2e/stack.sh down    # 失败时先用 stack.sh logs 看各服务日志
+```
+
+需要 Docker Compose 2.24.4 以上。`stack.sh` 启动的就是仓库的 `docker-compose.yml`，配置文件、环境变量和启动命令都不另写一份；`external/e2e/docker-compose.e2e.yml` 只去掉出站代理、换成临时数据库、加一个收验证码的邮箱（Mailpit），并把几个端口开在 `127.0.0.1` 上。域名都用 `.test`，测试程序代替边缘反向代理，把它们转到这些端口，其他主机一律拒绝，不会碰到真实环境。
+
+覆盖的场景：
+
+- 注册、邮箱验证码、密码登录与退出，经 Oathkeeper 访问受保护接口
+- 没有会话、伪造身份头（经 Oathkeeper，以及直接访问 backend 端口）
+- 开启 TOTP 后只输入密码不能访问，补上第二因素后可以
+- 授权码加 PKCE 的完整流程（登录、同意、换令牌、校验 ID Token）、刷新、用 access token 读取资源
+- 撤销授权后 access token 和 refresh token 都失效
+- RP 发起的登出，以及已登录时的 `prompt=login`
+
+后两项的结果取决于 `OAUTH2_REMEMBER_LOGIN_SESSION`（§10.2.1）和 `OAUTH2_ENFORCE_FRESH_LOGIN`（§10.2）。`stack.sh up` 从环境变量读取它们（当前 shell 导出的其他部署变量一律忽略），测试按实际启动的值判断；`prompt=login` 的预期集中写在 `TestPromptLogin` 开头，规则变了只改那里。
+
+**没有真实前端，也没有真实浏览器。** 测试程序保存 cookie、跟随跳转，并发出前端页面会发的请求。因此 `SameSite`、CORS、前端页面本身、passkey、安全密钥和社交登录都不在覆盖范围内；设备授权见下一节。
+
+GitHub Actions 的 `Identity end to end`（`.github/workflows/identity-e2e.yml`）在改动相关路径的 PR 上自动运行，也可以手动触发，默认设置和两个开关都打开各跑一遍；它不属于 `CI OK`。修改 `.env.example` 的 `ORY_VERSION` 也会触发它，用新版本运行。
+
 #### 真实 Hydra 集成测试（升级门禁）
 
 `internal/modules/oauth2/hydra_device_live_test.go`（build tag `hydra_live`，普通 `go test ./...` 不编译它）在真实的 non-dev Hydra + Postgres 18 上走完整个设备流程，并复核 §10.5.1 记录的 Hydra 行为（失败消息以「§10.5.1」开头）。后端在测试进程内按正式路由表启动（Redis 用 miniredis、用户库用 SQLite），只有 Hydra 与它的 Postgres 是真的。`external/hydra/it/docker-compose.device-it.yml` 与仓库 `docker-compose.yml` 同构（https issuer + 明文 http、仓库的 `hydra.yml`、同一组设备环境变量），差别只有：用户码 1 分钟过期（让过期类子测试一分钟内跑完）、没有清理服务（测试从 `docker-compose.yml` 提取清理 SQL 自己执行）。端口只绑 `127.0.0.1`（14444 / 14445 / 15432）。子测试 `GoXOAuth2Sample` 运行的就是 [OAuth2 / OIDC 接入](oauth2-integration.zh-CN.md) §4A.8 的 Go 示例，并注入一次 503 验证外层退避；普通 `go test` 里的 `TestIntegrationDocGoSampleMatchesLiveTest` 保证文档与测试代码一致。 `hydra_login_live_test.go`（`TestHydraLoginLive`）用同一个 Hydra 复核 §10.2.1 依赖的登录会话与登出行为。
@@ -1165,6 +1146,10 @@ done
 ```
 
 单遍约 80 秒（子测试并行，耗时取决于等待过期的两项）。`HYDRA_IT_VERSION` 设置时测试会核对 Hydra `/version`，避免测到旧容器；其余 `HYDRA_IT_*` 变量（地址、DSN、issuer、前端地址、用户码寿命）默认值与 IT compose 一致，只在改端口时需要设置。GitHub Actions 的 `Device flow live`（`.github/workflows/device-flow-live.yml`，只能手动触发、不是必需检查）对两个版本各跑一遍；上线前与修改 `ORY_VERSION` 前都要在待部署的 commit 上跑通。
+
+### 11.4 身份入口（尚未启用）
+
+`external/identity-ingress/` 是 Kratos public 与 Oathkeeper 前面的一层 Caddy 反向代理的配置：Kratos 一侧检查改状态请求的 `Origin`（默认只记录、不拦截），其余原样通过。仓库的 `docker-compose.yml` 没有接入它，Kratos 与 Oathkeeper 仍然自己发布端口，本文描述的请求路径都不经过它。规则、环境变量与测试见 [身份入口](../external/identity-ingress/README.md)。
 
 ## 12. 当前架构下的常见坑
 
@@ -1257,10 +1242,15 @@ done
 
 逐个 subject 撤销后仍有残余：
 
-- subject 靠枚举本地用户的授权会话得到，有两类授权找不到：没有本地用户的 subject 的授权；
-  用户在该客户端下的流程全部被 Hydra 的会话列表跳过（`consent_skip=TRUE`，或
-  `remember_for > 0` 且已过期）。客户端停用期间这些 token 被 bearer 中间件拦截，重新启用后
-  恢复有效，「撤销全部授权」也撤不到。见 §10.4
+- 响应的 `revocationComplete` 为 false：Hydra 拒绝、没有应答，或 30 秒内没有做完。用「撤销全部授权」
+  继续；subject 从授权库查出时，已撤销的不会再处理一遍
+- 没有配置授权库：停用只能从本地用户推出 subject，刷新授权也清不掉，所以 `revocationComplete` 总是
+  false；「撤销全部授权」返回 503，重试没有用。先设置 `oauth2.hydra_grant_store_url`，再执行一次
+  「撤销全部授权」
+- 授权库的角色不能读 `hydra_oauth2_flow`：subject 只能从本地用户推出，没有本地用户的 subject 的授权
+  会话撤不到。用户多时一次做不完，重复「撤销全部授权」每次从随机的用户开始，能多撤掉一些，但
+  `revocationComplete` 会一直是 false；给该角色 `hydra_oauth2_flow` 的 SELECT 权限后再撤销一次即可。
+  见 §10.4
 
 ### 12.9 Hydra 与 backend 的用户码配置不一致
 
@@ -1327,9 +1317,9 @@ done
 管理员的目标用户层级守卫，不能删除自己。
 
 删除在同一数据库事务中移除用户及外键关联的主社交绑定、授权社交账号、游戏绑定、双方数据授权、
-iOS 上传码和加密引继码保险库。提交前撤销本地会话和 Hydra 的两个兼容 subject 的授权，删除
-Kratos 登录身份（404 视为已完成，可重试），并清理保险库 Redis 暂存。清理服务失败会返回错误，
-数据库记录回滚；已撤销的会话或已删除的 Kratos 身份无法回滚，应重试删除。
+iOS 上传码和加密引继码保险库。提交前撤销 Hydra 的两个兼容 subject 的授权，删除
+Kratos 登录身份（会话随之失效；404 视为已完成，可重试），并清理保险库 Redis 暂存。清理服务失败会返回错误，
+数据库记录回滚；已撤销的授权或已删除的 Kratos 身份无法回滚，应重试删除。
 
 删除与引继任务共用账号级准入锁：存在活动引继任务时返回 409；删除过程中禁止新任务进入。
 未知 Kratos identity 自动创建工具箱账号前必须重新查询 Kratos，防止删除前已验证的延迟代理请求
@@ -1337,6 +1327,10 @@ Kratos 登录身份（404 视为已完成，可重试），并清理保险库 Re
 
 原有 `[soft_deleted]` 记录不会被自动清除，仍可通过 `/restore` 恢复，也可由管理员明确确认后永久
 删除。封禁仍只限制访问并保留绑定，与永久删除是不同操作。
+
+封禁结束该用户的登录会话，但不撤销其 OAuth2 授权：其他应用里已有的登录不受影响，解封后原有授权
+照常可用。工具箱自己的会话路由（包括登录与授权确认，所以封禁期间不能批准新的授权）、bearer 资源接口、
+令牌校验和 OAuth2 回调每次都检查封禁状态并拒绝。
 
 管理员用户列表 `GET /api/admin/users?q=...` 同时搜索工具箱 ID、用户名、邮箱、主社交账号 ID 和
 授权社交账号 ID；包含 QQ、官方 Bot QID 等。社交匹配使用关联存在查询，不会因多条授权重复返回

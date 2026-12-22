@@ -52,6 +52,10 @@ func ErrorNotFound(c fiber.Ctx, message string) error {
 	return Responses.UpdatedDataResponse[string](c, fiber.StatusNotFound, message, nil)
 }
 
+func ErrorServiceUnavailable(c fiber.Ctx, message string) error {
+	return Responses.UpdatedDataResponse[string](c, fiber.StatusServiceUnavailable, message, nil)
+}
+
 // ErrorInternal answers 500. cause says what failed, for the log only (see
 // LogInternalErrors): the client gets message and nothing of the cause.
 func ErrorInternal(c fiber.Ctx, cause error, message string) error {

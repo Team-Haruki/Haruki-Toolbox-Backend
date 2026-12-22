@@ -264,7 +264,7 @@ func TestKratosAutoLinkChecksCurrentEmailAndIdentity(t *testing.T) {
 			h := NewSessionHandler(nil, "")
 			h.DBClient = db
 			h.KratosAutoLinkByEmail = true
-			if id, err := h.resolveKratosIdentity(t.Context(), "stale-identity", "old@example.test", true); id != "" || !errors.Is(err, errKratosIdentityUnmapped) {
+			if id, _, err := h.resolveKratosIdentityWithProfile(t.Context(), "stale-identity", "old@example.test", true); id != "" || !errors.Is(err, errKratosIdentityUnmapped) {
 				t.Fatalf("auto-link accepted a changed account: %q, %v", id, err)
 			}
 		})

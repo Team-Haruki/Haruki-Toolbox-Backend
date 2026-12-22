@@ -77,8 +77,9 @@ func handleCreateRiskEvent(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		if !slices.Contains(validRiskSeverities, severity) {
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid severity")
 		}
-		payload.ActorUserID = strings.TrimSpace(payload.ActorUserID)
-		payload.TargetUserID = strings.TrimSpace(payload.TargetUserID)
+		if err := normalizeCreateRiskEventText(&payload); err != nil {
+			return adminCoreModule.RespondFiberOrBadRequest(c, err, "invalid request payload")
+		}
 		if err := ensureRiskEventUserReferencesManageable(
 			c.Context(),
 			apiHelper.DBManager.DB,
@@ -89,7 +90,7 @@ func handleCreateRiskEvent(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		); err != nil {
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to validate risk event user references")
 		}
-		source := strings.TrimSpace(payload.Source)
+		source := payload.Source
 		if source == "" {
 			source = "manual"
 		}
@@ -104,13 +105,13 @@ func handleCreateRiskEvent(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		if v := payload.TargetUserID; v != "" {
 			builder.SetTargetUserID(v)
 		}
-		if v := strings.TrimSpace(payload.IP); v != "" {
+		if v := payload.IP; v != "" {
 			builder.SetIP(v)
 		}
-		if v := strings.TrimSpace(payload.Action); v != "" {
+		if v := payload.Action; v != "" {
 			builder.SetAction(v)
 		}
-		if v := strings.TrimSpace(payload.Reason); v != "" {
+		if v := payload.Reason; v != "" {
 			builder.SetReason(v)
 		}
 		if payload.Metadata != nil {

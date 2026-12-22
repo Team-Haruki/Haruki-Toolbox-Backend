@@ -95,7 +95,7 @@ func handleHarukiProxyUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 func registerHarukiProxyRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, dependencies Dependencies) {
 	for _, prefix := range []string{"/harukiproxy", "/api/harukiproxy"} {
 		apiHelper.Router.Post(prefix+"/v3/:server/:user_id/:data_type/upload",
-			proxyIngress(apiHelper, "3"), requireProxyOAuth2Bearer, proxyOAuthAuthentication(apiHelper, dependencies), validateProxyV3Client(apiHelper, dependencies), handleHarukiProxyUpload(apiHelper, dependencies))
+			harukiAPIHelper.NoRequestDeadline, proxyIngress(apiHelper, "3"), requireProxyOAuth2Bearer, proxyOAuthAuthentication(apiHelper, dependencies), validateProxyV3Client(apiHelper, dependencies), handleHarukiProxyUpload(apiHelper, dependencies))
 		apiHelper.Router.Post(prefix+"/:server/:user_id/:data_type/upload",
 			proxyIngress(apiHelper, "2"), harukiProxySharedKeyRetired)
 	}

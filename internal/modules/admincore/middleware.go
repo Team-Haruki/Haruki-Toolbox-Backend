@@ -8,7 +8,9 @@ import (
 	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -59,10 +61,12 @@ func isValidRole(role string) bool {
 
 func roleLookupFromDB(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) userRoleLookup {
 	return func(c fiber.Ctx, userID string) (role string, banned bool, err error) {
+		ctx, cancel := context.WithTimeout(c.Context(), harukiAPIHelper.StoreCheckTimeout)
+		defer cancel()
 		dbUser, err := apiHelper.DBManager.DB.User.Query().
 			Where(userSchema.IDEQ(userID)).
 			Select(userSchema.FieldRole, userSchema.FieldBanned).
-			Only(c.Context())
+			Only(ctx)
 		if err != nil {
 			return "", false, err
 		}
@@ -154,9 +158,13 @@ func requireAnyRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, looku
 		}
 
 		role, banned, err := lookup(c, userID)
-		if err != nil {
+		if postgresql.IsNotFound(err) || errors.Is(err, fiber.ErrUnauthorized) {
 			logAdminAccessDenied(c, apiHelper, adminFailureReasonInvalidUserSession, validAllowedRoles, "")
 			return harukiAPIHelper.ErrorUnauthorized(c, "invalid user session")
+		}
+		if err != nil {
+			harukiLogger.Errorf("Failed to check an administrator's role: %v", err)
+			return harukiAPIHelper.ErrorServiceUnavailable(c, "failed to validate user role")
 		}
 		if banned {
 			logAdminAccessDenied(c, apiHelper, adminFailureReasonBannedUserDenied, validAllowedRoles, role)
@@ -192,5 +200,5 @@ func RequireAnyRoleWithLookup(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 }
 
 func AdminRootGroup(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Router {
-	return apiHelper.Router.Group("/api/admin", apiHelper.SessionHandler.VerifySessionToken, harukiAPIHelper.RequireBrowserAAL2)
+	return apiHelper.Router.Group("/api/admin", harukiAPIHelper.RequestDeadline(harukiAPIHelper.AdminRequestTimeout), apiHelper.SessionHandler.VerifySessionToken, harukiAPIHelper.RequireBrowserAAL2)
 }

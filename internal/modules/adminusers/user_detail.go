@@ -1,7 +1,6 @@
 package adminusers
 
 import (
-	"errors"
 	"strings"
 	"time"
 
@@ -153,7 +152,7 @@ func handleGetUserDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 		}
 
 		resp := adminUserDetailResponse{
-			UserData:        userDataBuilder.BuildFromDBUser(dbUser, nil),
+			UserData:        userDataBuilder.BuildFromDBUser(dbUser),
 			Banned:          dbUser.Banned,
 			AllowCNMysekai:  dbUser.AllowCnMysekai,
 			BanReason:       dbUser.BanReason,
@@ -203,25 +202,7 @@ func handleForceLogoutUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			return adminCoreModule.RespondFiberOrForbidden(c, err, "insufficient permissions")
 		}
 
-		if apiHelper.DBManager == nil || apiHelper.DBManager.Redis == nil || apiHelper.DBManager.Redis.Redis == nil {
-			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserForceLogout, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonSessionStoreUnavailable, nil))
-			return harukiAPIHelper.ErrorInternal(c, errors.New("redis is not configured"), "session store unavailable")
-		}
-
-		sessionClearFailed := false
-		kratosIdentityID := ""
-		if targetUser.KratosIdentityID != nil {
-			kratosIdentityID = strings.TrimSpace(*targetUser.KratosIdentityID)
-		}
-		if apiHelper != nil && apiHelper.SessionHandler != nil && apiHelper.SessionHandler.UsesKratosProvider() && kratosIdentityID != "" {
-			if err := apiHelper.SessionHandler.RevokeKratosSessionsByIdentityID(c.Context(), kratosIdentityID); err != nil {
-				sessionClearFailed = true
-			}
-		}
-		if err := harukiAPIHelper.ClearUserSessions(apiHelper.RedisClient(), targetUser.ID); err != nil {
-			sessionClearFailed = true
-		}
-
+		sessionClearFailed := clearManagedUserSessions(c.Context(), apiHelper, targetUser.KratosIdentityID)
 		resp := adminForceLogoutResponse{
 			UserID:          targetUser.ID,
 			ClearedSessions: !sessionClearFailed,

@@ -16,21 +16,21 @@ func (GroupList) Fields() []ent.Field {
 			Unique().
 			Immutable(),
 		field.String("name").
-			MaxLen(64),
+			MaxRuneLen(64),
 		field.String("avatar").
-			MaxLen(500).
+			MaxRuneLen(500).
 			Optional().
 			Nillable(),
 		field.String("bg").
-			MaxLen(500).
+			MaxRuneLen(500).
 			Optional().
 			Nillable(),
 		field.String("group_info").
-			MaxLen(100),
+			MaxRuneLen(100),
 		field.String("detail").
-			MaxLen(300),
+			MaxRuneLen(300),
 		field.String("url").
-			MaxLen(500).
+			MaxRuneLen(500).
 			Optional().
 			Nillable().
 			Comment("Website of the friend; http or https only."),

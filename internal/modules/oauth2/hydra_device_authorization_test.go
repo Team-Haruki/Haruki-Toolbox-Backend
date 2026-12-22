@@ -7,6 +7,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+
+	"github.com/gofiber/fiber/v3"
 )
 
 func TestDeviceAuthIssuesWrappedCode(t *testing.T) {
@@ -354,6 +358,33 @@ func TestDeviceAuthHydraErrorPassthroughReleasesReservation(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// ★ A public client gets its reservation back when the time of the request runs out
+// while Hydra does not answer.
+func TestDeviceAuthReleasesReservationAfterTheRequestDeadline(t *testing.T) {
+	const limit = 500 * time.Millisecond
+	env := newDeviceTestEnv(t)
+	env.hydra.deviceAuth = func(url.Values) (int, any) {
+		time.Sleep(limit + 200*time.Millisecond)
+		return http.StatusOK, env.hydra.issueCode()
+	}
+	env.app = fiber.New()
+	env.app.Use(harukiAPIHelper.RequestDeadline(limit))
+	env.app.Post("/api/oauth2/device/auth", handleHydraDeviceAuthorization(env.hydraConfig, env.cfg, env.store))
+	resp := env.deviceAuth(url.Values{"client_id": {testPublicClientID}, "scope": {testDeviceScope}}, "")
+	if resp.Status != http.StatusServiceUnavailable || resp.oauthError(t) != oauthErrorTemporarilyUnavailable {
+		t.Fatalf("status = %d, body %s", resp.Status, resp.Body)
+	}
+	if len(env.hydra.callsTo(http.MethodPost, "/oauth2/device/auth")) != 1 {
+		t.Fatal("the request did not reach Hydra")
+	}
+	keys := env.db.Redis.KeyBuilder()
+	for _, key := range []string{keys.BuildOAuth2DeviceAuthIssuedPoolKey("public"), keys.BuildOAuth2DeviceAuthIssuedClientKey(testPublicClientID)} {
+		if env.redis.Exists(key) {
+			t.Fatalf("reservation %s was not released", key)
+		}
 	}
 }
 

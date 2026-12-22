@@ -138,7 +138,10 @@ func handleAdminCreateSponsor(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid request payload")
 		}
 		name, err := trimOptional(&payload.Name, 128, "name")
-		if err != nil || name == nil || *name == "" {
+		if err != nil {
+			return adminCoreModule.RespondFiberOrBadRequest(c, err, "invalid name")
+		}
+		if *name == "" {
 			return harukiAPIHelper.ErrorBadRequest(c, "name is required")
 		}
 		for _, field := range []struct {

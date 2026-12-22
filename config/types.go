@@ -123,6 +123,11 @@ type UserSystemConfig struct {
 	FrontendURL                  string     `yaml:"frontend_url"`
 	TrustedBrowserOrigins        []string   `yaml:"trusted_browser_origins"`
 	SocialPlatformVerifyToken    string     `yaml:"social_platform_verify_token"`
+
+	// AuthProxyPreviousTrustedValue is accepted besides AuthProxyTrustedValue,
+	// so that the proxy and the backend need not change the secret at the same
+	// moment. Set only while the secret is being changed.
+	AuthProxyPreviousTrustedValue string `yaml:"auth_proxy_previous_trusted_value"`
 }
 
 type BackendConfig struct {
@@ -150,12 +155,18 @@ type BackendConfig struct {
 	ProxyHeader          string   `yaml:"proxy_header"`
 	BackendURL           string   `yaml:"backend_url"`
 	BackendCDNURL        string   `yaml:"backend_cdn_url"`
-	// ProfilingEnabled turns on opt-in performance instrumentation: a periodic
-	// PG pool + Go GC stats sampler and slow-request autopsies. Off by default;
-	// safe to flip on during an incident to diagnose resource saturation.
+	// ProfilingEnabled turns on opt-in performance instrumentation: slow-request
+	// autopsies and a shorter interval of the stats sampler, which otherwise logs
+	// every five minutes. Off by default; safe to flip on during an incident to
+	// diagnose resource saturation.
 	ProfilingEnabled bool `yaml:"profiling_enabled"`
-	// ProfilingIntervalSeconds is how often the stats sampler logs (default 15s).
+	// ProfilingIntervalSeconds is how often the stats sampler logs while profiling
+	// is enabled (default 15s).
 	ProfilingIntervalSeconds int `yaml:"profiling_interval_seconds"`
+	// DiagnosticsPort is the port on 127.0.0.1 of the diagnostics listener
+	// (default 6060, or 6061 if Port is 6060). The runtime setting
+	// diagnosticsEnabled opens and closes it.
+	DiagnosticsPort int `yaml:"diagnostics_port"`
 	// ReadTimeoutSeconds bounds reading one request, headers and body (default
 	// 120). IdleTimeoutSeconds bounds waiting for the next request on a keep-alive
 	// connection (default 120). WriteTimeoutSeconds bounds writing the response,
@@ -189,6 +200,15 @@ type BotSecurityConfig struct {
 	// itself never goes into backend config. Empty leaves the route
 	// unregistered.
 	IngestTokenSHA256 string `yaml:"ingest_token_sha256"`
+}
+
+// EventTrackerConfig configures what Event Tracker may ask this backend.
+type EventTrackerConfig struct {
+	// BindingCheckTokenSHA256 is the hex SHA-256 (64 characters) of the bearer
+	// token Event Tracker sends when it asks whether a user has bound a game
+	// account; the token itself never goes into backend config. Empty leaves
+	// the route unregistered.
+	BindingCheckTokenSHA256 string `yaml:"binding_check_token_sha256"`
 }
 
 // StoryConfig drives the story player support: the AI translation of JP
@@ -454,10 +474,24 @@ type Config struct {
 	HarukiBot              HarukiBotConfig              `yaml:"haruki_bot"`
 	Subscription           SubscriptionConfig           `yaml:"subscription"`
 	BotSecurity            BotSecurityConfig            `yaml:"bot_security"`
+	EventTracker           EventTrackerConfig           `yaml:"event_tracker"`
 	Story                  StoryConfig                  `yaml:"story"`
 	InheritVault           InheritVaultConfig           `yaml:"inherit_vault"`
 	InternalUpload         InternalUploadConfig         `yaml:"internal_upload"`
 	UploadLimits           UploadLimitsConfig           `yaml:"upload_limits"`
+	LogRetention           LogRetentionConfig           `yaml:"log_retention"`
+}
+
+// LogRetentionConfig is how many days the rows of the log tables are kept. A
+// key that is left out keeps its default; 0 keeps the rows forever.
+type LogRetentionConfig struct {
+	UploadLogsDays int `yaml:"upload_logs_days"`
+	// SystemLogsUploadDays is for the system_logs rows of uploads (action
+	// user.upload.*), which mostly repeat a row of upload_logs.
+	SystemLogsUploadDays int `yaml:"system_logs_upload_days"`
+	// SystemLogsDays is for all other system_logs rows.
+	SystemLogsDays int `yaml:"system_logs_days"`
+	RiskEventsDays int `yaml:"risk_events_days"`
 }
 
 // UploadLimitsConfig bounds what one uploaded game document may cost. Uploads

@@ -377,7 +377,7 @@ func (h *deviceBrowserHandlers) handleDeviceLookup(c fiber.Ctx) error {
 	if !ok {
 		return respondDeviceBrowserUnavailable(c)
 	}
-	ctx := context.WithoutCancel(c.Context())
+	ctx := c.Context()
 	limits := h.cfg.Limits()
 	keys := h.store.db.Redis.KeyBuilder()
 
@@ -409,7 +409,9 @@ func (h *deviceBrowserHandlers) handleDeviceLookup(c fiber.Ctx) error {
 		return respondDeviceBrowserRateLimited(c, h.store.retryAfterSeconds(ctx, limited.Key, limited.Window))
 	}
 	release := func() {
-		if err := h.store.release(ctx, counters); err != nil {
+		cleanupCtx, cancel := harukiAPIHelper.CleanupContext(ctx)
+		defer cancel()
+		if err := h.store.release(cleanupCtx, counters); err != nil {
 			logDeviceEvent(h.logger(), "warn", "lookup_fail", "", "", "reason=release_failed")
 		}
 	}
@@ -533,7 +535,7 @@ func (h *deviceBrowserHandlers) handleDeviceApprove(c fiber.Ctx) error {
 	if !ok {
 		return respondDeviceBrowserUnavailable(c)
 	}
-	ctx := context.WithoutCancel(c.Context())
+	ctx := c.Context()
 	if handled, err := h.countDecision(ctx, c, user.ID); handled {
 		return err
 	}
@@ -593,6 +595,10 @@ func (h *deviceBrowserHandlers) handleDeviceApprove(c fiber.Ctx) error {
 	if err != nil {
 		return respondDeviceBrowserUnavailable(c)
 	}
+
+	// The approval goes on past the deadline of the request: from here on every
+	// step has a time limit of its own.
+	ctx = context.WithoutCancel(ctx)
 
 	// H9a: the CAS, before any Hydra browser-leg call.
 	timings := h.cfg.approvalTimings()
@@ -862,7 +868,7 @@ func (h *deviceBrowserHandlers) handleDeviceDeny(c fiber.Ctx) error {
 	if !ok {
 		return respondDeviceBrowserUnavailable(c)
 	}
-	ctx := context.WithoutCancel(c.Context())
+	ctx := c.Context()
 	if handled, err := h.countDecision(ctx, c, user.ID); handled {
 		return err
 	}
@@ -870,6 +876,8 @@ func (h *deviceBrowserHandlers) handleDeviceDeny(c fiber.Ctx) error {
 	if handled {
 		return err
 	}
+	// A denial that is recorded is also carried out.
+	ctx = context.WithoutCancel(ctx)
 	code, consentRequestID, err := h.store.deny(ctx, flowID, deviceDecisionActor{UserID: user.ID, SessionHash: user.SessionHash, FlowHandle: request.FlowHandle}, request.Reason)
 	if err != nil {
 		return respondDeviceBrowserUnavailable(c)

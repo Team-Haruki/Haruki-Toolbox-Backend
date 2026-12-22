@@ -3,6 +3,7 @@ package upload
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -25,14 +26,22 @@ const (
 	vaultPINMaxLen      = 128
 )
 
-// unlockInput is the step-up secret every vault operation carries. Owners
-// whose Kratos identity has a password send it as password; identities
-// without one (social or passkey sign-in) use a vault PIN instead.
-// previous_password carries a key over after the Toolbox password changed.
+// unlockInput is the step-up secret every vault operation carries, in one of
+// two formats:
+//
+//   - PIN: vault_pin without password. It opens a PIN based key.
+//     previous_password next to it moves a password based key to that PIN; it
+//     is the password the key was last protected with, and opening the key is
+//     the only check of it. create_key says that the owner just chose the PIN
+//     for a new key; only identities without a password can leave it out.
+//   - Password: password, accepted by Kratos. previous_password next to it
+//     carries the key over after the Toolbox password changed. A vault_pin is
+//     ignored unless the key is PIN based or a new key must be.
 type unlockInput struct {
 	Password         string `json:"password"`
 	PreviousPassword string `json:"previous_password"`
 	VaultPIN         string `json:"vault_pin"`
+	CreateKey        bool   `json:"create_key"`
 }
 
 // unlockResult says what unlocking had to do besides opening the key.
@@ -112,7 +121,7 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 		if !allowCreate {
 			return nil, res, errVaultNotInitialized
 		}
-		kind, p := s.secretKindFor(ctx, meta)
+		kind, p := s.newKeyKind(ctx, meta, in)
 		if p != nil {
 			return nil, res, p
 		}
@@ -121,6 +130,7 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 			return nil, res, p
 		}
 		u, err := s.vault.CreateKey(ctx, meta.UserID, kind, []byte(secret))
+		s.logKeyChange(meta, "inherit.vault.key.create", map[string]any{"secret_kind": kind}, err)
 		if errors.Is(err, inheritvault.ErrKDFBusy) {
 			res.untried = true
 			return nil, res, errStoreUnavailable
@@ -129,20 +139,33 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 			return nil, res, internalProblem(err)
 		}
 		res.created = true
-		s.writeAudit(meta, "inherit.vault.key.create", "success", meta.UserID, map[string]any{"secret_kind": kind})
 		return u, res, nil
 	}
 	if err != nil {
 		return nil, res, errStoreUnavailable
 	}
-	secret, p := s.checkSecret(ctx, meta, info.SecretKind, in)
+	move, kind := in.movesToPIN(info.SecretKind), info.SecretKind
+	if move {
+		kind = inheritvault.SecretKindPIN
+	}
+	secret, p := s.checkSecret(ctx, meta, kind, in)
 	if p != nil {
 		return nil, res, p
 	}
-	u, err := s.vault.Unlock(ctx, meta.UserID, []byte(secret))
+	var u *inheritvault.Unlocked
+	if move {
+		u, err = s.moveKeyToPIN(ctx, meta, in.PreviousPassword, secret)
+	} else {
+		u, err = s.vault.Unlock(ctx, meta.UserID, []byte(secret))
+	}
 	switch {
 	case err == nil:
+		res.rewrapped = move
 		return u, res, nil
+	case move && errors.Is(err, inheritvault.ErrNoKey):
+		// Another request changed or reset the key meanwhile; a repeat sees
+		// the new state.
+		return nil, res, errStoreUnavailable
 	case errors.Is(err, inheritvault.ErrKDFBusy):
 		res.untried = true
 		return nil, res, errStoreUnavailable
@@ -154,6 +177,8 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 		return nil, res, errVaultUnavailable
 	case !errors.Is(err, inheritvault.ErrDecrypt):
 		return nil, res, internalProblem(err)
+	case move:
+		return nil, res, errPreviousPwInvalid
 	case info.SecretKind == inheritvault.SecretKindPIN:
 		return nil, res, errPINInvalid
 	case in.PreviousPassword == "":
@@ -162,6 +187,7 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 		return nil, res, errVaultPasswordChanged
 	}
 	u, err = s.vault.Rewrap(ctx, meta.UserID, []byte(in.PreviousPassword), []byte(secret))
+	s.logKeyChange(meta, "inherit.vault.key.rewrap", nil, err)
 	if errors.Is(err, inheritvault.ErrKDFBusy) {
 		res.untried = true
 		return nil, res, errStoreUnavailable
@@ -169,15 +195,37 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 	if errors.Is(err, inheritvault.ErrDecrypt) {
 		return nil, res, errPreviousPwInvalid
 	}
+	if errors.Is(err, inheritvault.ErrNoKey) {
+		// As for a move above.
+		return nil, res, errStoreUnavailable
+	}
 	if err != nil {
 		return nil, res, internalProblem(err)
 	}
 	res.rewrapped = true
-	s.writeAudit(meta, "inherit.vault.key.rewrap", "success", meta.UserID, nil)
 	return u, res, nil
 }
 
-// secretKindFor picks the secret a new key is wrapped with.
+// logKeyChange writes the system log entry for a call that creates the vault
+// key or changes what protects it; err is the result of the call.
+func (s *inheritService) logKeyChange(meta requestMeta, action string, details map[string]any, err error) {
+	switch {
+	case err == nil:
+		s.writeAudit(meta, action, "success", meta.UserID, details)
+	case errors.Is(err, inheritvault.ErrDecrypt), errors.Is(err, inheritvault.ErrNoKey),
+		errors.Is(err, inheritvault.ErrKDFBusy), errors.Is(err, inheritvault.ErrMasterKey):
+		// Refused, nothing was stored.
+	default:
+		// The database may have stored the change and only its answer got
+		// lost, so this can be the only trace of it.
+		failure := map[string]any{"reason": codeInternal}
+		maps.Copy(failure, details)
+		s.writeAudit(meta, action, "failure", meta.UserID, failure)
+	}
+}
+
+// secretKindFor picks the secret a new key is wrapped with when the request
+// does not ask for a PIN.
 func (s *inheritService) secretKindFor(ctx context.Context, meta requestMeta) (string, *apiProblem) {
 	_, identityID, err := s.userEmail(ctx, meta.UserID)
 	if err != nil {

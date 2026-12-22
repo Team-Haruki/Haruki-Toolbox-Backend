@@ -217,3 +217,28 @@ func TestAuthenticateUploadRequestDoesNotAdvanceChain(t *testing.T) {
 		}
 	}
 }
+
+// Whatever the timeout of a Hydra request is, one check does not take longer
+// than its own.
+func TestBearerCheckAnswers503WhenHydraStalls(t *testing.T) {
+	t.Parallel()
+	hydra := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm() // The server notices the end of the request once the body is read.
+		<-r.Context().Done()
+	}))
+	t.Cleanup(hydra.Close)
+	app := fiber.New()
+	app.Get("/", VerifyOAuth2Token(NewHydraConfig(HydraConfigOptions{AdminURL: hydra.URL, RequestTimeout: time.Minute}), nil, ScopeUserRead, nil),
+		func(c fiber.Ctx) error { return c.SendStatus(http.StatusNoContent) })
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Authorization", "Bearer test-token")
+	started := time.Now()
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 30 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if elapsed := time.Since(started); resp.StatusCode != http.StatusServiceUnavailable || elapsed > bearerCheckTimeout+3*time.Second {
+		t.Fatalf("status %d after %v", resp.StatusCode, elapsed)
+	}
+}

@@ -139,7 +139,7 @@ func handleUpdateUserEmail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			Email:    payload.Email,
 			Verified: false,
 		}
-		sessionClearFailed := clearManagedUserSessions(c.Context(), apiHelper, targetUser.ID, targetUser.KratosIdentityID)
+		sessionClearFailed := clearManagedUserSessions(c.Context(), apiHelper, targetUser.KratosIdentityID)
 
 		// The address decides who can recover the account, so its previous
 		// holder hears about the change even when a later step failed.

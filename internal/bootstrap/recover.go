@@ -21,7 +21,8 @@ func recoverPanics(c fiber.Ctx) (err error) {
 			return
 		}
 		// The route pattern, not the path: a path can carry a credential.
-		harukiBackground.LogPanic("request handler "+c.Method()+" "+c.Route().Path, recovered)
+		requestID := harukiAPIHelper.RequestID(c)
+		harukiBackground.LogPanic("request handler "+c.Method()+" "+c.Route().Path+" request_id="+requestID, recovered)
 
 		// Whatever the handler had set (a public cache policy, a cookie, half a
 		// body) does not belong to the error answer.
@@ -30,6 +31,7 @@ func recoverPanics(c fiber.Ctx) (err error) {
 		if csp != "" {
 			c.Set(fiber.HeaderContentSecurityPolicy, csp)
 		}
+		c.Set(fiber.HeaderXRequestID, requestID)
 		c.Set(fiber.HeaderCacheControl, "private, no-store")
 		err = harukiAPIHelper.ErrorInternal(c, fmt.Errorf("panic: %v", recovered), "internal server error")
 	}()

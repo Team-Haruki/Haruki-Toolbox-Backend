@@ -12,6 +12,7 @@ import (
 	utils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
+	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 )
 
@@ -35,6 +36,14 @@ func newAttempt(method utils.UploadMethod, size int) *platform.Attempt {
 	return a
 }
 
+// newRequestAttempt is newAttempt for an upload that one request brings: the
+// attempt is logged under the ID of the request.
+func newRequestAttempt(c fiber.Ctx, method utils.UploadMethod, size int) *platform.Attempt {
+	a := newAttempt(method, size)
+	a.RequestID = api.RequestID(c)
+	return a
+}
+
 func classifyAttemptFailure(a *platform.Attempt, stage string, err error) {
 	a.FailureStage = stage
 	a.ErrorCode = "invalid_upload_payload"
@@ -46,7 +55,7 @@ func classifyAttemptFailure(a *platform.Attempt, stage string, err error) {
 		a.HTTPStatus = 403
 	case platform.DocumentTooLarge(err):
 		a.HTTPStatus = 413
-	case stage == uploadStageAccountPolicy,
+	case errors.Is(err, errUploadsBusy), stage == uploadStageAccountPolicy,
 		// Decoding only waits for others (platform.DocumentBudget).
 		stage == uploadStageDecodePayload && (errors.Is(err, platform.ErrLargeDocumentsBusy) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)):
 		a.ErrorCode = "temporarily_unavailable"

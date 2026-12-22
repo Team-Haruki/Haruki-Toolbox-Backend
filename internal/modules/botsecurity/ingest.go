@@ -273,7 +273,7 @@ func handleIngestAlert(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, cf
 	return func(c fiber.Ctx) error {
 		c.Set(fiber.HeaderCacheControl, "no-store")
 
-		if reason := cfg.authorize(c.Request().Header.PeekAll(fiber.HeaderAuthorization)); reason != "" {
+		if reason := cfg.token.Authorize(c.Request().Header.PeekAll(fiber.HeaderAuthorization)); reason != "" {
 			logger.Warnf("bot_security_ingest event=unauthorized reason=%s ip=%s", reason, strconv.Quote(c.IP()))
 			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "unauthorized"})
 		}

@@ -74,8 +74,8 @@ func registerInheritRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 	}
 	s := newInheritService(apiHelper, dependencies)
 	guards := usercore.RequireAuthenticatedUser(apiHelper)
-	route := func(method, path string, handler fiber.Handler) {
-		first, rest := usercore.RouteHandlerParts(guards, handler)
+	route := func(method, path string, handlers ...fiber.Handler) {
+		first, rest := usercore.RouteHandlerParts(guards, handlers...)
 		apiHelper.Router.Add([]string{method}, path, first, rest...)
 	}
 	route(fiber.MethodPost, "/api/inherit/jobs", s.handleCreateJob)
@@ -83,8 +83,8 @@ func registerInheritRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 	route(fiber.MethodPost, "/api/inherit/jobs/:job_id/confirm", s.handleConfirm)
 	route(fiber.MethodPost, "/api/inherit/jobs/:job_id/cancel", s.handleCancel)
 	route(fiber.MethodPost, "/api/inherit/jobs/:job_id/ws-ticket", s.handleWSTicket)
-	route(fiber.MethodGet, "/api/inherit/jobs/:job_id/ws", s.handleWS)
-	route(fiber.MethodGet, "/api/inherit/captcha/ws", s.handleCaptchaWS)
+	route(fiber.MethodGet, "/api/inherit/jobs/:job_id/ws", harukiAPIHelper.NoRequestDeadline, s.handleWS)
+	route(fiber.MethodGet, "/api/inherit/captcha/ws", harukiAPIHelper.NoRequestDeadline, s.handleCaptchaWS)
 	route(fiber.MethodGet, "/api/inherit/vault/key", s.handleVaultKey)
 	route(fiber.MethodPost, "/api/inherit/vault/key/reset", s.handleVaultReset)
 	route(fiber.MethodGet, "/api/inherit/vault/entries", s.handleVaultList)

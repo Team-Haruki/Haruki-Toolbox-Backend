@@ -480,6 +480,8 @@ func handleHydraDeviceAuthorization(hydraConfig *harukiOAuth2.HydraConfig, cfg D
 }
 
 func releaseDeviceReservation(ctx context.Context, store *deviceFlowStore, counters []deviceRateCounter, logger *harukiLogger.Logger, clientID string) {
+	ctx, cancel := harukiAPIHelper.CleanupContext(ctx)
+	defer cancel()
 	if err := store.release(ctx, counters); err != nil {
 		logDeviceEvent(logger, "warn", "authorize", "", clientID, "reason=release_failed")
 	}

@@ -5,6 +5,7 @@ import (
 	json "encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -176,6 +177,7 @@ func TestHandleUpdateRuntimeConfig(t *testing.T) {
 
 type runtimeConfigTestView struct {
 	OAuth2DeviceFlowEnabled *bool `json:"oauth2DeviceFlowEnabled"`
+	DiagnosticsEnabled      *bool `json:"diagnosticsEnabled"`
 }
 
 // decodeRuntimeConfigResponse returns updatedData; a nil switch means the
@@ -189,6 +191,38 @@ func decodeRuntimeConfigResponse(t *testing.T, resp *http.Response) runtimeConfi
 		t.Fatalf("decode runtime config response: %v", err)
 	}
 	return decoded.UpdatedData
+}
+
+func TestHandleUpdateRuntimeConfigDiagnosticsSwitch(t *testing.T) {
+	helper, redisManager := newAdminConfigRedisHelper(t)
+	other := &harukiAPIHelper.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{Redis: redisManager}}
+	app := fiber.New()
+	app.Put("/", handleUpdateRuntimeConfig(helper))
+	app.Get("/", handleGetRuntimeConfig(helper))
+	// Omitting the field keeps the switch; before the first change it is off.
+	for _, tc := range []struct {
+		method, body string
+		want         bool
+	}{
+		{http.MethodGet, "", false},
+		{http.MethodPut, `{"diagnosticsEnabled":true}`, true},
+		{http.MethodPut, `{"privateApiUserAgent":"agent"}`, true},
+		{http.MethodGet, "", true},
+		{http.MethodPut, `{"diagnosticsEnabled":false}`, false},
+	} {
+		req := httptest.NewRequest(tc.method, "/", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := decodeRuntimeConfigResponse(t, resp).DiagnosticsEnabled; resp.StatusCode != fiber.StatusOK || got == nil || *got != tc.want {
+			t.Errorf("%s %s answered %d with %v, want %t", tc.method, tc.body, resp.StatusCode, got, tc.want)
+		}
+		if snapshot, err := other.CurrentRuntimeConfig(t.Context()); err != nil || snapshot.DiagnosticsSwitchOn() != tc.want {
+			t.Errorf("after %s %s another instance sees %t, %v", tc.method, tc.body, snapshot.DiagnosticsSwitchOn(), err)
+		}
+	}
 }
 
 func TestHandleUpdateRuntimeConfigDeviceFlowSwitch(t *testing.T) {

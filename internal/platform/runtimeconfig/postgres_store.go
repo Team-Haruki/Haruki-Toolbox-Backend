@@ -88,6 +88,9 @@ func (s *postgresStore) Apply(ctx context.Context, update Update, _ Snapshot) (S
 	if update.OAuth2DeviceFlowEnabled != nil {
 		patch["oauth2DeviceFlowEnabled"] = *update.OAuth2DeviceFlowEnabled
 	}
+	if update.DiagnosticsEnabled != nil {
+		patch["diagnosticsEnabled"] = *update.DiagnosticsEnabled
+	}
 	encoded, err := json.Marshal(patch)
 	if err != nil {
 		return Snapshot{}, err

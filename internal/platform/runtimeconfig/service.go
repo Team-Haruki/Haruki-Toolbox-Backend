@@ -24,6 +24,8 @@ type Update struct {
 	WebhookEnabled      *bool
 	// OAuth2DeviceFlowEnabled is the runtime switch of the device flow.
 	OAuth2DeviceFlowEnabled *bool
+	// DiagnosticsEnabled opens and closes the diagnostics listener.
+	DiagnosticsEnabled *bool
 }
 
 // Snapshot is the persisted runtime configuration contract. Its JSON field
@@ -41,6 +43,8 @@ type Snapshot struct {
 	// a write by an older binary, Redis losing a recent PUT false), so a switch
 	// turned off during an incident is never silently turned back on.
 	OAuth2DeviceFlowEnabled *bool `json:"oauth2DeviceFlowEnabled,omitzero"`
+	// DiagnosticsEnabled nil means OFF as well.
+	DiagnosticsEnabled *bool `json:"diagnosticsEnabled,omitzero"`
 }
 
 // Store distributes mutable settings between backend instances.
@@ -215,12 +219,21 @@ func applyUpdate(snapshot *Snapshot, update Update) {
 		enabled := *update.OAuth2DeviceFlowEnabled
 		snapshot.OAuth2DeviceFlowEnabled = &enabled
 	}
+	if update.DiagnosticsEnabled != nil {
+		snapshot.DiagnosticsEnabled = new(*update.DiagnosticsEnabled)
+	}
 }
 
 // OAuth2DeviceFlowSwitchOn reports the runtime device-flow switch; a missing
 // field is off.
 func (s Snapshot) OAuth2DeviceFlowSwitchOn() bool {
 	return s.OAuth2DeviceFlowEnabled != nil && *s.OAuth2DeviceFlowEnabled
+}
+
+// DiagnosticsSwitchOn reports the switch of the diagnostics listener; a missing
+// field is off.
+func (s Snapshot) DiagnosticsSwitchOn() bool {
+	return s.DiagnosticsEnabled != nil && *s.DiagnosticsEnabled
 }
 
 func cloneSnapshot(snapshot Snapshot) Snapshot {
@@ -232,6 +245,9 @@ func cloneSnapshot(snapshot Snapshot) Snapshot {
 	if snapshot.OAuth2DeviceFlowEnabled != nil {
 		enabled := *snapshot.OAuth2DeviceFlowEnabled
 		snapshot.OAuth2DeviceFlowEnabled = &enabled
+	}
+	if snapshot.DiagnosticsEnabled != nil {
+		snapshot.DiagnosticsEnabled = new(*snapshot.DiagnosticsEnabled)
 	}
 	return snapshot
 }

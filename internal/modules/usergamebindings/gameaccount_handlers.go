@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/base32"
 	"errors"
-	"fmt"
 	"strconv"
 
 	"strings"
@@ -13,11 +12,10 @@ import (
 
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/gamebindings"
 	platformMailNotify "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
-	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
@@ -117,7 +115,7 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			reason = "invalid_payload"
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid request body")
 		}
-		existing, err := queryExistingBinding(ctx, apiHelper, serverStr, gameUserIDStr)
+		existing, err := gamebindings.Find(ctx, apiHelper.DBManager.DB, serverStr, gameUserIDStr)
 		if err != nil {
 			reason = "query_existing_binding_failed"
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query existing binding")
@@ -182,12 +180,12 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		}
 		harukiLogger.Infof("[GameAccountBinding] verifyGameAccountOwnership PASSED, saving binding")
 		ownerID := bindingOwnerID(existing)
-		release, err := apiHelper.DBManager.DB.LockGameAccountAndUserMutations(ctx, serverStr, gameUserIDStr, userID, ownerID)
+		reservation, err := gamebindings.Reserve(ctx, apiHelper.DBManager, serverStr, gameUserIDStr, userID, ownerID)
 		if err != nil {
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve binding")
 		}
-		defer release()
-		existing, err = queryExistingBinding(ctx, apiHelper, serverStr, gameUserIDStr)
+		defer reservation.Release()
+		existing, err = reservation.Binding(ctx)
 		if err != nil {
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query existing binding")
 		}
@@ -220,16 +218,15 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, mapped.Code, mapped.Message, nil)
 		}
 
-		saveResult, err := saveGameAccountBinding(ctx, apiHelper, existing, serverStr, gameUserIDStr, userID, req)
+		saveResult, err := saveGameAccountBinding(ctx, reservation, existing, userID, req)
 		if err != nil {
-			if errors.Is(err, errGameAccountBindingOwnerBanned) {
+			if errors.Is(err, gamebindings.ErrOwnerBanned) {
 				reason = "binding_owner_banned"
 				return harukiAPIHelper.ErrorForbidden(c, "this account is bound by a banned user")
 			}
 			reason = "save_binding_failed"
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to save binding")
 		}
-		clearGameAccountPublicCaches(ctx, apiHelper, serverStr, gameUserIDStr)
 		if saveResult != nil && saveResult.Transferred {
 			previousOwnerUserID = saveResult.PreviousOwnerUserID
 		}
@@ -294,21 +291,24 @@ func handleUpdateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid game account")
 		}
 		serverStr, gameUserIDStr = string(server), strconv.FormatInt(gameID, 10)
-		release, err := apiHelper.DBManager.DB.LockGameAccountMutation(ctx, serverStr, gameUserIDStr)
+		var affected []string
+		if req.IsDefault != nil {
+			affected = append(affected, userID)
+		}
+		reservation, err := gamebindings.Reserve(ctx, apiHelper.DBManager, serverStr, gameUserIDStr, affected...)
 		if err != nil {
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve binding")
 		}
-		defer release()
+		defer reservation.Release()
 
-		existing, err := queryOwnedBinding(ctx, apiHelper.DBManager.DB, userID, serverStr, gameUserIDStr)
-
+		existing, err := reservation.Binding(ctx)
 		if err != nil {
-			if postgresql.IsNotFound(err) {
-				reason = "binding_not_found"
-				return harukiAPIHelper.ErrorNotFound(c, "binding not found")
-			}
 			reason = "query_binding_failed"
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query binding")
+		}
+		if !isBindingOwnedByUser(existing, userID) {
+			reason = "binding_not_found"
+			return harukiAPIHelper.ErrorNotFound(c, "binding not found")
 		}
 		if !existing.Verified {
 			reason = "binding_not_verified"
@@ -324,59 +324,13 @@ func handleUpdateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "binding settings changed", nil)
 		}
 
-		if req.IsDefault != nil && *req.IsDefault {
-			// Making this binding the default clears the flag from every other
-			// binding of the user inside one transaction.
-			tx, txErr := apiHelper.DBManager.DB.Tx(ctx)
-			if txErr != nil {
-				reason = "update_binding_failed"
-				return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("open transaction: %w", txErr), "failed to update binding")
+		if err := reservation.Update(ctx, existing, req.Suite, req.MySekai, req.IsDefault); err != nil {
+			if postgresql.IsNotFound(err) {
+				return harukiAPIHelper.ErrorNotFound(c, "binding not found")
 			}
-			if _, txErr = tx.GameAccountBinding.Update().
-				Where(
-					gameaccountbinding.HasUserWith(userSchema.IDEQ(userID)),
-					gameaccountbinding.IsDefaultEQ(true),
-					gameaccountbinding.IDNEQ(existing.ID),
-				).
-				SetIsDefault(false).
-				Save(ctx); txErr != nil {
-				_ = tx.Rollback()
-				reason = "update_binding_failed"
-				return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("clear previous default binding: %w", txErr), "failed to update binding")
-			}
-			update := tx.GameAccountBinding.UpdateOneID(existing.ID).
-				Where(gameaccountbinding.HasUserWith(userSchema.IDEQ(userID)), gameaccountbinding.VerifiedEQ(true))
-			if _, txErr = setSubmittedSwitches(update, req.CreateGameAccountBindingPayload).
-				SetIsDefault(true).
-				Save(ctx); txErr != nil {
-				_ = tx.Rollback()
-				if postgresql.IsNotFound(txErr) {
-					return harukiAPIHelper.ErrorNotFound(c, "binding not found")
-				}
-				reason = "update_binding_failed"
-				return harukiAPIHelper.ErrorInternal(c, txErr, "failed to update binding")
-			}
-			if txErr = tx.Commit(); txErr != nil {
-				_ = tx.Rollback()
-				reason = "update_binding_failed"
-				return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("commit: %w", txErr), "failed to update binding")
-			}
-		} else {
-			update := setSubmittedSwitches(
-				existing.Update().Where(gameaccountbinding.HasUserWith(userSchema.IDEQ(userID)), gameaccountbinding.VerifiedEQ(true)),
-				req.CreateGameAccountBindingPayload)
-			if req.IsDefault != nil {
-				update = update.SetIsDefault(false)
-			}
-			if _, err = update.Save(ctx); err != nil {
-				if postgresql.IsNotFound(err) {
-					return harukiAPIHelper.ErrorNotFound(c, "binding not found")
-				}
-				reason = "update_binding_failed"
-				return harukiAPIHelper.ErrorInternal(c, err, "failed to update binding")
-			}
+			reason = "update_binding_failed"
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to update binding")
 		}
-		clearGameAccountPublicCaches(ctx, apiHelper, serverStr, gameUserIDStr)
 
 		bindings, err := getUserBindings(ctx, apiHelper, userID)
 		if err != nil {
@@ -417,32 +371,27 @@ func handleDeleteGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid game account")
 		}
 		serverStr, gameUserIDStr = string(server), strconv.FormatInt(gameID, 10)
-		release, err := apiHelper.DBManager.DB.LockGameAccountMutation(ctx, serverStr, gameUserIDStr)
+		reservation, err := gamebindings.Reserve(ctx, apiHelper.DBManager, serverStr, gameUserIDStr)
 		if err != nil {
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve binding")
 		}
-		defer release()
-		existing, err := queryOwnedBinding(ctx, apiHelper.DBManager.DB, userID, serverStr, gameUserIDStr)
-
+		defer reservation.Release()
+		existing, err := reservation.Binding(ctx)
 		if err != nil {
-			if postgresql.IsNotFound(err) {
-				reason = "binding_not_found"
-				return harukiAPIHelper.ErrorNotFound(c, "binding not found")
-			}
 			reason = "query_binding_failed"
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query binding")
 		}
-		err = apiHelper.DBManager.DB.ChangeGameAccountBinding(ctx, serverStr, gameUserIDStr, true, func(db *postgresql.Client) error {
-			return db.GameAccountBinding.DeleteOne(existing).Where(gameaccountbinding.HasUserWith(userSchema.IDEQ(userID))).Exec(ctx)
-		})
-		if err != nil {
+		if !isBindingOwnedByUser(existing, userID) {
+			reason = "binding_not_found"
+			return harukiAPIHelper.ErrorNotFound(c, "binding not found")
+		}
+		if err := reservation.Unbind(ctx, existing); err != nil {
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorNotFound(c, "binding not found")
 			}
 			reason = "delete_binding_failed"
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete binding")
 		}
-		clearGameAccountPublicCaches(ctx, apiHelper, serverStr, gameUserIDStr)
 
 		bindings, err := getUserBindings(ctx, apiHelper, userID)
 		if err != nil {
