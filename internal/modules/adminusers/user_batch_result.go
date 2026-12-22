@@ -1,25 +1,46 @@
 package adminusers
 
-import "github.com/gofiber/fiber/v3"
+import (
+	"strings"
+
+	"github.com/gofiber/fiber/v3"
+)
+
+// maxAuditedUserIDLength is far above any ID we create. IDs that name no user
+// are logged as well, and a request can hold anything there.
+const maxAuditedUserIDLength = 64
 
 // batchAuditMetadata names the accounts a batch changed and those it did not:
-// the log keeps no request body, so counters alone could not be traced back.
+// the log keeps no request body, so counters alone could not be traced back. A
+// batch has at most maxBatchUserOperationCount of them.
 func batchAuditMetadata(resp *batchUserOperationResponse) map[string]any {
 	changed, failed := make([]string, 0, resp.Success), make([]string, 0, resp.Failed)
+	var incomplete []string
 	for _, item := range resp.Results {
-		if item.Success {
-			changed = append(changed, item.UserID)
-		} else {
-			failed = append(failed, item.UserID)
+		id := item.UserID
+		if len(id) > maxAuditedUserIDLength {
+			id = strings.ToValidUTF8(id[:maxAuditedUserIDLength], "") + "..."
+		}
+		if !item.Success {
+			failed = append(failed, id)
+			continue
+		}
+		changed = append(changed, id)
+		if item.Code == adminBatchResultCodeCleanupFailed {
+			incomplete = append(incomplete, id)
 		}
 	}
-	return map[string]any{
+	metadata := map[string]any{
 		"total":         resp.Total,
 		"success":       resp.Success,
 		"failed":        resp.Failed,
 		"userIds":       changed,
 		"failedUserIds": failed,
 	}
+	if len(incomplete) > 0 {
+		metadata["cleanupFailedUserIds"] = incomplete
+	}
+	return metadata
 }
 
 func batchUserOperationFailureMessage(action string) string {

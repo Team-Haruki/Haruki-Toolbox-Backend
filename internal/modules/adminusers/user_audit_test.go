@@ -1,11 +1,13 @@
 package adminusers
 
 import (
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
@@ -30,7 +32,7 @@ func sendAdminUserRequest(t *testing.T, app *fiber.App, method, path, body strin
 	t.Helper()
 	req := httptest.NewRequest(method, "/users-test/users"+path, strings.NewReader(body))
 	req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-	resp, err := app.Test(req)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,5 +134,40 @@ func TestBatchAuditNamesTheAffectedUsers(t *testing.T) {
 		if len(changed) != 1 || changed[0] != "target" || len(failed) != 1 || failed[0] != "missing" {
 			t.Errorf("%s audit metadata = %v", tc.path, metadata)
 		}
+	}
+}
+
+// Without Hydra the grants of a banned user cannot be revoked. The ban itself
+// holds, but neither the answer nor the log may call the action complete.
+func TestBatchBanReportsLeftoverAccess(t *testing.T) {
+	helper := newAdminUserTicketNotificationTestHelper(t)
+	app := newAdminUserRoutesTestApp(t, helper, func(c fiber.Ctx) error { return c.Next() })
+	unknown := strings.Repeat("x", 10_000)
+	req := httptest.NewRequest(http.MethodPost, "/users-test/users/batch-ban", strings.NewReader(`{"userIds":["target","`+unknown+`"]}`))
+	req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var body struct {
+		UpdatedData batchUserOperationResponse `json:"updatedData"`
+	}
+	if err := json.UnmarshalRead(resp.Body, &body); err != nil {
+		t.Fatal(err)
+	}
+	got := body.UpdatedData
+	if got.Success != 1 || got.Failed != 1 || got.Incomplete != 1 || !got.Results[0].Success ||
+		got.Results[0].Code != "access_cleanup_failed" || !strings.HasPrefix(got.Results[0].Message, "user banned, but failed to") {
+		t.Fatalf("answer = %d %+v", resp.StatusCode, got)
+	}
+	if !helper.DBManager.DB.User.GetX(t.Context(), "target").Banned {
+		t.Fatal("the user is not banned")
+	}
+	row := onlySystemLog(t, helper, adminAuditActionUserBatchPrefix+adminBatchActionBan)
+	left, _ := row.Metadata["cleanupFailedUserIds"].([]any)
+	failed, _ := row.Metadata["failedUserIds"].([]any)
+	if string(row.Result) != "failure" || len(left) != 1 || left[0] != "target" || len(failed) != 1 || len(failed[0].(string)) > 100 {
+		t.Fatalf("audit = %s %v", row.Result, row.Metadata)
 	}
 }
