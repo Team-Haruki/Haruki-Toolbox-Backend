@@ -1,0 +1,106 @@
+--- a/internal/modules/public/public.go
++++ b/internal/modules/public/public.go
+@@ -2,6 +2,7 @@
+ 
+ import (
+ 	"context"
++	stage "github.com/Team-Haruki/Haruki-Toolbox-Backend/benchmarks/api-latency/stages/clock"
+ 	"strconv"
+ 	"time"
+ 
+@@ -57,7 +58,12 @@
+ 			return harukiAPIHelper.ErrorNotFound(c, "not found")
+ 		}
+ 
++		stage.Reset(userID)
++		totalDone := stage.Start(userID, stage.Total)
++		defer func() { totalDone(); c.Set("X-Bench-Stages", stage.Header(userID)) }()
++		dbDone := stage.Start(userID, stage.DB)
+ 		record, err := fetchAccountBinding(ctx, apiHelper, server, userIDStr)
++		dbDone()
+ 		if err != nil {
+ 			if !postgresql.IsNotFound(err) {
+ 				harukiLogger.Errorf("Failed to query account binding: %v", err)
+@@ -175,7 +181,9 @@
+ 		if mErr != nil {
+ 			return nil, mErr
+ 		}
++		gzipDone := stage.Start(userID, stage.Gzip)
+ 		body, cmpErr := data.CompressGameDataBody(encoded)
++		gzipDone()
+ 		if cmpErr != nil {
+ 			harukiLogger.Warnf("Failed to compress public game data body, storing plain: %v", cmpErr)
+ 			body = string(encoded)
+@@ -196,6 +204,8 @@
+ 			cacheCtx, cancelCache := context.WithTimeout(context.Background(), 2*time.Second)
+ 			defer cancelCache()
+ 			if data.ConfirmGameDataCacheWrite(cacheCtx, apiHelper, server, dataType, userID, stamp) {
++				writeDone := stage.Start(userID, stage.RedisWrite)
++				defer writeDone()
+ 				if cErr := apiHelper.DBManager.Redis.SetGameDataBodyCache(cacheCtx, string(server), string(dataType), userID, writeKey, body, data.GameDataCacheWriteTTL(requestKey, stamp)); cErr != nil {
+ 					harukiLogger.Warnf("Failed to write public game data cache: %v", cErr)
+ 				}
+--- a/utils/database/gamedata/store.go
++++ b/utils/database/gamedata/store.go
+@@ -6,6 +6,7 @@
+ 	json "encoding/json/v2"
+ 	"errors"
+ 	"fmt"
++	stage "github.com/Team-Haruki/Haruki-Toolbox-Backend/benchmarks/api-latency/stages/clock"
+ 	"slices"
+ 	"strings"
+ 
+@@ -74,6 +75,7 @@
+ // Column identifiers in the generated SQL come only from the compiled catalog.
+ // A requested key that names no column contributes nothing to the statement.
+ func (s *Store) Fetch(ctx context.Context, userID int64, server string, keys []string) (*Row, error) {
++	defer stage.Start(userID, stage.DB)()
+ 	if s == nil || s.pool == nil {
+ 		return nil, fmt.Errorf("gamedata: nil store")
+ 	}
+@@ -291,7 +293,9 @@
+ 		if cached, ok := r.expanded[e.Column]; ok {
+ 			return cached.raw, cached.ok, cached.err
+ 		}
++		transformDone := stage.Start(r.UserID, stage.Transform)
+ 		raw, err := r.restorer.JSON(r.Server, v)
++		transformDone()
+ 		if r.expanded == nil {
+ 			r.expanded = make(map[string]rowValue)
+ 		}
+@@ -307,7 +311,9 @@
+ 	if !IsCompactValue(v) {
+ 		return v, true, nil
+ 	}
++	transformDone := stage.Start(r.UserID, stage.Transform)
+ 	raw, err := ExpandCompactJSON(v)
++	transformDone()
+ 	if err != nil {
+ 		raw = nil
+ 	}
+@@ -438,6 +444,7 @@
+ // found=false means the row exists but carries no upload_time, or there is no
+ // row at all — both of which the caller treats as "no usable generation".
+ func (s *Store) UploadTime(ctx context.Context, userID int64, server string) (stamp int64, found bool, err error) {
++	defer stage.Start(userID, stage.DB)()
+ 	if s == nil || s.pool == nil {
+ 		return 0, false, fmt.Errorf("gamedata: nil store")
+ 	}
+--- a/internal/platform/api/data/stamp.go
++++ b/internal/platform/api/data/stamp.go
+@@ -5,6 +5,7 @@
+ 	"crypto/md5"
+ 	"encoding/hex"
+ 	"fmt"
++	stage "github.com/Team-Haruki/Haruki-Toolbox-Backend/benchmarks/api-latency/stages/clock"
+ 	"strconv"
+ 	"strings"
+ 	"time"
+@@ -57,6 +58,7 @@
+ 	if apiHelper.DBManager.Redis != nil {
+ 		// Best-effort: a failed memo write only means the next read resolves
+ 		// from the database again.
++		defer stage.Start(userID, stage.RedisWrite)()
+ 		value := strconv.FormatInt(current, 10)
+ 		if wErr := apiHelper.DBManager.Redis.SetRawCache(ctx, memoKey, value, harukiRedis.GameDataStampMemoTTL); wErr != nil {
+ 			harukiLogger.Warnf("Failed to write game data stamp memo %s: %v", memoKey, wErr)
