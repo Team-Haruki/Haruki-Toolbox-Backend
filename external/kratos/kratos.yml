@@ -24,7 +24,8 @@ selfservice:
     password:
       enabled: true
     code:
-      max_submissions: 3
+      config:
+        max_submissions: 3
     passkey:
       enabled: true
       config:
