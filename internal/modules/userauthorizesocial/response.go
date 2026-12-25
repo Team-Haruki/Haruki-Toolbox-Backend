@@ -4,9 +4,22 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
+
+// authorizedSocialPlatformsAfterChange is the list for the answer to a change that
+// is stored. The change stays a success when the list cannot be read, which the
+// answer then leaves out.
+func authorizedSocialPlatformsAfterChange(c fiber.Ctx, client *postgresql.AuthorizeSocialPlatformInfoClient, toolboxUserID string) *harukiAPIHelper.HarukiToolboxUserData {
+	ud, err := buildAuthorizedSocialPlatformUserData(c, client, toolboxUserID)
+	if err != nil {
+		harukiLogger.Warnf("Failed to read the authorized social platforms of user %s after a change: %v", toolboxUserID, err)
+		return &harukiAPIHelper.HarukiToolboxUserData{}
+	}
+	return ud
+}
 
 func buildAuthorizedSocialPlatformUserData(
 	ctx fiber.Ctx,

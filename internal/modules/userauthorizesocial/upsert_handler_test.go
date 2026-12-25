@@ -2,6 +2,7 @@ package userauthorizesocial
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,8 +11,10 @@ import (
 	"testing"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 
 	"github.com/gofiber/fiber/v3"
 	_ "github.com/mattn/go-sqlite3"
@@ -258,4 +261,57 @@ func TestAutomaticSocialGrantAllocationReusesFreeSlot(t *testing.T) {
 		t.Fatal("automatic allocation did not reuse slot 2")
 	}
 	post("/u1", body, "", http.StatusBadRequest, "authorization limit reached")
+}
+
+// The change is stored, so whatever happens to the list after it: the answer is a
+// success, and trying again would find nothing to do.
+func TestStoredGrantChangesSucceedWithoutTheList(t *testing.T) {
+	helper := newAuthorizeSocialTestHelper(t)
+	db := helper.DBManager.DB
+	app := fiber.New()
+	app.Post("/:toolbox_user_id/social", handleCreateAuthorizeSocialPlatform(helper))
+	app.Post("/:toolbox_user_id/social/:id", handleCreateAuthorizeSocialPlatformAtID(helper))
+	app.Put("/:toolbox_user_id/social/:id", handleUpdateAuthorizeSocialPlatform(helper))
+	app.Delete("/:toolbox_user_id/social/:id", handleDeleteAuthorizeSocialPlatform(helper))
+
+	stored := false
+	db.AuthorizeSocialPlatformInfo.Use(func(next postgresql.Mutator) postgresql.Mutator {
+		return postgresql.MutateFunc(func(ctx context.Context, mutation postgresql.Mutation) (postgresql.Value, error) {
+			value, err := next.Mutate(ctx, mutation)
+			stored = err == nil
+			return value, err
+		})
+	})
+	db.AuthorizeSocialPlatformInfo.Intercept(postgresql.InterceptFunc(func(next postgresql.Querier) postgresql.Querier {
+		return postgresql.QuerierFunc(func(ctx context.Context, query postgresql.Query) (postgresql.Value, error) {
+			if stored {
+				return nil, errors.New("fixture read failure")
+			}
+			return next.Query(ctx, query)
+		})
+	}))
+	const body = `{"platform":"qq","userId":"123456"}`
+	for _, tc := range []struct{ method, path, body, action string }{
+		{http.MethodPost, "/u1/social", body, "create"},
+		{http.MethodPost, "/u1/social/2", strings.Replace(body, "123456", "654321", 1), "create"},
+		{http.MethodPut, "/u1/social/1", body, "update"},
+		{http.MethodDelete, "/u1/social/1", "", "delete"},
+	} {
+		stored = false
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if !stored || resp.StatusCode != http.StatusOK || !strings.Contains(string(answer), `"updatedData":{}`) {
+			t.Fatalf("%s %s: stored = %v, %d %s", tc.method, tc.path, stored, resp.StatusCode, answer)
+		}
+		entry := db.SystemLog.Query().Order(postgresql.Desc(systemlog.FieldID)).FirstX(t.Context())
+		if entry.Action != "user.authorized_social_platform."+tc.action || entry.Result != systemlog.ResultSuccess {
+			t.Fatalf("%s %s: log entry %s %s %v", tc.method, tc.path, entry.Action, entry.Result, entry.Metadata)
+		}
+	}
 }
