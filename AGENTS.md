@@ -165,7 +165,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - **所有密钥常量时间比较。** 共享密钥、token、OTP、验证码一律 `crypto/subtle.ConstantTimeCompare`，禁用 `==`/`!=`。
 - **对象级鉴权（防 IDOR）。** 每个 per-user 对象的读写都要 scope 到已认证本人或由数据解析出的属主，绝不信 body/param 里的 id。管理员对目标用户的写入必须过 `admincore.EnsureAdminCanManageTargetUser`，读取（detail/role/activity/system-logs）必须过 `admincore.EnsureAdminCanViewTargetUser`：只有超级管理员能改动管理员的账号，普通管理员能看到其他管理员，看不到超级管理员。`api/route_permissions_test.go` 遍历已注册的路由核对。绕过 Oathkeeper 的 token 网关端点（`/api/private/*`、harukiproxy、社交验证、`/internal/*`）每请求自鉴权，是最高价值攻击面。
 - **不可信上传解析。** 上传体用**公开**的 Project Sekai 客户端密钥解密，解出的内容即攻击者可控：解码前校验嵌套深度和解码后的规模（`msgpackcodec.ValidateGenericDecode`，配置 `upload_limits`），按剩余长度封顶分配，按位置数组还原前先计数，大文档按估算内存共享一份预算（`internal/platform/upload/decode_admission.go`）；写入游戏数据库前拒绝含 `.`/`$`、NUL 或非法 UTF-8 的字段名（`gamedata.ValidateUploadFieldNames`，MongoDB 退役后仍保留），并按 `gamedata.Limits` 限制单键与整行大小。Go 栈溢出和内存耗尽是 fatal，`recover()` 救不了。请求体在登录检查前就已读入内存，只有接收游戏数据的路由允许大请求体（`internal/bootstrap/fiber.go`）。
-- **限流/计数原子化。** attempt 计数与限流用原子 `IncrementWithTTL`，禁用 GetCache 后 SetCache（竞态会绕过上限）。`c.IP()` 只在 `EnableIPValidation` 开启且 `trusted_proxies` 收窄到真实边缘代理时才可信。
+- **限流/计数原子化。** attempt 计数与限流用原子 `IncrementWithTTL`，禁用 GetCache 后 SetCache（竞态会绕过上限）。按客户端地址计数时用 `fairslots.AddressName(c.IP())`，IPv6 一个 /64 算一个客户端。短验证码除了每个码的上限，还要有所有用户合计的上限（`internal/platform/mailcode`）。`c.IP()` 只在 `EnableIPValidation` 开启且 `trusted_proxies` 收窄到真实边缘代理时才可信。
 - **SSRF。** 对用户提供 URL 的出站请求（webhook 回调）必须在 **dial 时**重新解析并拒绝私网/链路本地 IP、pin 已校验 IP，而不只是事前校验 DNS（防 rebinding）。
 - **OAuth2 bearer。** introspection 固定 `access_token` 类型，拒绝已禁用 client 的 token，禁用 client 时要真正吊销其 token/consent（不只改 metadata）。
 - **公开响应/枚举。** 公开端点不暴露付费金额、PII、凭据；错误信息或时序不得区分「不存在」与「无权限」。

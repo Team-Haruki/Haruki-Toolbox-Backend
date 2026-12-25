@@ -11,6 +11,7 @@ import (
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
@@ -90,7 +91,7 @@ func handleAfdianCallback(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers,
 		// Charge traffic after the URL secret gate when that gate is enabled.
 		// A throttled delivery must remain retryable by the payment provider.
 		if apiHelper.DBManager != nil && apiHelper.DBManager.Redis != nil {
-			if count, err := apiHelper.DBManager.Redis.IncrementWithTTL(c.Context(), harukiRedis.BuildAfdianCallbackRateLimitIPKey(c.IP()), afdianCallbackRateLimitWindow); err == nil && count > afdianCallbackRateLimitMax {
+			if count, err := apiHelper.DBManager.Redis.IncrementWithTTL(c.Context(), harukiRedis.BuildAfdianCallbackRateLimitIPKey(fairslots.AddressName(c.IP())), afdianCallbackRateLimitWindow); err == nil && count > afdianCallbackRateLimitMax {
 				c.Set("Retry-After", "60")
 				return c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{"ec": 429})
 			}
