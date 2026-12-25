@@ -321,6 +321,27 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 
 本地历史 `users.email_verified` 只在迁移期和同步期有意义，不应再作为长期浏览器身份真相来源。
 
+### 8.5 用户更改邮箱或登录方式后的邮件
+
+用户在 Kratos 设置页存好更改之后，Kratos 通知后端（`selfservice.flows.settings.after` 下每种方式各有一个 `web_hook`），后端发一封邮件。处理函数在 `internal/modules/userpasswordreset/settings_hook.go`，与找回账号用同一个令牌。
+
+| 更改 | 收件人 | 会话 |
+| --- | --- | --- |
+| 邮箱 | 原邮箱 | 后端结束其他会话，保留进行更改的那一个（`RevokeOtherKratosSessions`） |
+| 密码 | 账号邮箱 | Kratos 结束其他会话（`revoke_active_sessions`） |
+| 通行密钥、安全密钥、验证器 App、备用恢复码、已关联的第三方登录 | 账号邮箱 | 不变 |
+| 只改名称 | 不发 | 不变 |
+
+要保持的规则：
+
+- Kratos 不等待后端（`response.ignore: true`）。后端停着、变慢或邮件发不出去，都不影响更改，也不会让设置请求变慢。
+- 收件人是工具箱记录的邮箱（`users.email`）。新邮箱验证之前它仍是原来的地址，所以换邮箱后接着改密码，通知也发到原邮箱。没有工具箱账号的身份没有经过验证的邮箱，不发邮件。
+- 邮箱是否换过，看 Kratos 从什么时候开始有这个地址（`external/kratos/settings.jsonnet` 传来的 `address_since` 与 `changed_at`），不看它与 `users.email` 是否相同：新邮箱未验证时两者一直不同，只改名称也会经过同一个接口。
+- 每人每小时最多 3 封换邮箱的通知和 5 封登录方式的通知，分开计数，所以别的更改不会用掉换邮箱的通知。最后一封写明一小时内不再逐一通知。Redis 不可用时不计数，照常发送。
+- 管理员的更改和找回账号时的移除经 Kratos admin API 进行，不触发这些 hook，它们有各自的邮件。找回之后用户在设置页设的新密码属于用户自己的更改，会发通知。
+- 邮件写明更改了什么、时间，以及不是本人操作时怎么办；不含新邮箱、IP 或操作链接。
+- `kratos.yml` 与 `docker-compose.yml` 的环境变量逐项对应，顺序相同（`internal/architecture/kratos_config_test.go` 会检查）。部署时要一起放上 `external/kratos/settings.jsonnet`，缺少时更改照常完成，但没有邮件，换邮箱也不会结束其他会话。
+
 ## 9. Oathkeeper 在项目里的具体作用
 
 从后端视角看，Oathkeeper 主要解决两个问题：

@@ -130,9 +130,10 @@ type UserSystemConfig struct {
 	AuthProxyPreviousTrustedValue string `yaml:"auth_proxy_previous_trusted_value"`
 
 	// KratosRecoveryTokenSHA256 is the hex SHA-256 (64 characters) of the
-	// bearer token with which Kratos asks whether the backend began a recovery;
-	// the token itself never goes into backend config. While it is empty,
-	// Kratos gets no answer and refuses the recovery.
+	// bearer token with which Kratos asks whether the backend began a recovery
+	// and tells it what somebody changed in the settings; the token itself never
+	// goes into backend config. While it is empty, Kratos gets no answer and
+	// refuses the recovery, and nobody gets a mail about a change.
 	KratosRecoveryTokenSHA256 string `yaml:"kratos_recovery_hook_token_sha256"`
 }
 

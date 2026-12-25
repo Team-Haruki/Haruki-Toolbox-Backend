@@ -32,7 +32,8 @@ user_system:
   kratos_auto_link_by_email: false # env KRATOS_AUTO_LINK_BY_EMAIL
   kratos_auto_provision_user: true
   # Hex SHA-256 of the token with which Kratos asks whether the backend began a
-  # recovery. Without it every recovery is refused.
+  # recovery, and tells it what somebody changed in the settings. Without it every
+  # recovery is refused, and nobody gets a mail about a change.
   kratos_recovery_hook_token_sha256: "" # env KRATOS_RECOVERY_HOOK_TOKEN_SHA256
   avatar_save_dir: "avatars"
   frontend_url: ""

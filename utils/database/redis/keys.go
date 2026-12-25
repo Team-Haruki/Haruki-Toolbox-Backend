@@ -152,6 +152,12 @@ func (b KeyBuilder) BuildRecoveryMailRateLimitTargetKey(email string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionRecovery, KeyActionSend, KeyDimensionUser, b.hashNormalizedIdentifier(email))
 }
 
+// BuildSettingsMailRateLimitKey counts the mails of one kind about what a person
+// has changed in the settings.
+func (b KeyBuilder) BuildSettingsMailRateLimitKey(kind, identityID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, "settings", KeyActionSend, kind, b.hashExactIdentifier("settings-mail", identityID))
+}
+
 func BuildGameAccountVerifyKey(userID, server, gameUserID string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleGameAccount, KeyActionVerify, userID, server, gameUserID)
 }

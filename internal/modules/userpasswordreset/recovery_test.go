@@ -48,6 +48,7 @@ type testIdentity struct {
 	status   string
 	methods  []string // kinds, as Kratos names them
 	sessions int
+	active   []string // session IDs, for what ends them one by one
 }
 
 // fakeKratosAdmin has the parts of the admin API that a recovery needs.
@@ -93,6 +94,19 @@ func (k *fakeKratosAdmin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		identity.sessions = 0
+		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodGet && strings.HasSuffix(id, "/sessions") && r.URL.Query().Get("active") == "true":
+		page := []any{} // of two, the newest first
+		if identity := k.identities[strings.TrimSuffix(id, "/sessions")]; identity != nil {
+			for _, session := range identity.active[:min(2, len(identity.active))] {
+				page = append(page, map[string]any{"id": session, "active": true})
+			}
+		}
+		_ = json.MarshalWrite(w, page)
+	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/admin/sessions/"):
+		for _, identity := range k.identities {
+			identity.active = slices.DeleteFunc(identity.active, func(session string) bool { return "/admin/sessions/"+session == r.URL.Path })
+		}
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodGet && r.URL.Path == "/admin/identities":
 		found := []any{}
@@ -229,7 +243,7 @@ func newRecoveryTest(t *testing.T) *recoveryTest {
 		Router: test.app, SessionHandler: sessions,
 		DBManager: &database.HarukiToolboxDBManager{DB: test.db, Redis: &harukiRedis.HarukiRedisManager{Redis: client}},
 	})
-	test.service.settle, test.service.lateChange = 20*time.Millisecond, time.Hour
+	test.service.settle, test.service.lateChange, test.service.retryPause = 20*time.Millisecond, time.Hour, time.Millisecond
 	test.service.sendMail = func(address string, message harukiSMTP.Message) error {
 		test.mails <- sentMail{address, message}
 		if err := test.mailErr.Load(); err != nil {
@@ -239,6 +253,7 @@ func newRecoveryTest(t *testing.T) *recoveryTest {
 	}
 	test.app.Post("/send", handleBeginRecovery(test.service, harukiCloudflare.NewClient(harukiCloudflare.Config{Bypass: true})))
 	test.app.Post(RecoveryHookPath, handleRecoveryHook(test.service, hookConfig(t, hookToken)))
+	test.app.Post(SettingsHookPath, handleSettingsHook(test.service, hookConfig(t, hookToken)))
 	return test
 }
 
@@ -791,8 +806,9 @@ func TestRecoveryCredentialsStayInTheMail(t *testing.T) {
 // What Kratos sends is made by a template that only a live test runs, and which
 // is no Go code. So this pins down which member comes from where. Whoever
 // changes the template changes it here too and runs the live test.
-func TestRecoveryTemplateSendsEveryFieldOfThePayload(t *testing.T) {
-	source, err := os.ReadFile("../../../external/kratos/recovery.jsonnet")
+func checkHookTemplate(t *testing.T, name string, payload reflect.Type, want map[string]string) {
+	t.Helper()
+	source, err := os.ReadFile("../../../external/kratos/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -810,16 +826,9 @@ func TestRecoveryTemplateSendsEveryFieldOfThePayload(t *testing.T) {
 		}
 		sent[name] = value
 	}
-	want := map[string]string{
-		"flow_id":     "ctx.flow.id",
-		"identity_id": "ctx.identity.id",
-		"email":       "ctx.identity.traits.email",
-		"origins":     "std.get(std.get(ctx, 'request_headers', {}), 'Origin', [])",
-	}
 	if !maps.Equal(sent, want) {
 		t.Errorf("the template sends\n%v\nwant\n%v", sent, want)
 	}
-	payload := reflect.TypeFor[recoveryHookPayload]()
 	for field := range payload.Fields() {
 		if name := field.Tag.Get("json"); want[name] == "" {
 			t.Errorf("nothing sends %s", name)
@@ -828,4 +837,13 @@ func TestRecoveryTemplateSendsEveryFieldOfThePayload(t *testing.T) {
 	if payload.NumField() != len(want) {
 		t.Errorf("the payload has %d fields, the template sends %d", payload.NumField(), len(want))
 	}
+}
+
+func TestRecoveryTemplateSendsEveryFieldOfThePayload(t *testing.T) {
+	checkHookTemplate(t, "recovery.jsonnet", reflect.TypeFor[recoveryHookPayload](), map[string]string{
+		"flow_id":     "ctx.flow.id",
+		"identity_id": "ctx.identity.id",
+		"email":       "ctx.identity.traits.email",
+		"origins":     "std.get(std.get(ctx, 'request_headers', {}), 'Origin', [])",
+	})
 }

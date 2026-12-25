@@ -24,10 +24,8 @@ type kratosConfig struct {
 		} `yaml:"methods"`
 		Flows struct {
 			Settings struct {
-				After struct {
-					Password struct {
-						Hooks []kratosHook `yaml:"hooks"`
-					} `yaml:"password"`
+				After map[string]struct {
+					Hooks []kratosHook `yaml:"hooks"`
 				} `yaml:"after"`
 			} `yaml:"settings"`
 			Recovery struct {
@@ -65,7 +63,7 @@ func loadKratosService(t *testing.T) composeService {
 // the old one.
 func TestKratosSignsOutOtherDevicesAfterAPasswordChange(t *testing.T) {
 	flows := loadKratosConfig(t).Selfservice.Flows
-	for name, list := range map[string][]kratosHook{"settings.after.password": flows.Settings.After.Password.Hooks, "recovery.after": flows.Recovery.After.Hooks} {
+	for name, list := range map[string][]kratosHook{"settings.after.password": flows.Settings.After["password"].Hooks, "recovery.after": flows.Recovery.After.Hooks} {
 		if !slices.ContainsFunc(list, func(h kratosHook) bool { return h.Hook == "revoke_active_sessions" }) {
 			t.Errorf("selfservice.flows.%s does not revoke the other sessions", name)
 		}
@@ -78,11 +76,7 @@ func TestKratosAsksTheBackendAboutEveryRecovery(t *testing.T) {
 	if len(hooks) != 2 || hooks[0].Hook != "web_hook" || hooks[1].Hook != "revoke_active_sessions" {
 		t.Fatalf("recovery.after.hooks = %v, want the web hook and then revoke_active_sessions", hooks)
 	}
-	fields := map[string]string{}
-	for i, hook := range hooks {
-		flattenKratosConfig(fields, fmt.Sprint(i), map[string]any{"hook": hook.Hook})
-		flattenKratosConfig(fields, fmt.Sprint(i)+"_CONFIG", hook.Config)
-	}
+	fields := flattenKratosHooks(hooks)
 	if fields["0_CONFIG_URL"] != "http://backend:16666/internal/kratos/recovery" || fields["0_CONFIG_METHOD"] != "POST" {
 		t.Errorf("the hook goes to %s %s", fields["0_CONFIG_METHOD"], fields["0_CONFIG_URL"])
 	}
@@ -90,14 +84,50 @@ func TestKratosAsksTheBackendAboutEveryRecovery(t *testing.T) {
 	if fields["0_CONFIG_RESPONSE_PARSE"] != "true" || (fields["0_CONFIG_RESPONSE_IGNORE"] != "" && fields["0_CONFIG_RESPONSE_IGNORE"] != "false") {
 		t.Error("Kratos does not follow the answer of the backend")
 	}
-	if !strings.HasPrefix(fields["0_CONFIG_AUTH_CONFIG_VALUE"], "Bearer change-me-") {
+	checkKratosHookVariables(t, "SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_", "recovery.jsonnet", 0, fields)
+}
+
+// Every method that changes how somebody signs in is told to the backend, which
+// mails about it.
+func TestKratosTellsTheBackendAboutEveryChangeInTheSettings(t *testing.T) {
+	after := loadKratosConfig(t).Selfservice.Flows.Settings.After
+	// The methods of a settings flow that Kratos has hooks for.
+	methods := []string{"lookup_secret", "oidc", "passkey", "password", "profile", "totp", "webauthn"}
+	if got := slices.Sorted(maps.Keys(after)); !slices.Equal(got, methods) {
+		t.Fatalf("settings.after has %v, want %v", got, methods)
+	}
+	for _, method := range methods {
+		hooks := after[method].Hooks
+		position := len(hooks) - 1
+		if method == "password" && (len(hooks) != 2 || hooks[0].Hook != "revoke_active_sessions") || method != "password" && len(hooks) != 1 || hooks[position].Hook != "web_hook" {
+			t.Errorf("settings.after.%s.hooks = %v", method, hooks)
+			continue
+		}
+		fields := flattenKratosHooks(hooks)
+		hook := fmt.Sprint(position)
+		if fields[hook+"_CONFIG_URL"] != "http://backend:16666/internal/kratos/settings/"+method || fields[hook+"_CONFIG_METHOD"] != "POST" {
+			t.Errorf("the hook for %s goes to %s %s", method, fields[hook+"_CONFIG_METHOD"], fields[hook+"_CONFIG_URL"])
+		}
+		// Otherwise Kratos waits for the backend, and an error stops the change.
+		if fields[hook+"_CONFIG_RESPONSE_IGNORE"] != "true" || fields[hook+"_CONFIG_RESPONSE_PARSE"] != "" || fields[hook+"_CONFIG_CAN_INTERRUPT"] != "" {
+			t.Errorf("a change with %s waits for the backend", method)
+		}
+		checkKratosHookVariables(t, "SELFSERVICE_FLOWS_SETTINGS_AFTER_"+strings.ToUpper(method)+"_HOOKS_", "settings.jsonnet", position, fields)
+	}
+}
+
+// checkKratosHookVariables compares the hooks in kratos.yml with the variables of
+// docker-compose, and looks for the template and the token of the web hook.
+func checkKratosHookVariables(t *testing.T, prefix, templateName string, webHook int, fields map[string]string) {
+	t.Helper()
+	config := fmt.Sprint(webHook) + "_CONFIG_"
+	if !strings.HasPrefix(fields[config+"AUTH_CONFIG_VALUE"], "Bearer change-me-") {
 		t.Error("kratos.yml must hold a placeholder for the token")
 	}
-	fields["0_CONFIG_AUTH_CONFIG_VALUE"] = "Bearer ${KRATOS_RECOVERY_HOOK_TOKEN:?Set a deployment-specific KRATOS_RECOVERY_HOOK_TOKEN}"
+	fields[config+"AUTH_CONFIG_VALUE"] = "Bearer ${KRATOS_RECOVERY_HOOK_TOKEN:?Set a deployment-specific KRATOS_RECOVERY_HOOK_TOKEN}"
 
 	// Kratos merges the variables into the list entry by entry, and does not
 	// start if that gives an entry two kinds. So both have to say the same.
-	const prefix = "SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_"
 	service := loadKratosService(t)
 	variables := map[string]string{}
 	for name, value := range service.Environment {
@@ -109,16 +139,26 @@ func TestKratosAsksTheBackendAboutEveryRecovery(t *testing.T) {
 		t.Errorf("the variables %s* are\n%v\nbut kratos.yml says\n%v", prefix, variables, fields)
 	}
 
-	const template = "/etc/config/kratos/recovery.jsonnet"
-	if fields["0_CONFIG_BODY"] != "file://"+template || !slices.ContainsFunc(service.Volumes, func(volume string) bool {
-		return strings.HasSuffix(volume, "/kratos/recovery.jsonnet:"+template+":ro")
+	template := "/etc/config/kratos/" + templateName
+	if fields[config+"BODY"] != "file://"+template || !slices.ContainsFunc(service.Volumes, func(volume string) bool {
+		return strings.HasSuffix(volume, "/kratos/"+templateName+":"+template+":ro")
 	}) {
-		t.Errorf("%s is not both used (%s) and mounted", template, fields["0_CONFIG_BODY"])
+		t.Errorf("%s is not both used (%s) and mounted", template, fields[config+"BODY"])
 	}
 	// Kratos goes out through a proxy, which must not get the token.
 	if service.Environment["HTTP_PROXY"] != "" && !slices.Contains(strings.Split(service.Environment["NO_PROXY"], ","), "backend") {
 		t.Error("NO_PROXY of kratos does not name backend")
 	}
+}
+
+// flattenKratosHooks names every field as the variables do.
+func flattenKratosHooks(hooks []kratosHook) map[string]string {
+	fields := map[string]string{}
+	for i, hook := range hooks {
+		flattenKratosConfig(fields, fmt.Sprint(i), map[string]any{"hook": hook.Hook})
+		flattenKratosConfig(fields, fmt.Sprint(i)+"_CONFIG", hook.Config)
+	}
+	return fields
 }
 
 func flattenKratosConfig(fields map[string]string, prefix string, value any) {

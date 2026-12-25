@@ -5,7 +5,7 @@
 // starts Kratos and PostgreSQL from local programs and needs no Docker:
 //
 //	KRATOS_LIVE_BIN=/path/to/kratos KRATOS_LIVE_POSTGRES_BIN=/path/to/postgres/bin \
-//	  go test -tags kratos_live -count=1 -run TestRecoveryLive -v ./internal/modules/userpasswordreset
+//	  go test -tags kratos_live -count=1 -run Live -v ./internal/modules/userpasswordreset
 package userpasswordreset
 
 import (
@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -45,6 +46,8 @@ type recoveryLive struct {
 	public  string
 	admin   string
 	db      *sql.DB
+	// settingsHook is the address of the backend for changes in the settings.
+	settingsHook string
 }
 
 func freeAddress(t *testing.T) string {
@@ -158,7 +161,7 @@ func newRecoveryLive(t *testing.T, breachService ...string) *recoveryLive {
 		t.Fatal(err)
 	}
 
-	live := &recoveryLive{T: t, backend: newRecoveryTest(t), hook: freeAddress(t)}
+	live := &recoveryLive{T: t, backend: newRecoveryTest(t), hook: freeAddress(t), settingsHook: freeAddress(t)}
 	live.backend.service.settle = recoverySettleTime
 	dsn := startLivePostgres(t)
 	if live.db, err = sql.Open("postgres", dsn); err != nil {
@@ -179,6 +182,13 @@ func newRecoveryLive(t *testing.T, breachService ...string) *recoveryLive {
 		"DSN": dsn, "SERVE_PUBLIC_HOST": publicHost, "SERVE_PUBLIC_PORT": publicPort, "SERVE_ADMIN_HOST": adminHost, "SERVE_ADMIN_PORT": adminPort,
 		"SERVE_PUBLIC_BASE_URL": live.public + "/", "SERVE_ADMIN_BASE_URL": live.admin + "/",
 		"SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_URL": "http://" + live.hook + RecoveryHookPath,
+	}
+	for _, method := range append(slices.Collect(maps.Keys(signInMethodNames)), profileMethod) {
+		hook := "0"
+		if method == "password" {
+			hook = "1"
+		}
+		local["SELFSERVICE_FLOWS_SETTINGS_AFTER_"+strings.ToUpper(method)+"_HOOKS_"+hook+"_CONFIG_URL"] = "http://" + live.settingsHook + strings.Replace(SettingsHookPath, ":method", method, 1)
 	}
 	maps.Copy(local, breach)
 	env := liveKratosEnvironment(t, root, configDirectory, map[string]string{
@@ -209,12 +219,24 @@ func newRecoveryLive(t *testing.T, breachService ...string) *recoveryLive {
 // serve runs the backend at the address where Kratos asks, until stop.
 func (l *recoveryLive) serve(token string) (stop func()) {
 	l.Helper()
-	listener, err := net.Listen("tcp", l.hook)
+	return l.serveAt(l.hook, RecoveryHookPath, handleRecoveryHook(l.backend.service, hookConfig(l.T, token)))
+}
+
+// serveSettings does it for what Kratos tells about changes in the settings. No
+// other test needs the mails about them.
+func (l *recoveryLive) serveSettings(token string) (stop func()) {
+	l.Helper()
+	return l.serveAt(l.settingsHook, SettingsHookPath, handleSettingsHook(l.backend.service, hookConfig(l.T, token)))
+}
+
+func (l *recoveryLive) serveAt(address, path string, handler fiber.Handler) (stop func()) {
+	l.Helper()
+	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		l.Fatal(err)
 	}
 	app := fiber.New()
-	app.Post(RecoveryHookPath, handleRecoveryHook(l.backend.service, hookConfig(l.T, token)))
+	app.Post(path, handler)
 	go func() { _ = app.Listener(listener, fiber.ListenConfig{DisableStartupMessage: true}) }()
 	return func() { _ = app.Shutdown() }
 }

@@ -54,11 +54,13 @@ func TestParseHookConfig(t *testing.T) {
 func TestHookRouteNeedsAToken(t *testing.T) {
 	app := fiber.New()
 	RegisterRecoveryHookRoutes(&harukiAPIHelper.HarukiToolboxRouterHelpers{Router: app}, HookConfig{})
-	resp, err := app.Test(httptest.NewRequest(http.MethodPost, RecoveryHookPath, nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.StatusCode != fiber.StatusNotFound {
-		t.Fatalf("status = %d, want 404 without a token", resp.StatusCode)
+	for _, path := range []string{RecoveryHookPath, "/internal/kratos/settings/profile"} {
+		resp, err := app.Test(httptest.NewRequest(http.MethodPost, path, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != fiber.StatusNotFound {
+			t.Fatalf("%s = %d, want 404 without a token", path, resp.StatusCode)
+		}
 	}
 }

@@ -76,10 +76,12 @@ type recoveryService struct {
 	// settle is how long nothing may come back after a removal, and lateChange
 	// is when that is looked at once more.
 	settle, lateChange time.Duration
+	// retryPause is between two tries to end sessions.
+	retryPause time.Duration
 }
 
 func newRecoveryService(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) *recoveryService {
-	return &recoveryService{api: apiHelper, settle: recoverySettleTime, lateChange: recoveryLateChange, sendMail: func(address string, message harukiSMTP.Message) error {
+	return &recoveryService{api: apiHelper, settle: recoverySettleTime, lateChange: recoveryLateChange, retryPause: endSessionsPause, sendMail: func(address string, message harukiSMTP.Message) error {
 		if apiHelper.SMTPClient == nil {
 			return errMailUnavailable
 		}
