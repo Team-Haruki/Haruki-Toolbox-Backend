@@ -117,6 +117,40 @@ func TestSaturatedTicketMailKeepsSecurityWorkersAvailable(t *testing.T) {
 	}
 }
 
+// Anybody can ask for a recovery, so many of them must not hold up other mail.
+func TestSaturatedRecoveryMailKeepsOtherMailAvailable(t *testing.T) {
+	unblock := make(chan struct{})
+	t.Cleanup(func() {
+		close(unblock)
+		waitForNotificationQueueDrain(t, recoveryMail)
+		waitForNotificationQueueDrain(t, securityMail)
+		waitForNotificationQueueDrain(t, ticketMail)
+	})
+	for range recoveryMailWorkers + recoveryMailBacklog {
+		reservation := ReserveRecovery()
+		if reservation == nil {
+			t.Fatal("the recovery queue filled too early")
+		}
+		reservation.Send(func(context.Context) { <-unblock })
+	}
+	if extra := ReserveRecovery(); extra != nil {
+		extra.Cancel()
+		t.Fatal("extra recovery admitted while the queue was full")
+	}
+	for name, reserve := range map[string]func() *Reservation{"security": Reserve, "ticket": ReserveTicket} {
+		reservation, sent := reserve(), make(chan struct{})
+		if reservation == nil {
+			t.Fatalf("no place for %s mail", name)
+		}
+		reservation.Send(func(context.Context) { close(sent) })
+		select {
+		case <-sent:
+		case <-time.After(3 * time.Second):
+			t.Fatalf("recoveries held up %s mail", name)
+		}
+	}
+}
+
 func waitForNotificationQueueDrain(t *testing.T, queue *notificationQueue) {
 	t.Helper()
 	deadline := time.NewTimer(3 * time.Second)

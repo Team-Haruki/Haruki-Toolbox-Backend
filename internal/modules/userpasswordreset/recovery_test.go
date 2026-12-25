@@ -1,0 +1,595 @@
+package userpasswordreset
+
+import (
+	"bytes"
+	json "encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	harukiCloudflare "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
+	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
+	harukiSMTP "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/smtp"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
+	_ "github.com/mattn/go-sqlite3"
+	goredis "github.com/redis/go-redis/v9"
+)
+
+const (
+	hookToken = "recovery-hook-test-token"
+	owner     = "11111111-1111-4111-8111-111111111111"
+	newcomer  = "33333333-3333-4333-8333-333333333333"
+)
+
+type testIdentity struct {
+	email    string
+	verified bool
+	status   string
+}
+
+// fakeKratosAdmin has the parts of the admin API that a recovery needs.
+type fakeKratosAdmin struct {
+	sync.Mutex
+	identities map[string]*testIdentity
+	down       bool
+	flows      []string // flow IDs in the order they were made
+	codes      []string
+	lifetimes  []string
+	blocked    chan struct{}
+}
+
+func (k *fakeKratosAdmin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if k.blocked != nil {
+		<-k.blocked
+	}
+	k.Lock()
+	defer k.Unlock()
+	if k.down {
+		http.Error(w, "{}", http.StatusBadGateway)
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/admin/identities/")
+	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/admin/identities":
+		found := []any{}
+		for id, identity := range k.identities {
+			if identity.email == r.URL.Query().Get("credentials_identifier") {
+				found = append(found, k.show(id))
+			}
+		}
+		_ = json.MarshalWrite(w, found)
+	case r.Method == http.MethodPost && r.URL.Path == "/admin/recovery/code":
+		var body struct {
+			IdentityID string `json:"identity_id"`
+			ExpiresIn  string `json:"expires_in"`
+		}
+		if err := json.UnmarshalRead(r.Body, &body); err != nil || k.identities[body.IdentityID] == nil {
+			http.Error(w, "{}", http.StatusNotFound)
+			return
+		}
+		flow, code := uuid.NewString(), fmt.Sprintf("%06d", 480000+len(k.codes))
+		k.flows, k.codes, k.lifetimes = append(k.flows, flow), append(k.codes, code), append(k.lifetimes, body.ExpiresIn)
+		w.WriteHeader(http.StatusCreated)
+		_ = json.MarshalWrite(w, map[string]any{
+			"recovery_link": "https://toolbox.example.com/user/recovery?flow=" + flow, "recovery_code": code,
+			"expires_at": time.Now().Add(recoveryMailLifetime),
+		})
+	case r.Method == http.MethodGet && k.identities[id] != nil:
+		_ = json.MarshalWrite(w, k.show(id))
+	case r.Method == http.MethodPatch && k.identities[id] != nil:
+		var patch []struct {
+			Op, Path string
+			Value    any
+		}
+		if err := json.UnmarshalRead(r.Body, &patch, json.MatchCaseInsensitiveNames(true)); err != nil {
+			http.Error(w, "{}", http.StatusBadRequest)
+			return
+		}
+		identity := k.identities[id]
+		address := identity.email
+		for _, change := range patch {
+			switch change.Op + " " + change.Path {
+			case "replace /verifiable_addresses/0/value":
+				address = change.Value.(string)
+			case "replace /verifiable_addresses/0/verified":
+				identity.verified = change.Value.(bool)
+			case "replace /verifiable_addresses/0/status":
+				identity.status = change.Value.(string)
+			case "add /verifiable_addresses/0/verified_at":
+			default: // Kratos knows add, remove and replace
+				http.Error(w, "{}", http.StatusBadRequest)
+				return
+			}
+		}
+		if address != identity.email { // not the one in the traits
+			identity.verified, identity.status = false, "pending"
+		}
+		_ = json.MarshalWrite(w, k.show(id))
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (k *fakeKratosAdmin) show(id string) map[string]any {
+	identity := k.identities[id]
+	return map[string]any{
+		"id": id, "traits": map[string]any{"email": identity.email},
+		"verifiable_addresses": []any{map[string]any{"value": identity.email, "verified": identity.verified, "status": identity.status}},
+	}
+}
+
+type sentMail struct {
+	address string
+	message harukiSMTP.Message
+}
+
+type recoveryTest struct {
+	*testing.T
+	app     *fiber.App
+	service *recoveryService
+	kratos  *fakeKratosAdmin
+	redis   *miniredis.Miniredis
+	db      *postgresql.Client
+	mails   chan sentMail
+	mailErr atomic.Pointer[error]
+	log     lockedLog
+}
+
+func newRecoveryTest(t *testing.T) *recoveryTest {
+	t.Helper()
+	test := &recoveryTest{T: t, app: fiber.New(), redis: miniredis.RunT(t), mails: make(chan sentMail, 50)}
+	previous := harukiLogger.DefaultLogger
+	harukiLogger.SetDefaultLogger(harukiLogger.NewLogger("Test", "DEBUG", &test.log))
+	t.Cleanup(func() { harukiLogger.SetDefaultLogger(previous) })
+
+	// Kratos marks an address before it asks, so every one is marked here.
+	test.kratos = &fakeKratosAdmin{identities: map[string]*testIdentity{
+		owner:    {email: "owner@example.com", verified: true, status: "completed"},
+		newcomer: {email: "newcomer@example.com", verified: true, status: "completed"},
+	}}
+	server := httptest.NewServer(test.kratos)
+	t.Cleanup(server.Close)
+	test.db = enttest.Open(t, "sqlite3", fmt.Sprintf("file:%s?mode=memory&cache=shared&_fk=1", strings.ReplaceAll(t.Name(), "/", "_")))
+	t.Cleanup(func() { _ = test.db.Close() })
+	test.db.User.Create().SetID("1000000001").SetName("owner").SetEmail("owner@example.com").SetKratosIdentityID(owner).ExecX(t.Context())
+
+	client := goredis.NewClient(&goredis.Options{Addr: test.redis.Addr(), MaxRetries: -1})
+	t.Cleanup(func() { _ = client.Close() })
+	sessions := harukiAPIHelper.NewSessionHandler(client, "")
+	sessions.ConfigureIdentityProvider("kratos", server.URL, server.URL, "", "", true, true, 5*time.Second, test.db)
+	test.service = newRecoveryService(&harukiAPIHelper.HarukiToolboxRouterHelpers{
+		Router: test.app, SessionHandler: sessions,
+		DBManager: &database.HarukiToolboxDBManager{DB: test.db, Redis: &harukiRedis.HarukiRedisManager{Redis: client}},
+	})
+	test.service.sendMail = func(address string, message harukiSMTP.Message) error {
+		test.mails <- sentMail{address, message}
+		if err := test.mailErr.Load(); err != nil {
+			return *err
+		}
+		return nil
+	}
+	test.app.Post("/send", handleBeginRecovery(test.service, harukiCloudflare.NewClient(harukiCloudflare.Config{Bypass: true})))
+	test.app.Post(RecoveryHookPath, handleRecoveryHook(test.service, hookConfig(t, hookToken)))
+	return test
+}
+
+type lockedLog struct {
+	lock sync.Mutex
+	text bytes.Buffer
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.lock.Lock()
+	defer l.lock.Unlock()
+	return l.text.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.lock.Lock()
+	defer l.lock.Unlock()
+	return l.text.String()
+}
+
+// failMail makes the mail server fail for one mail, which begin asks for, and
+// waits until the failure is in the log.
+func (t *recoveryTest) failMail(address string, begin func()) (flow, code string) {
+	t.Helper()
+	err := errors.New("no mail today")
+	t.mailErr.Store(&err)
+	defer t.mailErr.Store(nil)
+	begin()
+	flow, code = t.mail(address)
+	for range 100 {
+		if strings.Contains(t.log.String(), err.Error()) {
+			return flow, code
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("the failure is not in the log:\n%s", &t.log)
+	return "", ""
+}
+
+func (t *recoveryTest) post(path, authorization, body string) (int, http.Header, string) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	}
+	resp, err := t.app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	answer, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header, string(answer)
+}
+
+func (t *recoveryTest) begin(email string) (int, http.Header, string) {
+	t.Helper()
+	return t.post("/send", "", fmt.Sprintf(`{"email":%q,"challengeToken":"x"}`, email))
+}
+
+func (t *recoveryTest) ask(flowID, identityID string) (int, string) {
+	t.Helper()
+	t.kratos.Lock()
+	email := t.kratos.identities[identityID].email
+	t.kratos.Unlock()
+	status, _, answer := t.post(RecoveryHookPath, "Bearer "+hookToken, fmt.Sprintf(`{"flow_id":%q,"identity_id":%q,"email":%q}`, flowID, identityID, email))
+	return status, answer
+}
+
+var mailedRecovery = regexp.MustCompile(`(?s)验证码：(\d{6})\n.*\?flow=([0-9a-f-]{36})\n`)
+
+// mail waits for the next mail and returns the flow and the code in it.
+func (t *recoveryTest) mail(address string) (flow, code string) {
+	t.Helper()
+	select {
+	case mail := <-t.mails:
+		t.kratos.Lock()
+		defer t.kratos.Unlock()
+		found := mailedRecovery.FindStringSubmatch(mail.message.Text)
+		if mail.address != address || found == nil {
+			t.Fatalf("mail to %s, want one to %s with a flow and a code:\n%s", mail.address, address, mail.message.Text)
+		}
+		if i := slices.Index(t.kratos.flows, found[2]); i < 0 || t.kratos.codes[i] != found[1] {
+			t.Fatalf("the mail has flow %s with code %s, which Kratos did not make", found[2], found[1])
+		}
+		return found[2], found[1]
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no mail to %s; log:\n%s", address, &t.log)
+		return "", ""
+	}
+}
+
+func (t *recoveryTest) noMail() {
+	t.Helper()
+	select {
+	case mail := <-t.mails:
+		t.Fatalf("unexpected mail to %s", mail.address)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func TestBegunRecoveryIsAccepted(t *testing.T) {
+	test := newRecoveryTest(t)
+	for email, identity := range map[string]string{" Owner@Example.com ": owner, "newcomer@example.com": newcomer} {
+		// Kratos marks nothing for a code of the admin API.
+		test.kratos.identities[identity].verified, test.kratos.identities[identity].status = false, "sent"
+		if status, _, answer := test.begin(email); status != fiber.StatusOK {
+			t.Fatalf("begin = %d %s", status, answer)
+		}
+		flow, _ := test.mail(strings.ToLower(strings.TrimSpace(email)))
+		if status, answer := test.ask(strings.ToUpper(flow), identity); status != fiber.StatusNoContent || answer != "" {
+			t.Fatalf("%s: hook = %d %q, want 204", email, status, answer)
+		}
+		if marked := test.kratos.identities[identity]; !marked.verified || marked.status != "completed" {
+			t.Fatalf("%s: the mailbox had the code, but the address is %+v", email, marked)
+		}
+	}
+	for _, lifetime := range test.kratos.lifetimes {
+		if lifetime != "30m0s" {
+			t.Errorf("Kratos was told a lifetime of %s", lifetime)
+		}
+	}
+	test.noMail()
+}
+
+func TestAnswerDoesNotTellWhetherThereIsAnAccount(t *testing.T) {
+	test := newRecoveryTest(t)
+	// Kratos does not answer at all until both requests are through.
+	test.kratos.blocked = make(chan struct{})
+	type reply struct {
+		status           int
+		retryAfter, body string
+	}
+	ask := func(email string) (replies []reply) {
+		for range recoveryAddressLimit + 1 {
+			status, header, body := test.begin(email)
+			replies = append(replies, reply{status, header.Get("Retry-After"), body})
+		}
+		return replies
+	}
+	known, unknown := ask("owner@example.com"), ask("nobody@example.com")
+	close(test.kratos.blocked)
+	if fmt.Sprint(known) != fmt.Sprint(unknown) {
+		t.Fatalf("answers differ:\n%v\n%v", known, unknown)
+	}
+	if known[0].status != fiber.StatusOK || known[recoveryAddressLimit].status != fiber.StatusTooManyRequests || known[recoveryAddressLimit].retryAfter != "600" {
+		t.Fatalf("answers = %v", known)
+	}
+	for range recoveryAddressLimit {
+		if mail := <-test.mails; mail.address != "owner@example.com" {
+			t.Fatalf("mail to %s", mail.address)
+		}
+	}
+	test.noMail()
+}
+
+// Whatever others ask for, the address has a mail that works.
+func TestMailsStayGoodWhileTheLimitHolds(t *testing.T) {
+	if recoveryMailLifetime <= recoveryLimitWindow {
+		t.Fatal("a mail has to outlive the limit that keeps another one back")
+	}
+	test := newRecoveryTest(t)
+	var flows []string
+	for range recoveryAddressLimit {
+		test.begin("owner@example.com")
+		flow, _ := test.mail("owner@example.com")
+		flows = append(flows, flow)
+	}
+	if status, _, _ := test.begin("owner@example.com"); status != fiber.StatusTooManyRequests {
+		t.Fatalf("status = %d, want 429", status)
+	}
+	test.redis.FastForward(recoveryLimitWindow)
+	for _, flow := range flows {
+		if status, _ := test.ask(flow, owner); status != fiber.StatusNoContent {
+			t.Fatalf("an earlier mail is refused at the end of the window: %d", status)
+		}
+	}
+	if status, _, _ := test.begin("owner@example.com"); status != fiber.StatusOK {
+		t.Fatalf("status = %d after the window, want 200", status)
+	}
+	test.mail("owner@example.com")
+}
+
+// A client that is over its limit sends nothing, so it must not use up the
+// mails of an address.
+func TestLimitedClientDoesNotCountForTheAddress(t *testing.T) {
+	test := newRecoveryTest(t)
+	for i := range recoveryIPLimit {
+		if status, _, _ := test.begin(fmt.Sprintf("nobody%d@example.com", i)); status != fiber.StatusOK {
+			t.Fatalf("request %d = %d", i, status)
+		}
+	}
+	for range 2 * recoveryAddressLimit {
+		if status, _, _ := test.begin("owner@example.com"); status != fiber.StatusTooManyRequests {
+			t.Fatalf("status = %d, want 429", status)
+		}
+	}
+	if test.redis.Exists(test.service.addressLimit("owner@example.com").key) {
+		t.Fatal("requests over the limit of the client count for the address")
+	}
+}
+
+func TestBeginRejects(t *testing.T) {
+	test := newRecoveryTest(t)
+	for _, body := range []string{"", "{", `{}`, `{"email":" "}`, `{"email":"nobody"}`, `{"email":"@example.com"}`, `{"email":"a b@example.com"}`} {
+		if status, _, _ := test.post("/send", "", body); status != fiber.StatusBadRequest {
+			t.Errorf("%q = %d, want 400", body, status)
+		}
+	}
+	test.app.Post("/unchecked", handleBeginRecovery(test.service, nil))
+	if status, _, _ := test.post("/unchecked", "", `{"email":"owner@example.com"}`); status != fiber.StatusServiceUnavailable {
+		t.Errorf("without a captcha service = %d, want 503", status)
+	}
+	test.redis.Close()
+	if status, _, _ := test.begin("owner@example.com"); status != fiber.StatusServiceUnavailable {
+		t.Errorf("without Redis = %d, want 503", status)
+	}
+	test.noMail()
+}
+
+func TestOtherRecoveriesAreRefused(t *testing.T) {
+	test := newRecoveryTest(t)
+	check := func(flow, identity string) {
+		t.Helper()
+		status, answer := test.ask(flow, identity)
+		var refusal recoveryRefusal
+		if err := json.Unmarshal([]byte(answer), &refusal); err != nil || status != fiber.StatusForbidden {
+			t.Fatalf("hook = %d %s, want a refusal", status, answer)
+		}
+		if message := refusal.Messages[0].Messages[0]; message.ID != recoveryRefusedMessageID || message.Text != recoveryRefusedMessage || message.Type != "error" {
+			t.Fatalf("message = %+v", message)
+		}
+	}
+	// One that Kratos began. The mail that follows works.
+	check(uuid.NewString(), owner)
+	flow, _ := test.mail("owner@example.com")
+	if status, _ := test.ask(flow, owner); status != fiber.StatusNoContent {
+		t.Fatalf("the mail after a refusal is refused: %d", status)
+	}
+	// One that was begun for somebody else.
+	check(flow, newcomer)
+	test.mail("newcomer@example.com")
+
+	// The Toolbox knew the address of the owner, but not that of the newcomer.
+	if identity := test.kratos.identities[owner]; !identity.verified || identity.status != "completed" {
+		t.Errorf("the owner lost the verification: %+v", identity)
+	}
+	if identity := test.kratos.identities[newcomer]; identity.verified || identity.status != "sent" {
+		t.Errorf("the newcomer kept the verification: %+v", identity)
+	}
+
+	// Over the limit it is refused as well, and the mails sent so far work.
+	for range recoveryAddressLimit {
+		check(uuid.NewString(), owner)
+	}
+	for range recoveryAddressLimit - 1 {
+		test.mail("owner@example.com")
+	}
+	test.noMail()
+}
+
+// An address that waits for its confirmation is not in the users table yet.
+func TestChangedAddressLosesTheMark(t *testing.T) {
+	test := newRecoveryTest(t)
+	test.kratos.identities[owner].email = "next@example.com"
+	test.ask(uuid.NewString(), owner)
+	test.mail("next@example.com")
+	if test.kratos.identities[owner].verified {
+		t.Fatal("the unconfirmed address kept the verification")
+	}
+	// The former address no longer leads to the account.
+	if status, _, _ := test.begin("owner@example.com"); status != fiber.StatusOK {
+		t.Fatal(status)
+	}
+	test.noMail()
+}
+
+// The address may change while a mail is under way.
+func TestMailToAFormerAddressOpensAndMarksNothing(t *testing.T) {
+	test := newRecoveryTest(t)
+	test.begin("owner@example.com")
+	flow, _ := test.mail("owner@example.com")
+	*test.kratos.identities[owner] = testIdentity{email: "next@example.com", status: "sent"}
+	if status, answer := test.ask(flow, owner); status != fiber.StatusForbidden {
+		t.Fatalf("hook = %d %s, want a refusal", status, answer)
+	}
+	test.mail("next@example.com")
+	// And if it changes between the question and the mark.
+	if err := test.service.confirm(t.Context(), owner, "owner@example.com"); err == nil {
+		t.Fatal("no error for an address that the account does not have")
+	}
+	if identity := test.kratos.identities[owner]; identity.verified {
+		t.Fatalf("the new address is verified: %+v", identity)
+	}
+}
+
+func TestAcceptedRecoveryGoesOnWithoutTheMark(t *testing.T) {
+	test := newRecoveryTest(t)
+	test.begin("owner@example.com")
+	flow, _ := test.mail("owner@example.com")
+	test.kratos.down = true
+	if status, _ := test.ask(flow, owner); status != fiber.StatusNoContent {
+		t.Fatalf("hook = %d, want 204", status)
+	}
+	if !strings.Contains(test.log.String(), "Failed to mark the address of an accepted recovery as verified: identity="+owner) {
+		t.Fatalf("the log does not tell:\n%s", &test.log)
+	}
+}
+
+func TestRefusalStandsWhateverFails(t *testing.T) {
+	t.Run("Kratos", func(t *testing.T) {
+		test := newRecoveryTest(t)
+		test.kratos.down = true
+		if status, _ := test.ask(uuid.NewString(), newcomer); status != fiber.StatusForbidden {
+			t.Fatalf("status = %d, want 403", status)
+		}
+		test.noMail()
+	})
+	t.Run("database", func(t *testing.T) {
+		test := newRecoveryTest(t)
+		_ = test.db.Close()
+		if status, _ := test.ask(uuid.NewString(), newcomer); status != fiber.StatusForbidden {
+			t.Fatalf("status = %d, want 403", status)
+		}
+		test.mail("newcomer@example.com")
+		if test.kratos.identities[newcomer].verified {
+			t.Fatal("the mark stayed although nobody could tell whether it was there before")
+		}
+	})
+	t.Run("mail", func(t *testing.T) {
+		test := newRecoveryTest(t)
+		test.failMail("owner@example.com", func() {
+			if status, _ := test.ask(uuid.NewString(), owner); status != fiber.StatusForbidden {
+				t.Fatalf("status = %d, want 403", status)
+			}
+		})
+	})
+	t.Run("Redis", func(t *testing.T) {
+		test := newRecoveryTest(t)
+		test.begin("owner@example.com")
+		flow, _ := test.mail("owner@example.com")
+		test.redis.Close()
+		if status, _ := test.ask(flow, owner); status != fiber.StatusServiceUnavailable {
+			t.Fatalf("status = %d, want 503", status)
+		}
+	})
+}
+
+func TestHookRejectsRequests(t *testing.T) {
+	test := newRecoveryTest(t)
+	test.begin("owner@example.com")
+	flow, _ := test.mail("owner@example.com")
+	body := fmt.Sprintf(`{"flow_id":%q,"identity_id":%q,"email":"owner@example.com"}`, flow, owner)
+	for _, authorization := range []string{"", "Bearer", "Bearer wrong", "Basic " + hookToken, hookToken} {
+		if status, _, _ := test.post(RecoveryHookPath, authorization, body); status != fiber.StatusUnauthorized {
+			t.Errorf("authorization %q = %d, want 401", authorization, status)
+		}
+	}
+	for _, body := range []string{"", "{", "{}", `{"flow_id":"x","identity_id":"y","email":"owner@example.com"}`, fmt.Sprintf(`{"flow_id":%q,"identity_id":%q}`, flow, owner), body + strings.Repeat(" ", maxRecoveryHookBodyBytes)} {
+		if status, _, _ := test.post(RecoveryHookPath, "Bearer "+hookToken, body); status != fiber.StatusBadRequest {
+			t.Errorf("body %.40q = %d, want 400", body, status)
+		}
+	}
+	test.noMail()
+}
+
+// The flow ID and the code are for the mailbox only.
+func TestRecoveryCredentialsStayInTheMail(t *testing.T) {
+	test := newRecoveryTest(t)
+	var answers strings.Builder
+	begin := func() {
+		_, header, body := test.begin("owner@example.com")
+		fmt.Fprintln(&answers, header, body)
+	}
+	begin()
+	flow, code := test.mail("owner@example.com")
+	failedFlow, failedCode := test.failMail("owner@example.com", begin)
+	for _, identity := range []string{owner, newcomer} {
+		_, answer := test.ask(flow, identity)
+		fmt.Fprintln(&answers, answer)
+	}
+	refusedFlow, refusedCode := test.mail("newcomer@example.com")
+	test.redis.SetError("Redis is ill")
+	_, answer := test.ask(flow, owner)
+	fmt.Fprintln(&answers, answer)
+	test.redis.SetError("")
+
+	var records strings.Builder
+	for _, key := range test.redis.Keys() {
+		value, _ := test.redis.Get(key)
+		fmt.Fprintln(&records, key, value)
+	}
+	if strings.Contains(records.String(), "@") {
+		t.Errorf("Redis has an address in clear:\n%s", &records)
+	}
+	for _, secret := range []string{flow, code, failedFlow, failedCode, refusedFlow, refusedCode, hookToken} {
+		for place, text := range map[string]string{"the log": test.log.String(), "an answer": answers.String(), "Redis": records.String()} {
+			if strings.Contains(text, secret) {
+				t.Errorf("%s has %s:\n%s", place, secret, text)
+			}
+		}
+	}
+	if !strings.Contains(test.log.String(), "Refused a recovery") {
+		t.Errorf("the log does not tell what happened:\n%s", &test.log)
+	}
+}

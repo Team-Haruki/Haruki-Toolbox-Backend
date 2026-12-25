@@ -99,11 +99,12 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 
 - `/api/user/login`
 - `/api/user/register`
-- `/api/user/reset-password/send`
 - `/api/user/reset-password`
 - `/api/user/:toolbox_user_id/change-password`
 
 保留这些入口（`TestFormerLoginRoutesAnswerGone`），不要再把它们改回本地密码体系。启动校验 `validateUserSystemConfig` 拒绝 `kratos` 以外的 `auth_provider` 和缺失的 Kratos 地址，不要放宽。
+
+`POST /api/user/reset-password/send` 是 Ory 驱动的：找回账号一律由后端经 Kratos admin API 发起，Kratos 在签发会话前询问后端，只有后端发起的找回才会完成（`internal/modules/userpasswordreset`，规则见 `docs/ory-suite-usage.zh-CN.md` §8.3）。
 
 ### 3. Auth Proxy 约束
 
@@ -167,6 +168,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - **SSRF。** 对用户提供 URL 的出站请求（webhook 回调）必须在 **dial 时**重新解析并拒绝私网/链路本地 IP、pin 已校验 IP，而不只是事前校验 DNS（防 rebinding）。
 - **OAuth2 bearer。** introspection 固定 `access_token` 类型，拒绝已禁用 client 的 token，禁用 client 时要真正吊销其 token/consent（不只改 metadata）。
 - **公开响应/枚举。** 公开端点不暴露付费金额、PII、凭据；错误信息或时序不得区分「不存在」与「无权限」。
+- **找回账号只认后端发起的。** 登记（flow、identity 与收件邮箱三者一致）是唯一依据，flow 自带的字段不算；查不到、查不了或后端没有回答都算拒绝。`recovery.after.hooks` 里询问后端的一项必须在 `revoke_active_sessions` 之前。recovery flow ID 与验证码同等保密，只出现在发给账号邮箱的邮件里，不进响应、日志、错误信息和 Redis 键名；与账号是否存在有关的操作都在回答之后进行。
 - **引继执行不可重来。** `Execute` 可能已到达游戏时，引继码就可能已作废：发送前必须先把 `code_state=unknown` 写进任务记录并进入停机排空的临界区，之后任何失败都不得声称「引继码仍然有效」（`docs/inherit-jobs.md`）。
 - **goroutine 不得裸跑。** recover 只对自己所在的 goroutine 有效，一个漏网的 panic 会结束整个进程，包括进行中的引继；新 goroutine 经 `utils/background` 的 `Guard` 系列或任务组启动。
 - **请求的 context 有期限，并在请求结束时取消。** 需要更长时间或自行限时的路由在注册处用 `RequestDeadline` / `NoRequestDeadline` 声明；响应之后继续的工作使用自己的 context，期限已过也要完成的收尾用 `CleanupContext`（`docs/backend-architecture.zh-CN.md` §3「请求期限」）。
@@ -224,6 +226,7 @@ Ory 相关改动尤其建议关注：
 - `internal/architecture/` 中的 Oathkeeper 规则与 Ory 部署契约测试（改 `access-rules.yml`、`docker-compose.yml`、`hydra.yml`、`.env.example` 时）
 - `TestIntegrationDocGoSampleMatchesLiveTest`：`docs/oauth2-integration.zh-CN.md` §4A.8 Go 示例里的 `deviceLogin`、`authorizedAccountName`、`retryAfter`、`sleepContext`（连同注释）必须与 `internal/modules/oauth2/hydra_device_live_test.go` 中的同名函数逐字一致，改一处就要改另一处
 - 设备授权或 `ORY_VERSION` 的改动：在待部署的 commit 上手动触发 `Device flow live`（见下文 GitHub Actions）
+- 找回账号、`external/kratos/` 或 `ORY_VERSION` 的改动：用真实 Kratos 跑 `internal/modules/userpasswordreset/recovery_live_test.go`（build tag `kratos_live`，不在 `go test ./...` 里，不需要 Docker，命令见文件开头）。Kratos 在签发会话之前询问后端是它的内部行为，升级后必须重新确认
 
 ## 文档规则
 
