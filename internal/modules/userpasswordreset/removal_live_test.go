@@ -341,13 +341,15 @@ func TestChangeThatEndsAfterTheRecoveryLive(t *testing.T) {
 	browser.wantAccepted(account, browser.recoverWith(account))
 	live.backend.removalNotice(account.email)
 	<-changed
-	if !strings.Contains(strings.Join(live.kinds(account), " "), "passkey") {
-		t.Fatal("the change brought nothing back, so this test shows nothing")
-	}
-	for deadline := time.Now().Add(20 * time.Second); len(live.kinds(account)) != 0 || live.sessions(account) != 0; time.Sleep(200 * time.Millisecond) {
+	// The next look comes within two seconds, and then waits as the first one did.
+	undone := func() bool { return strings.Contains(live.backend.log.String(), "A late change after a recovery") }
+	for deadline := time.Now().Add(10 * time.Second); !undone() || len(live.kinds(account)) != 0 || live.sessions(account) != 0; time.Sleep(200 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("still there: %q, %d sessions", live.kinds(account), live.sessions(account))
+			t.Fatalf("a late change noticed: %v, still there: %q, %d sessions", undone(), live.kinds(account), live.sessions(account))
 		}
+	}
+	if !strings.Contains(live.backend.log.String(), "removed again=[passkey password]") {
+		t.Fatalf("the change brought something else back, so this test shows nothing: %s", live.backend.log.String())
 	}
 	if live.browser().withPasskey(methods.passkey) || live.browser().withPassword(account, "the-other-ones-passphrase-9") {
 		t.Fatal("an old method signs in")

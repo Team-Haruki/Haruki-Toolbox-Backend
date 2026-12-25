@@ -243,7 +243,7 @@ func newRecoveryTest(t *testing.T) *recoveryTest {
 		Router: test.app, SessionHandler: sessions,
 		DBManager: &database.HarukiToolboxDBManager{DB: test.db, Redis: &harukiRedis.HarukiRedisManager{Redis: client}},
 	})
-	test.service.settle, test.service.lateChange, test.service.retryPause = 20*time.Millisecond, time.Hour, time.Millisecond
+	test.service.settle, test.service.lateChange, test.service.latePoll, test.service.retryPause = 20*time.Millisecond, time.Hour, time.Hour, time.Millisecond
 	test.service.sendMail = func(address string, message harukiSMTP.Message) error {
 		test.mails <- sentMail{address, message}
 		if err := test.mailErr.Load(); err != nil {

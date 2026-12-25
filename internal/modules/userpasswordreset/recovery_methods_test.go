@@ -254,28 +254,93 @@ func TestRunningChangeDoesNotBringTheMethodsBack(t *testing.T) {
 			t.Fatalf("removed %q, err %v, now %+v", removed, err, test.identity(owner))
 		}
 	})
-	t.Run("after the recovery", func(t *testing.T) {
+
+	// After the recovery somebody looks every 20 ms.
+	recovered := func(t *testing.T, lateChange time.Duration) *recoveryTest {
+		t.Helper()
 		test := newRecoveryTest(t)
-		test.service.lateChange = 100 * time.Millisecond
-		for name, late := range map[string]struct {
-			now    testIdentity
-			undone bool
-		}{
-			"written back":       {before, true},
-			"added by the owner": {testIdentity{email: "owner@example.com", verified: true, status: "completed", methods: []string{"password"}, sessions: 1}, false},
-			"another address":    {testIdentity{email: "next@example.com", status: "sent", methods: []string{"password"}, sessions: 1}, false},
-		} {
+		test.service.lateChange, test.service.latePoll = lateChange, 20*time.Millisecond
+		test.set(owner, before)
+		if status, answer := test.recover(owner); status != fiber.StatusNoContent {
+			t.Fatalf("hook = %d %s", status, answer)
+		}
+		test.removalNotice("owner@example.com")
+		return test
+	}
+	wantUndone := func(t *recoveryTest) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			after := t.identity(owner)
+			if len(after.methods) == 0 && after.sessions == 0 && !after.verified {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("still there: %+v", after)
+			}
+		}
+	}
+	t.Run("after the recovery", func(t *testing.T) {
+		// Nobody waits for the last look to notice it, or stops after the first.
+		test := recovered(t, time.Minute)
+		for range 2 {
 			test.set(owner, before)
-			if status, answer := test.recover(owner); status != fiber.StatusNoContent {
-				t.Fatalf("hook = %d %s", status, answer)
-			}
-			test.removalNotice("owner@example.com")
-			test.set(owner, late.now)
-			time.Sleep(400 * time.Millisecond)
-			after := test.identity(owner)
-			if undone := len(after.methods) == 0 && after.sessions == 0 && !after.verified; undone != late.undone || (!undone && fmt.Sprint(after) != fmt.Sprint(late.now)) {
-				t.Errorf("%s: %+v", name, after)
-			}
+			wantUndone(test)
+		}
+	})
+	t.Run("after what the owner did", func(t *testing.T) {
+		for name, own := range map[string]testIdentity{
+			"another way to sign in": {email: "owner@example.com", verified: true, status: "completed", methods: []string{"password"}, sessions: 1},
+			"another address":        {email: "next@example.com", status: "sent", methods: []string{"password"}, sessions: 1},
+		} {
+			t.Run(name, func(t *testing.T) {
+				test := recovered(t, time.Minute)
+				test.set(owner, own)
+				time.Sleep(200 * time.Millisecond)
+				if after := test.identity(owner); fmt.Sprint(after) != fmt.Sprint(own) {
+					t.Fatalf("now %+v", after)
+				}
+				// It does not end the looks.
+				test.set(owner, before)
+				wantUndone(test)
+			})
+		}
+	})
+	t.Run("after a look that failed", func(t *testing.T) {
+		for name, refused := range map[string]string{"no answer": http.MethodGet, "no removal": http.MethodPatch, "no end of the sessions": http.MethodDelete} {
+			t.Run(name, func(t *testing.T) {
+				test := recovered(t, time.Minute)
+				failures := 0
+				test.kratos.Lock()
+				test.kratos.refuse = func(method, _ string) bool {
+					if method == refused {
+						failures++
+					}
+					return method == refused && failures <= 3
+				}
+				*test.kratos.identities[owner] = before
+				test.kratos.Unlock()
+				wantUndone(test)
+				test.kratos.Lock()
+				defer test.kratos.Unlock()
+				if failures < 3 {
+					t.Errorf("only %d failures", failures)
+				}
+			})
+		}
+	})
+	t.Run("without the Toolbox database", func(t *testing.T) {
+		test := recovered(t, time.Minute)
+		_ = test.db.Close()
+		test.set(owner, before)
+		wantUndone(test)
+	})
+	t.Run("until the last look", func(t *testing.T) {
+		test := recovered(t, 100*time.Millisecond)
+		time.Sleep(time.Second)
+		test.set(owner, before)
+		time.Sleep(200 * time.Millisecond)
+		if after := test.identity(owner); fmt.Sprint(after) != fmt.Sprint(before) {
+			t.Fatalf("somebody still looks: %+v", after)
 		}
 	})
 }

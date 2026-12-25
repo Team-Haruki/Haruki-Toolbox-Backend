@@ -60,23 +60,25 @@ return {0, 0}
 var errMailUnavailable = errors.New("mail is not configured")
 
 const (
-	// recoveryLateChange is when even one that waited for the breach service to
-	// the end, with all of its tries, is over.
+	// recoveryLateChange is when even a change in the settings that waited for
+	// the breach service to the end, with all of its tries, is over. Until then
+	// the backend looks every recoveryLatePoll whether one has ended.
 	recoveryLateChange = 30 * time.Second
+	recoveryLatePoll   = 2 * time.Second
 )
 
 type recoveryService struct {
 	api      *harukiAPIHelper.HarukiToolboxRouterHelpers
 	sendMail func(address string, message harukiSMTP.Message) error
-	// settle is how long nothing may come back after a removal, and lateChange
-	// is when that is looked at once more.
-	settle, lateChange time.Duration
+	// settle is how long nothing may come back after a removal. For the time
+	// lateChange after it that is looked at every latePoll.
+	settle, lateChange, latePoll time.Duration
 	// retryPause is between two tries to end sessions.
 	retryPause time.Duration
 }
 
 func newRecoveryService(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) *recoveryService {
-	return &recoveryService{api: apiHelper, settle: harukiAPIHelper.KratosSettleTime, lateChange: recoveryLateChange, retryPause: endSessionsPause, sendMail: func(address string, message harukiSMTP.Message) error {
+	return &recoveryService{api: apiHelper, settle: harukiAPIHelper.KratosSettleTime, lateChange: recoveryLateChange, latePoll: recoveryLatePoll, retryPause: endSessionsPause, sendMail: func(address string, message harukiSMTP.Message) error {
 		if apiHelper.SMTPClient == nil {
 			return errMailUnavailable
 		}
@@ -236,7 +238,7 @@ func (s *recoveryService) confirm(ctx context.Context, identityID, email string)
 		return account, removed, err
 	}
 	if err = s.api.SessionHandler.SetKratosVerification(ctx, account, true); err == nil {
-		s.undoLateChange(account)
+		s.undoLateChanges(account)
 	}
 	return account, removed, err
 }
@@ -265,25 +267,60 @@ func (s *recoveryService) removeSignInMethods(ctx context.Context, identityID st
 	return removed, err
 }
 
-// undoLateChange looks once more after a removal. A change that was still
-// running writes the old methods back together with the old state of the
-// address, so the missing mark tells it. It has also ended the session of the
-// owner, and without the mark their next recovery starts anew.
-func (s *recoveryService) undoLateChange(recovered harukiAPIHelper.KratosRecoveryAccount) {
-	go harukiBackground.Guard("check after a recovery", func() {
-		time.Sleep(s.lateChange)
-		ctx, cancel := context.WithTimeout(context.Background(), recoveryHookTimeout)
-		defer cancel()
-		account, err := s.api.SessionHandler.KratosRecoveryAccountByID(ctx, recovered.IdentityID)
-		if err == nil && (account.Verified || account.Email != recovered.Email) {
-			return
+// undoLateChanges goes on looking for a while after a removal. A change that
+// was still running then ends within that time. A look that fails is made up for
+// by the next one. Nobody looks if the backend is restarted meanwhile. That is
+// accepted: it takes such a change and a restart within the same half minute,
+// and the address has no mark then, so the next recovery removes the methods.
+func (s *recoveryService) undoLateChanges(recovered harukiAPIHelper.KratosRecoveryAccount) {
+	go harukiBackground.Guard("looks after a recovery", func() {
+		var err error
+		for begun, last := time.Now(), false; !last; {
+			time.Sleep(s.latePoll)
+			last = time.Since(begun) >= s.lateChange
+			err = s.undoLateChange(recovered, err != nil)
 		}
-		var removed []string
-		if err == nil {
-			removed, err = s.removeSignInMethods(ctx, recovered.IdentityID)
+		if err != nil {
+			harukiLogger.Errorf("Not known whether a late change followed a recovery: identity=%s err=%v", recovered.IdentityID, err)
 		}
-		harukiLogger.Warnf("A late change after a recovery: identity=%s removed again=%v err=%v", recovered.IdentityID, removed, err)
 	})
+}
+
+// undoLateChange is one look. A late change writes the old methods back together
+// with the old state of the address, so the missing mark tells it. It has also
+// ended the session of the owner, and without the mark their next recovery starts
+// anew. again is set after a look that failed: the methods may be gone already,
+// but not the sessions.
+//
+// Another address is the doing of the owner and is left alone, session and all.
+// Only a new password has to wait for the breach service, so a change of the
+// address from before the recovery was over when the removal had settled. And
+// old methods that come back let somebody in for no longer than recoveryLatePoll,
+// so there is no need to guess who made a later one. The looks go on all the
+// same: a late change writes the former address back, and is told by that again.
+func (s *recoveryService) undoLateChange(recovered harukiAPIHelper.KratosRecoveryAccount, again bool) error {
+	ctx, cancel := context.WithTimeout(context.Background(), recoveryHookTimeout)
+	defer cancel()
+	sessions := s.api.SessionHandler
+	account, err := sessions.KratosRecoveryAccountByID(ctx, recovered.IdentityID)
+	if harukiAPIHelper.IsKratosIdentityUnmappedError(err) {
+		return nil // deleted
+	}
+	// What the Toolbox database would add is not needed here.
+	if account.IdentityID == "" {
+		return err
+	}
+	if account.Verified || account.Email != recovered.Email {
+		return nil
+	}
+	if !again {
+		if kinds, err := sessions.KratosSignInMethods(ctx, recovered.IdentityID); err != nil || len(kinds) == 0 {
+			return err
+		}
+	}
+	removed, err := s.removeSignInMethods(ctx, recovered.IdentityID)
+	harukiLogger.Warnf("A late change after a recovery: identity=%s removed again=%v err=%v", recovered.IdentityID, removed, err)
+	return err
 }
 
 // tellAboutRemoval mails the owner that earlier ways to sign in are gone.
