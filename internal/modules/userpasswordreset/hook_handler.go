@@ -103,9 +103,10 @@ type recoveryRefusalMessage struct {
 }
 
 // handleRecoveryHook answers Kratos after a correct recovery code and before
-// anybody is signed in. 204 lets the recovery go on. Every other answer, and
-// none at all, ends it: Kratos then issues no session and leaves those of the
-// account alone.
+// anybody is signed in. 204 lets the recovery go on. A refusal needs a status
+// of 400 or above: Kratos then issues no session and leaves those of the
+// account alone, as it does without any answer. It takes other answers for a
+// yes too, such as 201, 304 and a 200 with JSON, whatever the JSON says.
 func handleRecoveryHook(service *recoveryService, config HookConfig) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		if !config.authorize(c.Request().Header.PeekAll(fiber.HeaderAuthorization)) {

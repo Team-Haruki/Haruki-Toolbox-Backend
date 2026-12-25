@@ -570,6 +570,62 @@ func TestRefusalStandsWhateverFails(t *testing.T) {
 	})
 }
 
+// Kratos lets a recovery go on after some answers that are no 204.
+func TestEveryRefusalHasAnErrorStatus(t *testing.T) {
+	question := func(flow, identity, email, more string) string {
+		return fmt.Sprintf(`{"flow_id":%q,"identity_id":%q,"email":%q%s}`, flow, identity, email, more)
+	}
+	for name, refused := range map[string]func(test *recoveryTest, flow string) (token, body string){
+		"no token": func(_ *recoveryTest, flow string) (string, string) {
+			return "", question(flow, owner, "owner@example.com", "")
+		},
+		"another token": func(_ *recoveryTest, flow string) (string, string) {
+			return "x", question(flow, owner, "owner@example.com", "")
+		},
+		"no JSON": func(*recoveryTest, string) (string, string) { return hookToken, "flow" },
+		"no flow": func(*recoveryTest, string) (string, string) {
+			return hookToken, question("", owner, "owner@example.com", "")
+		},
+		"another flow": func(*recoveryTest, string) (string, string) {
+			return hookToken, question(uuid.NewString(), owner, "owner@example.com", "")
+		},
+		"another identity": func(_ *recoveryTest, flow string) (string, string) {
+			return hookToken, question(flow, newcomer, "newcomer@example.com", "")
+		},
+		"another address": func(_ *recoveryTest, flow string) (string, string) {
+			return hookToken, question(flow, owner, "next@example.com", "")
+		},
+		"another site": func(_ *recoveryTest, flow string) (string, string) {
+			return hookToken, question(flow, owner, "owner@example.com", `,"origins":["https://other.example.com"]`)
+		},
+		"no Kratos": func(test *recoveryTest, _ string) (string, string) {
+			test.kratos.down = true
+			return hookToken, question(uuid.NewString(), owner, "owner@example.com", "")
+		},
+		"no database": func(test *recoveryTest, _ string) (string, string) {
+			_ = test.db.Close()
+			return hookToken, question(uuid.NewString(), owner, "owner@example.com", "")
+		},
+		"no Redis": func(test *recoveryTest, flow string) (string, string) {
+			test.redis.Close()
+			return hookToken, question(flow, owner, "owner@example.com", "")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			test := newRecoveryTest(t)
+			test.begin("owner@example.com")
+			flow, _ := test.mail("owner@example.com")
+			if status, _, _ := test.post(RecoveryHookPath, "Bearer "+hookToken, question(flow, owner, "owner@example.com", "")); status != fiber.StatusNoContent {
+				t.Fatalf("the mail itself = %d, want 204", status)
+			}
+			token, body := refused(test, flow)
+			if status, _, answer := test.post(RecoveryHookPath, "Bearer "+token, body); status < 400 {
+				t.Fatalf("hook = %d %s, which Kratos may take for a yes", status, answer)
+			}
+		})
+	}
+}
+
 func TestHookRejectsRequests(t *testing.T) {
 	test := newRecoveryTest(t)
 	test.begin("owner@example.com")
