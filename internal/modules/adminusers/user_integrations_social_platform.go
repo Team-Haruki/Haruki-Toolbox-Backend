@@ -47,7 +47,7 @@ func handleGetUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterH
 }
 
 func handleUpsertUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
-	return withManagedUserMutation(apiHelper, func(c fiber.Ctx) error {
+	return withManagedUserMutation(apiHelper, adminAuditActionUserSocialUpsert, func(c fiber.Ctx) error {
 		const action = adminAuditActionUserSocialUpsert
 		targetUser, err := resolveManageableTargetUser(c, apiHelper, action)
 		if err != nil {
@@ -135,7 +135,7 @@ func handleUpsertUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRout
 }
 
 func handleClearUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
-	return withManagedUserMutation(apiHelper, func(c fiber.Ctx) error {
+	return withManagedUserMutation(apiHelper, adminAuditActionUserSocialClear, func(c fiber.Ctx) error {
 		const action = adminAuditActionUserSocialClear
 		targetUser, err := resolveManageableTargetUser(c, apiHelper, action)
 		if err != nil {

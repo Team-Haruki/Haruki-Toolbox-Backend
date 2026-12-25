@@ -229,7 +229,8 @@ func generateAdminIOSUploadCode() (string, error) {
 }
 
 // withManagedUserMutation holds a reservation while the handler rechecks the target.
-func withManagedUserMutation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, next fiber.Handler) fiber.Handler {
+// action is what the audit log calls the handler.
+func withManagedUserMutation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, action string, next fiber.Handler) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		targetID := strings.TrimSpace(c.Params("target_user_id"))
 		if targetID == "" {
@@ -241,6 +242,7 @@ func withManagedUserMutation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		}
 		release, err := lockVisibleAdminTarget(c.Context(), apiHelper.DBManager.DB, role, targetID)
 		if err != nil {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(targetLockFailureReason(err), nil))
 			if denied, ok := err.(*fiber.Error); ok {
 				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, denied.Code, denied.Message, nil)
 			}
@@ -249,4 +251,13 @@ func withManagedUserMutation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		defer release()
 		return next(c)
 	}
+}
+
+// targetLockFailureReason is the reason in the audit log for an error of
+// lockVisibleAdminTarget.
+func targetLockFailureReason(err error) string {
+	if _, ok := err.(*fiber.Error); ok {
+		return adminFailureReasonTargetUserNotFound
+	}
+	return adminFailureReasonUserBusy
 }

@@ -24,6 +24,21 @@ func executeBatchBan(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolb
 	return update.Save(ctx)
 }
 
+// awaitBannedUsers waits for what the users of a batch had begun before their
+// ban, and notes in results who is still busy.
+func awaitBannedUsers(ctx context.Context, locks *targetLocks, results []batchUserOperationItemResult) {
+	for i := range results {
+		item := &results[i]
+		if !item.Success || !awaitRunningOperations(ctx, locks, item.UserID) {
+			continue
+		}
+		item.Message = banMessage(item.Code == adminBatchResultCodeCleanupFailed, true)
+		if item.Code == "" {
+			item.Code = adminBatchResultCodeBusy
+		}
+	}
+}
+
 func executeBatchUnban(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, actorUserID, actorRole, targetUserID string) (int, error) {
 	return applyManagedTargetUserUpdateGuards(
 		apiHelper.DBManager.DB.User.Update().

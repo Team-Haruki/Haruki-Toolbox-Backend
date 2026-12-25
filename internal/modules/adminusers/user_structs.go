@@ -61,6 +61,9 @@ type userBanStatusResponse struct {
 	Banned          bool    `json:"banned"`
 	BanReason       *string `json:"banReason,omitzero"`
 	ClearedSessions *bool   `json:"clearedSessions,omitzero"`
+	// OperationRunning tells that something the user had begun before the ban
+	// may still end.
+	OperationRunning bool `json:"operationRunning,omitzero"`
 }
 
 type batchUserOperationPayload struct {
@@ -91,7 +94,7 @@ type batchUserOperationResponse struct {
 	Total   int    `json:"total"`
 	Success int    `json:"success"`
 	Failed  int    `json:"failed"`
-	// Incomplete counts the successes whose code is access_cleanup_failed.
+	// Incomplete counts the successes with a code: access_cleanup_failed or busy.
 	Incomplete int                            `json:"incomplete,omitzero"`
 	Results    []batchUserOperationItemResult `json:"results"`
 }

@@ -241,7 +241,9 @@ suite 上传的 upsert 对每列执行 `COALESCE(EXCLUDED.c, t.c)`，值未变�
 
 写入包括封禁、解封、强制下线、重置密码、改邮箱、删除与恢复、绑定（作为原主人或新主人）、社交
 账号、iOS 上传码、代撤销 OAuth 授权、国服 MySekai 许可和赞助资格。批量操作逐个判断，被拒绝的
-那一项带 `code: permission_denied`，其余照常执行。写操作先调用
+那一项带 `code: permission_denied`，其余照常执行；批量改角色也逐个加锁，正忙的用户带 `code: busy`，
+没有改动。单个操作等不到用户锁时不执行，在审计日志里记一条 `reason: user_busy` 的失败。封禁和强制
+下线不依赖这把锁，见 `docs/ory-suite-usage.zh-CN.md` 的封禁说明。写操作先调用
 `admincore.EnsureAdminCanManageTargetUser`，更新语句再带上同样的条件（角色可能在检查之后改变）；
 读操作和不改动账号的工作（答复与分配工单、记录风险事件）调用
 `admincore.EnsureAdminCanViewTargetUser`。iOS 上传码是凭据，读取也按写入的规则：普通管理员看其他管理员

@@ -108,7 +108,6 @@ func TestManagedUserMutationsWaitForTargetRole(t *testing.T) {
 		{"email", `{"email":"updated@example.test"}`, handleUpdateUserEmail},
 		{"ios-regenerate", `{}`, handleRegenerateUserIOSUploadCode},
 		{"ios-clear", `{}`, handleClearUserIOSUploadCode},
-		{"force-logout", `{}`, handleForceLogoutUser},
 		{"revoke-oauth", `{"revokeAll":true}`, func(h *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
 			return handleRevokeUserOAuth(h, nil)
 		}},

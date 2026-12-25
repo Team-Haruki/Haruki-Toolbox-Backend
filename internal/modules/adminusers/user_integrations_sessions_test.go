@@ -285,7 +285,7 @@ func TestStoredChangesEndAccessAfterTheRequestDeadline(t *testing.T) {
 		}
 		body, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"clearedSessions":true`) || strings.Contains(string(body), "but failed to") {
+		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"clearedSessions":true`) || strings.Contains(string(body), ", but ") {
 			t.Fatalf("status %d: %s", resp.StatusCode, body)
 		}
 		if ended.Swap(0) == 0 || cutOff.Load() != 0 {

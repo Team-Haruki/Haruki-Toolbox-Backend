@@ -34,13 +34,28 @@ func revokeManagedUserOAuthTokens(ctx context.Context, apiHelper *harukiAPIHelpe
 	return true
 }
 
-// cleanupManagedUserAccessAfterBan ends the sessions of a banned user and
-// returns the message for the admin. It leaves the OAuth2 grants alone: a ban
-// closes Toolbox, not the applications the user has signed in to with this
-// account. Toolbox itself refuses the tokens of a banned user.
-func cleanupManagedUserAccessAfterBan(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, kratosIdentityID *string) (message string, sessionClearFailed bool) {
-	if clearManagedUserSessions(ctx, apiHelper, kratosIdentityID) {
-		return "user banned, but failed to clear user sessions", true
+// awaitRunningOperations waits for what the user had begun before their ban,
+// such as a transfer, and reports whether something is still running when the
+// time is over. The ban is stored by then, so it does not end with the request.
+func awaitRunningOperations(ctx context.Context, locks *targetLocks, targetUserID string) (busy bool) {
+	release, err := locks.lock(context.WithoutCancel(ctx), targetUserID)
+	if err != nil {
+		return true
 	}
-	return "user banned", false
+	release()
+	return false
+}
+
+// banMessage tells the admin what a ban has left open. The ban itself holds.
+func banMessage(sessionClearFailed, busy bool) string {
+	switch {
+	case sessionClearFailed && busy:
+		return "user banned, but failed to clear user sessions, and an operation of the user is still running"
+	case sessionClearFailed:
+		return "user banned, but failed to clear user sessions"
+	case busy:
+		return "user banned, but an operation of the user is still running"
+	default:
+		return "user banned"
+	}
 }

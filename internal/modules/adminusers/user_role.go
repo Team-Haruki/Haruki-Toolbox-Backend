@@ -78,6 +78,7 @@ func handleUpdateUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers)
 
 		release, err := apiHelper.DBManager.DB.LockUserMutations(c.Context(), targetUserID)
 		if err != nil {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserRoleUpdate, adminAuditTargetTypeUser, targetUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUserBusy, nil))
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve user role update")
 		}
 		defer release()

@@ -40,6 +40,7 @@ func handleResetUserPassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 
 		release, err := lockVisibleAdminTarget(c.Context(), apiHelper.DBManager.DB, actorRole, targetUserID)
 		if err != nil {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserResetPass, adminAuditTargetTypeUser, targetUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(targetLockFailureReason(err), nil))
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to reserve password reset")
 		}
 		defer release()

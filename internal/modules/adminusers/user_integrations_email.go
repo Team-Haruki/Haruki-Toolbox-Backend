@@ -35,7 +35,7 @@ func resolveAdminUserEmailUpdateFinalizeOutcome(localMirrorFailed, sessionClearF
 }
 
 func handleUpdateUserEmail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
-	return withManagedUserMutation(apiHelper, func(c fiber.Ctx) error {
+	return withManagedUserMutation(apiHelper, adminAuditActionUserEmailUpdate, func(c fiber.Ctx) error {
 		const action = adminAuditActionUserEmailUpdate
 		targetUser, err := resolveManageableTargetUser(c, apiHelper, action)
 		if err != nil {

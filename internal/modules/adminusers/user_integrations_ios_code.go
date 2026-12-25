@@ -10,7 +10,7 @@ import (
 )
 
 func handleRegenerateUserIOSUploadCode(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
-	return withManagedUserMutation(apiHelper, func(c fiber.Ctx) error {
+	return withManagedUserMutation(apiHelper, adminAuditActionUserIOSCodeRegenerate, func(c fiber.Ctx) error {
 		const action = adminAuditActionUserIOSCodeRegenerate
 		targetUser, err := resolveManageableTargetUser(c, apiHelper, action)
 		if err != nil {
@@ -57,7 +57,7 @@ func handleRegenerateUserIOSUploadCode(apiHelper *harukiAPIHelper.HarukiToolboxR
 }
 
 func handleClearUserIOSUploadCode(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
-	return withManagedUserMutation(apiHelper, func(c fiber.Ctx) error {
+	return withManagedUserMutation(apiHelper, adminAuditActionUserIOSCodeClear, func(c fiber.Ctx) error {
 		const action = adminAuditActionUserIOSCodeClear
 		targetUser, err := resolveManageableTargetUser(c, apiHelper, action)
 		if err != nil {

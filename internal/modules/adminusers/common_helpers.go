@@ -64,30 +64,45 @@ func scopeAdminUserQueryForActor(query *postgresql.UserQuery, actorUserID, actor
 	return visibleAdminTargetUsers(query, actorRole).Where(userSchema.IDNEQ(strings.TrimSpace(actorUserID)))
 }
 
-// Check visibility before waiting on a reservation that could otherwise
-// reveal activity for a hidden target. Callers still authorize after locking.
-func lockVisibleAdminTargets(ctx context.Context, db *postgresql.Client, role string, ids ...string) (func(), []string, error) {
+// lockVisibleAdminTarget checks visibility before it waits for a reservation,
+// which could otherwise reveal activity of a hidden target. Callers still
+// authorize after locking.
+func lockVisibleAdminTarget(ctx context.Context, db *postgresql.Client, role, id string) (func(), error) {
 	if adminCoreModule.NormalizeRole(role) != adminCoreModule.RoleSuperAdmin {
-		visible, err := visibleAdminTargetUsers(db.User.Query(), role).Where(userSchema.IDIn(ids...)).IDs(ctx)
+		visible, err := visibleAdminTargetUsers(db.User.Query(), role).Where(userSchema.IDEQ(id)).Exist(ctx)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		ids = visible
+		if !visible {
+			return nil, fiber.NewError(fiber.StatusNotFound, "user not found")
+		}
 	}
-	release, err := db.LockUserMutations(ctx, ids...)
-	return release, ids, err
+	return db.LockUserMutations(ctx, id)
 }
 
-func lockVisibleAdminTarget(ctx context.Context, db *postgresql.Client, role, id string) (func(), error) {
-	release, ids, err := lockVisibleAdminTargets(ctx, db, role, id)
-	if err != nil {
-		return nil, err
-	}
-	if len(ids) == 0 {
-		release()
-		return nil, fiber.NewError(fiber.StatusNotFound, "user not found")
-	}
-	return release, nil
+// targetLockWait is how long an admin action waits for its targets, all of them
+// together. A free lock takes no time; targetLockLeast is what is left for one
+// after others have used up the time.
+var (
+	targetLockWait  = 5 * time.Second
+	targetLockLeast = 100 * time.Millisecond
+)
+
+// targetLocks reserves the targets of one admin action one after the other, so
+// that a busy user stands in the way of nobody else.
+type targetLocks struct {
+	db    *postgresql.Client
+	until time.Time
+}
+
+func newTargetLocks(db *postgresql.Client) *targetLocks {
+	return &targetLocks{db: db, until: time.Now().Add(targetLockWait)}
+}
+
+func (l *targetLocks) lock(ctx context.Context, id string) (func(), error) {
+	ctx, cancel := context.WithTimeout(ctx, max(time.Until(l.until), targetLockLeast))
+	defer cancel()
+	return l.db.LockUserMutations(ctx, id)
 }
 
 func resolveManagedTargetUserUpdateMiss(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, actorUserID, actorRole, targetUserID string) error {
