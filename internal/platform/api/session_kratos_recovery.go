@@ -35,6 +35,8 @@ type KratosRecoveryAccount struct {
 	// UserID is empty while no Toolbox account belongs to the identity.
 	UserID string
 	Email  string
+	// Verified is the mark that Email has in Kratos.
+	Verified bool
 	// Confirmed reports that the Toolbox already has Email as the verified
 	// address of this account.
 	Confirmed bool
@@ -78,36 +80,6 @@ func (s *SessionHandler) CreateKratosRecovery(ctx context.Context, identityID st
 	}, nil
 }
 
-// FindKratosIdentityForRecovery returns the identity whose current address is
-// email. The admin API searches by login name, which an account that only signs
-// in with a passkey or a social provider does not have; those are found through
-// the Toolbox account.
-func (s *SessionHandler) FindKratosIdentityForRecovery(ctx context.Context, email string) (string, error) {
-	email = platformIdentity.NormalizeEmail(email)
-	identityID, err := s.FindKratosIdentityIDByEmail(ctx, email)
-	if err == nil || !(IsKratosIdentityUnmappedError(err) || IsKratosInvalidInputError(err)) || email == "" || s.DBClient == nil {
-		return identityID, err
-	}
-	user, err := s.DBClient.User.Query().
-		Where(userSchema.EmailEQ(email), userSchema.KratosIdentityIDNotNil(), userSchema.KratosIdentityIDNEQ("")).
-		Select(userSchema.FieldID, userSchema.FieldKratosIdentityID).
-		Only(ctx)
-	if postgresql.IsNotFound(err) {
-		return "", fmt.Errorf("%w: identity not found", errKratosIdentityUnmapped)
-	}
-	if err != nil {
-		return "", fmt.Errorf("%w: look up the account of an address: %v", errUserStoreUnavailable, err)
-	}
-	identity, err := s.fetchKratosIdentityByID(ctx, *user.KratosIdentityID)
-	if err != nil {
-		return "", err
-	}
-	if platformIdentity.NormalizeEmail(extractKratosIdentityEmail(*identity)) != email {
-		return "", fmt.Errorf("%w: the account has another address by now", errKratosIdentityUnmapped)
-	}
-	return identity.ID, nil
-}
-
 // KratosRecoveryAccountByID returns the account of the identity. When the
 // Toolbox database cannot be asked, the account comes back with the error and
 // without anything the database would have said.
@@ -123,7 +95,7 @@ func (s *SessionHandler) KratosRecoveryAccountByID(ctx context.Context, identity
 	}
 	for i, address := range identity.VerifiableAddresses {
 		if platformIdentity.NormalizeEmail(address.Value) == account.Email {
-			account.addressIndex = i
+			account.addressIndex, account.Verified = i, address.Verified
 			break
 		}
 	}
@@ -146,29 +118,36 @@ func (s *SessionHandler) KratosRecoveryAccountByID(ctx context.Context, identity
 	return account, nil
 }
 
-// WithdrawKratosVerification makes the address of the account unverified. The
-// caller has established that nobody has shown to own it.
-func (s *SessionHandler) WithdrawKratosVerification(ctx context.Context, account KratosRecoveryAccount) error {
+// SetKratosVerification marks the address of the account as verified, or takes
+// the mark back. The caller has established who owns the address.
+//
+// The patch names the address because the identity may get another one at any
+// moment. Kratos then drops the entry that is not the address in the traits, so
+// the new one never gets the mark.
+func (s *SessionHandler) SetKratosVerification(ctx context.Context, account KratosRecoveryAccount, verified bool) error {
 	if account.IdentityID == "" || account.addressIndex < 0 {
 		return fmt.Errorf("%w: the identity has no such address", errKratosInvalidInput)
 	}
-	address := fmt.Sprintf("/verifiable_addresses/%d", account.addressIndex)
+	// Unverified: a code was sent. "pending" would make Kratos send another one
+	// with the next change of the profile.
+	status, at := "sent", any(nil)
+	if verified {
+		status, at = "completed", time.Now().UTC()
+	}
+	address := fmt.Sprintf("/verifiable_addresses/%d/", account.addressIndex)
 	type operation struct {
-		Op    string `json:"op"`
+		Op    string `json:"op"` // Kratos knows add, remove and replace
 		Path  string `json:"path"`
 		Value any    `json:"value"`
 	}
 	_, err := s.requestKratosAdmin(ctx, http.MethodPatch, "/admin/identities/"+url.PathEscape(account.IdentityID), http.StatusOK, []operation{
-		// Kratos knows no "test" operation. Should the address change right
-		// now, the new one is unverified and has to be verified again.
-		{"replace", address + "/verified", false},
-		// A code was sent. "pending" would make Kratos send another one with
-		// the next change of the profile.
-		{"replace", address + "/status", "sent"},
-		{"add", address + "/verified_at", nil},
+		{"replace", address + "value", account.Email},
+		{"replace", address + "verified", verified},
+		{"replace", address + "status", status},
+		{"add", address + "verified_at", at},
 	})
 	if err != nil {
-		return fmt.Errorf("withdraw verification: %w", err)
+		return fmt.Errorf("set verification to %t: %w", verified, err)
 	}
 	return nil
 }

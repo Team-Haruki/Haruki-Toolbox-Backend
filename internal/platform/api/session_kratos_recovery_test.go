@@ -63,10 +63,10 @@ func TestKratosRecoveryErrorsQuoteNoAnswer(t *testing.T) {
 	}
 }
 
-func TestWithdrawKratosVerificationNeedsTheAddress(t *testing.T) {
+func TestSetKratosVerificationNeedsTheAddress(t *testing.T) {
 	s := recoveryTestHandler(t, func(http.ResponseWriter, *http.Request) { t.Error("Kratos was asked") })
 	for _, account := range []KratosRecoveryAccount{{}, {IdentityID: "identity", Email: "a@example.com", addressIndex: -1}} {
-		if err := s.WithdrawKratosVerification(t.Context(), account); !IsKratosInvalidInputError(err) {
+		if err := s.SetKratosVerification(t.Context(), account, true); !IsKratosInvalidInputError(err) {
 			t.Errorf("%+v: %v", account, err)
 		}
 	}

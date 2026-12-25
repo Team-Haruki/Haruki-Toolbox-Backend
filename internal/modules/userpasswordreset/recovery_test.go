@@ -35,15 +35,13 @@ import (
 const (
 	hookToken = "recovery-hook-test-token"
 	owner     = "11111111-1111-4111-8111-111111111111"
-	passkey   = "22222222-2222-4222-8222-222222222222"
 	newcomer  = "33333333-3333-4333-8333-333333333333"
 )
 
 type testIdentity struct {
-	email      string
-	noPassword bool
-	verified   bool
-	status     string
+	email    string
+	verified bool
+	status   string
 }
 
 // fakeKratosAdmin has the parts of the admin API that a recovery needs.
@@ -72,7 +70,7 @@ func (k *fakeKratosAdmin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == "/admin/identities":
 		found := []any{}
 		for id, identity := range k.identities {
-			if identity.email == r.URL.Query().Get("credentials_identifier") && !identity.noPassword {
+			if identity.email == r.URL.Query().Get("credentials_identifier") {
 				found = append(found, k.show(id))
 			}
 		}
@@ -104,17 +102,24 @@ func (k *fakeKratosAdmin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "{}", http.StatusBadRequest)
 			return
 		}
+		identity := k.identities[id]
+		address := identity.email
 		for _, change := range patch {
 			switch change.Op + " " + change.Path {
+			case "replace /verifiable_addresses/0/value":
+				address = change.Value.(string)
 			case "replace /verifiable_addresses/0/verified":
-				k.identities[id].verified = change.Value.(bool)
+				identity.verified = change.Value.(bool)
 			case "replace /verifiable_addresses/0/status":
-				k.identities[id].status = change.Value.(string)
+				identity.status = change.Value.(string)
 			case "add /verifiable_addresses/0/verified_at":
 			default: // Kratos knows add, remove and replace
 				http.Error(w, "{}", http.StatusBadRequest)
 				return
 			}
+		}
+		if address != identity.email { // not the one in the traits
+			identity.verified, identity.status = false, "pending"
 		}
 		_ = json.MarshalWrite(w, k.show(id))
 	default:
@@ -157,7 +162,6 @@ func newRecoveryTest(t *testing.T) *recoveryTest {
 	// Kratos marks an address before it asks, so every one is marked here.
 	test.kratos = &fakeKratosAdmin{identities: map[string]*testIdentity{
 		owner:    {email: "owner@example.com", verified: true, status: "completed"},
-		passkey:  {email: "passkey@example.com", noPassword: true, verified: true, status: "completed"},
 		newcomer: {email: "newcomer@example.com", verified: true, status: "completed"},
 	}}
 	server := httptest.NewServer(test.kratos)
@@ -165,7 +169,6 @@ func newRecoveryTest(t *testing.T) *recoveryTest {
 	test.db = enttest.Open(t, "sqlite3", fmt.Sprintf("file:%s?mode=memory&cache=shared&_fk=1", strings.ReplaceAll(t.Name(), "/", "_")))
 	t.Cleanup(func() { _ = test.db.Close() })
 	test.db.User.Create().SetID("1000000001").SetName("owner").SetEmail("owner@example.com").SetKratosIdentityID(owner).ExecX(t.Context())
-	test.db.User.Create().SetID("1000000002").SetName("passkey").SetEmail("passkey@example.com").SetKratosIdentityID(passkey).ExecX(t.Context())
 
 	client := goredis.NewClient(&goredis.Options{Addr: test.redis.Addr(), MaxRetries: -1})
 	t.Cleanup(func() { _ = client.Close() })
@@ -246,7 +249,10 @@ func (t *recoveryTest) begin(email string) (int, http.Header, string) {
 
 func (t *recoveryTest) ask(flowID, identityID string) (int, string) {
 	t.Helper()
-	status, _, answer := t.post(RecoveryHookPath, "Bearer "+hookToken, fmt.Sprintf(`{"flow_id":%q,"identity_id":%q}`, flowID, identityID))
+	t.kratos.Lock()
+	email := t.kratos.identities[identityID].email
+	t.kratos.Unlock()
+	status, _, answer := t.post(RecoveryHookPath, "Bearer "+hookToken, fmt.Sprintf(`{"flow_id":%q,"identity_id":%q,"email":%q}`, flowID, identityID, email))
 	return status, answer
 }
 
@@ -284,13 +290,18 @@ func (t *recoveryTest) noMail() {
 
 func TestBegunRecoveryIsAccepted(t *testing.T) {
 	test := newRecoveryTest(t)
-	for email, identity := range map[string]string{" Owner@Example.com ": owner, "passkey@example.com": passkey, "newcomer@example.com": newcomer} {
+	for email, identity := range map[string]string{" Owner@Example.com ": owner, "newcomer@example.com": newcomer} {
+		// Kratos marks nothing for a code of the admin API.
+		test.kratos.identities[identity].verified, test.kratos.identities[identity].status = false, "sent"
 		if status, _, answer := test.begin(email); status != fiber.StatusOK {
 			t.Fatalf("begin = %d %s", status, answer)
 		}
 		flow, _ := test.mail(strings.ToLower(strings.TrimSpace(email)))
 		if status, answer := test.ask(strings.ToUpper(flow), identity); status != fiber.StatusNoContent || answer != "" {
 			t.Fatalf("%s: hook = %d %q, want 204", email, status, answer)
+		}
+		if marked := test.kratos.identities[identity]; !marked.verified || marked.status != "completed" {
+			t.Fatalf("%s: the mailbox had the code, but the address is %+v", email, marked)
 		}
 	}
 	for _, lifetime := range test.kratos.lifetimes {
@@ -453,6 +464,38 @@ func TestChangedAddressLosesTheMark(t *testing.T) {
 	test.noMail()
 }
 
+// The address may change while a mail is under way.
+func TestMailToAFormerAddressOpensAndMarksNothing(t *testing.T) {
+	test := newRecoveryTest(t)
+	test.begin("owner@example.com")
+	flow, _ := test.mail("owner@example.com")
+	*test.kratos.identities[owner] = testIdentity{email: "next@example.com", status: "sent"}
+	if status, answer := test.ask(flow, owner); status != fiber.StatusForbidden {
+		t.Fatalf("hook = %d %s, want a refusal", status, answer)
+	}
+	test.mail("next@example.com")
+	// And if it changes between the question and the mark.
+	if err := test.service.confirm(t.Context(), owner, "owner@example.com"); err == nil {
+		t.Fatal("no error for an address that the account does not have")
+	}
+	if identity := test.kratos.identities[owner]; identity.verified {
+		t.Fatalf("the new address is verified: %+v", identity)
+	}
+}
+
+func TestAcceptedRecoveryGoesOnWithoutTheMark(t *testing.T) {
+	test := newRecoveryTest(t)
+	test.begin("owner@example.com")
+	flow, _ := test.mail("owner@example.com")
+	test.kratos.down = true
+	if status, _ := test.ask(flow, owner); status != fiber.StatusNoContent {
+		t.Fatalf("hook = %d, want 204", status)
+	}
+	if !strings.Contains(test.log.String(), "Failed to mark the address of an accepted recovery as verified: identity="+owner) {
+		t.Fatalf("the log does not tell:\n%s", &test.log)
+	}
+}
+
 func TestRefusalStandsWhateverFails(t *testing.T) {
 	t.Run("Kratos", func(t *testing.T) {
 		test := newRecoveryTest(t)
@@ -496,13 +539,13 @@ func TestHookRejectsRequests(t *testing.T) {
 	test := newRecoveryTest(t)
 	test.begin("owner@example.com")
 	flow, _ := test.mail("owner@example.com")
-	body := fmt.Sprintf(`{"flow_id":%q,"identity_id":%q}`, flow, owner)
+	body := fmt.Sprintf(`{"flow_id":%q,"identity_id":%q,"email":"owner@example.com"}`, flow, owner)
 	for _, authorization := range []string{"", "Bearer", "Bearer wrong", "Basic " + hookToken, hookToken} {
 		if status, _, _ := test.post(RecoveryHookPath, authorization, body); status != fiber.StatusUnauthorized {
 			t.Errorf("authorization %q = %d, want 401", authorization, status)
 		}
 	}
-	for _, body := range []string{"", "{", "{}", `{"flow_id":"x","identity_id":"y"}`, fmt.Sprintf(`{"flow_id":%q}`, flow), body + strings.Repeat(" ", maxRecoveryHookBodyBytes)} {
+	for _, body := range []string{"", "{", "{}", `{"flow_id":"x","identity_id":"y","email":"owner@example.com"}`, fmt.Sprintf(`{"flow_id":%q,"identity_id":%q}`, flow, owner), body + strings.Repeat(" ", maxRecoveryHookBodyBytes)} {
 		if status, _, _ := test.post(RecoveryHookPath, "Bearer "+hookToken, body); status != fiber.StatusBadRequest {
 			t.Errorf("body %.40q = %d, want 400", body, status)
 		}
@@ -531,9 +574,16 @@ func TestRecoveryCredentialsStayInTheMail(t *testing.T) {
 	fmt.Fprintln(&answers, answer)
 	test.redis.SetError("")
 
-	keys := strings.Join(test.redis.Keys(), "\n")
+	var records strings.Builder
+	for _, key := range test.redis.Keys() {
+		value, _ := test.redis.Get(key)
+		fmt.Fprintln(&records, key, value)
+	}
+	if strings.Contains(records.String(), "@") {
+		t.Errorf("Redis has an address in clear:\n%s", &records)
+	}
 	for _, secret := range []string{flow, code, failedFlow, failedCode, refusedFlow, refusedCode, hookToken} {
-		for place, text := range map[string]string{"the log": test.log.String(), "an answer": answers.String(), "a Redis key": keys} {
+		for place, text := range map[string]string{"the log": test.log.String(), "an answer": answers.String(), "Redis": records.String()} {
 			if strings.Contains(text, secret) {
 				t.Errorf("%s has %s:\n%s", place, secret, text)
 			}

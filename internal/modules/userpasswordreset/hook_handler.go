@@ -12,6 +12,7 @@ import (
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	platformAuthHeader "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/authheader"
+	platformIdentity "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/identity"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
@@ -74,6 +75,8 @@ func (c HookConfig) authorize(headers [][]byte) bool {
 type recoveryHookPayload struct {
 	FlowID     string `json:"flow_id"`
 	IdentityID string `json:"identity_id"`
+	// Email is the address the identity has now.
+	Email string `json:"email"`
 }
 
 // recoveryRefusal is the answer with which Kratos goes back to the recovery
@@ -108,18 +111,22 @@ func handleRecoveryHook(service *recoveryService, config HookConfig) fiber.Handl
 			return harukiAPIHelper.ErrorBadRequest(c, "Invalid payload")
 		}
 		flowID, identityID, ok := parseRecoveryIDs(payload.FlowID, payload.IdentityID)
-		if !ok {
+		email := platformIdentity.NormalizeEmail(payload.Email)
+		if !ok || email == "" {
 			return harukiAPIHelper.ErrorBadRequest(c, "Invalid payload")
 		}
 		ctx, cancel := context.WithTimeout(c.Context(), recoveryHookTimeout)
 		defer cancel()
 
-		began, err := service.began(ctx, flowID, identityID)
+		began, err := service.began(ctx, flowID, identityID, email)
 		if err != nil {
 			harukiLogger.Errorf("Refused a recovery that could not be checked: identity=%s err=%v", identityID, err)
 			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusServiceUnavailable, "recovery service unavailable", nil)
 		}
 		if began {
+			if err := service.confirm(ctx, identityID, email); err != nil {
+				harukiLogger.Errorf("Failed to mark the address of an accepted recovery as verified: identity=%s err=%v", identityID, err)
+			}
 			harukiLogger.Infof("Accepted a recovery: identity=%s", identityID)
 			return c.SendStatus(fiber.StatusNoContent)
 		}

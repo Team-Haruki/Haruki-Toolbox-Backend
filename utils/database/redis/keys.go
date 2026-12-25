@@ -143,6 +143,12 @@ func (b KeyBuilder) BuildRecoveryKey(flowID string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionRecovery, "flow", b.hashExactIdentifier("recovery-flow", flowID))
 }
 
+// RecoveryAddressHash stands for the address in what the backend keeps about a
+// recovery.
+func (b KeyBuilder) RecoveryAddressHash(email string) string {
+	return b.hashNormalizedIdentifier(email)
+}
+
 func BuildRecoveryMailRateLimitIPKey(clientIP string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionRecovery, KeyActionSend, KeyDimensionIP, clientIP)
 }

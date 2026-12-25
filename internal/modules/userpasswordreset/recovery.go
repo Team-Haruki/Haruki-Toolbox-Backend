@@ -24,11 +24,14 @@ const (
 	// A later mail does not end an earlier one, and the lifetime is longer than
 	// recoveryLimitWindow: an address that gets no further mail for now has one
 	// in its mailbox that still works, whoever asked for it.
+	//
+	// The recovery page of the front end names both periods in its texts.
 	recoveryMailLifetime = 30 * time.Minute
 	// recoveryRecordMargin keeps the record until Kratos has surely ended the
 	// recovery by its own clock.
 	recoveryRecordMargin = 5 * time.Minute
 
+	// recoveryLimitWindow is also named by the recovery page.
 	recoveryLimitWindow  = 10 * time.Minute
 	recoveryIPLimit      = 20
 	recoveryAddressLimit = 3
@@ -109,7 +112,7 @@ func (s *recoveryService) admit(ctx context.Context, limits ...recoveryLimit) (r
 // mailToAddress sends a recovery to email if an account has this address, and
 // nothing otherwise.
 func (s *recoveryService) mailToAddress(ctx context.Context, email string) error {
-	identityID, err := s.api.SessionHandler.FindKratosIdentityForRecovery(ctx, email)
+	identityID, err := s.api.SessionHandler.FindKratosIdentityIDByEmail(ctx, email)
 	if harukiAPIHelper.IsKratosIdentityUnmappedError(err) {
 		return nil
 	}
@@ -130,43 +133,67 @@ func (s *recoveryService) mail(ctx context.Context, identityID, email string) er
 	if err != nil {
 		return err
 	}
-	if err := s.record(ctx, recovery.FlowID, identityID); err != nil {
+	if err := s.record(ctx, recovery.FlowID, identityID, email); err != nil {
 		return err
 	}
 	return s.sendMail(email, message)
 }
 
-// record keeps that the backend began this recovery, and for whom.
-func (s *recoveryService) record(ctx context.Context, flowID, identityID string) error {
+// record keeps that the backend began this recovery, for whom, and where the
+// mail goes.
+func (s *recoveryService) record(ctx context.Context, flowID, identityID, email string) error {
 	flow, identity, ok := parseRecoveryIDs(flowID, identityID)
 	if !ok {
 		return errors.New("record a recovery: Kratos gave no valid IDs")
 	}
 	redis := s.redis()
-	if err := redis.Redis.Set(ctx, redis.KeyBuilder().BuildRecoveryKey(flow), identity, recoveryMailLifetime+recoveryRecordMargin).Err(); err != nil {
+	if err := redis.Redis.Set(ctx, redis.KeyBuilder().BuildRecoveryKey(flow), s.recordFor(identity, email), recoveryMailLifetime+recoveryRecordMargin).Err(); err != nil {
 		return fmt.Errorf("record a recovery: %w", err)
 	}
 	return nil
 }
 
-// began reports whether the backend began this recovery for this identity.
+func (s *recoveryService) recordFor(identityID, email string) string {
+	return identityID + " " + s.redis().KeyBuilder().RecoveryAddressHash(email)
+}
+
+// began reports whether the backend began this recovery for this identity, with
+// a mail to email, the address the identity has now.
 //
-// Only the record counts, and both IDs have to match. What a flow says about
+// Only the record counts, and all of it has to match. What a flow says about
 // its own origin (request_url) passes to the flow that follows an expired one,
-// and the code in a flow need not be for the account the flow was begun for.
-func (s *recoveryService) began(ctx context.Context, flowID, identityID string) (bool, error) {
+// and the code in a flow need not be for the account the flow was begun for. A
+// mail to a former address opens nothing: Kratos ends its own codes together
+// with the address they went to.
+func (s *recoveryService) began(ctx context.Context, flowID, identityID, email string) (bool, error) {
 	redis := s.redis()
 	if redis == nil {
 		return false, errors.New("look up a recovery: no Redis")
 	}
-	owner, err := redis.Redis.Get(ctx, redis.KeyBuilder().BuildRecoveryKey(flowID)).Result()
+	record, err := redis.Redis.Get(ctx, redis.KeyBuilder().BuildRecoveryKey(flowID)).Result()
 	if errors.Is(err, goredis.Nil) {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("look up a recovery: %w", err)
 	}
-	return owner == identityID, nil
+	return record == s.recordFor(identityID, email), nil
+}
+
+// confirm marks email as verified, as Kratos does for the codes it mails
+// itself: whoever has the code has the mailbox.
+func (s *recoveryService) confirm(ctx context.Context, identityID, email string) error {
+	account, err := s.api.SessionHandler.KratosRecoveryAccountByID(ctx, identityID)
+	if account.IdentityID == "" {
+		return err
+	}
+	if account.Email != email {
+		return errors.New("the account has another address by now")
+	}
+	if account.Verified {
+		return nil
+	}
+	return s.api.SessionHandler.SetKratosVerification(ctx, account, true)
 }
 
 // parseRecoveryIDs brings both IDs into the one form that is kept and compared.
@@ -189,7 +216,7 @@ func (s *recoveryService) refuse(ctx context.Context, identityID string) (userID
 	// Kratos has marked the address as verified by now, whatever it was before.
 	// The mark stays only where the Toolbox knows that it was there already.
 	if !account.Confirmed {
-		if err := s.api.SessionHandler.WithdrawKratosVerification(ctx, account); err != nil {
+		if err := s.api.SessionHandler.SetKratosVerification(ctx, account, false); err != nil {
 			harukiLogger.Errorf("Failed to withdraw the verification after a refused recovery: identity=%s err=%v", identityID, err)
 		}
 	}

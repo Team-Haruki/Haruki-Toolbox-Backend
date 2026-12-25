@@ -164,7 +164,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - **SSRF。** 对用户提供 URL 的出站请求（webhook 回调）必须在 **dial 时**重新解析并拒绝私网/链路本地 IP、pin 已校验 IP，而不只是事前校验 DNS（防 rebinding）。
 - **OAuth2 bearer。** introspection 固定 `access_token` 类型，拒绝已禁用 client 的 token，禁用 client 时要真正吊销其 token/consent（不只改 metadata）。
 - **公开响应/枚举。** 公开端点不暴露付费金额、PII、凭据；错误信息或时序不得区分「不存在」与「无权限」。
-- **找回账号只认后端发起的。** 登记（flow 与 identity 成对）是唯一依据，flow 自带的字段不算；查不到、查不了或后端没有回答都算拒绝。`recovery.after.hooks` 里询问后端的一项必须在 `revoke_active_sessions` 之前。recovery flow ID 与验证码同等保密，只出现在发给账号邮箱的邮件里，不进响应、日志、错误信息和 Redis 键名；与账号是否存在有关的操作都在回答之后进行。
+- **找回账号只认后端发起的。** 登记（flow、identity 与收件邮箱三者一致）是唯一依据，flow 自带的字段不算；查不到、查不了或后端没有回答都算拒绝。`recovery.after.hooks` 里询问后端的一项必须在 `revoke_active_sessions` 之前。recovery flow ID 与验证码同等保密，只出现在发给账号邮箱的邮件里，不进响应、日志、错误信息和 Redis 键名；与账号是否存在有关的操作都在回答之后进行。
 - **引继执行不可重来。** `Execute` 可能已到达游戏时，引继码就可能已作废：发送前必须先把 `code_state=unknown` 写进任务记录并进入停机排空的临界区，之后任何失败都不得声称「引继码仍然有效」（`docs/inherit-jobs.md`）。
 - **goroutine 不得裸跑。** recover 只对自己所在的 goroutine 有效，一个漏网的 panic 会结束整个进程，包括进行中的引继；新 goroutine 经 `utils/background` 的 `Guard` 系列或任务组启动。
 - **引继材料只进加密保险库。** 引继 ID、引继密码、游戏登录凭据和新签发的引继码只允许以三种形式存在：请求处理与任务运行期间的内存；`inherit_vault_entries` 中按属主公钥密封的字段（凭据最多保留 7 天，引继码 24 小时，属主可随时销毁，回收器硬删除）；PostgreSQL 不可用时同样密封后暂存的 Redis 记录（7 天 TTL，属主绑定，之后回填）。唯一的例外是任务进行中展示给属主的新引继码：仅用服务端主密钥密封在任务记录里，随任务记录 1 小时过期。它们不进日志、错误信息、system log 元数据、Redis 键名或任何明文存储；每次存入、查看、重新签发、销毁和密钥创建/迁移/重置都写 system log（只含 ID、服务器和打码后的游戏用户 ID）。解开私钥必须每次由属主提供密码或 PIN，用完即清除，不得缓存。主密钥只从文件读取，不得打印。

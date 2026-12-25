@@ -384,14 +384,14 @@ func (b *liveBrowser) request(method, address string, form url.Values, accept st
 	return resp.StatusCode, resp.Header.Get("Location"), string(answer)
 }
 
-// open loads the flow of a link to the recovery page.
+// open loads the flow of a link to the recovery or the settings page.
 func (b *liveBrowser) open(link string) (flow liveFlow) {
 	b.Helper()
-	page, err := url.Parse(link)
-	if err != nil || !strings.HasPrefix(link, "https://toolbox.example.com/user/recovery?flow=") {
-		b.Fatalf("%q is not the recovery page", link)
+	kind, id, ok := strings.Cut(strings.TrimPrefix(link, "https://toolbox.example.com/user/"), "?flow=")
+	if !ok || (kind != "recovery" && kind != "settings") {
+		b.Fatalf("%q is no page with a flow", link)
 	}
-	status, _, body := b.request(http.MethodGet, b.public+"/self-service/recovery/flows?id="+page.Query().Get("flow"), nil, "application/json")
+	status, _, body := b.request(http.MethodGet, b.public+"/self-service/"+kind+"/flows?id="+id, nil, "application/json")
 	if err := json.Unmarshal([]byte(body), &flow); err != nil || status != http.StatusOK {
 		b.Fatalf("flow = %d %s", status, body)
 	}
@@ -404,7 +404,9 @@ func (b *liveBrowser) send(flow liveFlow, values url.Values) string {
 	if token := flow.csrfToken(); token != "" {
 		values.Set("csrf_token", token)
 	}
-	values.Set("method", "code")
+	if !values.Has("method") {
+		values.Set("method", "code")
+	}
 	status, location, body := b.request(http.MethodPost, flow.UI.Action, values, "text/html")
 	if status != http.StatusSeeOther {
 		b.Fatalf("form = %d %s", status, body)
@@ -445,6 +447,17 @@ func (b *liveBrowser) wantAccepted(account liveAccount, location string) {
 	if !b.hasSession() || b.sessions(account) != 1 || b.signedIn(account) {
 		b.Fatalf("after a recovery: signed in here %v, %d sessions, other device signed in %v", b.hasSession(), b.sessions(account), b.signedIn(account))
 	}
+}
+
+// moveTo gives the account another address, which nobody has confirmed.
+func (l *recoveryLive) moveTo(account liveAccount, email string) liveAccount {
+	l.Helper()
+	patch := []any{map[string]string{"op": "replace", "path": "/traits/email", "value": email}}
+	if status := l.call(http.MethodPatch, l.admin+"/admin/identities/"+account.id, patch, nil); status != http.StatusOK {
+		l.Fatalf("change the address = %d", status)
+	}
+	account.email = email
+	return account
 }
 
 func (l *recoveryLive) mailedPage(account liveAccount) (link, code string) {
@@ -535,9 +548,59 @@ func TestRecoveryLive(t *testing.T) {
 			l.Fatalf("the address is verified=%v status=%s", verified, status)
 		}
 		link, mailed := l.mailedPage(account)
-		browser.wantAccepted(account, browser.send(browser.open(link), url.Values{"code": {mailed}}))
-		if verified, status := l.verified(account); verified {
-			l.Fatalf("the address is verified=%v status=%s", verified, status)
+		settings := browser.send(browser.open(link), url.Values{"code": {mailed}})
+		browser.wantAccepted(account, settings)
+		wantVerified := func(when string) {
+			l.Helper()
+			if verified, status := l.verified(account); !verified || status != "completed" {
+				l.Fatalf("%s the address is verified=%v status=%s", when, verified, status)
+			}
+		}
+		wantVerified("after our mail")
+		browser.send(browser.open(settings), url.Values{"method": {"password"}, "password": {"another-long-passphrase-2"}})
+		wantVerified("after the new password")
+	})
+
+	run("a mail to a former address", func(l *recoveryLive) {
+		account, browser := l.account(true), l.browser()
+		l.backend.begin(account.email)
+		link, code := l.mailedPage(account)
+		stale, err := l.backend.service.api.SessionHandler.KratosRecoveryAccountByID(l.Context(), account.id)
+		if err != nil || !stale.Verified {
+			l.Fatal(stale, err)
+		}
+		account = l.moveTo(account, "live-"+uuid.NewString()+"@example.com")
+		browser.send(browser.open(link), url.Values{"code": {code}})
+		browser.wantRefused(account)
+		wantUnverified := func(when string) {
+			l.Helper()
+			if verified, status := l.verified(account); verified {
+				l.Fatalf("%s the new address is verified=%v status=%s", when, verified, status)
+			}
+		}
+		wantUnverified("after a mail to the former one")
+		// The address changes right before the mark arrives.
+		if err := l.backend.service.api.SessionHandler.SetKratosVerification(l.Context(), stale, true); err != nil {
+			l.Fatal(err)
+		}
+		wantUnverified("after a late mark")
+		link, code = l.mailedPage(account)
+		browser.wantAccepted(account, browser.send(browser.open(link), url.Values{"code": {code}}))
+	})
+
+	run("an account without a password", func(l *recoveryLive) {
+		account, browser := liveAccount{email: "live-" + uuid.NewString() + "@example.com"}, l.browser()
+		if status := l.call(http.MethodPost, l.admin+"/admin/identities", map[string]any{
+			"schema_id": "default", "traits": map[string]any{"email": account.email},
+			"credentials": map[string]any{"oidc": map[string]any{"config": map[string]any{"providers": []any{map[string]string{"provider": "google", "subject": account.email}}}}},
+		}, nil); status != http.StatusCreated {
+			l.Fatalf("create identity = %d", status)
+		}
+		l.backend.begin(account.email)
+		link, code := l.mailedPage(account)
+		browser.send(browser.open(link), url.Values{"code": {code}})
+		if !browser.hasSession() {
+			l.Fatal("nobody is signed in")
 		}
 	})
 
@@ -564,7 +627,7 @@ func TestRecoveryLive(t *testing.T) {
 		if err != nil {
 			l.Fatal(err)
 		}
-		if err := l.backend.service.record(l.Context(), recovery.FlowID, account.id); err != nil {
+		if err := l.backend.service.record(l.Context(), recovery.FlowID, account.id, account.email); err != nil {
 			l.Fatal(err)
 		}
 		expired := browser.open(recovery.Link)
