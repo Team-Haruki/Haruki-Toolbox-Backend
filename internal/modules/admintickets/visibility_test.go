@@ -452,6 +452,49 @@ func TestAdminTicketOlderPageKeepsLatestVisibleSummary(t *testing.T) {
 	}
 }
 
+// A ticket outlives the account it came from. Who sees it in the list also opens,
+// answers and closes it.
+func TestAdminsWorkOnTicketsOfDeletedUsers(t *testing.T) {
+	for _, role := range []string{adminCoreModule.RoleAdmin, adminCoreModule.RoleSuperAdmin} {
+		t.Run(role, func(t *testing.T) {
+			helper := newAdminTicketVisibilityTestHelper(t)
+			db := helper.DBManager.DB
+			seedAdminTicketVisibilityUser(t, helper, "actor", role)
+			seedAdminTicketVisibilityUser(t, helper, "deleted", adminCoreModule.RoleUser)
+			seedAdminTicketVisibilityUser(t, helper, "super", adminCoreModule.RoleSuperAdmin)
+			seedAdminTicketVisibilityTicket(t, helper, "open", "deleted", time.Now().UTC())
+			seedAdminTicketVisibilityTicket(t, helper, "of-super-admin", "deleted", time.Now().UTC())
+			db.Ticket.Update().Where(ticket.TicketIDEQ("of-super-admin")).SetAssigneeAdminID("super").ExecX(t.Context())
+			db.User.DeleteOneID("deleted").ExecX(t.Context())
+
+			app := newAdminTicketVisibilityTestApp("actor", role)
+			app.Get("/tickets", handleAdminListTickets(helper))
+			app.Get("/tickets/:ticket_id", handleAdminGetTicketDetail(helper))
+			app.Post("/tickets/:ticket_id/messages", handleAdminAppendTicketMessage(helper, ticketsModule.NotificationConfig{}))
+			app.Put("/tickets/:ticket_id/status", handleAdminUpdateTicketStatus(helper))
+			app.Put("/tickets/:ticket_id/assign", handleAdminAssignTicket(helper))
+
+			listed := string(requestAdminTicketView(t, app, http.MethodGet, "/tickets", "", http.StatusOK))
+			for id, visible := range map[string]bool{"open": true, "of-super-admin": role == adminCoreModule.RoleSuperAdmin} {
+				if strings.Contains(listed, `"ticketId":"`+id+`"`) != visible {
+					t.Fatalf("%s in the list = %v, want %v: %s", id, !visible, visible, listed)
+				}
+				want := http.StatusNotFound
+				if visible {
+					want = http.StatusOK
+				}
+				requestAdminTicketView(t, app, http.MethodGet, "/tickets/"+id, "", want)
+				requestAdminTicketView(t, app, http.MethodPost, "/tickets/"+id+"/messages", `{"message":"an answer"}`, want)
+				requestAdminTicketView(t, app, http.MethodPut, "/tickets/"+id+"/assign", `{"assigneeAdminId":"actor"}`, want)
+				requestAdminTicketView(t, app, http.MethodPut, "/tickets/"+id+"/status", `{"status":"closed"}`, want)
+			}
+			if row := db.Ticket.Query().Where(ticket.TicketIDEQ("open")).OnlyX(t.Context()); row.Status != ticket.StatusClosed {
+				t.Errorf("status = %s", row.Status)
+			}
+		})
+	}
+}
+
 func requestAdminTicketView(t *testing.T, app *fiber.App, method, path, body string, want int) []byte {
 	t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))

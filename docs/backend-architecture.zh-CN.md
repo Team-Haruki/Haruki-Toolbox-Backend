@@ -249,6 +249,9 @@ suite 上传的 upsert 对每列执行 `COALESCE(EXCLUDED.c, t.c)`，值未变�
 `admincore.EnsureAdminCanViewTargetUser`。iOS 上传码是凭据，读取也按写入的规则：普通管理员看其他管理员
 的详情时没有 `iosUploadCode` 字段，和没有上传码的账号一样。
 
+创建者的账号已删除时，工单按普通用户的工单处理：列表里看得到的管理员同样可以打开、答复、分配和关闭它
+（创建者只剩用户 ID，没有名字，也不再发通知邮件）。
+
 新增管理员全局视图时，应同时覆盖正常列表与
 alternate route（统计、审计、风险、OAuth、工单等），并为普通管理员不可见超级管理员数据补回归测试。
 
