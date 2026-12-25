@@ -15,6 +15,7 @@ import (
 	json "encoding/json/v2"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -135,7 +136,9 @@ func liveKratosEnvironment(t *testing.T, root, configDirectory string, values, l
 	return env
 }
 
-func newRecoveryLive(t *testing.T) *recoveryLive {
+// newRecoveryLive starts Kratos and the backend. It does not look for leaked
+// passwords in the internet, unless breachService names a host for it.
+func newRecoveryLive(t *testing.T, breachService ...string) *recoveryLive {
 	t.Helper()
 	kratos := os.Getenv("KRATOS_LIVE_BIN")
 	if kratos == "" || os.Getenv("KRATOS_LIVE_POSTGRES_BIN") == "" {
@@ -156,6 +159,7 @@ func newRecoveryLive(t *testing.T) *recoveryLive {
 	}
 
 	live := &recoveryLive{T: t, backend: newRecoveryTest(t), hook: freeAddress(t)}
+	live.backend.service.settle = recoverySettleTime
 	dsn := startLivePostgres(t)
 	if live.db, err = sql.Open("postgres", dsn); err != nil {
 		t.Fatal(err)
@@ -167,16 +171,22 @@ func newRecoveryLive(t *testing.T) *recoveryLive {
 	live.public, live.admin = "http://"+public, "http://"+admin
 	publicHost, publicPort, _ := net.SplitHostPort(public)
 	adminHost, adminPort, _ := net.SplitHostPort(admin)
+	breach := map[string]string{"SELFSERVICE_METHODS_PASSWORD_CONFIG_HAVEIBEENPWNED_ENABLED": "false"}
+	if len(breachService) == 1 {
+		breach = map[string]string{"SELFSERVICE_METHODS_PASSWORD_CONFIG_HAVEIBEENPWNED_HOST": breachService[0]}
+	}
+	local := map[string]string{
+		"DSN": dsn, "SERVE_PUBLIC_HOST": publicHost, "SERVE_PUBLIC_PORT": publicPort, "SERVE_ADMIN_HOST": adminHost, "SERVE_ADMIN_PORT": adminPort,
+		"SERVE_PUBLIC_BASE_URL": live.public + "/", "SERVE_ADMIN_BASE_URL": live.admin + "/",
+		"SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_URL": "http://" + live.hook + RecoveryHookPath,
+	}
+	maps.Copy(local, breach)
 	env := liveKratosEnvironment(t, root, configDirectory, map[string]string{
 		"FRONTEND_PUBLIC_URL": "https://toolbox.example.com", "BACKEND_PUBLIC_BASE_URL": "https://toolbox-api.example.com",
 		"KRATOS_COOKIE_SECRET": strings.Repeat("c", 32), "KRATOS_CIPHER_SECRET": strings.Repeat("d", 32),
 		"SMTP_CONNECTION_URI": "smtp://127.0.0.1:1/", "KRATOS_RECOVERY_HOOK_TOKEN": hookToken,
 		"KRATOS_CODE_MAX_SUBMISSIONS": "2", // neither the default nor the value of kratos.yml
-	}, map[string]string{
-		"DSN": dsn, "SERVE_PUBLIC_HOST": publicHost, "SERVE_PUBLIC_PORT": publicPort, "SERVE_ADMIN_HOST": adminHost, "SERVE_ADMIN_PORT": adminPort,
-		"SERVE_PUBLIC_BASE_URL": live.public + "/", "SERVE_ADMIN_BASE_URL": live.admin + "/",
-		"SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_URL": "http://" + live.hook + RecoveryHookPath,
-	})
+	}, local)
 	migrate := exec.Command(kratos, "migrate", "sql", "-e", "--yes", "-c", configPath)
 	migrate.Env = env
 	if output, err := migrate.CombinedOutput(); err != nil {
@@ -490,20 +500,21 @@ func (l *recoveryLive) mailedPage(account liveAccount) (link, code string) {
 	}
 }
 
+func (l *recoveryLive) run(name string, test func(l *recoveryLive)) {
+	l.Run(name, func(t *testing.T) {
+		sub := *l
+		sub.T, sub.backend.T = t, t
+		for len(sub.backend.mails) > 0 { // left by a test that failed
+			<-sub.backend.mails
+		}
+		test(&sub)
+		sub.backend.noMail()
+	})
+}
+
 func TestRecoveryLive(t *testing.T) {
 	live := newRecoveryLive(t)
-	stop := live.serve(hookToken)
-	run := func(name string, test func(l *recoveryLive)) {
-		t.Run(name, func(t *testing.T) {
-			sub := *live
-			sub.T, sub.backend.T = t, t
-			for len(sub.backend.mails) > 0 { // left by a test that failed
-				<-sub.backend.mails
-			}
-			test(&sub)
-			sub.backend.noMail()
-		})
-	}
+	stop, run := live.serve(hookToken), live.run
 
 	run("a mail of the backend", func(l *recoveryLive) {
 		account, browser := l.account(true), l.browser()
@@ -598,6 +609,7 @@ func TestRecoveryLive(t *testing.T) {
 		wantVerified("after our mail")
 		browser.send(browser.open(settings), url.Values{"method": {"password"}, "password": {"another-long-passphrase-2"}})
 		wantVerified("after the new password")
+		l.backend.removalNotice(account.email)
 	})
 
 	run("a mail to a former address", func(l *recoveryLive) {
@@ -625,6 +637,7 @@ func TestRecoveryLive(t *testing.T) {
 		wantUnverified("after a late mark")
 		link, code = l.mailedPage(account)
 		browser.wantAccepted(account, browser.send(browser.open(link), url.Values{"code": {code}}))
+		l.backend.removalNotice(account.email)
 	})
 
 	run("an account without a password", func(l *recoveryLive) {
@@ -641,6 +654,7 @@ func TestRecoveryLive(t *testing.T) {
 		if !browser.hasSession() {
 			l.Fatal("nobody is signed in")
 		}
+		l.backend.removalNotice(account.email)
 	})
 
 	run("the page of one account for another", func(l *recoveryLive) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	platformIdentity "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/identity"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
+	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
@@ -57,13 +59,27 @@ return {0, 0}
 
 var errMailUnavailable = errors.New("mail is not configured")
 
+const (
+	// Kratos writes a change in its settings with everything that the identity
+	// had when the request began. Such a request takes as long as a password
+	// hash and a look into the breach service, with one failed try.
+	recoverySettleTime = 3 * time.Second
+	recoverySettlePoll = 200 * time.Millisecond
+	// recoveryLateChange is when even one that waited for the breach service to
+	// the end, with all of its tries, is over.
+	recoveryLateChange = 30 * time.Second
+)
+
 type recoveryService struct {
 	api      *harukiAPIHelper.HarukiToolboxRouterHelpers
 	sendMail func(address string, message harukiSMTP.Message) error
+	// settle is how long nothing may come back after a removal, and lateChange
+	// is when that is looked at once more.
+	settle, lateChange time.Duration
 }
 
 func newRecoveryService(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) *recoveryService {
-	return &recoveryService{api: apiHelper, sendMail: func(address string, message harukiSMTP.Message) error {
+	return &recoveryService{api: apiHelper, settle: recoverySettleTime, lateChange: recoveryLateChange, sendMail: func(address string, message harukiSMTP.Message) error {
 		if apiHelper.SMTPClient == nil {
 			return errMailUnavailable
 		}
@@ -196,20 +212,105 @@ func (s *recoveryService) fromTrustedPage(origins []string) bool {
 	return len(origins) == 0 || (len(origins) == 1 && s.api.SessionHandler.TrustsBrowserOrigin(origins[0]))
 }
 
-// confirm marks email as verified, as Kratos does for the codes it mails
-// itself: whoever has the code has the mailbox.
-func (s *recoveryService) confirm(ctx context.Context, identityID, email string) error {
-	account, err := s.api.SessionHandler.KratosRecoveryAccountByID(ctx, identityID)
-	if account.IdentityID == "" {
-		return err
+// confirm hands the identity to whoever has the mailbox of email, before they
+// are signed in. If nobody has shown before that the address is theirs, the ways
+// to sign in may be somebody else's: they are removed, and then the address is
+// marked as verified, as Kratos does for the codes it mails itself. A verified
+// account keeps all of them, or a mailbox would get around the second factor.
+//
+// The mark counts for an account of the Toolbox only. Without one it can also
+// come from a recovery that was refused, and there is nothing behind it.
+//
+// With an error nobody may be signed in. The address then has no mark yet, so
+// the next recovery does the same again. removed names the kinds of sign-in
+// methods that are gone, also with an error.
+func (s *recoveryService) confirm(ctx context.Context, identityID, email string) (account harukiAPIHelper.KratosRecoveryAccount, removed []string, err error) {
+	account, err = s.api.SessionHandler.KratosRecoveryAccountByID(ctx, identityID)
+	if err != nil {
+		return account, nil, err
 	}
 	if account.Email != email {
-		return errors.New("the account has another address by now")
+		return account, nil, errors.New("the account has another address by now")
 	}
-	if account.Verified {
-		return nil
+	if account.Verified && account.UserID != "" {
+		return account, nil, nil
 	}
-	return s.api.SessionHandler.SetKratosVerification(ctx, account, true)
+	if removed, err = s.removeSignInMethods(ctx, identityID); err != nil {
+		return account, removed, err
+	}
+	if err = s.api.SessionHandler.SetKratosVerification(ctx, account, true); err == nil {
+		s.undoLateChange(account)
+	}
+	return account, removed, err
+}
+
+// removeSignInMethods removes every way to sign in and ends all sessions. It is
+// done when nothing has come back for a while: a change in the settings that
+// was already running writes the old methods back when it ends.
+func (s *recoveryService) removeSignInMethods(ctx context.Context, identityID string) (removed []string, err error) {
+	sessions := s.api.SessionHandler
+	var quietSince time.Time
+	for {
+		kinds, err := sessions.KratosSignInMethods(ctx, identityID)
+		if err != nil {
+			return removed, err
+		}
+		if len(kinds) > 0 {
+			if err := sessions.RemoveKratosSignInMethods(ctx, identityID, kinds); err != nil {
+				return removed, err
+			}
+			removed = slices.Compact(slices.Sorted(slices.Values(append(removed, kinds...))))
+		}
+		if len(kinds) > 0 || quietSince.IsZero() {
+			// Kratos says "not found" when there is no session to end.
+			if err := sessions.RevokeKratosSessionsByIdentityID(ctx, identityID); err != nil && !harukiAPIHelper.IsKratosIdentityUnmappedError(err) {
+				return removed, err
+			}
+			quietSince = time.Now()
+		}
+		if time.Since(quietSince) >= s.settle {
+			return removed, nil
+		}
+		select {
+		case <-ctx.Done():
+			return removed, ctx.Err()
+		case <-time.After(min(recoverySettlePoll, s.settle)):
+		}
+	}
+}
+
+// undoLateChange looks once more after a removal. A change that was still
+// running writes the old methods back together with the old state of the
+// address, so the missing mark tells it. It has also ended the session of the
+// owner, and without the mark their next recovery starts anew.
+func (s *recoveryService) undoLateChange(recovered harukiAPIHelper.KratosRecoveryAccount) {
+	go harukiBackground.Guard("check after a recovery", func() {
+		time.Sleep(s.lateChange)
+		ctx, cancel := context.WithTimeout(context.Background(), recoveryHookTimeout)
+		defer cancel()
+		account, err := s.api.SessionHandler.KratosRecoveryAccountByID(ctx, recovered.IdentityID)
+		if err == nil && (account.Verified || account.Email != recovered.Email) {
+			return
+		}
+		var removed []string
+		if err == nil {
+			removed, err = s.removeSignInMethods(ctx, recovered.IdentityID)
+		}
+		harukiLogger.Warnf("A late change after a recovery: identity=%s removed again=%v err=%v", recovered.IdentityID, removed, err)
+	})
+}
+
+// tellAboutRemoval mails the owner that earlier ways to sign in are gone.
+func (s *recoveryService) tellAboutRemoval(email string) {
+	mailnotify.Dispatch(func(context.Context) {
+		message, err := mailtemplate.Render(mailtemplate.AccountRecoveredAnew(time.Now()))
+		if err == nil {
+			err = s.sendMail(email, message)
+		}
+		if err != nil {
+			harukiLogger.Errorf("Failed to mail about removed sign-in methods: %v", err)
+		}
+	})
 }
 
 // parseRecoveryIDs brings both IDs into the one form that is kept and compared.

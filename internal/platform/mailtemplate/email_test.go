@@ -22,6 +22,7 @@ func sampleEmails() []sampleEmail {
 	return []sampleEmail{
 		{"email-verification-code", "邮箱验证码（绑定 QQ 时发送）", EmailVerificationCode("483920", 5*time.Minute), []string{"483920", "5 分钟内有效"}},
 		{"account-recovery", "找回账号（链接与验证码）", AccountRecovery("483920", SiteURL+"/user/recovery?flow=5a4f1c1e-8f38-4d6e-9a1c-0c8b6ad0a001", 30*time.Minute), []string{"483920", "30 分钟内有效", SiteURL + "/user/recovery?flow=5a4f1c1e-8f38-4d6e-9a1c-0c8b6ad0a001"}},
+		{"account-recovered-anew", "账号已找回（移除了原有的登录方式）", AccountRecoveredAnew(sampleTime), []string{"移除了账号原有的全部登录方式", "设置新密码", "2026-10-31 14:05:09（北京时间）"}},
 		{"bot-verification-code", "HarukiBot NEO 注册 / 重置凭据验证码", BotVerificationCode("615204", 10*time.Minute), []string{"615204", "10 分钟内有效", "HarukiBot NEO"}},
 		{"game-account-transferred", "游戏账号绑定已转移（通知原绑定者）", GameAccountTransferred("jp", "7105938261048204", sampleTime), []string{"JP", "7105938261048204", "2026-10-31 14:05:09（北京时间）"}},
 		{"game-account-moved-by-admin", "游戏账号绑定已由管理员转移（通知原绑定者）", GameAccountMovedByAdmin("jp", "7105938261048204", sampleTime), []string{"管理员", "JP", "7105938261048204", "2026-10-31 14:05:09（北京时间）"}},

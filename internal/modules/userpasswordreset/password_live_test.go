@@ -79,16 +79,6 @@ func TestSetPasswordLive(t *testing.T) {
 		}
 		return content
 	}
-	others := func(account liveAccount) (content string) {
-		t.Helper()
-		if err := live.db.QueryRow(`SELECT string_agg(t.name || c.config::text || (SELECT string_agg(i.identifier, ',' ORDER BY i.identifier) FROM identity_credential_identifiers i WHERE i.identity_credential_id = c.id), ' ' ORDER BY t.name)
-				|| (SELECT available_aal FROM identities WHERE id = $1)
-			FROM identity_credentials c JOIN identity_credential_types t ON t.id = c.identity_credential_type_id
-			WHERE c.identity_id = $1 AND t.name <> 'password'`, account.id).Scan(&content); err != nil {
-			t.Fatal(err)
-		}
-		return content
-	}
 	exec := func(statement string, account liveAccount) {
 		t.Helper()
 		if result, err := live.db.Exec(statement+` WHERE identity_id = $1 AND identity_credential_type_id = (SELECT id FROM identity_credential_types WHERE name = 'password')`, account.id); err != nil {
@@ -127,7 +117,7 @@ func TestSetPasswordLive(t *testing.T) {
 		account := live.account(true)
 		methods := live.add(account, "passkey", "lookup_secret", "totp")
 		live.link(account)
-		before := others(account)
+		before := live.credentials(account, "password")
 		for _, kind := range []string{"passkey", "lookup_secret", "totp", "oidc", "aal2"} {
 			if !strings.Contains(before, kind) {
 				t.Fatalf("%s is missing before the change", kind)
@@ -146,7 +136,7 @@ func TestSetPasswordLive(t *testing.T) {
 		if own := cost(); own != byKratos {
 			t.Errorf("the back end hashes with a cost of %d, Kratos with %d", own, byKratos)
 		}
-		if others(account) != before {
+		if live.credentials(account, "password") != before {
 			t.Error("another way to sign in has changed")
 		}
 		if !live.browser().withPasskey(methods.passkey) {

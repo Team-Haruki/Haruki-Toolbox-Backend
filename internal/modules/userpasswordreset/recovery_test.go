@@ -46,6 +46,8 @@ type testIdentity struct {
 	email    string
 	verified bool
 	status   string
+	methods  []string // kinds, as Kratos names them
+	sessions int
 }
 
 // fakeKratosAdmin has the parts of the admin API that a recovery needs.
@@ -57,6 +59,11 @@ type fakeKratosAdmin struct {
 	codes      []string
 	lifetimes  []string
 	blocked    chan struct{}
+	patches    []string // the paths of each patch
+	refuse     func(method, path string) bool
+	// late is written after the next removal, as by a change in the settings
+	// that was already running.
+	late *testIdentity
 }
 
 func (k *fakeKratosAdmin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -70,7 +77,23 @@ func (k *fakeKratosAdmin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := strings.TrimPrefix(r.URL.Path, "/admin/identities/")
+	var body []byte
+	if r.Method == http.MethodPatch {
+		body, _ = io.ReadAll(r.Body)
+	}
+	if k.refuse != nil && k.refuse(r.Method, r.URL.Path+" "+string(body)) {
+		http.Error(w, "{}", http.StatusBadRequest)
+		return
+	}
 	switch {
+	case r.Method == http.MethodDelete && strings.HasSuffix(id, "/sessions") && k.identities[strings.TrimSuffix(id, "/sessions")] != nil:
+		identity := k.identities[strings.TrimSuffix(id, "/sessions")]
+		if identity.sessions == 0 {
+			http.NotFound(w, r)
+			return
+		}
+		identity.sessions = 0
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodGet && r.URL.Path == "/admin/identities":
 		found := []any{}
 		for id, identity := range k.identities {
@@ -102,13 +125,18 @@ func (k *fakeKratosAdmin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Op, Path string
 			Value    any
 		}
-		if err := json.UnmarshalRead(r.Body, &patch, json.MatchCaseInsensitiveNames(true)); err != nil {
+		if err := json.Unmarshal(body, &patch, json.MatchCaseInsensitiveNames(true)); err != nil {
 			http.Error(w, "{}", http.StatusBadRequest)
 			return
 		}
-		identity := k.identities[id]
-		address := identity.email
+		identity := *k.identities[id] // all changes or none
+		address, paths := identity.email, []string{}
 		for _, change := range patch {
+			paths = append(paths, change.Path)
+			if kind, ok := strings.CutPrefix(change.Path, "/credentials/"); ok && change.Op == "remove" && slices.Contains(identity.methods, kind) {
+				identity.methods = slices.DeleteFunc(slices.Clone(identity.methods), func(method string) bool { return method == kind })
+				continue
+			}
 			switch change.Op + " " + change.Path {
 			case "replace /verifiable_addresses/0/value":
 				address = change.Value.(string)
@@ -125,7 +153,12 @@ func (k *fakeKratosAdmin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if address != identity.email { // not the one in the traits
 			identity.verified, identity.status = false, "pending"
 		}
+		k.patches = append(k.patches, strings.Join(paths, " "))
+		*k.identities[id] = identity
 		_ = json.MarshalWrite(w, k.show(id))
+		if k.late != nil && strings.Contains(k.patches[len(k.patches)-1], "/credentials/") {
+			*k.identities[id], k.late = *k.late, nil
+		}
 	default:
 		http.NotFound(w, r)
 	}
@@ -133,8 +166,16 @@ func (k *fakeKratosAdmin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (k *fakeKratosAdmin) show(id string) map[string]any {
 	identity := k.identities[id]
+	// Kratos has a password entry for every address.
+	methods := map[string]any{"password": map[string]any{"config": map[string]any{}}}
+	for _, kind := range identity.methods {
+		methods[kind] = map[string]any{"type": kind}
+		if kind == "password" {
+			methods[kind] = map[string]any{"config": map[string]any{"hashed_password": "$2a$12$x"}}
+		}
+	}
 	return map[string]any{
-		"id": id, "traits": map[string]any{"email": identity.email},
+		"id": id, "traits": map[string]any{"email": identity.email}, "credentials": methods,
 		"verifiable_addresses": []any{map[string]any{"value": identity.email, "verified": identity.verified, "status": identity.status}},
 	}
 }
@@ -188,6 +229,7 @@ func newRecoveryTest(t *testing.T) *recoveryTest {
 		Router: test.app, SessionHandler: sessions,
 		DBManager: &database.HarukiToolboxDBManager{DB: test.db, Redis: &harukiRedis.HarukiRedisManager{Redis: client}},
 	})
+	test.service.settle, test.service.lateChange = 20*time.Millisecond, time.Hour
 	test.service.sendMail = func(address string, message harukiSMTP.Message) error {
 		test.mails <- sentMail{address, message}
 		if err := test.mailErr.Load(); err != nil {
@@ -578,24 +620,11 @@ func TestMailToAFormerAddressOpensAndMarksNothing(t *testing.T) {
 	}
 	test.mail("next@example.com")
 	// And if it changes between the question and the mark.
-	if err := test.service.confirm(t.Context(), owner, "owner@example.com"); err == nil {
+	if _, _, err := test.service.confirm(t.Context(), owner, "owner@example.com"); err == nil {
 		t.Fatal("no error for an address that the account does not have")
 	}
 	if identity := test.kratos.identities[owner]; identity.verified {
 		t.Fatalf("the new address is verified: %+v", identity)
-	}
-}
-
-func TestAcceptedRecoveryGoesOnWithoutTheMark(t *testing.T) {
-	test := newRecoveryTest(t)
-	test.begin("owner@example.com")
-	flow, _ := test.mail("owner@example.com")
-	test.kratos.down = true
-	if status, _ := test.ask(flow, owner); status != fiber.StatusNoContent {
-		t.Fatalf("hook = %d, want 204", status)
-	}
-	if !strings.Contains(test.log.String(), "Failed to mark the address of an accepted recovery as verified: identity="+owner) {
-		t.Fatalf("the log does not tell:\n%s", test.log)
 	}
 }
 

@@ -1,0 +1,90 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+
+	json "encoding/json/v2"
+)
+
+const kratosPassword = "password"
+
+// isSet is true for a JSON text that is not empty. It is the only thing that is
+// kept of the text.
+type isSet bool
+
+func (s *isSet) UnmarshalJSON(raw []byte) error {
+	if len(raw) < 2 || raw[0] != '"' {
+		return errors.New("not a text")
+	}
+	*s = len(raw) > len(`""`)
+	return nil
+}
+
+// KratosSignInMethods returns the kinds of sign-in methods that the identity
+// has, in the words of Kratos and sorted: oidc for every linked provider,
+// passkey, password, totp and so on. Kratos keeps a password entry for every
+// identity with an address, to remember the address, so only the content of the
+// entry tells whether there is a password. If that cannot be read, the answer
+// is an error: not knowing is not the same as having none.
+func (s *SessionHandler) KratosSignInMethods(ctx context.Context, identityID string) ([]string, error) {
+	identityID = strings.TrimSpace(identityID)
+	if identityID == "" {
+		return nil, fmt.Errorf("%w: empty identity id", errKratosInvalidInput)
+	}
+	answer, err := s.requestKratosAdmin(ctx, http.MethodGet, "/admin/identities/"+url.PathEscape(identityID)+"?include_credential=password", http.StatusOK, nil)
+	if err != nil {
+		return nil, fmt.Errorf("get the sign-in methods: %w", err)
+	}
+	var identity struct {
+		ID          string `json:"id"`
+		Credentials map[string]struct {
+			Config *struct {
+				Hash isSet `json:"hashed_password"`
+				// The hash is somewhere else, and Kratos asks there.
+				Elsewhere bool `json:"use_password_migration_hook"`
+			} `json:"config"`
+		} `json:"credentials"`
+	}
+	// The error of the decoder can quote the answer, so it is not passed on.
+	if json.Unmarshal(answer, &identity) != nil || !strings.EqualFold(identity.ID, identityID) {
+		return nil, fmt.Errorf("%w: the sign-in methods cannot be read", errIdentityProviderUnavailable)
+	}
+	kinds := make([]string, 0, len(identity.Credentials))
+	for kind, entry := range identity.Credentials {
+		if kind == kratosPassword {
+			if entry.Config == nil {
+				return nil, fmt.Errorf("%w: the password entry has no content", errIdentityProviderUnavailable)
+			}
+			if !bool(entry.Config.Hash) && !entry.Config.Elsewhere {
+				continue
+			}
+		}
+		kinds = append(kinds, kind)
+	}
+	slices.Sort(kinds)
+	return kinds, nil
+}
+
+// RemoveKratosSignInMethods takes these kinds of sign-in methods away from the
+// identity, all of them or, with an error, none. Sessions stay. Kratos deletes
+// not every kind on its own, and never the last one, but a patch can.
+func (s *SessionHandler) RemoveKratosSignInMethods(ctx context.Context, identityID string, kinds []string) error {
+	identityID = strings.TrimSpace(identityID)
+	if identityID == "" || len(kinds) == 0 {
+		return fmt.Errorf("%w: no identity or nothing to remove", errKratosInvalidInput)
+	}
+	operations := make([]map[string]string, 0, len(kinds))
+	for _, kind := range kinds {
+		operations = append(operations, map[string]string{"op": "remove", "path": "/credentials/" + kind})
+	}
+	if _, err := s.requestKratosAdmin(ctx, http.MethodPatch, "/admin/identities/"+url.PathEscape(identityID), http.StatusOK, operations); err != nil {
+		return fmt.Errorf("remove sign-in methods: %w", err)
+	}
+	return nil
+}

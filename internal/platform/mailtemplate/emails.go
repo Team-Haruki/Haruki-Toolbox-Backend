@@ -62,6 +62,21 @@ func AccountRecovery(code, link string, ttl time.Duration) Email {
 	}
 }
 
+// AccountRecoveredAnew follows a recovery that removed every earlier way to
+// sign in, because nobody had confirmed the address before.
+func AccountRecoveredAnew(at time.Time) Email {
+	return Email{
+		Subject: subject("账号已找回"),
+		Title:   "您的账号已找回",
+		Intro: []string{
+			"此邮箱以前没有验证过，所以找回时移除了账号原有的全部登录方式（密码、通行密钥、两步验证和已关联的登录方式），并退出了所有设备。",
+			"请在设置页面设置新密码，或添加其他登录方式。",
+		},
+		Details: []Detail{{Label: "时间", Value: FormatTime(at)}},
+		Notice:  "如果这不是您本人的操作，请重新找回账号，并联系管理员。",
+	}
+}
+
 // GameAccountTransferred tells the previous owner that a game account
 // binding moved to another Toolbox account after an in-game ownership check.
 func GameAccountTransferred(server, gameUserID string, at time.Time) Email {

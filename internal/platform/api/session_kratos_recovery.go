@@ -35,10 +35,12 @@ type KratosRecoveryAccount struct {
 	// UserID is empty while no Toolbox account belongs to the identity.
 	UserID string
 	Email  string
-	// Verified is the mark that Email has in Kratos.
+	// Verified is the mark that Email has in Kratos. Kratos also sets it for a
+	// recovery code of its own, before the backend has a say.
 	Verified bool
-	// Confirmed reports that the Toolbox already has Email as the verified
-	// address of this account.
+	// Confirmed reports that the Toolbox already has Email as the address of
+	// this account. It only takes verified ones, but accounts from before Kratos
+	// came with theirs.
 	Confirmed bool
 
 	addressIndex int
@@ -100,7 +102,7 @@ func (s *SessionHandler) KratosRecoveryAccountByID(ctx context.Context, identity
 		}
 	}
 	if s.DBClient == nil {
-		return account, nil
+		return account, fmt.Errorf("%w: no database", errUserStoreUnavailable)
 	}
 	user, err := s.DBClient.User.Query().
 		Where(userSchema.KratosIdentityIDEQ(identity.ID)).
@@ -113,7 +115,6 @@ func (s *SessionHandler) KratosRecoveryAccountByID(ctx context.Context, identity
 		return account, fmt.Errorf("%w: look up the account of an identity: %v", errUserStoreUnavailable, err)
 	}
 	account.UserID = user.ID
-	// users.email only ever takes verified addresses (see verifiedAddress).
 	account.Confirmed = account.Email != "" && platformIdentity.NormalizeEmail(user.Email) == account.Email
 	return account, nil
 }

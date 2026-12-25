@@ -34,6 +34,8 @@ const (
 	recoveryRefusedMessageID = 4990001
 	recoveryRefusedMessage   = "此验证码不能用于找回账号。请使用我们刚发到您邮箱的邮件：打开其中的链接，并在打开的页面输入那封邮件里的验证码。如果几分钟内没有收到，请重新发起找回。"
 	foreignRecoveryMessageID = 4990002
+	failedRecoveryMessageID  = 4990003
+	failedRecoveryMessage    = "找回账号没有完成，您还没有登录。请稍等几分钟，然后重新发起找回。"
 	foreignRecoveryMessage   = "找回账号没有完成：验证码不是从本站的页面提交的。请打开邮件里的链接，并在打开的页面输入验证码。"
 )
 
@@ -138,8 +140,14 @@ func handleRecoveryHook(service *recoveryService, config HookConfig) fiber.Handl
 			return refuseRecovery(c, foreignRecoveryMessageID, foreignRecoveryMessage)
 		}
 		if began {
-			if err := service.confirm(ctx, identityID, email); err != nil {
-				harukiLogger.Errorf("Failed to mark the address of an accepted recovery as verified: identity=%s err=%v", identityID, err)
+			account, removed, err := service.confirm(ctx, identityID, email)
+			auditRemoval(c, service.api, account.UserID, removed, err)
+			if err != nil {
+				harukiLogger.Errorf("Refused a recovery that could not be finished: identity=%s err=%v", identityID, err)
+				return refuseRecovery(c, failedRecoveryMessageID, failedRecoveryMessage)
+			}
+			if len(removed) > 0 {
+				service.tellAboutRemoval(account.Email)
 			}
 			harukiLogger.Infof("Accepted a recovery: identity=%s", identityID)
 			return c.SendStatus(fiber.StatusNoContent)
@@ -147,6 +155,25 @@ func handleRecoveryHook(service *recoveryService, config HookConfig) fiber.Handl
 		userID := service.refuse(ctx, identityID)
 		harukiLogger.Warnf("Refused a recovery that the backend did not begin: identity=%s user=%s", identityID, userID)
 		return refuseRecovery(c, recoveryRefusedMessageID, recoveryRefusedMessage)
+	}
+}
+
+// auditRemoval records which kinds of sign-in methods a recovery removed, and
+// none of what they were.
+func auditRemoval(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, userID string, removed []string, failure error) {
+	if len(removed) == 0 {
+		return
+	}
+	result, targetType, target := harukiAPIHelper.SystemLogResultSuccess, "user", &userID
+	if failure != nil {
+		result = harukiAPIHelper.SystemLogResultFailure
+	}
+	if userID == "" {
+		target = nil
+	}
+	entry := harukiAPIHelper.BuildSystemLogEntryFromFiber(c, "user.reset_password.remove_sign_in_methods", result, &targetType, target, map[string]any{"removed": removed})
+	if err := harukiAPIHelper.WriteSystemLog(c.Context(), apiHelper, entry); err != nil {
+		harukiLogger.Warnf("Failed to write the system log of removed sign-in methods: %v", err)
 	}
 }
 
