@@ -35,9 +35,14 @@ var webhookBlockedPublicPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("192.0.0.0/24"),
 	netip.MustParsePrefix("198.18.0.0/15"),
 	netip.MustParsePrefix("240.0.0.0/4"),
-	// NAT64 and 6to4 have an IPv4 address inside, which may be any of the above.
+	// These have an IPv4 address inside, which may be any of the above: NAT64
+	// (for everybody and within one network), 6to4, Teredo, and the former
+	// IPv4-compatible addresses.
 	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
 	netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("2001::/32"),
+	netip.MustParsePrefix("::/96"),
 }
 
 // webhookSafeDialContext resolves the target host at connection time and dials

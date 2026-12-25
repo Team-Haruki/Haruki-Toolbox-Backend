@@ -268,6 +268,7 @@ func TestWebhookRefusesEveryAddressThatIsNotPublic(t *testing.T) {
 		"0.0.0.0", "0.1.2.3", "10.1.2.3", "100.64.0.1", "127.0.0.1", "127.255.0.1", "169.254.1.1", "172.16.0.1", "192.168.0.1",
 		"192.0.0.1", "192.0.0.255", "198.18.0.1", "198.19.255.254", "224.0.0.1", "240.0.0.1", "255.255.255.255",
 		"::", "::1", "fe80::1", "fc00::1", "ff02::1", "::ffff:10.1.2.3", "::ffff:198.18.0.1", "64:ff9b::a01:203", "2002:a01:203::1",
+		"64:ff9b:1::a01:203", "64:ff9b:1:ffff:ffff::1", "2001::1", "2001:0:a01:203::1", "::10.1.2.3", "::5db8:d822",
 	} {
 		if isWebhookCallbackHostAllowed(address) {
 			t.Errorf("%s is allowed as a host", address)
@@ -286,7 +287,7 @@ func TestWebhookRefusesEveryAddressThatIsNotPublic(t *testing.T) {
 	// The neighbours of the refused ranges are public.
 	for _, address := range []string{
 		"1.0.0.1", "93.184.216.34", "100.63.255.255", "100.128.0.1", "191.255.255.255", "192.0.1.1", "198.17.255.255", "198.20.0.1", "223.255.255.254",
-		"64:ff9a::1", "2001:4860:4860::8888", "2003::1", "2606:4700::1111",
+		"64:ff9a::1", "64:ff9b:2::1", "::1:0:0", "2001:1::1", "2001:4860:4860::8888", "2003::1", "2606:4700::1111",
 	} {
 		if !isWebhookCallbackHostAllowed(address) {
 			t.Errorf("%s is refused", address)
