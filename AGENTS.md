@@ -325,7 +325,8 @@ Examples from this repo's history:
 ## GitHub Actions workflows
 
 CI reuses the shared templates in
-[`seiunx-dev/ci-templates`](https://github.com/seiunx-dev/ci-templates) at `@v1`.
+[`seiunx-dev/ci-templates`](https://github.com/seiunx-dev/ci-templates), pinned to the commit of
+a release.
 The files in `.github/workflows` are thin callers:
 
 - `ci.yml` (`CI`) runs on `main` pushes, pull requests targeting `main`, and manual
@@ -396,13 +397,14 @@ Workflow maintenance rules:
   genuinely cannot meet the project's needs, keep them in the thin caller files, and
   add a comment explaining why.
 - Template bugs and missing features are fixed upstream in `seiunx-dev/ci-templates`
-  (new `v1.x.y` tag), not worked around here.
+  (new `v1.x.y` tag), not worked around here; the pins then have to move to it.
 - Keep top-level `permissions: contents: read`; grant `packages: write` / `contents: write`
   only on the job that needs it.
-- Do not suppress `githubactions:S7637` (full-SHA pins) in `sonar-project.properties`: the
-  template's `sonar.yml` already ignores it for the `@v1` references.
-- Third-party actions in caller-side custom steps are pinned to a full commit SHA with a
-  `# vX.Y.Z` comment; Dependabot (`github-actions`) updates them and the template refs.
+- Every action and every template is pinned to a full commit SHA with a `# vX.Y.Z` comment
+  (`TestWorkflowsPinWhatTheyUse`), all templates to the same one; Dependabot (`github-actions`)
+  updates both. A tag can be moved, and these jobs hold secrets and write permissions. The
+  `release-gate` template itself still calls two actions of its repository at `@v1`, with read
+  permissions only. Do not suppress `githubactions:S7637` in `sonar-project.properties`.
 - CI uses the Go version in `go.mod` exactly (`GOTOOLCHAIN=local`); keep the Dockerfile's
   `golang` image on the same version.
 
