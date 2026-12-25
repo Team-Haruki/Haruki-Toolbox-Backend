@@ -10,6 +10,7 @@ import (
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
@@ -173,5 +174,5 @@ func buildOpenUploadRateLimitKey(c fiber.Ctx) string {
 			routePath = routePattern
 		}
 	}
-	return c.IP() + "|" + c.Method() + "|" + routePath
+	return fairslots.AddressName(c.IP()) + "|" + c.Method() + "|" + routePath
 }

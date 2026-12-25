@@ -47,6 +47,7 @@ import (
 	platform "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
@@ -275,7 +276,7 @@ func internalUploadRateLimited(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToo
 	slot := now.Unix() / window
 	ctx, cancel := context.WithTimeout(c.Context(), internalUploadRateLimitTimeout)
 	defer cancel()
-	count, err := apiHelper.DBManager.Redis.IncrementWithTTL(ctx, harukiRedis.BuildInternalUploadRateLimitKey(slot, c.IP()), internalUploadRateLimitKeyTTL)
+	count, err := apiHelper.DBManager.Redis.IncrementWithTTL(ctx, harukiRedis.BuildInternalUploadRateLimitKey(slot, fairslots.AddressName(c.IP())), internalUploadRateLimitKeyTTL)
 	if err != nil {
 		logger.Warnf("internal_upload event=rate_limit_unavailable error_type=%T", err)
 		return 0, false

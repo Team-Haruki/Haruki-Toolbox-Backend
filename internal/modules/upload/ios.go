@@ -196,7 +196,7 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 		// Bound lookups per peer across both script route aliases before querying
 		// the database. Only verified codes spend the separate account quota.
 		now := time.Now().UTC()
-		if delay := iosScriptLookupLimiter.retryAfter(ctx, apiHelper, iosScriptLookupRateBucket(c.IP()), now); delay > 0 {
+		if delay := iosScriptLookupLimiter.retryAfter(ctx, apiHelper, iosScriptLookupRateBucket(fairslots.AddressName(c.IP())), now); delay > 0 {
 			return rejectOpenUpload(c, delay)
 		}
 		record, err := lookupIOSUploadCode(ctx, apiHelper.DBManager.DB, uploadCode)

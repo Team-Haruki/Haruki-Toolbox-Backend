@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -21,14 +22,7 @@ func TestClientsAreCountedByNetwork(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if entry.IsDir() {
-				// The limits of the uploads still count single addresses.
-				if path == filepath.Join(root, "internal", "modules", "upload") {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 				return nil
 			}
 			file, err := parser.ParseFile(files, path, nil, 0)
@@ -43,12 +37,13 @@ func TestClientsAreCountedByNetwork(t *testing.T) {
 				if calledName(call) == "AddressName" {
 					named++
 				}
-				if name := calledName(call); !strings.HasSuffix(name, "Key") && !strings.HasSuffix(name, "Keys") {
+				name := calledName(call)
+				if !slices.ContainsFunc([]string{"Key", "Keys", "Bucket"}, func(suffix string) bool { return strings.HasSuffix(name, suffix) }) {
 					return true
 				}
 				for _, argument := range call.Args {
 					if address, ok := argument.(*ast.CallExpr); ok && calledName(address) == "IP" && len(address.Args) == 0 {
-						t.Errorf("%s: %s gets a single address; use fairslots.AddressName", files.Position(address.Pos()), calledName(call))
+						t.Errorf("%s: %s gets a single address; use fairslots.AddressName", files.Position(address.Pos()), name)
 					}
 				}
 				return true
