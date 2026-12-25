@@ -16,5 +16,8 @@ func configurationWarnings(cfg harukiConfig.Config) []string {
 	if strings.TrimSpace(cfg.OAuth2.HydraGrantStoreURL) == "" {
 		warnings = append(warnings, "oauth2.hydra_grant_store_url (HYDRA_GRANT_STORE_URL) is not set: revoking all grants of an OAuth2 client and enabling a disabled client will be refused, and disabling one stays incomplete")
 	}
+	if strings.TrimSpace(cfg.UserSystem.KratosRecoveryTokenSHA256) == "" {
+		warnings = append(warnings, "user_system.kratos_recovery_hook_token_sha256 (KRATOS_RECOVERY_HOOK_TOKEN_SHA256) is not set: Kratos gets no answer when it asks about an account recovery, and refuses it")
+	}
 	return warnings
 }

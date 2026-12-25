@@ -99,9 +99,27 @@ selfservice:
       enabled: true
       ui_url: "https://toolbox.example.com/user/recovery"
       use: code
-      # The same when the account is recovered through its mailbox.
       after:
         hooks:
+          # The backend accepts a recovery that it began itself and refuses every
+          # other one. It has to be asked first: a refused recovery changes
+          # nothing, so it must not end the sessions either. Without an answer
+          # nobody is signed in. docker-compose sets every field of this list,
+          # the token among them; keep both alike and in the same order.
+          - hook: web_hook
+            config:
+              url: http://backend:16666/internal/kratos/recovery
+              method: POST
+              body: file:///etc/config/kratos/recovery.jsonnet
+              auth:
+                type: api_key
+                config:
+                  in: header
+                  name: Authorization
+                  value: Bearer change-me-kratos-recovery-hook-token
+              response:
+                parse: true
+          # As after a new password.
           - hook: revoke_active_sessions
     verification:
       enabled: true

@@ -123,6 +123,12 @@ type UserSystemConfig struct {
 	FrontendURL                  string     `yaml:"frontend_url"`
 	TrustedBrowserOrigins        []string   `yaml:"trusted_browser_origins"`
 	SocialPlatformVerifyToken    string     `yaml:"social_platform_verify_token"`
+
+	// KratosRecoveryTokenSHA256 is the hex SHA-256 (64 characters) of the
+	// bearer token with which Kratos asks whether the backend began a recovery;
+	// the token itself never goes into backend config. While it is empty,
+	// Kratos gets no answer and refuses the recovery.
+	KratosRecoveryTokenSHA256 string `yaml:"kratos_recovery_hook_token_sha256"`
 }
 
 type BackendConfig struct {

@@ -205,6 +205,7 @@ POST /api/verify-social-platform
 POST /harukiproxy/:server/:user_id/:data_type/upload
 POST /harukiproxy/v3/:server/:user_id/:data_type/upload
 POST /internal/bot-security/alerts
+POST /internal/kratos/recovery
 POST /internal/mysekai-birthday-events/:event_id/ack
 POST /internal/oauth2/introspect
 POST /internal/upload/:server/:user_id/:data_type

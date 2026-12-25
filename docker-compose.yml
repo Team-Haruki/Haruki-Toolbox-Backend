@@ -142,6 +142,19 @@ services:
       SELFSERVICE_FLOWS_RECOVERY_ENABLED: "true"
       SELFSERVICE_FLOWS_RECOVERY_UI_URL: ${FRONTEND_PUBLIC_URL}/user/recovery
       SELFSERVICE_FLOWS_RECOVERY_USE: code
+      # The backend has to accept a recovery before anything else happens; see
+      # kratos.yml. Kratos merges these into the list there entry by entry, so
+      # both have to be alike and in the same order.
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_HOOK: web_hook
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_URL: http://backend:16666/internal/kratos/recovery
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_METHOD: POST
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_BODY: file:///etc/config/kratos/recovery.jsonnet
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_AUTH_TYPE: api_key
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_AUTH_CONFIG_IN: header
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_AUTH_CONFIG_NAME: Authorization
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_AUTH_CONFIG_VALUE: Bearer ${KRATOS_RECOVERY_HOOK_TOKEN:?Set a deployment-specific KRATOS_RECOVERY_HOOK_TOKEN}
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_RESPONSE_PARSE: "true"
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_1_HOOK: revoke_active_sessions
       SELFSERVICE_FLOWS_VERIFICATION_ENABLED: "true"
       SELFSERVICE_FLOWS_VERIFICATION_UI_URL: ${FRONTEND_PUBLIC_URL}/user/verification
       SELFSERVICE_FLOWS_VERIFICATION_USE: code
@@ -193,12 +206,14 @@ services:
       COURIER_TEMPLATE_OVERRIDE_PATH: /etc/config/kratos/courier-templates
       HTTP_PROXY: "http://haruki-mihomo:7890"
       HTTPS_PROXY: "http://haruki-mihomo:7890"
-      NO_PROXY: "localhost,127.0.0.1,0.0.0.0,192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,.sock,::1"
+      # backend is a name, so the address ranges do not cover it.
+      NO_PROXY: "backend,localhost,127.0.0.1,0.0.0.0,192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,.sock,::1"
     volumes:
       - ${STACK_HOST_ROOT}/kratos/kratos.yml:/etc/config/kratos/kratos.yml:ro
       - ${STACK_HOST_ROOT}/kratos/identity.schema.json:/etc/config/kratos/identity.schema.json:ro
       - ${STACK_HOST_ROOT}/kratos/oidc.google.jsonnet:/etc/config/kratos/oidc.google.jsonnet:ro
       - ${STACK_HOST_ROOT}/kratos/oidc.apple.jsonnet:/etc/config/kratos/oidc.apple.jsonnet:ro
+      - ${STACK_HOST_ROOT}/kratos/recovery.jsonnet:/etc/config/kratos/recovery.jsonnet:ro
       - ${STACK_HOST_ROOT}/kratos/courier-templates:/etc/config/kratos/courier-templates:ro
 
   hydra-migrate:
@@ -290,6 +305,7 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       KRATOS_PUBLIC_URL: http://kratos:4433
       KRATOS_ADMIN_URL: http://kratos:4434
+      KRATOS_RECOVERY_HOOK_TOKEN_SHA256: ${KRATOS_RECOVERY_HOOK_TOKEN_SHA256:?Set the SHA-256 of KRATOS_RECOVERY_HOOK_TOKEN}
       HYDRA_PUBLIC_URL: http://hydra:4444
       HYDRA_BROWSER_URL: ${BACKEND_PUBLIC_BASE_URL}
       HYDRA_ADMIN_URL: http://hydra:4445

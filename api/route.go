@@ -77,6 +77,8 @@ type Dependencies struct {
 	OAuth2DeviceFlow  oauth2Module.DeviceFlowConfig
 	OAuth2InternalAPI oauth2Module.InternalAPIConfig
 	OAuth2Login       oauth2Module.LoginPolicy
+	// RecoveryHook gates the endpoint that Kratos asks about a recovery.
+	RecoveryHook userPasswordResetModule.HookConfig
 	// BotSecurityIngest gates POST /internal/bot-security/alerts.
 	BotSecurityIngest botSecurityModule.IngestConfig
 	// InternalUpload gates the internal upload endpoint.
@@ -150,6 +152,8 @@ func RegisterRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, depen
 		HydraConfig: dependencies.HydraConfig,
 		Config:      dependencies.OAuth2InternalAPI,
 	})
+	// Registered only when user_system.kratos_recovery_hook_token_sha256 is set.
+	userPasswordResetModule.RegisterRecoveryHookRoutes(apiHelper, dependencies.RecoveryHook)
 	// Registered only when bot_security.ingest_token_sha256 is set.
 	botSecurityModule.RegisterIngestRoutes(apiHelper, botSecurityModule.IngestRouteOptions{
 		Config: dependencies.BotSecurityIngest,

@@ -86,6 +86,8 @@ func internalAPIProbeURLs() []string {
 		"/internal/mysekai-birthday-events/e1/ack",
 		"/internal/bot-security/alerts",
 		"/internal/bot-security/alerts/",
+		"/internal/kratos/recovery",
+		"/internal/kratos/recovery/",
 		"/internal/upload/jp/123/suite",
 		"/internal/upload/cn/123/mysekai",
 		"/internal/upload/en/123/suite",

@@ -47,6 +47,21 @@ func BotVerificationCode(code string, ttl time.Duration) Email {
 	}
 }
 
+// AccountRecovery carries everything a recovery needs. The code only works on
+// the page behind link, so the two belong together and to this mailbox.
+func AccountRecovery(code, link string, ttl time.Duration) Email {
+	return Email{
+		Subject:   subject("找回账号"),
+		Preheader: "找回账号的链接和验证码，" + codeNote(ttl) + "。",
+		Title:     "找回您的账号",
+		Intro:     []string{"我们收到了找回 Haruki 工具箱账号的请求。请点击下方按钮打开找回页面，并在该页面输入验证码，之后即可设置新密码。"},
+		Code:      &Code{Label: "验证码", Value: code, Note: codeNote(ttl)},
+		Action:    &Action{Label: "打开找回页面", URL: link},
+		Outro:     []string{"验证码只能在此链接打开的页面中使用。"},
+		Notice:    "如果这不是您本人的操作，请忽略此邮件，您的密码不会改变。请勿将此邮件或其中的验证码告诉任何人。",
+	}
+}
+
 // GameAccountTransferred tells the previous owner that a game account
 // binding moved to another Toolbox account after an in-game ownership check.
 func GameAccountTransferred(server, gameUserID string, at time.Time) Email {

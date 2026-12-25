@@ -247,7 +247,7 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 示例：
 
 - `internal/modules/userauth/route.go`
-- `internal/modules/userpasswordreset/routes.go`、`send_handler.go`、`apply_handler.go`
+- `internal/modules/userpasswordreset/routes.go`（`POST /api/user/reset-password`）
 - `internal/modules/userprofile/account.go`
 - `internal/modules/userauth/managed_identity.go`
 
@@ -261,9 +261,10 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 
 - `/api/user/login`
 - `/api/user/register`
-- `/api/user/reset-password/send`
 - `/api/user/reset-password`
 - `/api/user/:toolbox_user_id/change-password`
+
+`POST /api/user/reset-password/send` 不在其中：找回账号由它发起，见 §8.3。
 
 ### 7.2 为什么代码里还保留了 Kratos 版实现
 
@@ -271,8 +272,6 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 
 - `handleLoginViaKratos`
 - `handleRegisterViaKratos`
-- `handleSendResetPasswordViaKratos`
-- `handleResetPasswordViaKratos`
 - `handleChangePasswordViaKratos`
 
 这些实现的价值主要在于：
@@ -312,9 +311,20 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 
 ### 8.3 找回密码
 
-项目里保留了通过 `SessionHandler.StartKratosRecoveryByEmail(...)` 和 `ResetKratosPasswordByRecoveryCode(...)` 与 Kratos recovery flow 交互的能力。
+找回账号由后端发起，在 Kratos 的 recovery 页面完成（`internal/modules/userpasswordreset`）：
 
-但浏览器标准路径仍然应使用 Kratos 自己的 recovery self-service flow。
+1. 找回页面调用 `POST /api/user/reset-password/send`，提交 `email` 与 Turnstile 的 `challengeToken`。
+2. 后端立即回答。之后才查找账号：有账号时经 Kratos admin API 创建 recovery flow 和验证码，发出一封同时带链接和验证码的邮件；没有账号时什么也不发。
+3. 用户打开邮件里的链接，输入验证码，随后在 settings 页面设置新密码。
+
+要保持的规则：
+
+- Kratos 只完成后端发起的找回。验证码正确之后、签发会话之前，Kratos 先询问后端（`selfservice.flows.recovery.after.hooks` 的第一项）；其他来源的验证码一律拒绝，不签发会话，也不影响该账号已有的会话，后端改为发送上述邮件。后端没有回答时同样拒绝。
+- 由 Kratos 管理接口直接生成的验证码不是后端发起的，会被拒绝。帮助用户时使用管理端的代重置密码，或让用户重新发起找回。
+- recovery flow 的 ID 与验证码同等保密：只出现在邮件里，不进入任何响应、日志或 Redis 键名（键名经 `KeyBuilder` 做 HMAC）。
+- 是否存在账号不得从响应内容、响应时间或限流看出，所以与账号有关的操作都在回答之后进行，限流对所有地址一视同仁。
+- 邮件 30 分钟内有效，后发的邮件不会使先发的失效。限流为每个 IP 每 10 分钟 20 封、每个邮箱每 10 分钟 3 封；邮件的有效期必须长于这个窗口，这样即使别人用完了次数，账号主人的邮箱里也总有一封可用的邮件。
+- 被拒绝的验证码若让一个工具箱未确认过的邮箱变成已验证，后端会撤回该标记。通过后端邮件完成的找回不改变邮箱的验证状态。
 
 ### 8.4 改密码
 
@@ -990,7 +1000,7 @@ compose 总会设置 7 个 backend `OAUTH2_DEVICE_FLOW_*` 变量（空串也算�
 - `KRATOS_AUTO_LINK_BY_EMAIL`
 - `KRATOS_AUTO_PROVISION_USER`
 
-改密码（`selfservice.flows.settings.after.password.hooks`）和找回账号（`selfservice.flows.recovery.after.hooks`）都带 `revoke_active_sessions`：完成后该账号在其他设备上的 Kratos session 全部失效，当前会话保留。找回账号在验证码通过时就会执行，早于设置新密码。这只影响浏览器和直接使用 Kratos session 的客户端；已授权的 OAuth2 客户端仍用各自的令牌，要断开需在授权管理里撤销。这两段是 Kratos 自己的配置，更新后端不会改变已部署的 `kratos.yml`。
+改密码（`selfservice.flows.settings.after.password.hooks`）和找回账号（`selfservice.flows.recovery.after.hooks`）都带 `revoke_active_sessions`：完成后该账号在其他设备上的 Kratos session 全部失效，当前会话保留。找回账号在后端接受该次找回后就会执行，早于设置新密码；`recovery.after.hooks` 的顺序不能颠倒，否则被拒绝的找回也会让其他设备退出。这只影响浏览器和直接使用 Kratos session 的客户端；已授权的 OAuth2 客户端仍用各自的令牌，要断开需在授权管理里撤销。这两段是 Kratos 自己的配置，更新后端不会改变已部署的 `kratos.yml`。
 
 #### 11.1.1 Sign in with Apple
 

@@ -96,6 +96,8 @@ func TestRouteManifest(t *testing.T) {
 		HydraConfig: harukiOAuth2.NewHydraConfig(harukiOAuth2.HydraConfigOptions{}),
 		// The internal API registers only when its token hash is configured.
 		OAuth2InternalAPI: testInternalAPIConfig(t),
+		// So does the endpoint that Kratos asks about a recovery.
+		RecoveryHook: testRecoveryHookConfig(t),
 		// So is the bot security alert ingest.
 		BotSecurityIngest: testBotSecurityIngestConfig(t),
 		// And the internal upload.

@@ -1,16 +1,20 @@
 package architecture
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 )
 
 type kratosHook struct {
-	Hook string `yaml:"hook"`
+	Hook   string         `yaml:"hook"`
+	Config map[string]any `yaml:"config"`
 }
 
 type kratosConfig struct {
@@ -68,6 +72,65 @@ func TestKratosSignsOutOtherDevicesAfterAPasswordChange(t *testing.T) {
 	}
 }
 
+// The backend accepts or refuses a recovery before Kratos does anything else.
+func TestKratosAsksTheBackendAboutEveryRecovery(t *testing.T) {
+	hooks := loadKratosConfig(t).Selfservice.Flows.Recovery.After.Hooks
+	if len(hooks) != 2 || hooks[0].Hook != "web_hook" || hooks[1].Hook != "revoke_active_sessions" {
+		t.Fatalf("recovery.after.hooks = %v, want the web hook and then revoke_active_sessions", hooks)
+	}
+	fields := map[string]string{}
+	for i, hook := range hooks {
+		flattenKratosConfig(fields, fmt.Sprint(i), map[string]any{"hook": hook.Hook})
+		flattenKratosConfig(fields, fmt.Sprint(i)+"_CONFIG", hook.Config)
+	}
+	if fields["0_CONFIG_URL"] != "http://backend:16666/internal/kratos/recovery" || fields["0_CONFIG_METHOD"] != "POST" {
+		t.Errorf("the hook goes to %s %s", fields["0_CONFIG_METHOD"], fields["0_CONFIG_URL"])
+	}
+	// Without parse a refusal has no message; with ignore it is none.
+	if fields["0_CONFIG_RESPONSE_PARSE"] != "true" || (fields["0_CONFIG_RESPONSE_IGNORE"] != "" && fields["0_CONFIG_RESPONSE_IGNORE"] != "false") {
+		t.Error("Kratos does not follow the answer of the backend")
+	}
+	if !strings.HasPrefix(fields["0_CONFIG_AUTH_CONFIG_VALUE"], "Bearer change-me-") {
+		t.Error("kratos.yml must hold a placeholder for the token")
+	}
+	fields["0_CONFIG_AUTH_CONFIG_VALUE"] = "Bearer ${KRATOS_RECOVERY_HOOK_TOKEN:?Set a deployment-specific KRATOS_RECOVERY_HOOK_TOKEN}"
+
+	// Kratos merges the variables into the list entry by entry, and does not
+	// start if that gives an entry two kinds. So both have to say the same.
+	const prefix = "SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_"
+	service := loadKratosService(t)
+	variables := map[string]string{}
+	for name, value := range service.Environment {
+		if key, ok := strings.CutPrefix(name, prefix); ok {
+			variables[key] = value
+		}
+	}
+	if !maps.Equal(variables, fields) {
+		t.Errorf("the variables %s* are\n%v\nbut kratos.yml says\n%v", prefix, variables, fields)
+	}
+
+	const template = "/etc/config/kratos/recovery.jsonnet"
+	if fields["0_CONFIG_BODY"] != "file://"+template || !slices.ContainsFunc(service.Volumes, func(volume string) bool {
+		return strings.HasSuffix(volume, "/kratos/recovery.jsonnet:"+template+":ro")
+	}) {
+		t.Errorf("%s is not both used (%s) and mounted", template, fields["0_CONFIG_BODY"])
+	}
+	// Kratos goes out through a proxy, which must not get the token.
+	if service.Environment["HTTP_PROXY"] != "" && !slices.Contains(strings.Split(service.Environment["NO_PROXY"], ","), "backend") {
+		t.Error("NO_PROXY of kratos does not name backend")
+	}
+}
+
+func flattenKratosConfig(fields map[string]string, prefix string, value any) {
+	if object, ok := value.(map[string]any); ok {
+		for name, member := range object {
+			flattenKratosConfig(fields, prefix+"_"+strings.ToUpper(name), member)
+		}
+		return
+	}
+	fields[prefix] = fmt.Sprint(value)
+}
+
 // Kratos accepts max_submissions anywhere below methods.code and reads it only
 // from config.
 func TestKratosLimitsTheTriesOfACode(t *testing.T) {
@@ -85,5 +148,23 @@ func TestKratosLimitsTheTriesOfACode(t *testing.T) {
 	}
 	if _, ok := variables["SELFSERVICE_METHODS_CODE_MAX_SUBMISSIONS"]; ok {
 		t.Error("SELFSERVICE_METHODS_CODE_MAX_SUBMISSIONS has no effect")
+	}
+}
+
+// Somebody who forgot the password has no session to show.
+func TestRecoveryCanBeBegunWithoutASession(t *testing.T) {
+	const address = "https://toolbox-api.example.com/api/user/reset-password/send"
+	matches := 0
+	for _, rule := range loadOathkeeperRules(t) {
+		if !compileOathkeeperURL(t, rule.Match.URL).MatchString(address) || !slices.Contains(rule.Match.Methods, "POST") {
+			continue
+		}
+		matches++
+		if len(rule.Authenticators) != 1 || rule.Authenticators[0].Handler != "noop" {
+			t.Errorf("rule %s asks for a session", rule.ID)
+		}
+	}
+	if matches != 1 {
+		t.Errorf("%d rules match POST %s, want 1", matches, address)
 	}
 }

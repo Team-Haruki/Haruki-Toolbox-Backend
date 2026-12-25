@@ -28,6 +28,9 @@ user_system:
   kratos_session_cookie: "ory_kratos_session"
   kratos_auto_link_by_email: true
   kratos_auto_provision_user: true
+  # Hex SHA-256 of the token with which Kratos asks whether the backend began a
+  # recovery. Without it every recovery is refused.
+  kratos_recovery_hook_token_sha256: "" # env KRATOS_RECOVERY_HOOK_TOKEN_SHA256
   avatar_save_dir: "avatars"
   frontend_url: ""
   # Origins besides frontend_url whose pages may send state-changing requests

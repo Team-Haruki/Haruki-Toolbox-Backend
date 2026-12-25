@@ -20,6 +20,8 @@ const (
 	KeyDimensionIP   = "ip"
 	KeyDimensionUser = "target"
 
+	KeyActionRecovery = "recovery"
+
 	KeyModuleGameAccount = "game-account"
 
 	KeyModuleSocial      = "social"
@@ -133,6 +135,20 @@ func (b KeyBuilder) BuildOwnedEmailAttemptKey(generation string) string {
 
 func (b KeyBuilder) BuildResetPasswordKey(email string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionResetPW, b.hashNormalizedIdentifier(email))
+}
+
+// BuildRecoveryKey keeps whose recovery the backend began. The flow ID is a
+// credential and enters the key only as a hash.
+func (b KeyBuilder) BuildRecoveryKey(flowID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionRecovery, "flow", b.hashExactIdentifier("recovery-flow", flowID))
+}
+
+func BuildRecoveryMailRateLimitIPKey(clientIP string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionRecovery, KeyActionSend, KeyDimensionIP, clientIP)
+}
+
+func (b KeyBuilder) BuildRecoveryMailRateLimitTargetKey(email string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionRecovery, KeyActionSend, KeyDimensionUser, b.hashNormalizedIdentifier(email))
 }
 
 func BuildGameAccountVerifyKey(userID, server, gameUserID string) string {
