@@ -211,6 +211,7 @@ Ory 相关改动尤其建议关注：
 - `internal/architecture/` 中的 Oathkeeper 规则与 Ory 部署契约测试（改 `access-rules.yml`、`docker-compose.yml`、`hydra.yml`、`.env.example` 时）
 - `TestIntegrationDocGoSampleMatchesLiveTest`：`docs/oauth2-integration.zh-CN.md` §4A.8 Go 示例里的 `deviceLogin`、`authorizedAccountName`、`retryAfter`、`sleepContext`（连同注释）必须与 `internal/modules/oauth2/hydra_device_live_test.go` 中的同名函数逐字一致，改一处就要改另一处
 - 设备授权或 `ORY_VERSION` 的改动：在待部署的 commit 上手动触发 `Device flow live`（见下文 GitHub Actions）
+- 找回账号、`external/kratos/` 或 `ORY_VERSION` 的改动：用真实 Kratos 跑 `internal/modules/userpasswordreset/recovery_live_test.go`（build tag `kratos_live`，不在 `go test ./...` 里，不需要 Docker，命令见文件开头）。Kratos 在签发会话之前询问后端是它的内部行为，升级后必须重新确认
 
 ## 文档规则
 
