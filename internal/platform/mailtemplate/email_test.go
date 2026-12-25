@@ -28,6 +28,9 @@ func sampleEmails() []sampleEmail {
 		{"account-email-changed-by-admin", "账号邮箱已由管理员更改（发到原邮箱）", AccountEmailChangedByAdmin(sampleTime), []string{"管理员", "2026-10-31 14:05:09（北京时间）"}},
 		{"inherit-code-revealed", "引继码保险库：引继码已被查看", InheritCodeRevealed(activity), []string{"查看引继码", "Haruki 工具箱引继码保险库", "71****8204", "203.0.113.9", "2026-10-31 14:05:09（北京时间）", "修改 Haruki 工具箱密码"}},
 		{"inherit-code-reissued", "引继码保险库：引继码已重新签发", InheritCodeReissued(activity), []string{"重新签发引继码", "Haruki 工具箱引继码保险库", "71****8204", "原引继码已失效"}},
+		{"inherit-vault-key-created", "引继码保险库：已建立密钥", InheritVaultKeyCreated(InheritVaultKeyChange{PIN: true, IP: "203.0.113.9", At: sampleTime}), []string{"建立保险库密钥", "刚刚设置的保险库 PIN", "203.0.113.9", "2026-10-31 14:05:09（北京时间）", "重置保险库"}},
+		{"inherit-vault-key-moved-to-pin", "引继码保险库：已改用 PIN", InheritVaultKeyMovedToPIN(InheritVaultKeyChange{PIN: true, IP: "203.0.113.9", At: sampleTime}), []string{"改用保险库 PIN", "不再使用工具箱密码", "203.0.113.9"}},
+		{"inherit-vault-reset", "引继码保险库：已重置", InheritVaultReset(InheritVaultKeyChange{IP: "203.0.113.9", At: sampleTime}, 2), []string{"其中的 2 个条目已删除", "203.0.113.9", "修改 Haruki 工具箱密码"}},
 		{"ticket-created", "工单：新工单（发给管理员）", TicketNotification(Ticket{
 			Event: TicketCreated, PublicID: "TK-20261031-0042", Subject: "上传 MySekai 数据时提示超时",
 			Status: "新建", Preview: "从昨天开始用 iOS 模块上传 MySekai 数据一直提示超时，Suite 数据正常。", URL: SiteURL + "/tickets/TK-20261031-0042",

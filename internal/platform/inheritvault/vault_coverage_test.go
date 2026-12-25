@@ -306,7 +306,7 @@ func TestUnavailableStoreRefusesEveryCall(t *testing.T) {
 		if _, err := s.Rewrap(ctx, "u1", []byte("1234"), []byte("5678")); !errors.Is(err, ErrUnavailable) {
 			t.Fatalf("%s Rewrap: %v", name, err)
 		}
-		if _, err := s.ResetKey(ctx, "u1"); !errors.Is(err, ErrUnavailable) {
+		if _, _, err := s.ResetKey(ctx, "u1"); !errors.Is(err, ErrUnavailable) {
 			t.Fatalf("%s ResetKey: %v", name, err)
 		}
 		if _, err := s.PutCredential(ctx, CredentialInput{EntryID: "e1", UserID: "u1"}); !errors.Is(err, ErrUnavailable) {
@@ -470,7 +470,7 @@ func TestResetKeyReportsDatabaseErrors(t *testing.T) {
 
 	failEntries := failEntryOps(env.store.db, ent.OpDelete)
 	failEntries.Store(true)
-	if n, err := env.store.ResetKey(ctx, "u1"); n != 0 || !errors.Is(err, errInjected) {
+	if n, _, err := env.store.ResetKey(ctx, "u1"); n != 0 || !errors.Is(err, errInjected) {
 		t.Fatalf("entry delete failure: %d, %v", n, err)
 	}
 	failEntries.Store(false)
@@ -480,7 +480,7 @@ func TestResetKeyReportsDatabaseErrors(t *testing.T) {
 
 	failKeys := failKeyOps(env.store.db, ent.OpDelete)
 	failKeys.Store(true)
-	if n, err := env.store.ResetKey(ctx, "u1"); n != 0 || !errors.Is(err, errInjected) {
+	if n, _, err := env.store.ResetKey(ctx, "u1"); n != 0 || !errors.Is(err, errInjected) {
 		t.Fatalf("key delete failure: %d, %v", n, err)
 	}
 	if _, err := env.store.Get(ctx, "u1", "e1"); err != nil {

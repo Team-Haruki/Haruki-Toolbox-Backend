@@ -340,30 +340,31 @@ func (s *Store) replaceWrap(ctx context.Context, k *WrappedKey, priv, secret []b
 // including entries still waiting in the Redis fallback. It is the only way
 // forward when the owner no longer knows the secret the key was wrapped with
 // (a password reset through account recovery, a forgotten PIN). It returns
-// how many entries were destroyed.
-func (s *Store) ResetKey(ctx context.Context, userID string) (int, error) {
+// how many entries were destroyed and whether there was a key.
+func (s *Store) ResetKey(ctx context.Context, userID string) (destroyed int, hadKey bool, err error) {
 	if !s.Available() {
-		return 0, ErrUnavailable
+		return 0, false, ErrUnavailable
 	}
 	ctx, release, err := s.reserveOwner(ctx, userID)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer release()
 	tx, err := s.db.Tx(ctx)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer tx.Rollback()
-	destroyed, err := tx.InheritVaultEntry.Delete().Where(inheritvaultentry.UserIDEQ(userID)).Exec(ctx)
+	destroyed, err = tx.InheritVaultEntry.Delete().Where(inheritvaultentry.UserIDEQ(userID)).Exec(ctx)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	if _, err := tx.InheritVaultKey.Delete().Where(inheritvaultkey.UserIDEQ(userID)).Exec(ctx); err != nil {
-		return 0, err
+	keys, err := tx.InheritVaultKey.Delete().Where(inheritvaultkey.UserIDEQ(userID)).Exec(ctx)
+	if err != nil {
+		return 0, false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if s.redis != nil {
 		ids, err := s.redis.SMembers(ctx, fallbackUserPrefix+userID).Result()
@@ -374,7 +375,7 @@ func (s *Store) ResetKey(ctx context.Context, userID string) (int, error) {
 			destroyed += len(ids)
 		}
 	}
-	return destroyed, nil
+	return destroyed, keys > 0, nil
 }
 
 // NewEntryID returns a fresh vault entry ID.

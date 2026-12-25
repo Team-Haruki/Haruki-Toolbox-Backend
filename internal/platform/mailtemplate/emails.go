@@ -172,6 +172,68 @@ func InheritCodeReissued(a InheritVaultActivity) Email {
 	}
 }
 
+// InheritVaultKeyChange describes a change of the key of an inherit vault. It
+// names what opens the vault, never the secret itself.
+type InheritVaultKeyChange struct {
+	// PIN says that a vault PIN opens the key, not the Toolbox password.
+	PIN bool
+	IP  string
+	At  time.Time
+}
+
+func (c InheritVaultKeyChange) details(action string) []Detail {
+	return nonEmptyDetails(
+		Detail{Label: "操作", Value: action},
+		Detail{Label: "时间", Value: FormatTime(c.At)},
+		Detail{Label: "IP 地址", Value: strings.TrimSpace(c.IP)},
+	)
+}
+
+const (
+	inheritKeyNotYou   = "如果这不是您本人的操作，请立即修改 Haruki 工具箱密码并退出其他设备，然后重置保险库（其中的条目会全部删除），并在游戏内重新生成引继码，使原引继码失效。"
+	inheritResetNotYou = "如果这不是您本人的操作，请立即修改 Haruki 工具箱密码并退出其他设备。"
+)
+
+// InheritVaultKeyCreated tells the owner that their inherit vault has a key
+// from now on, and what opens it.
+func InheritVaultKeyCreated(c InheritVaultKeyChange) Email {
+	opens := "您的 Haruki 工具箱密码"
+	if c.PIN {
+		opens = "刚刚设置的保险库 PIN"
+	}
+	return Email{
+		Subject: subject("引继码保险库已启用"),
+		Title:   "引继码保险库已启用",
+		Intro:   []string{"您的 Haruki 工具箱引继码保险库刚刚建立了密钥。以后查看或重新签发保险库中的引继码，需要输入" + opens + "。"},
+		Details: c.details("建立保险库密钥"),
+		Notice:  inheritKeyNotYou,
+	}
+}
+
+// InheritVaultKeyMovedToPIN tells the owner that a PIN opens their inherit
+// vault from now on instead of the Toolbox password.
+func InheritVaultKeyMovedToPIN(c InheritVaultKeyChange) Email {
+	return Email{
+		Subject: subject("引继码保险库已改用 PIN"),
+		Title:   "引继码保险库已改用 PIN",
+		Intro:   []string{"您的 Haruki 工具箱引继码保险库刚刚改用保险库 PIN。以后查看或重新签发保险库中的引继码，需要输入这个 PIN，不再使用工具箱密码。"},
+		Details: c.details("改用保险库 PIN"),
+		Notice:  inheritKeyNotYou,
+	}
+}
+
+// InheritVaultReset tells the owner that the key of their inherit vault and
+// every entry in it are gone.
+func InheritVaultReset(c InheritVaultKeyChange, destroyedEntries int) Email {
+	return Email{
+		Subject: subject("引继码保险库已重置"),
+		Title:   "引继码保险库已重置",
+		Intro:   []string{fmt.Sprintf("您的 Haruki 工具箱引继码保险库刚刚被重置，密钥和其中的 %d 个条目已删除，无法恢复。下次引继时会重新建立密钥。", destroyedEntries)},
+		Details: c.details("重置保险库"),
+		Notice:  inheritResetNotYou,
+	}
+}
+
 // TicketEvent is what happened on a ticket.
 type TicketEvent int
 

@@ -146,12 +146,17 @@ func (s *inheritService) handleVaultReset(c fiber.Ctx) error {
 			return respondProblem(c, p)
 		}
 	}
-	n, err := s.vault.ResetKey(ctx, meta.UserID)
+	n, hadKey, err := s.vault.ResetKey(ctx, meta.UserID)
 	if err != nil {
 		s.writeAudit(meta, "inherit.vault.key.reset", "failure", meta.UserID, nil)
 		return respondProblem(c, errStoreUnavailable)
 	}
 	s.writeAudit(meta, "inherit.vault.key.reset", "success", meta.UserID, map[string]any{"destroyed_entries": n})
+	// Resetting an empty vault changes nothing, and nothing limits it for an
+	// identity without a password.
+	if hadKey || n > 0 {
+		s.mailOwner(meta, mailtemplate.InheritVaultReset(s.keyChange(meta, ""), n))
+	}
 	return harukiAPIHelper.Responses.SuccessResponse(c, "vault reset", &resetResponse{DestroyedEntries: n})
 }
 
@@ -384,14 +389,26 @@ func (s *inheritService) entryAuditMeta(e *inheritvault.Entry) map[string]any {
 // user ID and IP only; it never carries the code or any credential. Delivery
 // is best effort and never delays the response.
 func (s *inheritService) notify(meta requestMeta, compose func(mailtemplate.InheritVaultActivity) mailtemplate.Email, e *inheritvault.Entry) {
-	if !meta.EmailVerified || s.sendMail == nil {
-		return
-	}
-	activity := mailtemplate.InheritVaultActivity{
+	s.mailOwner(meta, compose(mailtemplate.InheritVaultActivity{
 		Server:           e.Server,
 		MaskedGameUserID: inheritvault.MaskGameUserID(e.GameUserID),
 		IP:               meta.IP,
 		At:               s.now(),
+	}))
+}
+
+// keyChange describes a change of the vault key to its owner. kind is what
+// opens the key from now on.
+func (s *inheritService) keyChange(meta requestMeta, kind string) mailtemplate.InheritVaultKeyChange {
+	return mailtemplate.InheritVaultKeyChange{PIN: kind == inheritvault.SecretKindPIN, IP: meta.IP, At: s.now()}
+}
+
+// mailOwner sends a notice to the owner's address if it is verified. It runs in
+// the background: what the notice is about is stored already and does not
+// depend on the mail.
+func (s *inheritService) mailOwner(meta requestMeta, notice mailtemplate.Email) {
+	if !meta.EmailVerified || s.sendMail == nil {
+		return
 	}
 	userID := meta.UserID
 	mailnotify.Dispatch(func(ctx context.Context) {
@@ -399,7 +416,7 @@ func (s *inheritService) notify(meta requestMeta, compose func(mailtemplate.Inhe
 		if email == "" || !strings.Contains(email, "@") {
 			return
 		}
-		msg, err := mailtemplate.Render(compose(activity))
+		msg, err := mailtemplate.Render(notice)
 		if err != nil {
 			s.logger.Warnf("Inherit vault notification mail could not be rendered: %v", err)
 			return

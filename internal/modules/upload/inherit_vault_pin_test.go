@@ -19,6 +19,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
+	harukiSMTP "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/smtp"
 
 	"entgo.io/ent"
 	"github.com/fasthttp/websocket"
@@ -37,7 +38,15 @@ func movePIN(oldPassword, pin string) map[string]any {
 
 func pinOnly(pin string) map[string]any { return map[string]any{"vault_pin": pin} }
 
+// newPIN makes a key for an identity without a password.
 func newPIN(pin string) map[string]any { return map[string]any{"vault_pin": pin, "create_key": true} }
+
+// newPINWith is newPIN for an identity with a password.
+func newPINWith(password, pin string) map[string]any {
+	body := newPIN(pin)
+	body["password"] = password
+	return body
+}
 
 func (env *inheritTestEnv) reveal(entryID string, body map[string]any) apiResult {
 	env.t.Helper()
@@ -217,13 +226,13 @@ func TestWrongOldPasswordsAreLimited(t *testing.T) {
 	expectOK(t, "after the window", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)))
 }
 
-// A request that carries the password keeps its meaning whatever else it
-// sends: the key stays password based.
+// A request that carries the password and does not ask for a new key keeps its
+// meaning, whatever PIN it sends: the key stays password based.
 func TestPasswordFormatIsUnchanged(t *testing.T) {
 	env := newInheritTestEnv(t)
 	id := env.createJob(validJobRequest())
 	env.waitStatus(id, "awaiting_confirm")
-	res := env.call(testOwner, "POST", "/api/inherit/jobs/"+id+"/confirm", map[string]any{"password": testOwnerPassword, "vault_pin": testVaultPIN, "create_key": true})
+	res := env.call(testOwner, "POST", "/api/inherit/jobs/"+id+"/confirm", map[string]any{"password": testOwnerPassword, "vault_pin": testVaultPIN})
 	if res.Status != http.StatusAccepted {
 		t.Fatalf("confirm = %d %s", res.Status, res.Raw)
 	}
@@ -249,22 +258,39 @@ func (env *inheritTestEnv) createPINKey(pin string) string {
 	env.t.Helper()
 	id := env.createJob(validJobRequest())
 	env.waitStatus(id, "awaiting_confirm")
-	if res := env.call(testOwner, "POST", "/api/inherit/jobs/"+id+"/confirm", newPIN(pin)); res.Status != http.StatusAccepted {
+	if res := env.call(testOwner, "POST", "/api/inherit/jobs/"+id+"/confirm", newPINWith(testOwnerPassword, pin)); res.Status != http.StatusAccepted {
 		env.t.Fatalf("confirm = %d %s", res.Status, res.Raw)
 	}
 	return env.waitStatus(id, "succeeded")["vault_entry_id"].(string)
 }
 
-// An owner with a Toolbox password can choose a PIN for a new key; the
-// identity is not consulted then.
+// An owner with a Toolbox password can choose a PIN for a new key, together
+// with that password: their session alone is not enough. Kratos checks it, and
+// a wrong one is an attempt like every other wrong secret.
 func TestPasswordIdentityCanCreateAPINKey(t *testing.T) {
 	env := newInheritTestEnv(t)
 	id := env.createJob(validJobRequest())
 	env.waitStatus(id, "awaiting_confirm")
-	kratosDown(env)
 	confirm := "/api/inherit/jobs/" + id + "/confirm"
-	expectCode(t, "short PIN", env.call(testOwner, "POST", confirm, newPIN("short")), errPINFormat)
-	if res := env.call(testOwner, "POST", confirm, newPIN(testVaultPIN)); res.Status != http.StatusAccepted {
+	attempts := func(want string) {
+		t.Helper()
+		if got, _ := env.redis.Get(unlockAttemptPrefix + testOwner); got != want {
+			t.Fatalf("attempts = %q, want %q", got, want)
+		}
+	}
+	expectCode(t, "session alone", env.call(testOwner, "POST", confirm, newPIN(testVaultPIN)), errPasswordRequired)
+	expectCode(t, "wrong password", env.call(testOwner, "POST", confirm, newPINWith("wrong", testVaultPIN)), errPasswordInvalid)
+	expectCode(t, "the PIN as the password", env.call(testOwner, "POST", confirm, newPINWith(testVaultPIN, testVaultPIN)), errPasswordInvalid)
+	expectCode(t, "short PIN", env.call(testOwner, "POST", confirm, newPINWith(testOwnerPassword, "short")), errPINFormat)
+	attempts("4")
+	env.redis.Set(unlockAttemptPrefix+testOwner, strconv.Itoa(unlockAttemptLimit))
+	expectCode(t, "right password over the limit", env.call(testOwner, "POST", confirm, newPINWith(testOwnerPassword, testVaultPIN)), errUnlockRateLimited)
+	if _, err := env.svc.vault.KeyInfo(context.Background(), testOwner); !errors.Is(err, inheritvault.ErrNoKey) {
+		t.Fatalf("key after refused confirmations: %v", err)
+	}
+	env.redis.Del(unlockAttemptPrefix + testOwner)
+
+	if res := env.call(testOwner, "POST", confirm, newPINWith(testOwnerPassword, testVaultPIN)); res.Status != http.StatusAccepted {
 		t.Fatalf("confirm = %d %s", res.Status, res.Raw)
 	}
 	entryID := env.waitStatus(id, "succeeded")["vault_entry_id"].(string)
@@ -272,11 +298,130 @@ func TestPasswordIdentityCanCreateAPINKey(t *testing.T) {
 		t.Fatalf("key = %+v", info)
 	}
 	expectOK(t, "reveal", env.reveal(entryID, pinOnly(testVaultPIN)))
-	expectOK(t, "create_key with an existing key", env.reveal(entryID, newPIN(testVaultPIN)))
-	expectCode(t, "create_key does not replace a key", env.reveal(entryID, newPIN(testOtherPIN)), errPINInvalid)
+	expectOK(t, "the same body with an existing key", env.reveal(entryID, newPINWith(testOwnerPassword, testVaultPIN)))
+	expectCode(t, "create_key does not replace a key", env.reveal(entryID, newPINWith(testOwnerPassword, testOtherPIN)), errPINInvalid)
 	rows := env.db.SystemLog.Query().Where(systemlog.ActionEQ("inherit.vault.key.create")).AllX(context.Background())
 	if len(rows) != 1 || rows[0].Metadata["secret_kind"] != "pin" {
 		t.Fatalf("system log entries of the creation = %+v", rows)
+	}
+	env.expectNoSecrets(testOwnerPassword, testVaultPIN, testOtherPIN)
+}
+
+// An identity without a password has nothing to prove but its session, with or
+// without create_key; a password in the body is not asked about.
+func TestIdentityWithoutAPasswordCreatesAPINKey(t *testing.T) {
+	for name, body := range map[string]map[string]any{
+		"create_key":              newPIN(testVaultPIN),
+		"PIN alone":               pinOnly(testVaultPIN),
+		"a password that is none": newPINWith("anything", testVaultPIN),
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newInheritTestEnv(t)
+			env.identity[testOwner] = false
+			id := env.createJob(validJobRequest())
+			env.waitStatus(id, "awaiting_confirm")
+			if res := env.call(testOwner, "POST", "/api/inherit/jobs/"+id+"/confirm", body); res.Status != http.StatusAccepted {
+				t.Fatalf("confirm = %d %s", res.Status, res.Raw)
+			}
+			entryID := env.waitStatus(id, "succeeded")["vault_entry_id"].(string)
+			expectOK(t, "reveal", env.reveal(entryID, pinOnly(testVaultPIN)))
+		})
+	}
+}
+
+// When Kratos cannot say whether there is a password, or whether it is right,
+// no key is made: not knowing is not the same as having none.
+func TestNoPINKeyWhileKratosIsAway(t *testing.T) {
+	for name, fail := range map[string]func(*identityFaults){
+		"user lookup":           func(f *identityFaults) { f.emailErr.Store(true) },
+		"whether it has one":    func(f *identityFaults) { f.hasPwErr.Store(true) },
+		"whether it is correct": func(f *identityFaults) { f.verifyErr.Store(true) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newInheritTestEnv(t)
+			id := env.createJob(validJobRequest())
+			env.waitStatus(id, "awaiting_confirm")
+			fail(installIdentityFaults(env))
+			expectCode(t, "confirm", env.call(testOwner, "POST", "/api/inherit/jobs/"+id+"/confirm", newPINWith(testOwnerPassword, testVaultPIN)), errIdentityUnavailable)
+			if name != "whether it is correct" {
+				expectCode(t, "confirm without a password", env.call(testOwner, "POST", "/api/inherit/jobs/"+id+"/confirm", newPIN(testVaultPIN)), errIdentityUnavailable)
+			}
+			if _, err := env.svc.vault.KeyInfo(context.Background(), testOwner); !errors.Is(err, inheritvault.ErrNoKey) {
+				t.Fatalf("key = %v", err)
+			}
+		})
+	}
+}
+
+// keyNotices waits for the notices about the vault key and returns their
+// subjects and texts in the order they were sent.
+func (env *inheritTestEnv) keyNotices(want int) (subjects, texts []string) {
+	env.t.Helper()
+	collect := func() {
+		env.mu.Lock()
+		defer env.mu.Unlock()
+		subjects, texts = nil, nil
+		for i, m := range env.mails {
+			if strings.HasPrefix(m, testOwner+"@example.com|引继码保险库") {
+				subjects = append(subjects, m)
+				texts = append(texts, env.mailTexts[i])
+			}
+		}
+	}
+	waitFor(env.t, func() bool { collect(); return len(subjects) >= want })
+	if len(subjects) != want {
+		env.t.Fatalf("notices = %v", subjects)
+	}
+	return subjects, texts
+}
+
+// The owner hears of every key that is made, moved to a PIN or reset, but not
+// of a request that was refused or changed nothing.
+func TestKeyChangesAreMailedToTheOwner(t *testing.T) {
+	env := newInheritTestEnv(t)
+	_, job := env.runToSuccess()
+	entryID := job["vault_entry_id"].(string)
+	subjects, texts := env.keyNotices(1)
+	if !strings.Contains(subjects[0], "已启用") || !strings.Contains(texts[0], "您的 Haruki 工具箱密码。") {
+		t.Fatalf("notice of a password based key = %v %v", subjects, texts)
+	}
+	expectCode(t, "refused move", env.reveal(entryID, movePIN("wrong", testVaultPIN)), errPreviousPwInvalid)
+	expectCode(t, "refused reset", env.resetVault("wrong"), errPasswordInvalid)
+	expectOK(t, "move", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)))
+	expectOK(t, "the move again", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)))
+	if subjects, _ = env.keyNotices(2); !strings.Contains(subjects[1], "已改用 PIN") {
+		t.Fatalf("notice of a move = %v", subjects)
+	}
+	expectOK(t, "reset", env.resetVault(testOwnerPassword))
+	if subjects, texts = env.keyNotices(3); !strings.Contains(subjects[2], "已重置") || !strings.Contains(texts[2], "其中的 1 个条目") {
+		t.Fatalf("notice of a reset = %v %v", subjects, texts)
+	}
+	expectOK(t, "reset of an empty vault", env.resetVault(testOwnerPassword))
+	env.createPINKey(testVaultPIN)
+	if subjects, texts = env.keyNotices(4); !strings.Contains(subjects[3], "已启用") || !strings.Contains(texts[3], "刚刚设置的保险库 PIN。") {
+		t.Fatalf("notice of a PIN based key = %v %v", subjects, texts)
+	}
+	for _, text := range texts {
+		for _, secret := range []string{testOwnerPassword, testVaultPIN, testIssuedID, testGameCredential} {
+			if strings.Contains(text, secret) {
+				t.Fatalf("a notice holds %q", secret)
+			}
+		}
+	}
+}
+
+// A mail server that does not answer keeps no request waiting, and nothing is
+// undone for it.
+func TestKeyChangesDoNotWaitForTheMail(t *testing.T) {
+	env := newInheritTestEnv(t)
+	hang := make(chan struct{})
+	t.Cleanup(func() { close(hang) })
+	env.svc.sendMail = func(string, harukiSMTP.Message) { <-hang }
+	entryID := env.createPINKey(testVaultPIN)
+	expectOK(t, "reveal", env.reveal(entryID, pinOnly(testVaultPIN)))
+	expectOK(t, "reset", env.resetVault(testOwnerPassword))
+	if _, err := env.svc.vault.KeyInfo(context.Background(), testOwner); !errors.Is(err, inheritvault.ErrNoKey) {
+		t.Fatalf("key after the reset: %v", err)
 	}
 }
 
@@ -294,7 +439,7 @@ func TestPINWithoutCreateKeyDoesNotCreateAKey(t *testing.T) {
 	if _, err := env.svc.vault.KeyInfo(context.Background(), testOwner); !errors.Is(err, inheritvault.ErrNoKey) {
 		t.Fatalf("key after refused confirmations: %v", err)
 	}
-	if res := env.call(testOwner, "POST", confirm, newPIN(testVaultPIN)); res.Status != http.StatusAccepted {
+	if res := env.call(testOwner, "POST", confirm, newPINWith(testOwnerPassword, testVaultPIN)); res.Status != http.StatusAccepted {
 		t.Fatalf("confirm with create_key = %d %s", res.Status, res.Raw)
 	}
 	env.waitStatus(id, "succeeded")
@@ -385,7 +530,7 @@ func TestConfirmMovesTheKeyToAPIN(t *testing.T) {
 }
 
 // The socket creates a PIN based key like the HTTP call does: only when the
-// command says that the PIN was chosen for it.
+// command says that the PIN was chosen for it and proves the password.
 func TestWebSocketConfirmCreatesAPINKey(t *testing.T) {
 	env := newInheritTestEnv(t)
 	id := env.createJob(validJobRequest())
@@ -394,15 +539,23 @@ func TestWebSocketConfirmCreatesAPINKey(t *testing.T) {
 	if first := readWS(t, conn); first.Type != "snapshot" || *first.Job.Unlock != (jobUnlock{Kind: "password"}) {
 		t.Fatalf("first frame = %+v", first)
 	}
-	for _, body := range []map[string]any{pinOnly(testVaultPIN), {"vault_pin": testVaultPIN, "create_key": false}} {
-		if reply := confirmWS(t, conn, body); reply.Type != "error" || reply.Action != "confirm" || reply.Code != errPasswordRequired.Code {
-			t.Fatalf("reply to %v = %+v", body, reply)
+	for _, tc := range []struct {
+		body map[string]any
+		want *apiProblem
+	}{
+		{pinOnly(testVaultPIN), errPasswordRequired},
+		{map[string]any{"vault_pin": testVaultPIN, "create_key": false}, errPasswordRequired},
+		{newPIN(testVaultPIN), errPasswordRequired},
+		{newPINWith("wrong", testVaultPIN), errPasswordInvalid},
+	} {
+		if reply := confirmWS(t, conn, tc.body); reply.Type != "error" || reply.Action != "confirm" || reply.Code != tc.want.Code {
+			t.Fatalf("reply to %v = %+v", tc.body, reply)
 		}
 	}
 	if _, err := env.svc.vault.KeyInfo(context.Background(), testOwner); !errors.Is(err, inheritvault.ErrNoKey) {
 		t.Fatalf("key after the refused commands: %v", err)
 	}
-	ack := confirmWS(t, conn, newPIN(testVaultPIN))
+	ack := confirmWS(t, conn, newPINWith(testOwnerPassword, testVaultPIN))
 	if ack.Type != "ack" || ack.Action != "confirm" || *ack.Job.Unlock != (jobUnlock{Kind: "pin", Initialized: true}) {
 		t.Fatalf("reply with create_key = %+v", ack)
 	}
@@ -425,7 +578,7 @@ func TestConfirmUpdatesTheUnlockHint(t *testing.T) {
 		kind     string
 	}{
 		"create with the password": {confirm: ownerPW(), kind: password},
-		"create with a PIN":        {confirm: newPIN(testVaultPIN), kind: pin},
+		"create with a PIN":        {confirm: newPINWith(testOwnerPassword, testVaultPIN), kind: pin},
 		"open with the password":   {hasKey: true, confirm: ownerPW(), kind: password},
 		"move to a PIN":            {hasKey: true, confirm: movePIN(testOwnerPassword, testVaultPIN), kind: pin},
 		"moved in another tab": {hasKey: true, meantime: func(env *inheritTestEnv) {
@@ -605,7 +758,7 @@ func TestStoredKeyChangesAreLogged(t *testing.T) {
 		action string
 	}{
 		"create":              {false, unlockInput{Password: testOwnerPassword}, createAction},
-		"create with a PIN":   {false, unlockInput{VaultPIN: testVaultPIN, CreateKey: true}, createAction},
+		"create with a PIN":   {false, unlockInput{Password: testOwnerPassword, VaultPIN: testVaultPIN, CreateKey: true}, createAction},
 		"carry over":          {true, unlockInput{Password: testChangedPW, PreviousPassword: testOwnerPassword}, rewrapAction},
 		"move to a vault PIN": {true, unlockInput{PreviousPassword: testOwnerPassword, VaultPIN: testVaultPIN}, rewrapAction},
 	} {
@@ -660,7 +813,7 @@ func TestKeyChangesWithALostDatabaseAnswer(t *testing.T) {
 			map[string]any{"secret_kind": "password"}, inheritvault.SecretKindPassword,
 		},
 		"create with a PIN": {
-			false, unlockInput{VaultPIN: testVaultPIN, CreateKey: true}, createAction,
+			false, unlockInput{Password: testOwnerPassword, VaultPIN: testVaultPIN, CreateKey: true}, createAction,
 			map[string]any{"secret_kind": "pin"}, inheritvault.SecretKindPIN,
 		},
 		"carry over": {
