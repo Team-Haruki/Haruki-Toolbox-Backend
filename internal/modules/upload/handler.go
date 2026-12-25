@@ -271,35 +271,43 @@ func HandleUpload(
 	if err := resolveAttemptOwner(ctx, helper, uploadCtx); err != nil {
 		return fail(uploadStageAccountPolicy, nil, err)
 	}
-	var release func()
+	// The account stays reserved until the write: a deletion of its data comes
+	// either before the checks below or after what is written here.
+	owner := uploadCtx.ToolboxUserID
+	var actors []string
 	if userID != nil {
-		owner := uploadCtx.ToolboxUserID
-		release, err = helper.DBManager.DB.LockGameAccountAndUserMutations(ctx, string(server), uploadCtx.expectedGameUserIDString(), *userID, owner)
-		if err != nil {
-			return fail(uploadStageAccountPolicy, nil, err)
-		}
-		defer release()
-		if err := resolveAttemptOwner(ctx, helper, uploadCtx); err != nil {
-			return fail(uploadStageAccountPolicy, nil, err)
-		}
-		if uploadCtx.ToolboxUserID != owner {
-			return fail(uploadStageAccountPolicy, nil, errUploadOwnershipMismatch)
-		}
+		actors = []string{*userID, owner}
+	}
+	release, err := helper.DBManager.DB.LockGameAccountAndUserMutations(ctx, string(server), uploadCtx.expectedGameUserIDString(), actors...)
+	if err != nil {
+		return fail(uploadStageAccountPolicy, nil, err)
+	}
+	defer release()
+	if err := resolveAttemptOwner(ctx, helper, uploadCtx); err != nil {
+		return fail(uploadStageAccountPolicy, nil, err)
+	}
+	if userID != nil && uploadCtx.ToolboxUserID != owner {
+		return fail(uploadStageAccountPolicy, nil, errUploadOwnershipMismatch)
 	}
 	if err := authorize(); err != nil {
 		return fail(uploadStageAccountPolicy, nil, err)
 	}
-	if userID != nil {
-		if err := loadAccountPolicy(); err != nil {
+	if err := loadAccountPolicy(); err != nil {
+		return fail(uploadStageAccountPolicy, nil, err)
+	}
+	if bound := uploadCtx.Settings.BindingID != 0; !bound {
+		deleted, err := helper.DBManager.Redis.GameDataDeletedLately(ctx, string(server), uploadCtx.ExpectedGameUserID)
+		if err == nil && deleted {
+			err = errUploadDataDeleted
+		}
+		if err != nil {
 			return fail(uploadStageAccountPolicy, nil, err)
 		}
 	}
 	if err := persistUpload(handler, ctx, processedData, uploadCtx.Server, uploadCtx.DataType, &uploadCtx.ExpectedGameUserID); err != nil {
 		return fail(uploadStagePersist, nil, err)
 	}
-	if release != nil {
-		release()
-	}
+	release()
 	// The data is saved. What is left needs neither the document nor a place
 	// among the running uploads, except that a birthday party document is also
 	// matched against a subscription.

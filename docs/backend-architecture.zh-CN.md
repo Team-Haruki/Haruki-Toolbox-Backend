@@ -265,6 +265,7 @@ alternate route（统计、审计、风险、OAuth、工单等），并为普通
 
 - 每次上传还受 `gamedata.Limits` 限制（单键 64 MiB、整个文档 192 MiB，按 JSON 大小）。行里会保留这次上传没有带的列，所以写入后在同一事务里再量一次整行，超出就回滚，已存的数据不变：MySekai 按 JSON 大小（192 MiB），suite 按磁盘占用（压缩后 16 MiB，`maxStoredSuiteRowBytes`）。suite 的 JSON 大小在读取时检查，超出 192 MiB 返回 422
 - 超限返回 413，`error_code` 仍是 `invalid_upload_payload`，不可重试。日志与上传审计只记录规模（字节数、值数、map 数、待还原行数、列数）和限额，不记录内容；真实文档被误拒时按日志里的规模调高限额
+- 每次写入前都锁住该游戏账号（`LockGameAccountAndUserMutations`）并重新读取绑定，直到写完：绑定的变更和永久删除不会与写入交错。删除后迟到的上传见 `ory-suite-usage.zh-CN.md`「管理员永久删除账号」
 - 请求体超过路由的字节上限时，后端先读掉并丢弃剩余的请求体，再返回 413，否则经过代理的客户端会随机收到 502 或连接中断。丢弃有上限：128 MiB、10 秒、对方停发 2 秒、同时 16 个；超出时立即拒绝（`internal/bootstrap/refused_request.go`）
 - 读取已存的 compact 值时，展开耗时与输入输出成正比，并随请求的 context 结束；公开接口遇到超限的值返回 422
 - 单个文档的限额挡不住同时上传的多个文档，所以解码前还要估算它解码并还原后占用的内存（`msgpackcodec.Size`；有结构文件的区服把数组也按还原后的 map 计入）。估算不超过 64 MiB 的是普通文档，从不为此等待，数量由上传并发数（10）限制；更大的共享 `large_documents_mib`，数据写入后立即归还，单个超过总额时独占处理（`internal/platform/upload/decode_admission.go`）。普通上传不会被大文档挡住：大文档等待时让出上传并发名额

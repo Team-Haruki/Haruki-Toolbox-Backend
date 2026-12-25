@@ -176,6 +176,10 @@ func BuildGameAccountProfileCheckTargetKey(server, gameUserID string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleGameAccount, "profile-check-target", server, gameUserID)
 }
 
+func BuildGameDataDeletedKey(server string, gameUserID int64) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleGameAccount, "data-deleted", server, strconv.FormatInt(gameUserID, 10))
+}
+
 func (b KeyBuilder) BuildWebhookSubscriptionWriteKey(endpointID string) string {
 	return buildKey(KeyPrefixHaruki, "rate-limit", "webhook-subscription", b.hashExactIdentifier("webhook-subscription-endpoint", endpointID))
 }
