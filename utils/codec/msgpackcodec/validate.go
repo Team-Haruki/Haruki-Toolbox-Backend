@@ -1,6 +1,10 @@
 package msgpackcodec
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsonvalue"
+)
 
 // DefaultMaxUploadDepth bounds container nesting for untrusted upload payloads.
 // The shamaton msgpack decoder used on the upload path recurses once per nesting
@@ -80,8 +84,7 @@ func (d *structureValidator) validateValue(depth int, mapKey bool) error {
 	case b >= msgpackFixArrMin && b <= msgpackFixArrMax:
 		return d.validateArray(int(b&0x0f), depth+1)
 	case b >= msgpackFixStrMin && b <= msgpackFixStrMax:
-		_, err := d.reserve(int(b & 0x1f))
-		return err
+		return d.validateText(int(b & 0x1f))
 	}
 
 	switch b {
@@ -99,27 +102,42 @@ func (d *structureValidator) validateValue(depth int, mapKey bool) error {
 	case msgpackFloat64, msgpackUint64, msgpackInt64:
 		_, err := d.reserve(8)
 		return err
-	case msgpackBin8, msgpackStr8:
+	case msgpackStr8:
 		n, err := d.readUint8()
 		if err != nil {
 			return err
 		}
-		_, err = d.reserve(int(n))
-		return err
-	case msgpackBin16, msgpackStr16:
+		return d.validateText(int(n))
+	case msgpackStr16:
 		n, err := d.readUint16()
 		if err != nil {
 			return err
 		}
-		_, err = d.reserve(int(n))
-		return err
-	case msgpackBin32, msgpackStr32:
+		return d.validateText(int(n))
+	case msgpackStr32:
 		n, err := d.readUint32()
 		if err != nil {
 			return err
 		}
-		_, err = d.reserve(int(n))
-		return err
+		return d.validateText(int(n))
+	case msgpackBin8:
+		n, err := d.readUint8()
+		if err != nil {
+			return err
+		}
+		return d.validateBinary(int(n))
+	case msgpackBin16:
+		n, err := d.readUint16()
+		if err != nil {
+			return err
+		}
+		return d.validateBinary(int(n))
+	case msgpackBin32:
+		n, err := d.readUint32()
+		if err != nil {
+			return err
+		}
+		return d.validateBinary(int(n))
 	case msgpackExt8:
 		n, err := d.readUint8()
 		if err != nil {
@@ -183,6 +201,24 @@ func (d *structureValidator) validateValue(depth int, mapKey bool) error {
 	default:
 		return fmt.Errorf("unsupported msgpack type byte: 0x%02x", b)
 	}
+}
+
+func (d *structureValidator) validateText(n int) error {
+	start, err := d.reserve(n)
+	if err != nil {
+		return err
+	}
+	d.memory += jsonvalue.EscapeBytes(d.data[start:d.off])
+	return nil
+}
+
+// validateBinary counts the third that base64 adds.
+func (d *structureValidator) validateBinary(n int) error {
+	if _, err := d.reserve(n); err != nil {
+		return err
+	}
+	d.memory += n / 3
+	return nil
 }
 
 func (d *structureValidator) validateArray(n, depth int) error {

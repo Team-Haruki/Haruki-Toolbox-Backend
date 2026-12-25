@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsonvalue"
 )
 
 // Limits bound how much an upload may store.
@@ -74,40 +76,76 @@ func (*ColumnLimitError) Unwrap() error { return ErrPublishedResponseTooLarge }
 //   - invalid UTF-8 cannot be represented in a json column and would be
 //     rejected by the server mid-transaction rather than at the edge.
 func ValidateUploadFieldNames(value any) error {
-	return validateNames(value, 0)
+	_, err := validateNames(value, 0)
+	return err
+}
+
+// validateUpload is ValidateUploadFieldNames for a whole upload. It returns an
+// upper bound of what each key takes as JSON, name included.
+func validateUpload(data map[string]any) (map[string]int, error) {
+	bounds := make(map[string]int, len(data))
+	for key, value := range data {
+		if err := validateFieldName(key); err != nil {
+			return nil, err
+		}
+		bound, err := validateNames(value, 1)
+		if err != nil {
+			return nil, err
+		}
+		bounds[key] = textJSONBytes*len(key) + groupJSONBytes + bound
+	}
+	return bounds, nil
 }
 
 const maxValidateDepth = 256
 
-func validateNames(value any, depth int) error {
+// validateNames checks value and returns an upper bound of its size as JSON.
+// The walk is there anyway, and the bound spares nearly every upload another one.
+func validateNames(value any, depth int) (bound int, err error) {
 	if depth > maxValidateDepth {
-		return fmt.Errorf("gamedata: upload nesting deeper than %d", maxValidateDepth)
+		return 0, fmt.Errorf("gamedata: upload nesting deeper than %d", maxValidateDepth)
 	}
 	switch v := value.(type) {
 	case map[string]any:
+		bound = groupJSONBytes
 		for k, val := range v {
 			if err := validateFieldName(k); err != nil {
-				return err
+				return 0, err
 			}
-			if err := validateNames(val, depth+1); err != nil {
-				return err
+			n, err := validateNames(val, depth+1)
+			if err != nil {
+				return 0, err
 			}
+			bound += textJSONBytes*len(k) + groupJSONBytes + n
 		}
+		return bound, nil
 	case []any:
+		bound = groupJSONBytes
 		for _, item := range v {
-			if err := validateNames(item, depth+1); err != nil {
-				return err
+			n, err := validateNames(item, depth+1)
+			if err != nil {
+				return 0, err
 			}
+			bound += n
 		}
+		return bound, nil
 	case string:
 		if !utf8.ValidString(v) {
-			return fmt.Errorf("gamedata: invalid UTF-8 in a string value")
+			return 0, fmt.Errorf("gamedata: invalid UTF-8 in a string value")
 		}
 		if strings.ContainsRune(v, 0) {
-			return fmt.Errorf("gamedata: NUL in a string value")
+			return 0, fmt.Errorf("gamedata: NUL in a string value")
 		}
+		return textJSONBytes*len(v) + groupJSONBytes, nil
+	case []byte:
+		return (len(v)+2)/3*4 + groupJSONBytes, nil
+	case jsonvalue.Number:
+		return len(v) + groupJSONBytes, nil
+	case nil, bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		return scalarJSONBytes, nil
+	default:
+		return unboundedJSONBytes, nil
 	}
-	return nil
 }
 
 func validateFieldName(k string) error {
