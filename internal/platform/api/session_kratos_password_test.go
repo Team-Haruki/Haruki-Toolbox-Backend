@@ -5,9 +5,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
+
+	json "encoding/json/v2"
+
+	"golang.org/x/crypto/bcrypt"
+	"gopkg.in/yaml.v3"
 )
 
 func TestKratosIdentityHasPassword(t *testing.T) {
@@ -84,5 +90,99 @@ func TestKratosIdentityHasPasswordNeedsKratos(t *testing.T) {
 	}
 	if got, err := handler.KratosIdentityHasPassword(context.Background(), " "); err == nil || got {
 		t.Fatalf("empty identity = %v, %v; want an error", got, err)
+	}
+}
+
+func TestUpdateKratosPasswordReplacesTheEntry(t *testing.T) {
+	t.Parallel()
+	longest := strings.Repeat("密", 24) // 72 bytes
+	for name, test := range map[string]struct {
+		password string
+		status   int
+		asked    int
+		err      func(error) bool
+	}{
+		"changed":          {"new passphrase ", 200, 1, nil},
+		"72 bytes":         {longest, 200, 1, nil},
+		"73 bytes":         {longest + "x", 200, 0, IsKratosInvalidInputError},
+		"25 characters":    {longest + "密", 200, 0, IsKratosInvalidInputError},
+		"nothing":          {" ", 200, 0, IsKratosInvalidInputError},
+		"no such identity": {"new passphrase ", 404, 1, IsKratosIdentityUnmappedError},
+		"refused":          {"new passphrase ", 400, 1, IsKratosInvalidInputError},
+		"no PATCH":         {"new passphrase ", 405, 1, IsKratosInvalidInputError},
+		"no content":       {"new passphrase ", 204, 1, IsKratosInvalidInputError},
+		"broken":           {"new passphrase ", 503, 1, IsIdentityProviderUnavailableError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var bodies []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPatch || r.URL.Path != "/admin/identities/identity-1" {
+					t.Errorf("asked for %s %s", r.Method, r.URL)
+				}
+				body, _ := io.ReadAll(r.Body)
+				bodies = append(bodies, string(body))
+				w.WriteHeader(test.status)
+				if test.status != http.StatusNoContent {
+					_, _ = w.Write(body) // an answer that repeats what it got
+				}
+			}))
+			defer server.Close()
+			handler := NewSessionHandler(newSessionTestRedisClient(t), "local-sign-key")
+			handler.ConfigureIdentityProvider("kratos", "http://unused", server.URL, "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
+
+			err := handler.UpdateKratosPasswordByIdentityID(context.Background(), " identity-1", test.password)
+			if (err == nil) != (test.err == nil) || (err != nil && !test.err(err)) {
+				t.Fatalf("error = %v", err)
+			}
+			if err != nil && (strings.Contains(err.Error(), "密") || strings.Contains(err.Error(), "passphrase") || strings.Contains(err.Error(), "$2a$")) {
+				t.Fatalf("the error quotes the password or its hash: %v", err)
+			}
+			if len(bodies) != test.asked {
+				t.Fatalf("%d requests, want %d", len(bodies), test.asked)
+			}
+			if test.asked == 0 {
+				return
+			}
+			var operations []struct {
+				Op    string            `json:"op"`
+				Path  string            `json:"path"`
+				Value map[string]string `json:"value"`
+			}
+			if err := json.Unmarshal([]byte(bodies[0]), &operations); err != nil || len(operations) != 1 {
+				t.Fatalf("%v in %s", err, bodies[0])
+			}
+			got := operations[0]
+			if got.Op != "replace" || got.Path != "/credentials/password/config" || len(got.Value) != 1 {
+				t.Fatalf("the request does not replace the whole entry: %+v", got)
+			}
+			if err := bcrypt.CompareHashAndPassword([]byte(got.Value["hashed_password"]), []byte(test.password)); err != nil {
+				t.Fatalf("the hash is not one of the password: %v", err)
+			}
+			if strings.Contains(bodies[0], test.password) {
+				t.Fatal("the password itself is sent")
+			}
+		})
+	}
+}
+
+func TestKratosPasswordCostFollowsKratos(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("../../../external/kratos/kratos.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Hashers struct {
+			Algorithm string `yaml:"algorithm"`
+			Bcrypt    struct {
+				Cost int `yaml:"cost"`
+			} `yaml:"bcrypt"`
+		} `yaml:"hashers"`
+	}
+	if err := yaml.Unmarshal(raw, &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.Hashers.Algorithm != "bcrypt" || max(config.Hashers.Bcrypt.Cost, 12) != kratosPasswordCost {
+		t.Fatalf("kratos.yml hashes with %+v, the back end with bcrypt and a cost of %d", config.Hashers, kratosPasswordCost)
 	}
 }

@@ -2,6 +2,7 @@ package adminusers
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 
 	"github.com/alicebob/miniredis/v2"
@@ -92,6 +94,51 @@ func TestSigningAUserOutDependsOnKratosOnly(t *testing.T) {
 	}
 	if clearManagedUserSessions(t.Context(), &harukiAPIHelper.HarukiToolboxRouterHelpers{}, nil) {
 		t.Fatal("an account without a Kratos identity reported sessions that were not cleared")
+	}
+}
+
+// A password that Kratos did not take is not reported as set, and nobody is
+// signed out for it.
+func TestPasswordResetThatFailsReportsNothingAsDone(t *testing.T) {
+	const chosen = "a-chosen-passphrase"
+	for name, body := range map[string]string{"temporary password": `{}`, "chosen password": `{"newPassword":"` + chosen + `"}`} {
+		for _, status := range []int{http.StatusBadRequest, http.StatusNotFound, http.StatusServiceUnavailable} {
+			t.Run(fmt.Sprintf("%s, %d", name, status), func(t *testing.T) {
+				var requests []string
+				kratos := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					requests = append(requests, r.Method+" "+r.URL.Path)
+					sent, _ := io.ReadAll(r.Body)
+					w.WriteHeader(status)
+					_, _ = w.Write(sent)
+				}))
+				defer kratos.Close()
+				helper := newAdminUserTicketNotificationTestHelper(t)
+				helper.SessionHandler = harukiAPIHelper.NewSessionHandler(nil, "")
+				helper.SessionHandler.KratosPublicURL = kratos.URL
+				helper.SessionHandler.KratosAdminURL = kratos.URL
+				app := newAdminUserRoutesTestApp(t, helper, func(c fiber.Ctx) error { return c.Next() })
+				helper.DBManager.DB.User.UpdateOneID("target").SetKratosIdentityID("identity-target").ExecX(t.Context())
+
+				req := httptest.NewRequest(http.MethodPost, "/users-test/users/target/reset-password", strings.NewReader(body))
+				req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+				resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = resp.Body.Close() }()
+				answer, _ := io.ReadAll(resp.Body)
+				if resp.StatusCode < http.StatusBadRequest || strings.Contains(string(answer), "emporaryPassword") || strings.Contains(string(answer), chosen) {
+					t.Fatalf("status %d: %s", resp.StatusCode, answer)
+				}
+				if len(requests) != 1 || requests[0] != "PATCH /admin/identities/identity-target" {
+					t.Fatalf("requests to Kratos = %v", requests)
+				}
+				rows := helper.DBManager.DB.SystemLog.Query().AllX(t.Context())
+				if len(rows) != 1 || rows[0].Action != adminAuditActionUserResetPass || rows[0].Result != systemlog.ResultFailure || strings.Contains(fmt.Sprint(rows[0], rows[0].Metadata), chosen) {
+					t.Fatalf("system log = %+v", rows)
+				}
+			})
+		}
 	}
 }
 

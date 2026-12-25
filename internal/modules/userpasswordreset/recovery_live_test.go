@@ -246,7 +246,6 @@ type liveAccount struct {
 func (l *recoveryLive) account(confirmed bool) liveAccount {
 	l.Helper()
 	account := liveAccount{email: "live-" + uuid.NewString() + "@example.com"}
-	const password = "correct-horse-battery-staple-1"
 	address := map[string]any{"value": account.email, "via": "email", "verified": confirmed, "status": "sent"}
 	if confirmed {
 		address["status"] = "completed"
@@ -256,7 +255,7 @@ func (l *recoveryLive) account(confirmed bool) liveAccount {
 	}
 	if status := l.call(http.MethodPost, l.admin+"/admin/identities", map[string]any{
 		"schema_id": "default", "traits": map[string]any{"email": account.email}, "verifiable_addresses": []any{address},
-		"credentials": map[string]any{"password": map[string]any{"config": map[string]any{"password": password}}},
+		"credentials": map[string]any{"password": map[string]any{"config": map[string]any{"password": livePassword}}},
 	}, &identity); status != http.StatusCreated {
 		l.Fatalf("create identity = %d", status)
 	}
@@ -271,7 +270,7 @@ func (l *recoveryLive) account(confirmed bool) liveAccount {
 	var login struct {
 		SessionToken string `json:"session_token"`
 	}
-	l.call(http.MethodPost, l.public+"/self-service/login?flow="+flow.ID, map[string]any{"method": "password", "identifier": account.email, "password": password}, &login)
+	l.call(http.MethodPost, l.public+"/self-service/login?flow="+flow.ID, map[string]any{"method": "password", "identifier": account.email, "password": livePassword}, &login)
 	account.session = login.SessionToken
 	if !l.signedIn(account) {
 		l.Fatal("the account is not signed in on its other device")
@@ -347,8 +346,13 @@ type liveFlow struct {
 		} `json:"messages"`
 		Nodes []struct {
 			Attributes struct {
-				Name  string `json:"name"`
-				Value any    `json:"value"`
+				Name    string `json:"name"`
+				Value   any    `json:"value"`
+				ID      string `json:"id"`
+				OnClick string `json:"onclick"`
+				Text    struct {
+					Text string `json:"text"`
+				} `json:"text"`
 			} `json:"attributes"`
 		} `json:"nodes"`
 	} `json:"ui"`
@@ -395,11 +399,11 @@ func (b *liveBrowser) request(method, address string, form url.Values, accept st
 	return resp.StatusCode, resp.Header.Get("Location"), string(answer)
 }
 
-// open loads the flow of a link to the recovery or the settings page.
+// open loads the flow of a link to the recovery, the settings or the login page.
 func (b *liveBrowser) open(link string) (flow liveFlow) {
 	b.Helper()
 	kind, id, ok := strings.Cut(strings.TrimPrefix(link, "https://toolbox.example.com/user/"), "?flow=")
-	if !ok || (kind != "recovery" && kind != "settings") {
+	if !ok || (kind != "recovery" && kind != "settings" && kind != "login") {
 		b.Fatalf("%q is no page with a flow", link)
 	}
 	status, _, body := b.request(http.MethodGet, b.public+"/self-service/"+kind+"/flows?id="+id, nil, "application/json")
