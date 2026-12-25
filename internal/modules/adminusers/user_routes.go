@@ -50,7 +50,7 @@ func RegisterAdminUserRoutes(
 	// delete implementation during a rolling upgrade or rollback.
 	users.Delete("/:target_user_id/permanent", requireReauth, handleDeleteUser(apiHelper, hydraConfig, avatarDir))
 	users.Delete("/:target_user_id", requireReauth, handleDeleteUser(apiHelper, hydraConfig, avatarDir))
-	users.Post("/:target_user_id/restore", handleRestoreUser(apiHelper))
+	users.Post("/:target_user_id/restore", requireReauth, handleRestoreUser(apiHelper))
 	users.Post("/:target_user_id/reset-password", requireReauth, handleResetUserPassword(apiHelper))
 	users.Post("/:target_user_id/force-logout", handleForceLogoutUser(apiHelper))
 	users.Get("/:target_user_id/role", handleGetUserRole(apiHelper))

@@ -46,7 +46,9 @@ var adminRoutesWithReauth = []string{
 	"PUT /api/admin/oauth-clients/:client_id/active",
 	"POST /api/admin/oauth-clients/:client_id/restore",
 	"POST /api/admin/oauth-clients/:client_id/rotate-secret",
+	"POST /api/admin/oauth-clients/:client_id/webhooks",
 	"DELETE /api/admin/oauth-clients/:client_id/webhooks/:webhook_id",
+	"PUT /api/admin/oauth-clients/:client_id/webhooks/:webhook_id",
 	"DELETE /api/admin/users/:target_user_id",
 	"DELETE /api/admin/users/:target_user_id/authorized-social-platforms/:platform_id",
 	"PUT /api/admin/users/:target_user_id/authorized-social-platforms/:platform_id",
@@ -56,6 +58,7 @@ var adminRoutesWithReauth = []string{
 	"POST /api/admin/users/:target_user_id/ios-upload-code/regenerate",
 	"DELETE /api/admin/users/:target_user_id/permanent",
 	"POST /api/admin/users/:target_user_id/reset-password",
+	"POST /api/admin/users/:target_user_id/restore",
 	"POST /api/admin/users/:target_user_id/revoke-oauth",
 	"PUT /api/admin/users/:target_user_id/role",
 	"DELETE /api/admin/users/:target_user_id/social-platform",
@@ -70,6 +73,8 @@ var adminRoutesWithReauth = []string{
 // These need no password.
 var adminRoutesWithoutReauth = []string{
 	// To work quickly in an incident: this is a decision, not an oversight.
+	"POST /api/admin/oauth-clients/:client_id/revoke",
+	"DELETE /api/admin/users/:target_user_id/ios-upload-code",
 	"POST /api/admin/risk/events",
 	"POST /api/admin/risk/events/:event_id/resolve",
 	"PUT /api/admin/risk/rules",
@@ -93,9 +98,6 @@ var adminRoutesWithoutReauth = []string{
 	"PUT /api/admin/content/friend-links/:id",
 	"POST /api/admin/me/reauth",
 	"PUT /api/admin/me/ticket-notifications",
-	"POST /api/admin/oauth-clients/:client_id/revoke",
-	"POST /api/admin/oauth-clients/:client_id/webhooks",
-	"PUT /api/admin/oauth-clients/:client_id/webhooks/:webhook_id",
 	"POST /api/admin/sponsors",
 	"PUT /api/admin/sponsors/:sponsor_id",
 	"POST /api/admin/sponsors/:sponsor_id/manual-durations",
@@ -108,8 +110,6 @@ var adminRoutesWithoutReauth = []string{
 	"POST /api/admin/tickets/:ticket_id/messages",
 	"PUT /api/admin/tickets/:ticket_id/status",
 	"PUT /api/admin/users/:target_user_id/allow-cn-mysekai",
-	"DELETE /api/admin/users/:target_user_id/ios-upload-code",
-	"POST /api/admin/users/:target_user_id/restore",
 	"PUT /api/admin/users/:target_user_id/ticket-notifications",
 	"POST /api/admin/users/batch-allow-cn-mysekai",
 }

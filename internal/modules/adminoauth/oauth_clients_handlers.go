@@ -19,8 +19,8 @@ func RegisterAdminOAuthClientRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		oauthClients.Get("/:client_id/audit-logs", handleListHydraOAuthClientAuditLogs(apiHelper, hydraConfig))
 		oauthClients.Get("/:client_id/audit-summary", handleGetHydraOAuthClientAuditSummary(apiHelper, hydraConfig))
 		oauthClients.Get("/:client_id/webhooks", handleListHydraOAuthClientWebhooks(apiHelper, hydraConfig))
-		oauthClients.Post("/:client_id/webhooks", adminCoreModule.RequireSuperAdmin(apiHelper), handleCreateHydraOAuthClientWebhook(apiHelper, hydraConfig))
-		oauthClients.Put("/:client_id/webhooks/:webhook_id", adminCoreModule.RequireSuperAdmin(apiHelper), handleUpdateHydraOAuthClientWebhook(apiHelper))
+		oauthClients.Post("/:client_id/webhooks", adminCoreModule.RequireSuperAdmin(apiHelper), requireReauth, handleCreateHydraOAuthClientWebhook(apiHelper, hydraConfig))
+		oauthClients.Put("/:client_id/webhooks/:webhook_id", adminCoreModule.RequireSuperAdmin(apiHelper), requireReauth, handleUpdateHydraOAuthClientWebhook(apiHelper))
 		oauthClients.Delete("/:client_id/webhooks/:webhook_id", adminCoreModule.RequireSuperAdmin(apiHelper), requireReauth, handleDeleteHydraOAuthClientWebhook(apiHelper))
 		// These work through the grants of every user.
 		bulk := harukiAPIHelper.RequestDeadline(harukiAPIHelper.AdminBulkTimeout)
