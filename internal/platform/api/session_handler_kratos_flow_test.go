@@ -458,7 +458,7 @@ func TestUpdateKratosEmailByIdentityIDFallbackToPut(t *testing.T) {
 	handler := NewSessionHandler(newSessionTestRedisClient(t), "local-sign-key")
 	handler.ConfigureIdentityProvider("kratos", "http://unused", server.URL, "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
 
-	if err := handler.UpdateKratosEmailByIdentityID(context.Background(), "identity-email-1", "new@example.com"); err != nil {
+	if _, err := handler.UpdateKratosEmailByIdentityID(context.Background(), "identity-email-1", "new@example.com"); err != nil {
 		t.Fatalf("UpdateKratosEmailByIdentityID returned error: %v", err)
 	}
 }
@@ -479,7 +479,7 @@ func TestUpdateKratosEmailByIdentityIDConflict(t *testing.T) {
 	handler := NewSessionHandler(newSessionTestRedisClient(t), "local-sign-key")
 	handler.ConfigureIdentityProvider("kratos", "http://unused", server.URL, "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
 
-	err := handler.UpdateKratosEmailByIdentityID(context.Background(), "identity-email-2", "dup@example.com")
+	_, err := handler.UpdateKratosEmailByIdentityID(context.Background(), "identity-email-2", "dup@example.com")
 	if err == nil {
 		t.Fatalf("expected conflict error, got nil")
 	}

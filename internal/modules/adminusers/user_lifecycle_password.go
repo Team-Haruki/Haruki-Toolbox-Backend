@@ -91,8 +91,10 @@ func handleResetUserPassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 			kratosIdentityID = strings.TrimSpace(*targetUser.KratosIdentityID)
 		}
 		kratosManaged := apiHelper != nil && apiHelper.SessionHandler != nil && apiHelper.SessionHandler.UsesKratosProvider() && kratosIdentityID != ""
+		var change harukiAPIHelper.KratosChange
 		if kratosManaged {
-			if err := apiHelper.SessionHandler.UpdateKratosPasswordByIdentityID(harukiAPIHelper.WithHTTPRequestMetadata(c.Context(), c.Get("User-Agent"), c.IP()), kratosIdentityID, password); err != nil {
+			change, err = apiHelper.SessionHandler.UpdateKratosPasswordByIdentityID(harukiAPIHelper.WithHTTPRequestMetadata(c.Context(), c.Get("User-Agent"), c.IP()), kratosIdentityID, password)
+			if err != nil {
 				switch {
 				case harukiAPIHelper.IsKratosIdentityUnmappedError(err):
 					adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserResetPass, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonTargetUserNotFound, map[string]any{
@@ -136,6 +138,7 @@ func handleResetUserPassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 				}
 			}
 		}
+		resp.ChangeUnconfirmed = changeUnconfirmed(c, change, targetUser.ID, forceLogout)
 
 		metadata := map[string]any{
 			"generatedTemporaryPassword": temporaryPassword != "",
@@ -148,6 +151,10 @@ func handleResetUserPassword(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		if resp.ClearedSessions != nil {
 			metadata["clearedSessions"] = *resp.ClearedSessions
 			metadata["sessionClearFailed"] = sessionClearFailed
+		}
+		if resp.ChangeUnconfirmed {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserResetPass, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonChangeUnconfirmed, metadata))
+			return harukiAPIHelper.Responses.SuccessResponse(c, "password reset, but it could not be confirmed that the new password lasts", &resp)
 		}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserResetPass, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, metadata)
 		if localMirrorFailed && sessionClearFailed {

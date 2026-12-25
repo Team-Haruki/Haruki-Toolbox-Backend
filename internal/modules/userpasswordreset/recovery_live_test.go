@@ -29,6 +29,8 @@ import (
 	"testing"
 	"time"
 
+	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	_ "github.com/lib/pq"
@@ -162,7 +164,7 @@ func newRecoveryLive(t *testing.T, breachService ...string) *recoveryLive {
 	}
 
 	live := &recoveryLive{T: t, backend: newRecoveryTest(t), hook: freeAddress(t), settingsHook: freeAddress(t)}
-	live.backend.service.settle = recoverySettleTime
+	live.backend.service.settle = harukiAPIHelper.KratosSettleTime
 	dsn := startLivePostgres(t)
 	if live.db, err = sql.Open("postgres", dsn); err != nil {
 		t.Fatal(err)

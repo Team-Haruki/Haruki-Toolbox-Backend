@@ -224,6 +224,8 @@ type adminUserEmailResponse struct {
 	UserID   string `json:"userId"`
 	Email    string `json:"email"`
 	Verified bool   `json:"verified"`
+	// ChangeUnconfirmed is as in adminResetPasswordResponse.
+	ChangeUnconfirmed bool `json:"changeUnconfirmed,omitzero"`
 }
 
 type adminUpdateAllowCNMysekaiPayload struct {
@@ -273,6 +275,9 @@ type adminResetPasswordResponse struct {
 	TemporaryPassword string `json:"temporaryPassword,omitempty"`
 	ForceLogout       bool   `json:"forceLogout"`
 	ClearedSessions   *bool  `json:"clearedSessions,omitzero"`
+	// ChangeUnconfirmed tells that another change of the account may have undone
+	// this one, so the admin has to check or to repeat it.
+	ChangeUnconfirmed bool `json:"changeUnconfirmed,omitzero"`
 }
 
 type updateUserRolePayload struct {

@@ -130,7 +130,7 @@ func TestUpdateKratosPasswordReplacesTheEntry(t *testing.T) {
 			handler := NewSessionHandler(newSessionTestRedisClient(t), "local-sign-key")
 			handler.ConfigureIdentityProvider("kratos", "http://unused", server.URL, "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
 
-			err := handler.UpdateKratosPasswordByIdentityID(context.Background(), " identity-1", test.password)
+			_, err := handler.UpdateKratosPasswordByIdentityID(context.Background(), " identity-1", test.password)
 			if (err == nil) != (test.err == nil) || (err != nil && !test.err(err)) {
 				t.Fatalf("error = %v", err)
 			}

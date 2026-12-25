@@ -281,6 +281,8 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 
 - 校验密码（`VerifyKratosPasswordByIdentityID`）：管理员二次确认和引继码保险库。后端走一次 native 登录流程，随后撤销这次登录产生的临时会话
 - 管理员重置用户密码、修改用户邮箱。重置后只有新密码能登录，原来没有密码的用户也会得到这个密码；通行密钥、第二因素和已关联的登录方式不变
+  - Kratos 的设置请求结束时会写回它开始时读到的整个身份。所以后端写完新密码或新邮箱、结束会话之后继续查看，被这样改回去就再写一次并再结束会话，直到连续 3 秒没有变化（`KratosChange.Keep`）。回答因此至少要 3 秒，最多约 10 秒
+  - 不能确认改动保持住时，回答仍是 200（临时密码照常返回），带 `changeUnconfirmed: true`，审计日志记为失败，`reason` 是 `change_unconfirmed`。管理员应检查结果，或再做一次
 - 撤销会话（`RevokeKratosSessionsByIdentityID`）：封禁、强制下线、管理员重置密码、管理员改邮箱。浏览器会话只存在于 Kratos。身份存在但没有会话也算成功；Kratos 对两种情况都回答 404，所以后端会再查一次身份。强制下线没有成功时返回 503；封禁仍然有效，响应里是 `clearedSessions: false`。两者都在审计日志里记为失败
 - 删除登录身份（`DeleteKratosIdentity`）：永久删除账号
 

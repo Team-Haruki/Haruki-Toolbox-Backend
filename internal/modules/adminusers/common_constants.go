@@ -125,6 +125,8 @@ const (
 	adminFailureReasonDatabaseError                           = "database_error"
 	// Something the target user does, such as a transfer, did not end in time.
 	adminFailureReasonUserBusy = "user_busy"
+	// The change is stored in Kratos, but another one may have undone it.
+	adminFailureReasonChangeUnconfirmed = "change_unconfirmed"
 )
 
 const (

@@ -93,10 +93,10 @@ func TestSettingsNoticesLive(t *testing.T) {
 	live.run("what the backend changes", func(l *recoveryLive) {
 		account := l.account(true)
 		sessions := l.backend.service.api.SessionHandler
-		if err := sessions.UpdateKratosPasswordByIdentityID(l.Context(), account.id, ownPassword); err != nil {
+		if _, err := sessions.UpdateKratosPasswordByIdentityID(l.Context(), account.id, ownPassword); err != nil {
 			l.Fatal(err)
 		}
-		if err := sessions.UpdateKratosEmailByIdentityID(l.Context(), account.id, "live-"+uuid.NewString()+"@example.com"); err != nil {
+		if _, err := sessions.UpdateKratosEmailByIdentityID(l.Context(), account.id, "live-"+uuid.NewString()+"@example.com"); err != nil {
 			l.Fatal(err)
 		}
 		time.Sleep(settleHooks)

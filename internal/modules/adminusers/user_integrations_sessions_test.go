@@ -93,21 +93,16 @@ func TestSigningAUserOutDependsOnKratosOnly(t *testing.T) {
 		for revokeStatus, want := range tc.answer {
 			t.Run(fmt.Sprintf("%s, %d", tc.name, revokeStatus), func(t *testing.T) {
 				var revocations atomic.Int32
-				kratos := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					if r.Method == http.MethodDelete && r.URL.Path == "/admin/identities/"+identityID+"/sessions" {
-						revocations.Add(1)
-						w.WriteHeader(revokeStatus)
-						return
+				kratos := &fakeIdentity{id: identityID, asked: func(r *http.Request) int {
+					if r.Method != http.MethodDelete {
+						return 0
 					}
-					_, _ = w.Write([]byte(`{"id":"` + identityID + `"}`))
-				}))
-				defer kratos.Close()
+					revocations.Add(1)
+					return revokeStatus
+				}}
 				helper := newAdminUserTicketNotificationTestHelper(t)
-				helper.SessionHandler = harukiAPIHelper.NewSessionHandler(nil, "")
-				helper.SessionHandler.KratosPublicURL = kratos.URL
-				helper.SessionHandler.KratosAdminURL = kratos.URL
 				app := newAdminUserRoutesTestApp(t, helper, func(c fiber.Ctx) error { return c.Next() })
-				helper.DBManager.DB.User.UpdateOneID("target").SetKratosIdentityID(identityID).ExecX(t.Context())
+				kratos.serve(t, helper)
 
 				req := httptest.NewRequest(tc.method, "/users-test/users"+tc.path, strings.NewReader(tc.body))
 				req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
@@ -246,18 +241,21 @@ func TestBanEndsSessionsAndLeavesOAuthGrantsAlone(t *testing.T) {
 func TestStoredChangesEndAccessAfterTheRequestDeadline(t *testing.T) {
 	endRequest := func() {}
 	var ended, cutOff atomic.Int32
+	identity := &fakeIdentity{id: "kid"}
 	ory := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodDelete {
-			endRequest()
-			select {
-			case <-r.Context().Done():
-				cutOff.Add(1)
-				return
-			case <-time.After(100 * time.Millisecond):
-				ended.Add(1)
-			}
-			w.WriteHeader(http.StatusNoContent)
+		if r.Method != http.MethodDelete {
+			identity.ServeHTTP(w, r)
+			return
 		}
+		endRequest()
+		select {
+		case <-r.Context().Done():
+			cutOff.Add(1)
+			return
+		case <-time.After(100 * time.Millisecond):
+			ended.Add(1)
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(ory.Close)
 	helper, _, _ := newAdminUserIntegrationSessionHelper(t)

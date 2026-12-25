@@ -60,11 +60,6 @@ return {0, 0}
 var errMailUnavailable = errors.New("mail is not configured")
 
 const (
-	// Kratos writes a change in its settings with everything that the identity
-	// had when the request began. Such a request takes as long as a password
-	// hash and a look into the breach service, with one failed try.
-	recoverySettleTime = 3 * time.Second
-	recoverySettlePoll = 200 * time.Millisecond
 	// recoveryLateChange is when even one that waited for the breach service to
 	// the end, with all of its tries, is over.
 	recoveryLateChange = 30 * time.Second
@@ -81,7 +76,7 @@ type recoveryService struct {
 }
 
 func newRecoveryService(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) *recoveryService {
-	return &recoveryService{api: apiHelper, settle: recoverySettleTime, lateChange: recoveryLateChange, retryPause: endSessionsPause, sendMail: func(address string, message harukiSMTP.Message) error {
+	return &recoveryService{api: apiHelper, settle: harukiAPIHelper.KratosSettleTime, lateChange: recoveryLateChange, retryPause: endSessionsPause, sendMail: func(address string, message harukiSMTP.Message) error {
 		if apiHelper.SMTPClient == nil {
 			return errMailUnavailable
 		}
@@ -250,34 +245,24 @@ func (s *recoveryService) confirm(ctx context.Context, identityID, email string)
 // done when nothing has come back for a while: a change in the settings that
 // was already running writes the old methods back when it ends.
 func (s *recoveryService) removeSignInMethods(ctx context.Context, identityID string) (removed []string, err error) {
-	sessions := s.api.SessionHandler
-	var quietSince time.Time
-	for {
+	sessions, first := s.api.SessionHandler, true
+	err = harukiAPIHelper.AwaitKratosQuiet(ctx, s.settle, func(ctx context.Context) (acted bool, err error) {
 		kinds, err := sessions.KratosSignInMethods(ctx, identityID)
 		if err != nil {
-			return removed, err
+			return false, err
 		}
 		if len(kinds) > 0 {
 			if err := sessions.RemoveKratosSignInMethods(ctx, identityID, kinds); err != nil {
-				return removed, err
+				return false, err
 			}
 			removed = slices.Compact(slices.Sorted(slices.Values(append(removed, kinds...))))
+		} else if !first {
+			return false, nil
 		}
-		if len(kinds) > 0 || quietSince.IsZero() {
-			if err := sessions.RevokeKratosSessionsByIdentityID(ctx, identityID); err != nil {
-				return removed, err
-			}
-			quietSince = time.Now()
-		}
-		if time.Since(quietSince) >= s.settle {
-			return removed, nil
-		}
-		select {
-		case <-ctx.Done():
-			return removed, ctx.Err()
-		case <-time.After(min(recoverySettlePoll, s.settle)):
-		}
-	}
+		first = false
+		return true, sessions.RevokeKratosSessionsByIdentityID(ctx, identityID)
+	})
+	return removed, err
 }
 
 // undoLateChange looks once more after a removal. A change that was still

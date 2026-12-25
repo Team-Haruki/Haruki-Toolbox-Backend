@@ -7,6 +7,9 @@ import (
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
+
+	"github.com/gofiber/fiber/v3"
 )
 
 // clearManagedUserSessions revokes the browser sessions of a user. Only Kratos
@@ -20,6 +23,20 @@ func clearManagedUserSessions(ctx context.Context, apiHelper *harukiAPIHelper.Ha
 		}
 	}
 	return sessionClearFailed
+}
+
+// kratosSettleTime is a seam for tests.
+var kratosSettleTime = harukiAPIHelper.KratosSettleTime
+
+// changeUnconfirmed makes sure that what an admin has changed in Kratos lasts,
+// and reports whether that could not be established. The answer then says so.
+func changeUnconfirmed(c fiber.Ctx, change harukiAPIHelper.KratosChange, targetUserID string, endSessions bool) bool {
+	ctx := harukiAPIHelper.WithHTTPRequestMetadata(c.Context(), c.Get("User-Agent"), c.IP())
+	if err := change.Keep(ctx, kratosSettleTime, endSessions); err != nil {
+		harukiLogger.Warnf("A change by an admin may not last: user=%s err=%v", targetUserID, err)
+		return true
+	}
+	return false
 }
 
 func revokeManagedUserOAuthTokens(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, targetUserID string, kratosIdentityID *string) (oauthRevokeFailed bool) {

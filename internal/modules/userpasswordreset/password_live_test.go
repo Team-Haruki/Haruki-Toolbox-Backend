@@ -89,7 +89,7 @@ func TestSetPasswordLive(t *testing.T) {
 	}
 	set := func(account liveAccount, password string, before ...string) {
 		t.Helper()
-		if err := sessions.UpdateKratosPasswordByIdentityID(t.Context(), account.id, password); err != nil {
+		if _, err := sessions.UpdateKratosPasswordByIdentityID(t.Context(), account.id, password); err != nil {
 			t.Fatal(err)
 		}
 		if !live.browser().withPassword(account, password) {
@@ -161,7 +161,7 @@ func TestSetPasswordLive(t *testing.T) {
 	t.Run("length", func(t *testing.T) {
 		account := live.account(true)
 		before := entry(account)
-		if err := sessions.UpdateKratosPasswordByIdentityID(t.Context(), account.id, longest+"y"); !harukiAPIHelper.IsKratosInvalidInputError(err) {
+		if _, err := sessions.UpdateKratosPasswordByIdentityID(t.Context(), account.id, longest+"y"); !harukiAPIHelper.IsKratosInvalidInputError(err) {
 			t.Errorf("73 bytes: %v", err)
 		}
 		if entry(account) != before || !live.browser().withPassword(account, livePassword) {

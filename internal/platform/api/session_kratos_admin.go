@@ -54,19 +54,30 @@ func (s *SessionHandler) VerifyKratosPasswordByIdentityID(ctx context.Context, i
 	return s.VerifyKratosPassword(ctx, identifier, password)
 }
 
-func (s *SessionHandler) UpdateKratosEmailByIdentityID(ctx context.Context, identityID string, email string) error {
+// UpdateKratosEmailByIdentityID gives the identity another address. Keep makes
+// sure that a change that was already running does not undo it.
+func (s *SessionHandler) UpdateKratosEmailByIdentityID(ctx context.Context, identityID string, email string) (KratosChange, error) {
 	identityID = strings.TrimSpace(identityID)
 	email = platformIdentity.NormalizeEmail(email)
 	if identityID == "" {
-		return fmt.Errorf("%w: empty identity id", errKratosInvalidInput)
+		return KratosChange{}, fmt.Errorf("%w: empty identity id", errKratosInvalidInput)
 	}
 	if email == "" {
-		return fmt.Errorf("%w: empty email", errKratosInvalidInput)
+		return KratosChange{}, fmt.Errorf("%w: empty email", errKratosInvalidInput)
 	}
 	if strings.TrimSpace(s.KratosAdminURL) == "" {
-		return fmt.Errorf("%w: kratos admin url is not configured", errIdentityProviderUnavailable)
+		return KratosChange{}, fmt.Errorf("%w: kratos admin url is not configured", errIdentityProviderUnavailable)
 	}
+	change := KratosChange{
+		sessions:   s,
+		identityID: identityID,
+		write:      func(ctx context.Context) error { return s.updateKratosEmail(ctx, identityID, email) },
+		holds:      func(ctx context.Context) (bool, error) { return s.kratosEmailIs(ctx, identityID, email) },
+	}
+	return change, change.write(ctx)
+}
 
+func (s *SessionHandler) updateKratosEmail(ctx context.Context, identityID, email string) error {
 	if err := s.updateKratosEmailViaPatch(ctx, identityID, email); err == nil {
 		return nil
 	} else if !shouldFallbackFromKratosPatch(err) {
