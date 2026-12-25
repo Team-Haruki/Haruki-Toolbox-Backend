@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -289,6 +290,35 @@ func TestWebhookRefusesEveryAddressThatIsNotPublic(t *testing.T) {
 	} {
 		if !isWebhookCallbackHostAllowed(address) {
 			t.Errorf("%s is refused", address)
+		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A callback goes to the address that was checked, with its credential, and
+// nowhere else: a redirect is an answer like any other.
+func TestWebhookDoesNotFollowRedirects(t *testing.T) {
+	original := webhookCallbackHTTPClient
+	defer func() { webhookCallbackHTTPClient = original }()
+	for _, status := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		var asked []string
+		client := *original
+		client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			asked = append(asked, r.URL.String())
+			response := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: http.NoBody, Request: r}
+			if len(asked) == 1 {
+				response.StatusCode = status
+				response.Header.Set("Location", "https://elsewhere.example/")
+			}
+			return response, nil
+		})
+		webhookCallbackHTTPClient = &client
+		got, err := doWebhookCallback(t.Context(), "https://callback.example/", map[string]string{"Authorization": "Bearer partner"})
+		if err != nil || got != status || len(asked) != 1 {
+			t.Errorf("%d: answered %d, %v, asked %v", status, got, err, asked)
 		}
 	}
 }

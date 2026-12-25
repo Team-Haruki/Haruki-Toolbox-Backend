@@ -7,8 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -741,5 +744,47 @@ func TestRecoveryCredentialsStayInTheMail(t *testing.T) {
 	}
 	if !strings.Contains(test.log.String(), "Refused a recovery") {
 		t.Errorf("the log does not tell what happened:\n%s", &test.log)
+	}
+}
+
+// What Kratos sends is made by a template that only a live test runs, and which
+// is no Go code. So this pins down which member comes from where. Whoever
+// changes the template changes it here too and runs the live test.
+func TestRecoveryTemplateSendsEveryFieldOfThePayload(t *testing.T) {
+	source, err := os.ReadFile("../../../external/kratos/recovery.jsonnet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := regexp.MustCompile(`(?m)^\s*//.*\n`).ReplaceAllString(string(source), "")
+	body, ok := strings.CutPrefix(strings.TrimSpace(code), "function(ctx) {\n")
+	body, closed := strings.CutSuffix(body, "\n}")
+	if !ok || !closed {
+		t.Fatalf("the template is no longer one object made from ctx:\n%s", source)
+	}
+	sent := map[string]string{}
+	for line := range strings.Lines(body) {
+		name, value, ok := strings.Cut(strings.TrimSuffix(strings.TrimSpace(line), ","), ": ")
+		if !ok {
+			t.Fatalf("a line that is no member: %q", line)
+		}
+		sent[name] = value
+	}
+	want := map[string]string{
+		"flow_id":     "ctx.flow.id",
+		"identity_id": "ctx.identity.id",
+		"email":       "ctx.identity.traits.email",
+		"origins":     "std.get(std.get(ctx, 'request_headers', {}), 'Origin', [])",
+	}
+	if !maps.Equal(sent, want) {
+		t.Errorf("the template sends\n%v\nwant\n%v", sent, want)
+	}
+	payload := reflect.TypeFor[recoveryHookPayload]()
+	for field := range payload.Fields() {
+		if name := field.Tag.Get("json"); want[name] == "" {
+			t.Errorf("nothing sends %s", name)
+		}
+	}
+	if payload.NumField() != len(want) {
+		t.Errorf("the payload has %d fields, the template sends %d", payload.NumField(), len(want))
 	}
 }

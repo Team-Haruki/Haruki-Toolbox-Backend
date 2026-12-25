@@ -157,4 +157,25 @@ func TestPublicSuiteStillUsesAllowlistedCache(t *testing.T) {
 			t.Fatalf("GET %s returned %d %s, %v, want %d", tc.query, resp.StatusCode, body, err, tc.want)
 		}
 	}
+
+	// Once the owner closes it nobody gets it, not even what is cached, and an
+	// open mysekai does not open it.
+	for name, suite := range map[string]*harukiSchema.SuiteDataPrivacySettings{"closed": {}, "never opened": nil} {
+		update := helper.DBManager.DB.GameAccountBinding.Update().ClearSuite()
+		if suite != nil {
+			update = helper.DBManager.DB.GameAccountBinding.Update().SetSuite(suite)
+		}
+		update.SaveX(t.Context())
+		for _, path := range []string{"/api/public/jp/suite/123", "/public/jp/suite/123", "/api/public/jp/suite/123?known_upload_time=100"} {
+			resp, err := app.Test(httptest.NewRequest(http.MethodGet, path, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusNotFound {
+				t.Errorf("%s: GET %s returned %d %s", name, path, resp.StatusCode, body)
+			}
+		}
+	}
 }
