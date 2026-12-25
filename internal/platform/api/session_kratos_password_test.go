@@ -182,7 +182,7 @@ func TestKratosPasswordCostFollowsKratos(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &config); err != nil {
 		t.Fatal(err)
 	}
-	if config.Hashers.Algorithm != "bcrypt" || max(config.Hashers.Bcrypt.Cost, 12) != kratosPasswordCost {
+	if config.Hashers.Algorithm != "bcrypt" || config.Hashers.Bcrypt.Cost != kratosPasswordCost {
 		t.Fatalf("kratos.yml hashes with %+v, the back end with bcrypt and a cost of %d", config.Hashers, kratosPasswordCost)
 	}
 }

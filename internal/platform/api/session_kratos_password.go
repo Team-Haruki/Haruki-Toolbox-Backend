@@ -19,8 +19,8 @@ func (s *SessionHandler) KratosIdentityHasPassword(ctx context.Context, identity
 	return slices.Contains(kinds, kratosPassword), err
 }
 
-// kratosPasswordCost is the cost of the hashes that Kratos makes itself: that of
-// hashers.bcrypt.cost in external/kratos/kratos.yml, but never less than 12.
+// kratosPasswordCost is the cost of the hashes that Kratos makes itself, which is
+// hashers.bcrypt.cost in external/kratos/kratos.yml.
 const kratosPasswordCost = 12
 
 // UpdateKratosPasswordByIdentityID makes newPassword the only password of the

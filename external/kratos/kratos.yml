@@ -172,7 +172,9 @@ ciphers:
 hashers:
   algorithm: bcrypt
   bcrypt:
-    cost: 8
+    # Kratos uses at least 12, whatever is written here, unless it runs with
+    # --dev. The backend hashes a password it sets with the same cost.
+    cost: 12
 
 identity:
   default_schema_id: default
