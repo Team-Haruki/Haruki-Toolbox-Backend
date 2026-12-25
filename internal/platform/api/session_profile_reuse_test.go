@@ -6,6 +6,7 @@ import (
 	"entgo.io/ent"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -268,5 +269,62 @@ func TestKratosAutoLinkChecksCurrentEmailAndIdentity(t *testing.T) {
 				t.Fatalf("auto-link accepted a changed account: %q, %v", id, err)
 			}
 		})
+	}
+}
+
+// Somebody signs in with the address of an account that no identity is linked
+// to. They are told so, get neither that account nor a second one, and keep
+// getting the same answer. Only who has verified the address learns of it.
+func TestAccountThatIsNotLinkedIsReported(t *testing.T) {
+	const message = "an account with this email address exists but is not linked to this sign-in, please contact an administrator"
+	for _, proxy := range []bool{false, true} {
+		for _, tc := range []struct {
+			name             string
+			link, verified   bool
+			status           int
+			message, account string // of the identity afterwards
+		}{
+			{"verified", false, true, fiber.StatusForbidden, message, ""},
+			{"not verified", false, false, fiber.StatusUnauthorized, "invalid user session", ""},
+			{"linking switched on", true, true, fiber.StatusNoContent, "", "old"},
+		} {
+			t.Run(fmt.Sprintf("%s, proxy %v", tc.name, proxy), func(t *testing.T) {
+				db := newSessionHandlerTestDB(t)
+				db.User.Create().SetID("old").SetName("old").SetEmail("Owner@example.test").SaveX(t.Context())
+				kratos := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = fmt.Fprintf(w, `{"id":"session","active":true,"identity":{"id":"new-identity","traits":{"email":"owner@example.test"},"verifiable_addresses":[{"value":"owner@example.test","verified":%v}]}}`, tc.verified)
+				}))
+				defer kratos.Close()
+				h := NewSessionHandler(nil, "")
+				link := h.KratosAutoLinkByEmail || tc.link
+				h.ConfigureIdentityProvider("kratos", kratos.URL, kratos.URL, "", "", link, true, 2*time.Second, db)
+				headers := map[string]string{"X-Session-Token": "token"}
+				if proxy {
+					h.ConfigureAuthProxy(true, "", "proxy-secret", "", "", "", "", "")
+					headers = map[string]string{"X-Auth-Proxy-Secret": "proxy-secret", "X-Kratos-Identity-Id": "new-identity", "X-User-Email": "owner@example.test", "X-User-Email-Verified": fmt.Sprint(tc.verified)}
+				}
+				app := fiber.New()
+				app.Get("/", h.VerifySessionToken, func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNoContent) })
+				for range 2 {
+					req := httptest.NewRequest(http.MethodGet, "/", nil)
+					for key, value := range headers {
+						req.Header.Set(key, value)
+					}
+					resp, err := app.Test(req)
+					if err != nil {
+						t.Fatal(err)
+					}
+					body, _ := io.ReadAll(resp.Body)
+					_ = resp.Body.Close()
+					if resp.StatusCode != tc.status || !strings.Contains(string(body), tc.message) {
+						t.Fatalf("answer = %d %s, want %d %s", resp.StatusCode, body, tc.status, tc.message)
+					}
+				}
+				account := db.User.Query().OnlyX(t.Context())
+				if linked := account.KratosIdentityID; tc.account == "" && linked != nil || tc.account != "" && (linked == nil || *linked != "new-identity") {
+					t.Errorf("the account is linked to %v", linked)
+				}
+			})
+		}
 	}
 }

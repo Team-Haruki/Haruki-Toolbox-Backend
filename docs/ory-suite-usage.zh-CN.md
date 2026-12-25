@@ -268,8 +268,12 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 （`SessionHandler.resolveKratosIdentityWithProfile`）：
 
 - `users.kratos_identity_id` 已关联时直接使用
-- 未关联但邮箱已验证时，按 `kratos_auto_link_by_email` 关联同邮箱的旧账号，或按 `kratos_auto_provision_user` 新建账号
-- 邮箱未验证时不关联也不新建
+- 未关联、邮箱已验证、没有同邮箱的账号时，按 `kratos_auto_provision_user`（默认开）新建账号
+- 未关联、邮箱已验证、同邮箱的旧账号还没有关联任何身份时，看 `kratos_auto_link_by_email`：
+  - 关（默认，不写也是关）：不关联也不新建，每个需要会话的请求都返回 403 `an account with this email address exists but is not linked to this sign-in, please contact an administrator`
+  - 开：把旧账号关联到这个身份
+- 同邮箱的旧账号已关联另一个身份时不关联也不新建，返回 401
+- 邮箱未验证时不关联也不新建，返回 401，也不说明邮箱是否已有账号
 
 ### 8.2 后端自己调用 Kratos 的地方
 
@@ -951,7 +955,7 @@ compose 总会设置 7 个 backend `OAUTH2_DEVICE_FLOW_*` 变量（空串也算�
 - `user_system.kratos_request_timeout_seconds`
 - `user_system.kratos_session_header`
 - `user_system.kratos_session_cookie`
-- `user_system.kratos_auto_link_by_email`
+- `user_system.kratos_auto_link_by_email`（默认 `false`，见 §8.1）
 - `user_system.kratos_auto_provision_user`
 
 环境变量覆盖项：

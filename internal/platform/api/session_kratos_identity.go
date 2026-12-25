@@ -187,7 +187,7 @@ func (s *SessionHandler) resolveKratosIdentityWithProfile(ctx context.Context, i
 		}
 	}
 	if !s.KratosAutoLinkByEmail {
-		return "", nil, fmt.Errorf("%w: auto-link by email is disabled", errKratosIdentityUnmapped)
+		return "", nil, errAccountNotLinked
 	}
 
 	release, err := s.DBClient.LockUserMutations(ctx, targetUser.ID)

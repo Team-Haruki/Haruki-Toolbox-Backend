@@ -27,7 +27,9 @@ user_system:
   kratos_request_timeout_seconds: 10
   kratos_session_header: "X-Session-Token"
   kratos_session_cookie: "ory_kratos_session"
-  kratos_auto_link_by_email: true
+  # Links a new sign-in to an account that has the same verified address but no
+  # sign-in yet. Off: such a person is told to ask an administrator.
+  kratos_auto_link_by_email: false # env KRATOS_AUTO_LINK_BY_EMAIL
   kratos_auto_provision_user: true
   # Hex SHA-256 of the token with which Kratos asks whether the backend began a
   # recovery. Without it every recovery is refused.

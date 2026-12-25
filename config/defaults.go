@@ -90,7 +90,7 @@ func defaultConfig() Config {
 			KratosRequestTimeout:         10,
 			KratosSessionHeader:          "X-Session-Token",
 			KratosSessionCookie:          "ory_kratos_session",
-			KratosAutoLinkByEmail:        true,
+			KratosAutoLinkByEmail:        false,
 			KratosAutoProvisionUser:      true,
 			SMTP: SMTPConfig{
 				TimeoutSeconds: 10,
