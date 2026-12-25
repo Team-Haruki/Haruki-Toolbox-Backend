@@ -263,6 +263,7 @@ alternate route（统计、审计、风险、OAuth、工单等），并为普通
 | `max_compact_columns` | 1024 | 单个 compact 列式值的列数；写入和读取都检查，游戏里最宽的 10 列 |
 | `large_documents_mib` | 512 | 所有正在处理的大文档合计占用的内存，按内容估算 |
 
+- 每次上传还受 `gamedata.Limits` 限制（单键 64 MiB、整个文档 192 MiB，按 JSON 大小）。行里会保留这次上传没有带的列，所以写入后在同一事务里再量一次整行，超出就回滚，已存的数据不变：MySekai 按 JSON 大小（192 MiB），suite 按磁盘占用（压缩后 16 MiB，`maxStoredSuiteRowBytes`）。suite 的 JSON 大小在读取时检查，超出 192 MiB 返回 422
 - 超限返回 413，`error_code` 仍是 `invalid_upload_payload`，不可重试。日志与上传审计只记录规模（字节数、值数、map 数、待还原行数、列数）和限额，不记录内容；真实文档被误拒时按日志里的规模调高限额
 - 请求体超过路由的字节上限时，后端先读掉并丢弃剩余的请求体，再返回 413，否则经过代理的客户端会随机收到 502 或连接中断。丢弃有上限：128 MiB、10 秒、对方停发 2 秒、同时 16 个；超出时立即拒绝（`internal/bootstrap/refused_request.go`）
 - 读取已存的 compact 值时，展开耗时与输入输出成正比，并随请求的 context 结束；公开接口遇到超限的值返回 422

@@ -69,7 +69,18 @@ type WriteStats struct {
 	UnchangedBytes int
 }
 
-var errStoredMysekaiRowTooLarge = errors.New("stored Mysekai row exceeds the upload byte limit")
+var (
+	errStoredMysekaiRowTooLarge = errors.New("stored Mysekai row exceeds the upload byte limit")
+	errStoredSuiteRowTooLarge   = errors.New("stored suite row exceeds the limit on disk")
+)
+
+// maxStoredSuiteRowBytes bounds what one suite row takes on disk, several times
+// the largest real one. Each upload is limited by itself, but the row keeps the
+// columns an upload does not carry, so that many uploads could add up. It does
+// not bound the JSON size: the columns are compressed, and repetitive content
+// may be a hundred times as large as text. That size is bounded when the row is
+// read (fetchSelected); measuring it here would unpack every column at each upload.
+const maxStoredSuiteRowBytes = 16 << 20
 
 // Write persists one upload.
 func (s *Store) Write(ctx context.Context, userID int64, server string, data map[string]any, mode WriteMode, limits Limits) (WriteStats, error) {
@@ -445,7 +456,30 @@ func (s *Store) writeSuite(ctx context.Context, userID int64, code int16, enc *e
 	if _, err := tx.Exec(ctx, sql, args...); err != nil {
 		return fmt.Errorf("gamedata: upsert %s: %w", s.cat.Table, err)
 	}
+	if err := s.checkStoredSuiteRow(ctx, tx, userID, code); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
+}
+
+// checkStoredSuiteRow measures the row as the upsert left it. RETURNING would
+// not do: there the new values are not compressed yet.
+func (s *Store) checkStoredSuiteRow(ctx context.Context, tx pgx.Tx, userID int64, code int16) error {
+	cols, _ := s.selectWithout(nil)
+	sizes := make([]string, len(cols))
+	for i, col := range cols {
+		sizes[i] = "COALESCE(pg_column_size(" + col + "),0)::bigint"
+	}
+	query := fmt.Sprintf("SELECT %s FROM %s WHERE %s = $1 AND %s = $2", strings.Join(sizes, " + "),
+		catalog.QuoteIdent(s.cat.Table), catalog.QuoteIdent(catalog.ColUserID), catalog.QuoteIdent(catalog.ColServer))
+	var total int64
+	if err := tx.QueryRow(ctx, query, userID, code).Scan(&total); err != nil {
+		return fmt.Errorf("gamedata: measure stored suite row: %w", err)
+	}
+	if total > maxStoredSuiteRowBytes {
+		return fmt.Errorf("%w: %d bytes, limit %d", errStoredSuiteRowTooLarge, total, maxStoredSuiteRowBytes)
+	}
+	return nil
 }
 
 // changeGatedSuiteKeys are the suite keys whose column is rewritten only when
