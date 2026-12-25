@@ -95,6 +95,7 @@ func HandleProxyUpload(
 			proxy,
 			userID,
 			mysekaiBirthdayPartyID,
+			dependencies.ServerCryptor.MaxDocumentBytes(),
 		)
 		if err != nil {
 			setProxyUploadResult(c, proxyUploadFailed, "game_server_unavailable")

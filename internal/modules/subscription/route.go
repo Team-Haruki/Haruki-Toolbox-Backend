@@ -38,7 +38,7 @@ func handleUpsertBirthdayMonitor(apiHelper *apiHelper.HarukiToolboxRouterHelpers
 			return fiber.NewError(fiber.StatusBadRequest, "invalid request payload")
 		}
 		req.SubscriptionID = strings.TrimSpace(c.Params("subscription_id"))
-		if err := dataHandler.UpsertBirthdayMonitorMirror(c.Context(), apiHelper.DBManager.Redis, req); err != nil {
+		if err := dataHandler.RegisterBirthdayMonitor(c.Context(), apiHelper.DBManager, req); err != nil {
 			return fiber.NewError(fiber.StatusBadRequest, err.Error())
 		}
 		return c.Status(fiber.StatusOK).JSON(fiber.Map{"status": "ok"})

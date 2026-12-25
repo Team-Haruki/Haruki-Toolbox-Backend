@@ -21,7 +21,8 @@ import (
 // next upload. A user who has more than a quarter of the room makes room first,
 // so that a few large uploads do not cost everybody else their pushes. A push
 // that has started is never interrupted. Every drop is logged and counted
-// (FanoutStats, stats sampler).
+// (FanoutStats, stats sampler), and so is a data sync that found no room to decode
+// a large document once more.
 //
 // The lanes are separate, so that slow webhook receivers do not hold up the
 // data providers, and neither delays a birthday notification.
@@ -106,6 +107,9 @@ type push struct {
 	// hold once it runs; run corrects needs through resize.
 	holds, needs int64
 	run          func(resize func(bytes int64))
+	// gaveUp is set by run when it left out a delivery for want of memory. The
+	// push then counts as dropped.
+	gaveUp bool
 	// discard gives back what a dropped push held. It may be nil.
 	discard func()
 
@@ -206,7 +210,13 @@ func (l *fanoutLane) start(ready []*push) {
 		ready = ready[1:]
 		perfstats.Observe(perfstats.FanoutAdmission, time.Since(p.queued))
 		accepted := harukiBackground.GoFollowUp(p.runner, "upload-"+l.name, func() {
-			defer func() { l.start(l.finish(p, &l.stats.Completed)) }()
+			defer func() {
+				count := &l.stats.Completed
+				if p.gaveUp {
+					count = &l.stats.Dropped
+				}
+				l.start(l.finish(p, count))
+			}()
 			p.run(func(bytes int64) { l.start(l.resize(p, bytes)) })
 		})
 		if !accepted {

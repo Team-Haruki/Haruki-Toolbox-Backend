@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 
+	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/orderedmap"
@@ -18,6 +19,10 @@ type ServerCryptorConfig struct {
 	// DecodeLimits bound what one payload may decode into. The key is public,
 	// so whoever can upload chooses the content.
 	DecodeLimits msgpackcodec.Limits
+	// MaxDocumentBytes is the largest encrypted document. Uploads are limited
+	// before they get here; this is for what a game server answers. A value that is
+	// not positive means the default upload limit.
+	MaxDocumentBytes int
 }
 
 // ServerCryptor owns an immutable copy of each region's client AES material.
@@ -25,10 +30,20 @@ type ServerCryptorConfig struct {
 type ServerCryptor struct {
 	regions map[string]utils.CryptoMaterial
 	limits  msgpackcodec.Limits
+
+	maxDocument int
 }
 
 func NewServerCryptor(cfg ServerCryptorConfig) ServerCryptor {
-	return ServerCryptor{regions: maps.Clone(cfg.Regions), limits: cfg.DecodeLimits}
+	return ServerCryptor{regions: maps.Clone(cfg.Regions), limits: cfg.DecodeLimits, maxDocument: cfg.MaxDocumentBytes}
+}
+
+// MaxDocumentBytes is the largest document to accept from a game server.
+func (c ServerCryptor) MaxDocumentBytes() int {
+	if c.maxDocument <= 0 {
+		return harukiConfig.DefaultUploadLimits().MaxBodyMiB << 20
+	}
+	return c.maxDocument
 }
 
 // DecodeLimits are the limits Unpack enforces.

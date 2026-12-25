@@ -129,7 +129,7 @@ func TestUploadOfAnUnboundAccountNeedsRedis(t *testing.T) {
 func TestProxyPassesTheAnswerOnWhenTheDataWasDeleted(t *testing.T) {
 	previous := proxyCallAPI
 	t.Cleanup(func() { proxyCallAPI = previous })
-	proxyCallAPI = func(context.Context, map[string]string, string, harukiUtils.SupportedDataUploadServer, harukiUtils.UploadDataType, []byte, map[string]string, string, int64, *int64) (*harukiUtils.SekaiDataRetrieverResponse, error) {
+	proxyCallAPI = func(context.Context, map[string]string, string, harukiUtils.SupportedDataUploadServer, harukiUtils.UploadDataType, []byte, map[string]string, string, int64, *int64, int) (*harukiUtils.SekaiDataRetrieverResponse, error) {
 		return &harukiUtils.SekaiDataRetrieverResponse{RawBody: []byte("game body"), StatusCode: 200}, nil
 	}
 	stubRunUpload(t, failingUpload(uploadStageAccountPolicy, errUploadDataDeleted))

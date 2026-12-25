@@ -3,6 +3,7 @@ package upload
 import (
 	"fmt"
 	"strconv"
+	"time"
 
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -17,6 +18,9 @@ func handleManualUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, d
 		userID, err := userCoreModule.CurrentUserID(c)
 		if err != nil {
 			return harukiAPIHelper.ErrorUnauthorized(c, "user not authenticated")
+		}
+		if delay := openUploadLimiter.retryAfter(ctx, apiHelper, userUploadRateBucket(userID), time.Now().UTC()); delay > 0 {
+			return rejectOpenUpload(c, delay)
 		}
 		serverStr := c.Params("server")
 		gameUserIDStr := c.Params("user_id")

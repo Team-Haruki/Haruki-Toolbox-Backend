@@ -9,9 +9,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/gamebindings"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsoncodec"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 )
+
+// maxBirthdayMonitorLifetime is more than the bot asks for (two hours) and
+// leaves room for clocks that differ.
+const maxBirthdayMonitorLifetime = 3 * time.Hour
 
 var errBirthdayMonitorChanged = errors.New("birthday monitor is no longer current")
 
@@ -84,6 +90,33 @@ func birthdayMirrorArgs(mode, subscriptionID, version string) []any {
 		harukiRedis.BuildMysekaiBirthdaySubscriptionKey("")}
 }
 
+// RegisterBirthdayMonitor stores a monitor for the binding the game account has
+// now. It ends with that binding: see birthdayMonitorBinding.
+func RegisterBirthdayMonitor(ctx context.Context, manager *database.HarukiToolboxDBManager, monitor BirthdayMonitorMirror) error {
+	binding, _, err := birthdayMonitorBinding(ctx, manager, strings.TrimSpace(monitor.Region), strings.TrimSpace(monitor.UID))
+	if err != nil {
+		return fmt.Errorf("game account lookup failed: %w", err)
+	}
+	monitor.Binding = &binding
+	return UpsertBirthdayMonitorMirror(ctx, manager.Redis, monitor)
+}
+
+// birthdayMonitorBinding returns the verified binding of a game account and
+// whether its owner is banned.
+func birthdayMonitorBinding(ctx context.Context, manager *database.HarukiToolboxDBManager, region, uid string) (current BirthdayMonitorBinding, banned bool, err error) {
+	if manager == nil || manager.DB == nil {
+		return current, false, fmt.Errorf("database client is nil")
+	}
+	binding, err := gamebindings.Find(ctx, manager.DB, region, uid)
+	if err != nil {
+		return current, false, err
+	}
+	if binding == nil || !binding.Verified || binding.Edges.User == nil {
+		return current, false, nil
+	}
+	return BirthdayMonitorBinding{ID: binding.ID, OwnerID: binding.Edges.User.ID}, binding.Edges.User.Banned, nil
+}
+
 func UpsertBirthdayMonitorMirror(ctx context.Context, redisManager *harukiRedis.HarukiRedisManager, monitor BirthdayMonitorMirror) error {
 	if redisManager == nil || redisManager.Redis == nil {
 		return fmt.Errorf("redis client is nil")
@@ -104,6 +137,9 @@ func UpsertBirthdayMonitorMirror(ctx context.Context, redisManager *harukiRedis.
 	ttl := birthdayTTLUntil(monitor.ExpiresAt)
 	if ttl <= 0 {
 		return fmt.Errorf("expires_at must be in the future")
+	}
+	if birthdayMonitorTooLong(monitor.ExpiresAt) {
+		return fmt.Errorf("expires_at must be within %s", maxBirthdayMonitorLifetime)
 	}
 
 	monitorKey := harukiRedis.BuildMysekaiBirthdayMonitorKey(monitor.Region, monitor.UID)
@@ -230,6 +266,10 @@ func AckBirthdayMonitorEvent(ctx context.Context, redisManager *harukiRedis.Haru
 		return fmt.Errorf("event_id, subscription_id and subscription_version are required")
 	}
 	return deletePendingBirthdayEvents(ctx, redisManager.Redis, harukiRedis.BuildMysekaiBirthdayEventKey(subscriptionID, subscriptionVersion, eventID))
+}
+
+func birthdayMonitorTooLong(expiresAt int64) bool {
+	return time.Until(time.Unix(expiresAt, 0)) > maxBirthdayMonitorLifetime
 }
 
 func birthdayTTLUntil(expiresAt int64) time.Duration {

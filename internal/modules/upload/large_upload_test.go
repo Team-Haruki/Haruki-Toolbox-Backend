@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -32,13 +33,14 @@ func TestWaitingLargeUploadsDoNotBlockOrdinaryOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 	game := int64(123)
-	upload := func(ctx context.Context, deps Dependencies, payload []byte) (*platform.Attempt, error) {
+	upload := func(ctx context.Context, caller string, deps Dependencies, payload []byte) (*platform.Attempt, error) {
 		attempt := newAttempt(utils.UploadMethodInternal, len(payload))
+		attempt.ActorUserID = caller
 		_, err := HandleUpload(ctx, payload, "jp", "suite", &game, nil, env.helper, deps, utils.UploadMethodInternal, attempt)
 		return attempt, err
 	}
 
-	_, release, _, err := newUploadDataHandler(env.helper, deps).DecodeUploadData(t.Context(), large, "jp", nil)
+	_, release, _, err := newUploadDataHandler(env.helper, deps).DecodeUploadData(t.Context(), "first", large, "jp", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,18 +54,18 @@ func TestWaitingLargeUploadsDoNotBlockOrdinaryOnes(t *testing.T) {
 	waiting.ValidateUploadIdentity = func(context.Context) error { started.Add(1); return nil }
 	impatient, giveUp := context.WithCancel(t.Context())
 	defer giveUp()
-	gaveUp, patient := make(chan outcome, cap(uploadSemaphore)), make(chan outcome, 1)
+	gaveUp, patient := make(chan outcome, maxRunningUploads), make(chan outcome, 1)
 	go func() {
-		attempt, err := upload(t.Context(), waiting, large)
+		attempt, err := upload(t.Context(), "patient", waiting, large)
 		patient <- outcome{attempt, err}
 	}()
-	for range cap(gaveUp) {
+	for i := range cap(gaveUp) {
 		go func() {
-			attempt, err := upload(impatient, waiting, large)
+			attempt, err := upload(impatient, strconv.Itoa(i), waiting, large)
 			gaveUp <- outcome{attempt, err}
 		}()
 	}
-	waitFor(t, func() bool { return int(started.Load()) >= cap(uploadSemaphore) })
+	waitFor(t, func() bool { return started.Load() >= maxRunningUploads })
 
 	ordinary, err := deps.ServerCryptor.Pack(map[string]any{"userProfile": map[string]any{"userId": game}}, "jp")
 	if err != nil {
@@ -72,7 +74,7 @@ func TestWaitingLargeUploadsDoNotBlockOrdinaryOnes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	// Without a game store an upload that got through ends at the write.
-	if attempt, err := upload(ctx, deps, ordinary); err == nil || attempt.FailureStage != uploadStagePersist {
+	if attempt, err := upload(ctx, "ordinary", deps, ordinary); err == nil || attempt.FailureStage != uploadStagePersist {
 		t.Fatalf("the ordinary upload ended at %s: %v", attempt.FailureStage, err)
 	}
 
@@ -87,8 +89,8 @@ func TestWaitingLargeUploadsDoNotBlockOrdinaryOnes(t *testing.T) {
 	if got := <-patient; got.err == nil || got.attempt.FailureStage == uploadStageDecodePayload {
 		t.Fatalf("the upload that kept waiting did not go on: %+v, %v", got.attempt, got.err)
 	}
-	if len(uploadSemaphore) != 0 {
-		t.Fatalf("%d places are still held", len(uploadSemaphore))
+	if held := uploadPlaces.Running(); held != 0 {
+		t.Fatalf("%d places are still held", held)
 	}
 }
 

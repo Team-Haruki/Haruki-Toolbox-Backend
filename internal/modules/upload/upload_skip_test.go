@@ -356,7 +356,7 @@ func TestIOSProxyBirthdayPartySkipCarriesTheReason(t *testing.T) {
 	previousCall := proxyCallAPI
 	t.Cleanup(func() { proxyCallAPI = previousCall })
 	var gameBody []byte
-	proxyCallAPI = func(_ context.Context, _ map[string]string, _ string, _ harukiUtils.SupportedDataUploadServer, _ harukiUtils.UploadDataType, _ []byte, _ map[string]string, _ string, _ int64, _ *int64) (*harukiUtils.SekaiDataRetrieverResponse, error) {
+	proxyCallAPI = func(_ context.Context, _ map[string]string, _ string, _ harukiUtils.SupportedDataUploadServer, _ harukiUtils.UploadDataType, _ []byte, _ map[string]string, _ string, _ int64, _ *int64, _ int) (*harukiUtils.SekaiDataRetrieverResponse, error) {
 		return &harukiUtils.SekaiDataRetrieverResponse{RawBody: gameBody, StatusCode: 200, NewHeaders: map[string][]string{"X-Game": {"1"}}}, nil
 	}
 	partyID := int64(4)

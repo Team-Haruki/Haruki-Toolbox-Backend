@@ -394,7 +394,13 @@ func (s *inheritService) runTransferPhase(rt *jobRuntime, server harukiUtils.Sup
 	if key, err := s.vault.KeyInfo(ctx, job.OwnerUserID); err != nil {
 		return s.failStep(rt, stepExecute, codeStoreUnavailable)
 	} else if key.KeyVersion != conf.keyVersion {
-		conf = confirmation{publicKey: key.PublicKey, keyVersion: key.KeyVersion}
+		conf.publicKey, conf.keyVersion, err = s.vault.VerifiedPublicKey(ctx, job.OwnerUserID)
+		if err != nil {
+			// Without the owner's secret there is no telling whose key it is, and
+			// the code has not been used yet.
+			s.logger.Warnf("Inherit job %s: the vault key changed after the confirmation: %v", job.ID, err)
+			return s.failStep(rt, stepExecute, codeStoreUnavailable)
+		}
 	}
 	if err := s.requireActiveLease(ctx, job); err != nil {
 		return s.failStep(rt, stepExecute, codeJobInterrupted)
