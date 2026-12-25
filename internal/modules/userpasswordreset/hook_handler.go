@@ -24,7 +24,9 @@ const (
 	RecoveryHookPath = "/internal/kratos/recovery"
 
 	// Kratos waits 30 seconds for an answer.
-	recoveryHookTimeout      = 15 * time.Second
+	recoveryHookTimeout = 15 * time.Second
+	// recoveryLookupTimeout leaves time to take a mark back when Redis hangs.
+	recoveryLookupTimeout    = 5 * time.Second
 	maxRecoveryHookBodyBytes = 4 << 10
 
 	// These IDs are outside the ranges of Kratos's own messages. The recovery
@@ -122,9 +124,12 @@ func handleRecoveryHook(service *recoveryService, config HookConfig) fiber.Handl
 		ctx, cancel := context.WithTimeout(c.Context(), recoveryHookTimeout)
 		defer cancel()
 
-		began, err := service.began(ctx, flowID, identityID, email)
+		lookup, cancelLookup := context.WithTimeout(ctx, recoveryLookupTimeout)
+		began, err := service.began(lookup, flowID, identityID, email)
+		cancelLookup()
 		if err != nil {
 			harukiLogger.Errorf("Refused a recovery that could not be checked: identity=%s err=%v", identityID, err)
+			service.withdrawMark(ctx, identityID)
 			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusServiceUnavailable, "recovery service unavailable", nil)
 		}
 		if began && !service.fromTrustedPage(payload.Origins) {

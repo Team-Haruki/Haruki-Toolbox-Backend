@@ -216,24 +216,33 @@ func parseRecoveryIDs(flowID, identityID string) (flow, identity string, ok bool
 // refuse undoes what Kratos did for a code that the backend did not send, and
 // sends a mail that does work. Whatever fails here, the recovery stays refused.
 func (s *recoveryService) refuse(ctx context.Context, identityID string) (userID string) {
-	account, err := s.api.SessionHandler.KratosRecoveryAccountByID(ctx, identityID)
-	if err != nil {
-		harukiLogger.Errorf("Failed to look up the account of a refused recovery: identity=%s err=%v", identityID, err)
-		if account.IdentityID == "" {
-			return ""
-		}
-	}
-	// Kratos has marked the address as verified by now, whatever it was before.
-	// The mark stays only where the Toolbox knows that it was there already.
-	if !account.Confirmed {
-		if err := s.api.SessionHandler.SetKratosVerification(ctx, account, false); err != nil {
-			harukiLogger.Errorf("Failed to withdraw the verification after a refused recovery: identity=%s err=%v", identityID, err)
-		}
+	account := s.withdrawMark(ctx, identityID)
+	if account.IdentityID == "" {
+		return ""
 	}
 	if err := s.mailAfterRefusal(ctx, account); err != nil {
 		harukiLogger.Errorf("Failed to queue the mail after a refused recovery: identity=%s err=%v", identityID, err)
 	}
 	return account.UserID
+}
+
+// withdrawMark takes back that the address is verified. Before Kratos asks, it
+// marks the address for one of its own codes, whatever it was before. The mark
+// stays where the Toolbox has the address as a verified one, and also where the
+// Toolbox database gives no answer: most marks were there already. The account
+// comes back empty if Kratos cannot tell which one it is.
+func (s *recoveryService) withdrawMark(ctx context.Context, identityID string) harukiAPIHelper.KratosRecoveryAccount {
+	account, err := s.api.SessionHandler.KratosRecoveryAccountByID(ctx, identityID)
+	if err != nil {
+		harukiLogger.Errorf("Failed to look up the account of a refused recovery: identity=%s err=%v", identityID, err)
+		return account
+	}
+	if !account.Confirmed {
+		if err := s.api.SessionHandler.SetKratosVerification(ctx, account, false); err != nil {
+			harukiLogger.Errorf("Failed to withdraw the verification after a refused recovery: identity=%s err=%v", identityID, err)
+		}
+	}
+	return account
 }
 
 func (s *recoveryService) mailAfterRefusal(ctx context.Context, account harukiAPIHelper.KratosRecoveryAccount) error {

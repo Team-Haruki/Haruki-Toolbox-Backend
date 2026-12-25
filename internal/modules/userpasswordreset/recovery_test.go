@@ -541,8 +541,8 @@ func TestRefusalStandsWhateverFails(t *testing.T) {
 			t.Fatalf("status = %d, want 403", status)
 		}
 		test.mail("newcomer@example.com")
-		if test.kratos.identities[newcomer].verified {
-			t.Fatal("the mark stayed although nobody could tell whether it was there before")
+		if !test.kratos.identities[newcomer].verified {
+			t.Fatal("the mark is gone although nobody could tell whether it was there before")
 		}
 	})
 	t.Run("mail", func(t *testing.T) {
@@ -558,9 +558,15 @@ func TestRefusalStandsWhateverFails(t *testing.T) {
 		test.begin("owner@example.com")
 		flow, _ := test.mail("owner@example.com")
 		test.redis.Close()
-		if status, _ := test.ask(flow, owner); status != fiber.StatusServiceUnavailable {
-			t.Fatalf("status = %d, want 503", status)
+		for _, identity := range []string{owner, newcomer} {
+			if status, _ := test.ask(flow, identity); status != fiber.StatusServiceUnavailable {
+				t.Fatalf("status = %d, want 503", status)
+			}
 		}
+		if !test.kratos.identities[owner].verified || test.kratos.identities[newcomer].verified {
+			t.Fatalf("owner %+v, newcomer %+v; want only the owner verified", test.kratos.identities[owner], test.kratos.identities[newcomer])
+		}
+		test.noMail()
 	})
 }
 
