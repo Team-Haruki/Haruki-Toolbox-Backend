@@ -524,7 +524,12 @@ func (s *Store) PutCode(ctx context.Context, in CodeInput) (Location, error) {
 		return LocationDB, nil
 	}
 	// Either PostgreSQL is down, or the entry itself is still parked in Redis.
-	rec, _ := s.getFallback(context.Background(), in.EntryID)
+	// Not knowing what is parked there, a new record would replace it without
+	// the credential it may hold.
+	rec, err := s.readFallback(in.EntryID)
+	if err != nil {
+		return "", errors.Join(dbErr, err)
+	}
 	if rec == nil {
 		if dbErr == nil {
 			return "", ErrNotFound
@@ -651,6 +656,23 @@ func (s *Store) putFallback(rec fallbackRecord) error {
 		}
 	}
 	return lastErr
+}
+
+// readFallback is getFallback as patient as putFallback, for a record that is
+// about to be written again.
+func (s *Store) readFallback(id string) (rec *fallbackRecord, err error) {
+	for attempt := range dbWriteAttemptLimit {
+		if attempt > 0 {
+			time.Sleep(dbWriteBackoff(attempt))
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), dbWriteTimeout)
+		rec, err = s.getFallback(ctx, id)
+		cancel()
+		if err == nil {
+			return rec, nil
+		}
+	}
+	return nil, err
 }
 
 func (s *Store) getFallback(ctx context.Context, id string) (*fallbackRecord, error) {

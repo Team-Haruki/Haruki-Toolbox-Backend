@@ -575,6 +575,69 @@ func TestCodeParkedWhileDatabaseDownIsAppliedLater(t *testing.T) {
 	}
 }
 
+// failGets refuses the next left GET commands.
+type failGets struct{ left atomic.Int32 }
+
+func (h *failGets) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (h *failGets) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+func (h *failGets) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if cmd.Name() == "get" && h.left.Add(-1) >= 0 {
+			cmd.SetErr(errInjected)
+			return errInjected
+		}
+		return next(ctx, cmd)
+	}
+}
+
+// A code joins the credential parked for the same entry. When that record cannot
+// be read, it stays as it is instead of making room for one without a credential.
+func TestCodeNeverReplacesAParkedCredentialItCannotRead(t *testing.T) {
+	env := newStoreEnv(t)
+	u := newUser(t, env, "u1", "pw-123456")
+	hook := &failGets{}
+	env.store.redis.AddHook(hook)
+	parked := func() *fallbackRecord {
+		t.Helper()
+		rec, err := env.store.getFallback(t.Context(), "e1")
+		if err != nil || rec == nil || len(rec.CredentialSealed) == 0 {
+			t.Fatalf("the parked credential is lost: %+v, %v", rec, err)
+		}
+		return rec
+	}
+	env.withDBDown(t, func() {
+		putCredential(t, env.store, u, "e1", "cred")
+		hook.left.Store(1000)
+		if loc, err := env.store.PutCode(t.Context(), codeInput(u, "e1", "CODE")); !errors.Is(err, errInjected) || loc != "" {
+			t.Fatalf("PutCode without the parked record = %q, %v", loc, err)
+		}
+		hook.left.Store(0)
+		if len(parked().CodeSealed) != 0 {
+			t.Fatal("the refused code was stored")
+		}
+		// A read that fails for a moment is tried again.
+		hook.left.Store(dbWriteAttemptLimit - 1)
+		if loc, err := env.store.PutCode(t.Context(), codeInput(u, "e1", "CODE")); err != nil || loc != LocationFallback {
+			t.Fatalf("PutCode after a short failure = %q, %v", loc, err)
+		}
+		if len(parked().CodeSealed) == 0 {
+			t.Fatal("the code was not stored")
+		}
+		// A record that is not understood is no reason to write another one.
+		if err := env.redis.Set(fallbackKeyPrefix+"e1", "{not json"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := env.store.PutCode(t.Context(), codeInput(u, "e1", "CODE")); err == nil {
+			t.Fatal("PutCode replaced a record that it could not read")
+		}
+		if got, _ := env.redis.Get(fallbackKeyPrefix + "e1"); got != "{not json" {
+			t.Fatalf("the record is now %s", got)
+		}
+	})
+}
+
 // A parked code older than the one PostgreSQL already holds is dropped.
 func TestOlderParkedCodeDoesNotOverwriteANewerOne(t *testing.T) {
 	env := newStoreEnv(t)
