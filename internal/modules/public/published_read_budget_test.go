@@ -84,7 +84,7 @@ func TestPublicReadServesTheCurrentCacheEntryOnly(t *testing.T) {
 	cache.Set(harukiRedis.BuildGameDataStampMemoKey("jp", "mysekai", 123), "100")
 	key := harukiRedis.BuildVersionedGameDataCacheKey("public", "jp", "mysekai", 123, "", 100, helper.DBManager.GameData.HarvestSchemaFingerprint("jp"))
 	cachePrefix := key + data.PublishedGameDataCacheVersion
-	currentKey := cachePrefix + ":mysekai-full"
+	currentKey := cachePrefix + ":mysekai-shared"
 	const currentBody = `{"upload_time":100,"updatedResources":{"userMysekaiItems":[1]},"fixtureUnlistedField":true}`
 	cache.Set(key, `{"legacy":true}`)
 	cache.Set(cachePrefix, `{"legacy":true}`)

@@ -96,8 +96,9 @@ func handleOAuth2GetGameData(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 			if dataType == harukiUtils.UploadDataTypeSuite {
 				cacheKey += ":a=" + data.PublicAllowlistDigest(allowedKeys)
 			} else {
-				// Discard Mysekai responses cached under the former allowlist.
-				cacheKey += ":mysekai-full"
+				// Not the answers cached under the former allowlist, or while
+				// they still had the payments.
+				cacheKey += ":mysekai-shared"
 			}
 		}
 

@@ -101,8 +101,9 @@ func handlePublicDataRequest(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		if stamp > 0 && requestKey == "" {
 			cacheKey = harukiRedis.BuildVersionedGameDataCacheKey("public", string(server), string(dataType), userID, requestKey, stamp, harvestFingerprint) + data.PublishedGameDataCacheVersion
 			if dataType == harukiUtils.UploadDataTypeMysekai {
-				// Keep whole documents separate from old allowlisted responses.
-				cacheKey += ":mysekai-full"
+				// Apart from old allowlisted answers, and from whole documents
+				// cached while they still had the payments.
+				cacheKey += ":mysekai-shared"
 			} else {
 				cacheKey += ":a=" + data.PublicAllowlistDigest(allowedKeys)
 			}
