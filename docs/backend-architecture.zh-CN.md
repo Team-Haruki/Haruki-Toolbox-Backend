@@ -319,7 +319,14 @@ public API 与 OAuth2 的数据读取（`internal/platform/api/data/published.go
 
 `internal/bootstrap/fiber.go` 的 `privateByDefault` 给所有响应（含错误响应）默认加上
 `Cache-Control: private, no-store`：浏览器会话接口的地址对所有用户相同（如 `/api/user/me`），而 CDN
-不按 cookie 区分缓存。对所有访问者内容一致的接口列在 `publicPathPrefixes` 里，由 handler 自己决定
+不按 cookie 区分缓存。
+
+公开游戏数据（`/public/`、`/api/public/`，列在 `publicDataPathPrefixes`）的所有响应，包括 304 和错误，
+都是 `Cache-Control: no-cache`：缓存可以保存，但每次使用前必须先向后端确认，所以下一次上传或主人关闭
+公开以后不会再给出旧的内容。带上 `known_upload_time`（MySekai 另需 `If-None-Match`）时确认才可能得到
+304，否则返回完整内容。
+
+其他对所有访问者内容一致的接口列在 `publicPathPrefixes` 里，由 handler 自己决定
 策略；其他 handler 也可以用 `c.Set` 改写默认值（剧情翻译、赞助边框预览即如此）。新增公开接口时两处都要改：
 `publicPathPrefixes` 与 `cache_policy_test.go` 的公开路由表。
 
