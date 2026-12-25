@@ -281,7 +281,7 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 
 - 校验密码（`VerifyKratosPasswordByIdentityID`）：管理员二次确认和引继码保险库。后端走一次 native 登录流程，随后撤销这次登录产生的临时会话
 - 管理员重置用户密码、修改用户邮箱。重置后只有新密码能登录，原来没有密码的用户也会得到这个密码；通行密钥、第二因素和已关联的登录方式不变
-- 撤销会话（`RevokeKratosSessionsByIdentityID`）：封禁、强制下线、管理员重置密码、管理员改邮箱。浏览器会话只存在于 Kratos
+- 撤销会话（`RevokeKratosSessionsByIdentityID`）：封禁、强制下线、管理员重置密码、管理员改邮箱。浏览器会话只存在于 Kratos。身份存在但没有会话也算成功；Kratos 对两种情况都回答 404，所以后端会再查一次身份。强制下线没有成功时返回 503；封禁仍然有效，响应里是 `clearedSessions: false`。两者都在审计日志里记为失败
 - 删除登录身份（`DeleteKratosIdentity`）：永久删除账号
 
 ### 8.3 找回账号

@@ -209,17 +209,11 @@ func handleForceLogoutUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			return adminCoreModule.RespondFiberOrForbidden(c, err, "insufficient permissions")
 		}
 
-		sessionClearFailed := clearManagedUserSessions(c.Context(), apiHelper, targetUser.KratosIdentityID)
-		resp := adminForceLogoutResponse{
-			UserID:          targetUser.ID,
-			ClearedSessions: !sessionClearFailed,
+		if clearManagedUserSessions(c.Context(), apiHelper, targetUser.KratosIdentityID) {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserForceLogout, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonClearSessionsFailed, nil))
+			return harukiAPIHelper.ErrorServiceUnavailable(c, "failed to clear user sessions")
 		}
-		if sessionClearFailed {
-			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserForceLogout, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
-				"sessionClearFailed": true,
-			})
-			return harukiAPIHelper.Responses.SuccessResponse(c, "user sessions cleared partially", &resp)
-		}
+		resp := adminForceLogoutResponse{UserID: targetUser.ID, ClearedSessions: true}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserForceLogout, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, nil)
 		return harukiAPIHelper.Responses.SuccessResponse(c, "user sessions cleared", &resp)
 	})

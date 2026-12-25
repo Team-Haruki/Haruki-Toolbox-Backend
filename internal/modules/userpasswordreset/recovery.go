@@ -262,8 +262,7 @@ func (s *recoveryService) removeSignInMethods(ctx context.Context, identityID st
 			removed = slices.Compact(slices.Sorted(slices.Values(append(removed, kinds...))))
 		}
 		if len(kinds) > 0 || quietSince.IsZero() {
-			// Kratos says "not found" when there is no session to end.
-			if err := sessions.RevokeKratosSessionsByIdentityID(ctx, identityID); err != nil && !harukiAPIHelper.IsKratosIdentityUnmappedError(err) {
+			if err := sessions.RevokeKratosSessionsByIdentityID(ctx, identityID); err != nil {
 				return removed, err
 			}
 			quietSince = time.Now()

@@ -48,49 +48,83 @@ func newAdminUserIntegrationSessionHelper(t *testing.T) (*harukiAPIHelper.Haruki
 }
 
 // Kratos alone keeps browser sessions, so whether a user was signed out depends
-// on Kratos and never on Redis, which this helper does not have.
+// on Kratos and never on Redis, which this helper does not have. Kratos answers
+// 404 when the user has no session, which is what the admin wants.
 func TestSigningAUserOutDependsOnKratosOnly(t *testing.T) {
 	const identityID = "identity-target"
+	const ended, none, down = http.StatusNoContent, http.StatusNotFound, http.StatusInternalServerError
 	for _, tc := range []struct {
-		name, path, body string
-		revokeStatus     int
-		want             string
+		name, method, path, body, action string
+		// answer is by what Kratos says to the end of the sessions, and logged
+		// is the result in the audit log.
+		answer, logged map[int]string
 	}{
-		{"force logout", "/target/force-logout", `{}`, http.StatusNoContent, `"clearedSessions":true`},
-		{"force logout, provider down", "/target/force-logout", `{}`, http.StatusServiceUnavailable, `"clearedSessions":false`},
-		{"password reset", "/target/reset-password", `{}`, http.StatusNoContent, `"clearedSessions":true`},
-		{"password reset, provider down", "/target/reset-password", `{}`, http.StatusServiceUnavailable, `"clearedSessions":false`},
-		{"batch", "/batch-force-logout", `{"userIds":["target"]}`, http.StatusNoContent, `"success":1`},
-		{"batch, provider down", "/batch-force-logout", `{"userIds":["target"]}`, http.StatusServiceUnavailable, `"success":0`},
+		{
+			"force logout", http.MethodPost, "/target/force-logout", `{}`, adminAuditActionUserForceLogout,
+			map[int]string{ended: `"clearedSessions":true`, none: `"clearedSessions":true`, down: `"status":503,"message":"failed to clear user sessions"`},
+			map[int]string{ended: "success", none: "success", down: "failure"},
+		},
+		{
+			"batch force logout", http.MethodPost, "/batch-force-logout", `{"userIds":["target"]}`, adminAuditActionUserBatchPrefix + adminBatchActionForceLogout,
+			map[int]string{ended: `"success":1`, none: `"success":1`, down: `"success":0`},
+			map[int]string{ended: "success", none: "success", down: "failure"},
+		},
+		{
+			"ban", http.MethodPut, "/target/ban", `{}`, adminAuditActionUserBan,
+			map[int]string{ended: `"clearedSessions":true`, none: `"clearedSessions":true`, down: `"clearedSessions":false`},
+			map[int]string{ended: "success", none: "success", down: "failure"},
+		},
+		{
+			"batch ban", http.MethodPost, "/batch-ban", `{"userIds":["target"]}`, adminAuditActionUserBatchPrefix + adminBatchActionBan,
+			map[int]string{ended: `"results":[{"userId":"target","success":true}]`, none: `"results":[{"userId":"target","success":true}]`, down: `"incomplete":1`},
+			map[int]string{ended: "success", none: "success", down: "failure"},
+		},
+		{
+			"password reset", http.MethodPost, "/target/reset-password", `{}`, adminAuditActionUserResetPass,
+			map[int]string{ended: `"clearedSessions":true`, none: `"clearedSessions":true`, down: `"clearedSessions":false`},
+			map[int]string{ended: "success", none: "success", down: "success"},
+		},
+		{
+			"email change", http.MethodPut, "/target/email", `{"email":"new@example.test"}`, adminAuditActionUserEmailUpdate,
+			map[int]string{ended: `"message":"user email updated"`, none: `"message":"user email updated"`, down: `"message":"user email updated, but failed to clear user sessions"`},
+			map[int]string{ended: "success", none: "success", down: "success"},
+		},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var revocations atomic.Int32
-			kratos := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodDelete && r.URL.Path == "/admin/identities/"+identityID+"/sessions" {
-					revocations.Add(1)
-					w.WriteHeader(tc.revokeStatus)
-				}
-			}))
-			defer kratos.Close()
-			helper := newAdminUserTicketNotificationTestHelper(t)
-			helper.SessionHandler = harukiAPIHelper.NewSessionHandler(nil, "")
-			helper.SessionHandler.KratosPublicURL = kratos.URL
-			helper.SessionHandler.KratosAdminURL = kratos.URL
-			app := newAdminUserRoutesTestApp(t, helper, func(c fiber.Ctx) error { return c.Next() })
-			helper.DBManager.DB.User.UpdateOneID("target").SetKratosIdentityID(identityID).ExecX(t.Context())
+		for revokeStatus, want := range tc.answer {
+			t.Run(fmt.Sprintf("%s, %d", tc.name, revokeStatus), func(t *testing.T) {
+				var revocations atomic.Int32
+				kratos := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodDelete && r.URL.Path == "/admin/identities/"+identityID+"/sessions" {
+						revocations.Add(1)
+						w.WriteHeader(revokeStatus)
+						return
+					}
+					_, _ = w.Write([]byte(`{"id":"` + identityID + `"}`))
+				}))
+				defer kratos.Close()
+				helper := newAdminUserTicketNotificationTestHelper(t)
+				helper.SessionHandler = harukiAPIHelper.NewSessionHandler(nil, "")
+				helper.SessionHandler.KratosPublicURL = kratos.URL
+				helper.SessionHandler.KratosAdminURL = kratos.URL
+				app := newAdminUserRoutesTestApp(t, helper, func(c fiber.Ctx) error { return c.Next() })
+				helper.DBManager.DB.User.UpdateOneID("target").SetKratosIdentityID(identityID).ExecX(t.Context())
 
-			req := httptest.NewRequest(http.MethodPost, "/users-test/users"+tc.path, strings.NewReader(tc.body))
-			req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-			resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = resp.Body.Close() }()
-			body, _ := io.ReadAll(resp.Body)
-			if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), tc.want) || revocations.Load() != 1 {
-				t.Fatalf("status %d after %d revocations: %s, want %s", resp.StatusCode, revocations.Load(), body, tc.want)
-			}
-		})
+				req := httptest.NewRequest(tc.method, "/users-test/users"+tc.path, strings.NewReader(tc.body))
+				req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+				resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = resp.Body.Close() }()
+				body, _ := io.ReadAll(resp.Body)
+				if !strings.Contains(string(body), want) || revocations.Load() != 1 {
+					t.Fatalf("status %d after %d revocations: %s, want %s", resp.StatusCode, revocations.Load(), body, want)
+				}
+				if logged := string(onlySystemLog(t, helper, tc.action).Result); logged != tc.logged[revokeStatus] {
+					t.Fatalf("logged as %s, want %s", logged, tc.logged[revokeStatus])
+				}
+			})
+		}
 	}
 	if clearManagedUserSessions(t.Context(), &harukiAPIHelper.HarukiToolboxRouterHelpers{}, nil) {
 		t.Fatal("an account without a Kratos identity reported sessions that were not cleared")

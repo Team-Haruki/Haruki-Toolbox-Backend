@@ -303,6 +303,8 @@ func (s *SessionHandler) RevokeKratosSessionsAfterChange(ctx context.Context, id
 	return s.RevokeKratosSessionsByIdentityID(context.WithoutCancel(ctx), identityID)
 }
 
+// RevokeKratosSessionsByIdentityID ends all sessions of an identity. An identity
+// without a session is a success: afterwards there is none, which is what counts.
 func (s *SessionHandler) RevokeKratosSessionsByIdentityID(ctx context.Context, identityID string) error {
 	identityID = strings.TrimSpace(identityID)
 	if identityID == "" {
@@ -338,7 +340,10 @@ func (s *SessionHandler) RevokeKratosSessionsByIdentityID(ctx context.Context, i
 	case http.StatusOK, http.StatusAccepted, http.StatusNoContent:
 		return nil
 	case http.StatusNotFound:
-		return fmt.Errorf("%w: identity not found", errKratosIdentityUnmapped)
+		// Kratos gives the same answer for an identity that has no session and
+		// for one that does not exist.
+		_, err := s.fetchKratosIdentityByID(ctx, identityID)
+		return err
 	default:
 		if resp.StatusCode >= http.StatusInternalServerError {
 			return fmt.Errorf("%w: revoke sessions failed status=%d body=%s", errIdentityProviderUnavailable, resp.StatusCode, strings.TrimSpace(string(body)))

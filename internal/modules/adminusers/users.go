@@ -177,11 +177,18 @@ func handleBanUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.
 		clearedSessions := !sessionClearFailed
 		resp.ClearedSessions = &clearedSessions
 
-		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBan, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
+		result := harukiAPIHelper.SystemLogResultSuccess
+		metadata := map[string]any{
 			"hasReason":          reason != nil,
 			"clearedSessions":    clearedSessions,
 			"sessionClearFailed": sessionClearFailed,
-		})
+		}
+		// The ban holds, but the log does not call the action complete.
+		if sessionClearFailed {
+			result = harukiAPIHelper.SystemLogResultFailure
+			metadata = adminCoreModule.AdminFailureMetadata(adminFailureReasonClearSessionsFailed, metadata)
+		}
+		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBan, adminAuditTargetTypeUser, targetUser.ID, result, metadata)
 		return harukiAPIHelper.Responses.SuccessResponse(c, message, &resp)
 	}
 }

@@ -276,28 +276,38 @@ func TestRevokeKratosSessionsByIdentityID(t *testing.T) {
 	}
 }
 
+// Kratos answers 404 both for an identity without a session and for one that
+// does not exist. Only the second is a failure.
 func TestRevokeKratosSessionsByIdentityIDNotFound(t *testing.T) {
 	t.Parallel()
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodDelete {
-			http.NotFound(w, r)
-			return
-		}
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte(`{"error":{"reason":"identity not found"}}`))
-	}))
-	defer server.Close()
+	for name, tc := range map[string]struct {
+		identity int
+		want     func(error) bool
+	}{
+		"no session":             {http.StatusOK, func(err error) bool { return err == nil }},
+		"no identity":            {http.StatusNotFound, IsKratosIdentityUnmappedError},
+		"identity not looked up": {http.StatusServiceUnavailable, IsIdentityProviderUnavailableError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet && r.URL.Path == "/admin/identities/identity-revoke-2" {
+					w.WriteHeader(tc.identity)
+					_, _ = w.Write([]byte(`{"id":"identity-revoke-2"}`))
+					return
+				}
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"error":{"reason":"not found"}}`))
+			}))
+			defer server.Close()
 
-	handler := NewSessionHandler(newSessionTestRedisClient(t), "local-sign-key")
-	handler.ConfigureIdentityProvider("kratos", "http://unused", server.URL, "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
-
-	err := handler.RevokeKratosSessionsByIdentityID(context.Background(), "identity-revoke-not-found")
-	if err == nil {
-		t.Fatalf("expected not found error, got nil")
-	}
-	if !IsKratosIdentityUnmappedError(err) {
-		t.Fatalf("expected unmapped error, got %v", err)
+			handler := NewSessionHandler(nil, "local-sign-key")
+			handler.ConfigureIdentityProvider("kratos", "http://unused", server.URL, "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
+			if err := handler.RevokeKratosSessionsByIdentityID(t.Context(), "identity-revoke-2"); !tc.want(err) {
+				t.Fatalf("error = %v", err)
+			}
+		})
 	}
 }
 
