@@ -1,6 +1,7 @@
 // Package userpasswordreset lets people recover their account by mail. The
 // backend begins every recovery itself, and Kratos asks it before a recovery
-// signs anybody in.
+// signs anybody in. Kratos also tells it when somebody has changed their address
+// or a way to sign in, so that a mail goes out.
 package userpasswordreset
 
 import (
@@ -19,12 +20,14 @@ func RegisterUserResetPasswordRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRou
 	a.Post("/reset-password", userauth.LegacyAuthDisabledHandler())
 }
 
-// RegisterRecoveryHookRoutes registers the endpoint that Kratos asks. Without
-// a configured token there is no endpoint, and Kratos then refuses every
-// recovery for which it has to ask.
+// RegisterRecoveryHookRoutes registers the endpoints that Kratos calls. Without
+// a configured token there are none: Kratos then refuses every recovery for
+// which it has to ask, and nobody is told about a change in the settings.
 func RegisterRecoveryHookRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, config HookConfig) {
 	if apiHelper == nil || apiHelper.Router == nil || !config.Enabled() {
 		return
 	}
-	apiHelper.Router.Post(RecoveryHookPath, handleRecoveryHook(newRecoveryService(apiHelper), config))
+	service := newRecoveryService(apiHelper)
+	apiHelper.Router.Post(RecoveryHookPath, handleRecoveryHook(service, config))
+	apiHelper.Router.Post(SettingsHookPath, handleSettingsHook(service, config))
 }

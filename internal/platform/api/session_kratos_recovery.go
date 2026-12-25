@@ -153,6 +153,35 @@ func (s *SessionHandler) SetKratosVerification(ctx context.Context, account Krat
 	return nil
 }
 
+// RevokeOtherKratosSessions ends every session of the identity but keepSessionID.
+// Kratos lists the sessions in pages, so it goes on until no other one is active.
+func (s *SessionHandler) RevokeOtherKratosSessions(ctx context.Context, identityID, keepSessionID string) error {
+	for {
+		body, err := s.requestKratosAdmin(ctx, http.MethodGet, "/admin/identities/"+url.PathEscape(identityID)+"/sessions?active=true&per_page=100", http.StatusOK, nil)
+		if err != nil {
+			return fmt.Errorf("list the sessions of an identity: %w", err)
+		}
+		var sessions []kratosAdminSessionRecord
+		if json.Unmarshal(body, &sessions) != nil {
+			return fmt.Errorf("%w: the list of sessions is not valid JSON", errIdentityProviderUnavailable)
+		}
+		ended := 0
+		for _, session := range sessions {
+			if session.ID == keepSessionID {
+				continue
+			}
+			if err := s.RevokeKratosSessionByID(ctx, session.ID); err == nil {
+				ended++
+			} else if !IsKratosSessionNotFoundError(err) {
+				return err
+			}
+		}
+		if ended == 0 {
+			return nil
+		}
+	}
+}
+
 // requestKratosAdmin sends payload as JSON, unless it is nil, and returns the
 // answer if it has the status want. path may end with a query. Its errors name
 // the path and the status only: an answer of the recovery endpoints is a

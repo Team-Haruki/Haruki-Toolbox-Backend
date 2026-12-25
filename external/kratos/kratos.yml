@@ -89,12 +89,92 @@ selfservice:
       ui_url: "https://toolbox.example.com/user/settings"
       privileged_session_max_age: 15m
       required_aal: highest_available
-      # A new password signs out every other device, so whoever knew the old
-      # one does not stay in. The session that made the change stays.
+      # Kratos tells the backend what somebody has changed, and the backend mails
+      # the account. It does not wait for an answer (response.ignore), so neither
+      # a slow backend nor one that is down holds up the change. docker-compose
+      # sets every field of these lists, the token among them; keep both alike
+      # and in the same order.
       after:
+        # For a new address the backend also ends the other sessions. Kratos has
+        # no revoke_active_sessions for this method.
+        profile:
+          hooks:
+            - hook: web_hook
+              config:
+                url: http://backend:16666/internal/kratos/settings/profile
+                method: POST
+                body: file:///etc/config/kratos/settings.jsonnet
+                auth: &settings-hook-auth
+                  type: api_key
+                  config:
+                    in: header
+                    name: Authorization
+                    value: Bearer change-me-kratos-recovery-hook-token
+                response:
+                  ignore: true
         password:
           hooks:
+            # A new password signs out every other device, so whoever knew the old
+            # one does not stay in. The session that made the change stays.
             - hook: revoke_active_sessions
+            - hook: web_hook
+              config:
+                url: http://backend:16666/internal/kratos/settings/password
+                method: POST
+                body: file:///etc/config/kratos/settings.jsonnet
+                auth: *settings-hook-auth
+                response:
+                  ignore: true
+        passkey:
+          hooks:
+            - hook: web_hook
+              config:
+                url: http://backend:16666/internal/kratos/settings/passkey
+                method: POST
+                body: file:///etc/config/kratos/settings.jsonnet
+                auth: *settings-hook-auth
+                response:
+                  ignore: true
+        webauthn:
+          hooks:
+            - hook: web_hook
+              config:
+                url: http://backend:16666/internal/kratos/settings/webauthn
+                method: POST
+                body: file:///etc/config/kratos/settings.jsonnet
+                auth: *settings-hook-auth
+                response:
+                  ignore: true
+        totp:
+          hooks:
+            - hook: web_hook
+              config:
+                url: http://backend:16666/internal/kratos/settings/totp
+                method: POST
+                body: file:///etc/config/kratos/settings.jsonnet
+                auth: *settings-hook-auth
+                response:
+                  ignore: true
+        lookup_secret:
+          hooks:
+            - hook: web_hook
+              config:
+                url: http://backend:16666/internal/kratos/settings/lookup_secret
+                method: POST
+                body: file:///etc/config/kratos/settings.jsonnet
+                auth: *settings-hook-auth
+                response:
+                  ignore: true
+        oidc:
+          hooks:
+            - hook: web_hook
+              config:
+                url: http://backend:16666/internal/kratos/settings/oidc
+                method: POST
+                body: file:///etc/config/kratos/settings.jsonnet
+                auth: *settings-hook-auth
+                response:
+                  ignore: true
     recovery:
       enabled: true
       ui_url: "https://toolbox.example.com/user/recovery"

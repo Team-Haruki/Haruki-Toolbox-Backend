@@ -3,12 +3,15 @@ package adminsponsor
 import "time"
 
 type adminSponsorItem struct {
-	ToolboxBound       bool       `json:"toolboxBound"`
-	ID                 string     `json:"id"`
-	Name               string     `json:"name"`
-	Avatar             string     `json:"avatar"`
-	PlanName           string     `json:"planName"`
+	ToolboxBound bool   `json:"toolboxBound"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Avatar       string `json:"avatar"`
+	PlanName     string `json:"planName"`
+	// Message is the remark of the newest order, or the text an admin wrote. Only
+	// PublicMessage is on the wall.
 	Message            string     `json:"message"`
+	PublicMessage      string     `json:"publicMessage"`
 	Source             string     `json:"source"`
 	Category           string     `json:"category"`
 	IsActive           bool       `json:"isActive"`
@@ -38,11 +41,15 @@ type adminSponsorListResponse struct {
 // adminSponsorUpdatePayload edits the display profile. isActive and
 // planExpiresAt are accepted for older clients and ignored: status and expiry
 // are derived from Afdian orders and manual duration entries.
+//
+// publicMessage is the text on the wall. Older clients only know message: what an
+// admin writes there goes to the wall too, unless it is the remark of an order.
 type adminSponsorUpdatePayload struct {
 	Name               *string `json:"name,omitzero"`
 	Avatar             *string `json:"avatar,omitzero"`
 	PlanName           *string `json:"planName,omitzero"`
 	Message            *string `json:"message,omitzero"`
+	PublicMessage      *string `json:"publicMessage,omitzero"`
 	Source             *string `json:"source,omitzero"`
 	IsActive           *bool   `json:"isActive,omitzero"`
 	AfdianSyncDisabled *bool   `json:"afdianSyncDisabled,omitzero"`

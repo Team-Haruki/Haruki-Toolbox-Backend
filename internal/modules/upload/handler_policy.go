@@ -3,6 +3,7 @@ package upload
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -15,6 +16,9 @@ var (
 	errUploadOwnershipMismatch = errors.New("upload game account ownership mismatch")
 	errUploadOwnerBanned       = errors.New("upload game account owner banned")
 	errUploadCNMysekaiDenied   = errors.New("upload cn mysekai denied")
+	// errUploadDataDeleted refuses an upload that would bring back what was deleted
+	// with the account of its owner. Sending it again changes nothing.
+	errUploadDataDeleted = fmt.Errorf("%w: the stored data of this account was deleted", errUploadOwnershipMismatch)
 )
 
 func ParseGameAccountSetting(ctx context.Context, db *postgresql.Client, server string, gameUserID string, uploadMethod harukiUtils.UploadMethod, userID *string) (bool, *bool, harukiAPIHelper.HarukiToolboxGameAccountPrivacySettings, *bool, *bool, *string, error) {

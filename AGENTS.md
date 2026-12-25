@@ -75,7 +75,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `internal/modules/usercore/` — 用户端共享逻辑
 - `internal/modules/harukibotneo/` — HarukiBot NEO 注册与凭据重置（状态、发信、注册/重置）
 - `internal/modules/botsecurity/` — Haruki Cloud 推送的 bot 安全告警：内部接收（`bot_security.ingest_token_sha256`，未配置不注册路由）与 `/api/admin/bot-security` 管理端；主人 QQ 从 Bot 库按页批量解析，Bot 库不可用时置空
-- `internal/modules/sponsor/` + `adminsponsor/` — 爱发电赞助墙（公开读取 + webhook；爱发电 webhook 无签名，真实性靠 URL secret 和/或经爱发电 API 回查订单）与管理端。赞助时长分两个来源：爱发电时长由 `sponsor_afdian_orders` 中的订单重算，手动时长是管理员录入的 `sponsor_manual_durations` 条目（带备注、录入人），实际到期 = 爱发电时长之后依次接上手动条目。订单分类（`ClassifyAfdianOrder`）、两源合并（`ComputeAfdianPeriod` / `ComputeEffectiveExpiry`）与「当前 / 曾经」分类（`SponsorCategory`，实际到期在未来即当前，其余一律为曾经）只在 `sponsor/duration.go` 与 `helpers.go` 各有一处，公开接口直接下发 `category`，不要在别处（包括前端）另行推导；`sponsors.plan_expires_at`、`is_active`、`has_duration` 等只是重算出的缓存。手动条目、备注与订单金额只出现在管理端接口
+- `internal/modules/sponsor/` + `adminsponsor/` — 爱发电赞助墙（公开读取 + webhook；爱发电 webhook 无签名，真实性靠 URL secret 和/或经爱发电 API 回查订单）与管理端。赞助时长分两个来源：爱发电时长由 `sponsor_afdian_orders` 中的订单重算，手动时长是管理员录入的 `sponsor_manual_durations` 条目（带备注、录入人），实际到期 = 爱发电时长之后依次接上手动条目。订单分类（`ClassifyAfdianOrder`）、两源合并（`ComputeAfdianPeriod` / `ComputeEffectiveExpiry`）与「当前 / 曾经」分类（`SponsorCategory`，实际到期在未来即当前，其余一律为曾经）只在 `sponsor/duration.go` 与 `helpers.go` 各有一处，公开接口直接下发 `category`，不要在别处（包括前端）另行推导；`sponsors.plan_expires_at`、`is_active`、`has_duration` 等只是重算出的缓存。手动条目、备注与订单金额只出现在管理端接口。订单留言也是写给维护者的：`sponsors.message` 存最新的订单留言，赞助墙只显示 `public_message`（管理员写的，或管理员选择公开的文字，见 `sponsor/message.go`），新订单不会改动它
 - `internal/platform/gamebindings/` — 游戏账号绑定规则的唯一实现：绑定、转移、解绑、修改授权开关与选择默认账号都经 `Reserve` 得到的 `Reservation` 执行，它锁住游戏账号，在可能产生新的默认账号时一并锁住相关用户，并统一处理默认标记、赞助框、数据授权与公开缓存。用户端（`usergamebindings`）与管理端（`admingamebindings`、`adminusers`）共用，不要在模块里直接改绑定的属主或 `is_default`
 - `internal/platform/inheritvault/` — 引继码保险库：用户密钥对（私钥先经 Argon2id 由 Toolbox 密码或保险库 PIN 包裹、再经服务端主密钥包裹）、按用户公钥密封的游戏登录凭据与新引继码、PostgreSQL 写入失败时的 Redis 暂存与回填、回收器。引继任务与保险库的接口在 `internal/modules/upload/inherit_*.go`，契约见 `docs/inherit-jobs.md`
 - `internal/platform/logretention/` — `upload_logs`、`system_logs`、`risk_events` 的保留期清理（`log_retention`，按天，0 表示永久保留）。读取这三张表的代码不能把它们当作完整历史；新增会随使用不断增长的日志表时，同时在这里给它保留期
@@ -104,7 +104,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 
 保留这些入口（`TestFormerLoginRoutesAnswerGone`），不要再把它们改回本地密码体系。启动校验 `validateUserSystemConfig` 拒绝 `kratos` 以外的 `auth_provider` 和缺失的 Kratos 地址，不要放宽。
 
-`POST /api/user/reset-password/send` 是 Ory 驱动的：找回账号一律由后端经 Kratos admin API 发起，Kratos 在签发会话前询问后端，只有后端发起的找回才会完成（`internal/modules/userpasswordreset`，规则见 `docs/ory-suite-usage.zh-CN.md` §8.3）。
+`POST /api/user/reset-password/send` 是 Ory 驱动的：找回账号一律由后端经 Kratos admin API 发起，Kratos 在签发会话前询问后端，只有后端发起的找回才会完成（`internal/modules/userpasswordreset`，规则见 `docs/ory-suite-usage.zh-CN.md` §8.3）。用户在 Kratos 设置页更改邮箱或登录方式后，Kratos 通知后端，由后端发邮件（§8.5）；Kratos 不等待后端。
 
 ### 3. Auth Proxy 约束
 
@@ -227,7 +227,7 @@ Ory 相关改动尤其建议关注：
 - `internal/architecture/` 中的 Oathkeeper 规则与 Ory 部署契约测试（改 `access-rules.yml`、`docker-compose.yml`、`hydra.yml`、`.env.example` 时）
 - `TestIntegrationDocGoSampleMatchesLiveTest`：`docs/oauth2-integration.zh-CN.md` §4A.8 Go 示例里的 `deviceLogin`、`authorizedAccountName`、`retryAfter`、`sleepContext`（连同注释）必须与 `internal/modules/oauth2/hydra_device_live_test.go` 中的同名函数逐字一致，改一处就要改另一处
 - 设备授权或 `ORY_VERSION` 的改动：在待部署的 commit 上手动触发 `Device flow live`（见下文 GitHub Actions）
-- 找回账号、`external/kratos/` 或 `ORY_VERSION` 的改动：用真实 Kratos 跑 `internal/modules/userpasswordreset/recovery_live_test.go`（build tag `kratos_live`，不在 `go test ./...` 里，不需要 Docker，命令见文件开头）。Kratos 在签发会话之前询问后端是它的内部行为，升级后必须重新确认
+- 找回账号、`external/kratos/` 或 `ORY_VERSION` 的改动：用真实 Kratos 跑 `internal/modules/userpasswordreset` 的 live 测试（build tag `kratos_live`，不在 `go test ./...` 里，不需要 Docker，命令见 `recovery_live_test.go` 开头）。Kratos 在签发会话之前询问后端是它的内部行为，升级后必须重新确认
 
 ## 文档规则
 

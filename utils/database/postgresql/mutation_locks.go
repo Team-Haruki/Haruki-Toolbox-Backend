@@ -36,11 +36,25 @@ func (c *Client) LockGameAccountMutation(ctx context.Context, server, gameUserID
 	return c.LockGameAccountAndUserMutations(ctx, server, gameUserID)
 }
 
+// GameAccountKey names a game account in its stored spelling.
+type GameAccountKey struct {
+	Server     string
+	GameUserID string
+}
+
 // LockGameAccountAndUserMutations reserves the game and its associated users
 // in game-then-user order, using one admission slot and one transaction.
 func (c *Client) LockGameAccountAndUserMutations(ctx context.Context, server, gameUserID string, ids ...string) (func(), error) {
-	keys := make([]string, 1, 1+len(ids))
-	keys[0] = "game:" + server + ":" + gameUserID
+	return c.LockGameAccountsAndUserMutations(ctx, []GameAccountKey{{Server: server, GameUserID: gameUserID}}, ids...)
+}
+
+// LockGameAccountsAndUserMutations is LockGameAccountAndUserMutations for any
+// number of game accounts.
+func (c *Client) LockGameAccountsAndUserMutations(ctx context.Context, accounts []GameAccountKey, ids ...string) (func(), error) {
+	keys := make([]string, 0, len(accounts)+len(ids))
+	for _, account := range accounts {
+		keys = append(keys, "game:"+account.Server+":"+account.GameUserID)
+	}
 	return c.lockMutations(ctx, appendUserMutationKeys(keys, ids))
 }
 

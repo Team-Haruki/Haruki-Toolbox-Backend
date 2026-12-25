@@ -222,7 +222,8 @@ func storeAfdianOrder(ctx context.Context, db *postgresql.Client, order parsedAf
 }
 
 // ensureAfdianSponsorRow creates a minimal row for a first-seen Afdian user. A
-// new row has no legacy expiry to split, so it starts out split.
+// new row has no legacy expiry to split, so it starts out split, and no text that
+// may be public.
 func ensureAfdianSponsorRow(ctx context.Context, db *postgresql.Client, sponsorID, afdianUserID, name string, now time.Time) error {
 	exists, err := db.Sponsor.Query().Where(sponsorSchema.IDEQ(sponsorID)).Exist(ctx)
 	if err != nil || exists {
@@ -234,6 +235,7 @@ func ensureAfdianSponsorRow(ctx context.Context, db *postgresql.Client, sponsorI
 		SetNillableName(stringPointerOrNil(name)).
 		SetSource(sponsorSchema.SourceAfdian).
 		SetIsActive(false).
+		SetPublicMessage("").
 		SetDurationSplitAt(now).
 		SetSupportCount(0).
 		Exec(ctx)
@@ -292,6 +294,7 @@ func UpsertAfdianSponsorProfile(ctx context.Context, db *postgresql.Client, item
 			SetID(item.ID).
 			SetSource(sponsorSchema.SourceAfdian).
 			SetIsActive(false).
+			SetPublicMessage("").
 			SetDurationSplitAt(now).
 			SetPlanRank(item.PlanRank).
 			SetSupportCount(0).
@@ -352,12 +355,13 @@ type SyncOptions struct {
 // SyncAfdianSponsors pulls orders (query-order) and supporters
 // (query-sponsor), then recomputes every sponsor. After a full order pass the
 // order history is complete, so rows still carrying the legacy single expiry
-// are split (SplitLegacySponsorDurations).
+// are split (SplitLegacySponsorDurations), and those without a decision about
+// their public text get one (decidePublicMessages).
 //
 // An order or supporter that cannot be stored is logged and counted, and the
 // pass goes on; at the end the pass still recomputes and returns an error. The
-// history then has a gap, so nothing is split: the missing Afdian time would
-// be mistaken for manual time.
+// history then has a gap, so nothing is split or decided: the missing Afdian time
+// would be mistaken for manual time, and a missing remark for an admin's text.
 func SyncAfdianSponsors(ctx context.Context, db *postgresql.Client, cfg AfdianConfig, now time.Time, opts SyncOptions) (AfdianSyncResult, error) {
 	if !cfg.credentialsConfigured() {
 		return AfdianSyncResult{}, ErrAfdianNotConfigured
@@ -442,6 +446,9 @@ func SyncAfdianSponsors(ctx context.Context, db *postgresql.Client, cfg AfdianCo
 			return result, err
 		}
 		result.Split = report.Split
+		if err := decidePublicMessages(ctx, db); err != nil {
+			return result, err
+		}
 	}
 	if err := RecomputeAllSponsors(ctx, db, now); err != nil {
 		return result, err

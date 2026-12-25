@@ -153,6 +153,12 @@ func (b KeyBuilder) BuildRecoveryMailRateLimitTargetKey(email string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionRecovery, KeyActionSend, KeyDimensionUser, b.hashNormalizedIdentifier(email))
 }
 
+// BuildSettingsMailRateLimitKey counts the mails of one kind about what a person
+// has changed in the settings.
+func (b KeyBuilder) BuildSettingsMailRateLimitKey(kind, identityID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, "settings", KeyActionSend, kind, b.hashExactIdentifier("settings-mail", identityID))
+}
+
 func BuildGameAccountVerifyKey(userID, server, gameUserID string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleGameAccount, KeyActionVerify, userID, server, gameUserID)
 }
@@ -175,6 +181,10 @@ func (b KeyBuilder) BuildGameAccountProfileCheckUserKey(userID string) string {
 
 func BuildGameAccountProfileCheckTargetKey(server, gameUserID string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleGameAccount, "profile-check-target", server, gameUserID)
+}
+
+func BuildGameDataDeletedKey(server string, gameUserID int64) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleGameAccount, "data-deleted", server, strconv.FormatInt(gameUserID, 10))
 }
 
 func (b KeyBuilder) BuildWebhookSubscriptionWriteKey(endpointID string) string {

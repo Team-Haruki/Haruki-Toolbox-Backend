@@ -20,7 +20,7 @@ func configurationWarnings(cfg harukiConfig.Config) []string {
 		warnings = append(warnings, "backend.access_log has no ${"+accessLogRequestIDTag+"}: its lines cannot be matched with the X-Request-ID of an answer, the system log or the upload log")
 	}
 	if strings.TrimSpace(cfg.UserSystem.KratosRecoveryTokenSHA256) == "" {
-		warnings = append(warnings, "user_system.kratos_recovery_hook_token_sha256 (KRATOS_RECOVERY_HOOK_TOKEN_SHA256) is not set: Kratos gets no answer when it asks about an account recovery, and refuses it")
+		warnings = append(warnings, "user_system.kratos_recovery_hook_token_sha256 (KRATOS_RECOVERY_HOOK_TOKEN_SHA256) is not set: Kratos gets no answer when it asks about an account recovery, and refuses it; nobody gets a mail about a changed address or sign-in method")
 	}
 	return warnings
 }

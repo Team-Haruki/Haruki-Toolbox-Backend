@@ -145,6 +145,43 @@ func AccountEmailChangedByAdmin(at time.Time) Email {
 	}
 }
 
+// noMoreChangeMails is in the last mail about changes for an hour.
+const noMoreChangeMails = "一小时内的后续更改不再逐一发送邮件，请到账号设置中核对。"
+
+// AccountEmailChanged goes to the address an account had before its owner, or
+// somebody with a session of theirs, set another one. last says that no further
+// mails follow for now.
+func AccountEmailChanged(at time.Time, last bool) Email {
+	return accountChanged(last, Email{
+		Subject: subject("账号邮箱已更改"),
+		Title:   "您的账号邮箱已更改",
+		Intro: []string{
+			"您的 Haruki 工具箱账号已改用另一个邮箱。此邮箱不再用于登录或找回该账号，除了进行更改的那台设备，其他设备都会退出登录。",
+		},
+		Details: []Detail{{Label: "时间", Value: FormatTime(at)}},
+		Notice:  "如果这不是您本人的操作，请立即联系管理员。请勿将密码或验证码告诉任何人。",
+	})
+}
+
+// AccountSignInMethodChanged follows a new, changed or removed way to sign in.
+// method names it.
+func AccountSignInMethodChanged(method string, at time.Time, last bool) Email {
+	return accountChanged(last, Email{
+		Subject: subject("账号的登录方式已更改"),
+		Title:   "您的登录方式已更改",
+		Intro:   []string{"您的 Haruki 工具箱账号刚刚添加、更改或移除了下面这种登录方式。"},
+		Details: []Detail{{Label: "登录方式", Value: method}, {Label: "时间", Value: FormatTime(at)}},
+		Notice:  "如果这不是您本人的操作，请立即打开工具箱，在账号设置中更改密码，并移除您不认识的登录方式。如果已经无法登录，请找回账号或联系管理员。",
+	})
+}
+
+func accountChanged(last bool, email Email) Email {
+	if last {
+		email.Outro = []string{noMoreChangeMails}
+	}
+	return email
+}
+
 // InheritVaultActivity describes one access to a stored transfer code. It
 // never carries the code, its password or any credential.
 type InheritVaultActivity struct {
