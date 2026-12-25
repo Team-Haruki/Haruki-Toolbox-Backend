@@ -28,6 +28,16 @@ var webhookBlockedPublicPrefixes = []netip.Prefix{
 	// net.IP.IsPrivate intentionally does not classify it as private, but a
 	// webhook must never use it to reach services on the deployment overlay.
 	netip.MustParsePrefix("100.64.0.0/10"), // NOSONAR -- deliberately blocked RFC 6598 range
+
+	// Not public either: "this network", protocol assignments, benchmarks, and
+	// reserved addresses with the broadcast one.
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	// NAT64 and 6to4 have an IPv4 address inside, which may be any of the above.
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("2002::/16"),
 }
 
 // webhookSafeDialContext resolves the target host at connection time and dials

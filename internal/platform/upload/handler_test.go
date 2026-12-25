@@ -254,6 +254,45 @@ func TestValidateWebhookCallbackURLRejectsTailscaleAndCGNATAddresses(t *testing.
 	}
 }
 
+// An address that is not public is refused as a literal, as the answer of a
+// lookup, and again when the connection is made.
+func TestWebhookRefusesEveryAddressThatIsNotPublic(t *testing.T) {
+	originalLookup := webhookIPAddrLookup
+	defer func() { webhookIPAddrLookup = originalLookup }()
+	resolved := ""
+	webhookIPAddrLookup = func(context.Context, string) ([]net.IPAddr, error) {
+		return []net.IPAddr{{IP: net.ParseIP("93.184.216.34")}, {IP: net.ParseIP(resolved)}}, nil
+	}
+	for _, address := range []string{
+		"0.0.0.0", "0.1.2.3", "10.1.2.3", "100.64.0.1", "127.0.0.1", "127.255.0.1", "169.254.1.1", "172.16.0.1", "192.168.0.1",
+		"192.0.0.1", "192.0.0.255", "198.18.0.1", "198.19.255.254", "224.0.0.1", "240.0.0.1", "255.255.255.255",
+		"::", "::1", "fe80::1", "fc00::1", "ff02::1", "::ffff:10.1.2.3", "::ffff:198.18.0.1", "64:ff9b::a01:203", "2002:a01:203::1",
+	} {
+		if isWebhookCallbackHostAllowed(address) {
+			t.Errorf("%s is allowed as a host", address)
+		}
+		if _, err := webhookSafeDialContext(t.Context(), "tcp", net.JoinHostPort(address, "443")); err == nil || !strings.Contains(err.Error(), "blocked private webhook address") {
+			t.Errorf("dialing %s: %v", address, err)
+		}
+		resolved = address
+		if _, ok := ValidateWebhookCallbackURL("https://callback.example/"); ok {
+			t.Errorf("a name for %s is allowed", address)
+		}
+		if _, err := webhookSafeDialContext(t.Context(), "tcp", "callback.example:443"); err == nil || !strings.Contains(err.Error(), "blocked private webhook address") {
+			t.Errorf("dialing a name for %s: %v", address, err)
+		}
+	}
+	// The neighbours of the refused ranges are public.
+	for _, address := range []string{
+		"1.0.0.1", "93.184.216.34", "100.63.255.255", "100.128.0.1", "191.255.255.255", "192.0.1.1", "198.17.255.255", "198.20.0.1", "223.255.255.254",
+		"64:ff9a::1", "2001:4860:4860::8888", "2003::1", "2606:4700::1111",
+	} {
+		if !isWebhookCallbackHostAllowed(address) {
+			t.Errorf("%s is refused", address)
+		}
+	}
+}
+
 func TestWebhookSafeDialRejectsLiteralTailscaleAndCGNATAddress(t *testing.T) {
 	_, err := webhookSafeDialContext(context.Background(), "tcp", "100.100.100.100:443")
 	if err == nil || !strings.Contains(err.Error(), "blocked private webhook address") {

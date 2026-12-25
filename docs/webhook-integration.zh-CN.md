@@ -175,7 +175,8 @@ https://example.com/apiwebhook/jp/suite/123456789
 - 非 `http` / `https`
 - 带用户名密码
 - `localhost`
-- 内网 IP
+- 内网 IP，以及运营商共享（CGNAT）、基准测试、保留等非公网地址段
+- 内嵌 IPv4 地址的 IPv6 地址（NAT64、6to4）
 - 回 DNS 后落到内网/回环地址
 
 因此 callback URL 必须是公网可访问地址。
