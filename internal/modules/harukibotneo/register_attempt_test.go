@@ -202,7 +202,8 @@ func TestBotRegistrationUsesActorScopedVerification(t *testing.T) {
 	post("/mail", "other-actor", email, http.StatusInternalServerError)
 	otherCode := manager.KeyBuilder().BuildBotVerifyCodeKey("other-actor", "123")
 	targetBudget := manager.KeyBuilder().BuildBotSendMailRateLimitTargetKey("123")
-	if server.Exists(otherCode) || server.Exists(targetBudget) || !server.Exists(key) {
+	pairBudget := manager.KeyBuilder().BuildBotSendMailRateLimitPairKey("other-actor", "123")
+	if server.Exists(otherCode) || server.Exists(targetBudget) || server.Exists(pairBudget) || !server.Exists(key) {
 		t.Fatal("failed mail did not roll back its own challenge and budget")
 	}
 	post("/register", "owner", registration, http.StatusCreated)
@@ -278,4 +279,42 @@ func TestBotMailLimitsTheUserAndRefundsOnlyUnsentMail(t *testing.T) {
 	}
 	server.FastForward(sendMailRateLimitWindow)
 	send(http.StatusOK)
+}
+
+// One user cannot use up the allowance of a QQ: its owner still gets a code.
+func TestBotMailLimitLeavesTheRecipientTheirOwn(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := goredis.NewClient(&goredis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	helper := &api.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{Redis: &harukiRedis.HarukiRedisManager{Redis: client}}}
+	app := fiber.New()
+	app.Post("/:actor", func(c fiber.Ctx) error {
+		limited, key, message, err := checkSendMailRateLimit(c, helper, sendMailRateLimitKeys(helper, "192.0.2.1", "123", c.Params("actor")))
+		if err != nil {
+			return err
+		}
+		if limited {
+			return respondRateLimited(c, key, message, helper, sendMailRateLimitWindow)
+		}
+		return c.SendStatus(http.StatusOK)
+	})
+	send := func(actor string, times, want int) {
+		t.Helper()
+		for range times {
+			resp, err := app.Test(httptest.NewRequest(http.MethodPost, "/"+actor, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != want || want != http.StatusOK && !strings.Contains(string(body), "too many verification emails sent to this QQ") {
+				t.Fatalf("%s: %d %s, want %d", actor, resp.StatusCode, body, want)
+			}
+		}
+	}
+	send("first", sendMailPairLimit, http.StatusOK)
+	send("first", 5, http.StatusTooManyRequests)
+	send("owner", 1, http.StatusOK)
+	send("owner", sendMailTargetLimit-sendMailPairLimit-1, http.StatusOK)
+	send("third", 1, http.StatusTooManyRequests)
 }

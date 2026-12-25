@@ -188,7 +188,7 @@ func TestEnforceSendEmailRateLimit(t *testing.T) {
 		return c.SendStatus(fiber.StatusNoContent)
 	})
 
-	for i := 0; i < emailSendTargetLimit; i++ {
+	for i := range emailSendPairLimit {
 		req := httptest.NewRequest(http.MethodGet, "/send", nil)
 		resp, err := app.Test(req)
 		if err != nil {
@@ -276,6 +276,41 @@ func TestEmailQuotaDenialPreservesRecipientAllowance(t *testing.T) {
 		t.Fatal("rejected sender consumed recipient allowance")
 	}
 	request("second", recipient, http.StatusOK)
+}
+
+// One user cannot use up the allowance of an address: its owner still gets a
+// code. The address as a whole has a limit too.
+func TestEmailQuotaLeavesTheRecipientTheirOwn(t *testing.T) {
+	t.Parallel()
+	helper, _, _ := newEmailVerifyTestHelper(t)
+	app := fiber.New()
+	app.Post("/", func(c fiber.Ctx) error {
+		_, err := reserveEmailSend(c, helper, c.Query("owner"), "123456@qq.com")
+		return err
+	})
+	sent := map[string]int{}
+	for range emailSendTargetLimit + 1 {
+		for _, owner := range []string{"first", "owner", "third"} {
+			resp, err := app.Test(httptest.NewRequest(http.MethodPost, "/?owner="+owner, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			switch resp.StatusCode {
+			case http.StatusOK:
+				sent[owner]++
+			case http.StatusTooManyRequests:
+			default:
+				t.Fatalf("%s: %d", owner, resp.StatusCode)
+			}
+			if owner == "first" && sent["first"] < emailSendPairLimit {
+				break // the first one asks as often as they may before anybody else does
+			}
+		}
+	}
+	if sent["first"] != emailSendPairLimit || sent["owner"] == 0 || sent["first"]+sent["owner"]+sent["third"] != emailSendTargetLimit {
+		t.Fatalf("mails sent to the address: %v", sent)
+	}
 }
 
 type captchaResult struct {
@@ -373,7 +408,7 @@ func TestUndeliveredEmailChallengeAndReservationAreReleased(t *testing.T) {
 	if count != 0 {
 		t.Fatal("an undelivered code remained active")
 	}
-	for _, key := range []string{harukiRedis.BuildQQMailSendRateLimitUserKey(owner), <-ipKeys, cache.KeyBuilder().BuildEmailVerifySendRateLimitTargetKey(email)} {
+	for _, key := range []string{harukiRedis.BuildQQMailSendRateLimitUserKey(owner), <-ipKeys, cache.KeyBuilder().BuildEmailVerifySendRateLimitTargetKey(email), cache.KeyBuilder().BuildEmailVerifySendRateLimitPairKey(owner, email)} {
 		if count, err := cache.Redis.Get(ctx, key).Int(); err != nil || count != 0 {
 			t.Fatalf("definite SMTP failure left allowance charged, count %d, err %v", count, err)
 		}

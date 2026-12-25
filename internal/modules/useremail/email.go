@@ -28,9 +28,12 @@ const (
 
 	emailSendRateLimitWindow = 10 * time.Minute
 
-	emailSendUserLimit    = 10
-	emailSendIPLimit      = 20
-	emailSendTargetLimit  = 3
+	emailSendUserLimit = 10
+	emailSendIPLimit   = 20
+	// One user alone cannot use up what an address may get, so that its owner
+	// still gets a code.
+	emailSendPairLimit    = 3
+	emailSendTargetLimit  = 6
 	otpVerifyPerCodeLimit = 5
 	otpVerifyIPWindow     = 10 * time.Minute
 	otpVerifyPerIPLimit   = 50
@@ -167,6 +170,7 @@ func reserveEmailSend(c fiber.Ctx, helper *harukiAPIHelper.HarukiToolboxRouterHe
 	buckets := []emailSendBucket{
 		{harukiRedis.BuildQQMailSendRateLimitUserKey(ownerID), emailSendUserLimit, "too many verification emails sent by this user"},
 		{harukiRedis.BuildEmailVerifySendRateLimitIPKey(c.IP()), emailSendIPLimit, "too many requests from this IP"},
+		{cache.KeyBuilder().BuildEmailVerifySendRateLimitPairKey(ownerID, email), emailSendPairLimit, "too many verification emails sent to this address"},
 		{cache.KeyBuilder().BuildEmailVerifySendRateLimitTargetKey(email), emailSendTargetLimit, "too many verification emails sent to this address"},
 	}
 	keys := make([]string, 0, 2*len(buckets)+1)

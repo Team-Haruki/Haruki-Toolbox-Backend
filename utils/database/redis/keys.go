@@ -109,6 +109,11 @@ func (b KeyBuilder) BuildBotSendMailRateLimitActorKey(actorID string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleBot, KeyActionSend, "actor", b.hashExactIdentifier("bot-mail-actor", actorID))
 }
 
+// BuildBotSendMailRateLimitPairKey counts the mails of one user to one QQ.
+func (b KeyBuilder) BuildBotSendMailRateLimitPairKey(actorID, qq string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleBot, KeyActionSend, "pair", b.hashExactIdentifier("bot-mail-actor", actorID), b.hashNormalizedIdentifier(qq))
+}
+
 func (b KeyBuilder) BuildBotRegisterRateLimitUserKey(actorID string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleBot, KeyActionRegister, KeyActionAttempt, b.hashExactIdentifier("bot-register-actor", actorID))
 }
@@ -279,6 +284,11 @@ func BuildEmailVerifySendRateLimitIPKey(clientIP string) string {
 
 func (b KeyBuilder) BuildEmailVerifySendRateLimitTargetKey(email string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionVerify, KeyActionSend, KeyDimensionUser, b.hashNormalizedIdentifier(email))
+}
+
+// BuildEmailVerifySendRateLimitPairKey counts the mails of one user to one address.
+func (b KeyBuilder) BuildEmailVerifySendRateLimitPairKey(ownerID, email string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionVerify, KeyActionSend, "pair", b.hashExactIdentifier("email-send-owner", ownerID), b.hashNormalizedIdentifier(email))
 }
 
 func BuildEmailVerifySendReservationKey(id string) string {
