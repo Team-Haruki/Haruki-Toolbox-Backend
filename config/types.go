@@ -451,6 +451,10 @@ type RestoreMysekaiConfig struct {
 }
 
 type Config struct {
+	// Warnings are for the log at the start: what the configuration says without
+	// any effect. They name settings and never contain a value.
+	Warnings []string `yaml:"-"`
+
 	Crypto         map[string]utils.CryptoMaterial `yaml:"crypto"`
 	MysekaiRestore RestoreMysekaiConfig            `yaml:"restore_mysekai"`
 	Proxy          string                          `yaml:"proxy"`

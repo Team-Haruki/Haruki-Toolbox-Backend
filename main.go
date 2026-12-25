@@ -29,6 +29,9 @@ func run() int {
 	}
 
 	mainLogger := harukiLogger.NewLogger("Main", harukiConfig.Cfg.Backend.LogLevel, os.Stdout)
+	for _, warning := range harukiConfig.Cfg.Warnings {
+		mainLogger.Warnf("Configuration: %s", warning)
+	}
 	application, err := harukiBootstrap.Build(harukiConfig.Cfg)
 	if err != nil {
 		mainLogger.Errorf("server startup failed: %v", err)

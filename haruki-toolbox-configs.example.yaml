@@ -42,8 +42,7 @@ user_system:
   trusted_browser_origins: [] # env TRUSTED_BROWSER_ORIGINS (CSV)
   social_platform_verify_token: ""
 
-mongodb: # Legacy namespace for private API credentials; no MongoDB connection
-  private_api_secret: "Bearer "
+mongodb: # Legacy namespace for the private API; no MongoDB connection
   private_api_user_agent: ""
 
 # Dedicated PostgreSQL store for Project Sekai suite/mysekai game data.
@@ -66,7 +65,6 @@ redis:
   password: ""   # 为空表示无密码
 
 webhook:
-  jwt_secret: ""
   enabled: true
 
 afdian:

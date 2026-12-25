@@ -149,7 +149,14 @@ main -> bootstrap -> api -> modules -> platform
 配置分为两个明确平面：
 
 - **启动配置**：YAML 与环境变量加载得到的不可变配置，只在 composition root 读取，并以按能力裁剪后的值注入消费者。
-- **运行期设置**：管理员可修改、存储在 Redis 的设置，由 `internal/platform/runtimeconfig.Service` 统一拥有。
+- **运行期设置**：管理员可修改、存储在 PostgreSQL（`runtime_configurations`）的设置，由 `internal/platform/runtimeconfig.Service` 统一拥有。
+
+私有 API 的令牌和 webhook JWT 密钥只属于运行期设置，更换时在管理后台的运行配置里改，保存后立即生效；换掉 webhook JWT
+密钥以后，所有 webhook 端点的令牌都失效，要逐个重新签发。启动配置里的 `PRIVATE_API_SECRET`（`mongodb.private_api_secret`）和
+`WEBHOOK_JWT_SECRET`（`webhook.jwt_secret`）不起作用，模板里也没有。
+
+配置文件里程序不认识的键不会生效，也不阻止启动。启动日志对每个这样的键，以及上面两个仍然设置着的值，各写一条
+`Configuration:` 开头的警告，只写名字和行号，不写值（`config/warnings.go`）。升级或改过配置以后要看一眼。
 
 新代码不得直接读取全局 `config.Cfg`。迁移旧代码时先保持现有默认值、环境变量别名和覆盖顺序，再把所需字段收敛成 typed config 或窄接口。运行期设置必须保持现有 Redis key 和 JSON 字段兼容。
 

@@ -73,7 +73,6 @@ HYDRA_SYSTEM_SECRET=$(secret)
 HYDRA_SUBJECT_SALT=$(secret)
 OATHKEEPER_SHARED_SECRET=$(secret)
 TRACKER_AUTH_PROXY_SECRET=$(secret)
-WEBHOOK_JWT_SECRET=$(secret)
 ENV
   compose down -v
   compose up -d --build --wait oathkeeper
