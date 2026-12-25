@@ -546,36 +546,40 @@ func init() {
 	sponsorDescMessage := sponsorFields[9].Descriptor()
 	// sponsor.MessageValidator is a validator for the "message" field. It is called by the builders before save.
 	sponsor.MessageValidator = sponsorDescMessage.Validators[0].(func(string) error)
+	// sponsorDescPublicMessage is the schema descriptor for public_message field.
+	sponsorDescPublicMessage := sponsorFields[10].Descriptor()
+	// sponsor.PublicMessageValidator is a validator for the "public_message" field. It is called by the builders before save.
+	sponsor.PublicMessageValidator = sponsorDescPublicMessage.Validators[0].(func(string) error)
 	// sponsorDescIsActive is the schema descriptor for is_active field.
-	sponsorDescIsActive := sponsorFields[11].Descriptor()
+	sponsorDescIsActive := sponsorFields[12].Descriptor()
 	// sponsor.DefaultIsActive holds the default value on creation for the is_active field.
 	sponsor.DefaultIsActive = sponsorDescIsActive.Default.(bool)
 	// sponsorDescAfdianSyncDisabled is the schema descriptor for afdian_sync_disabled field.
-	sponsorDescAfdianSyncDisabled := sponsorFields[12].Descriptor()
+	sponsorDescAfdianSyncDisabled := sponsorFields[13].Descriptor()
 	// sponsor.DefaultAfdianSyncDisabled holds the default value on creation for the afdian_sync_disabled field.
 	sponsor.DefaultAfdianSyncDisabled = sponsorDescAfdianSyncDisabled.Default.(bool)
 	// sponsorDescAfdianDurationMonths is the schema descriptor for afdian_duration_months field.
-	sponsorDescAfdianDurationMonths := sponsorFields[16].Descriptor()
+	sponsorDescAfdianDurationMonths := sponsorFields[17].Descriptor()
 	// sponsor.DefaultAfdianDurationMonths holds the default value on creation for the afdian_duration_months field.
 	sponsor.DefaultAfdianDurationMonths = sponsorDescAfdianDurationMonths.Default.(int)
 	// sponsorDescHasDuration is the schema descriptor for has_duration field.
-	sponsorDescHasDuration := sponsorFields[19].Descriptor()
+	sponsorDescHasDuration := sponsorFields[20].Descriptor()
 	// sponsor.DefaultHasDuration holds the default value on creation for the has_duration field.
 	sponsor.DefaultHasDuration = sponsorDescHasDuration.Default.(bool)
 	// sponsorDescSupportCount is the schema descriptor for support_count field.
-	sponsorDescSupportCount := sponsorFields[21].Descriptor()
+	sponsorDescSupportCount := sponsorFields[22].Descriptor()
 	// sponsor.DefaultSupportCount holds the default value on creation for the support_count field.
 	sponsor.DefaultSupportCount = sponsorDescSupportCount.Default.(int)
 	// sponsorDescTotalAmount is the schema descriptor for total_amount field.
-	sponsorDescTotalAmount := sponsorFields[22].Descriptor()
+	sponsorDescTotalAmount := sponsorFields[23].Descriptor()
 	// sponsor.TotalAmountValidator is a validator for the "total_amount" field. It is called by the builders before save.
 	sponsor.TotalAmountValidator = sponsorDescTotalAmount.Validators[0].(func(string) error)
 	// sponsorDescCreatedAt is the schema descriptor for created_at field.
-	sponsorDescCreatedAt := sponsorFields[24].Descriptor()
+	sponsorDescCreatedAt := sponsorFields[25].Descriptor()
 	// sponsor.DefaultCreatedAt holds the default value on creation for the created_at field.
 	sponsor.DefaultCreatedAt = sponsorDescCreatedAt.Default.(func() time.Time)
 	// sponsorDescUpdatedAt is the schema descriptor for updated_at field.
-	sponsorDescUpdatedAt := sponsorFields[25].Descriptor()
+	sponsorDescUpdatedAt := sponsorFields[26].Descriptor()
 	// sponsor.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	sponsor.DefaultUpdatedAt = sponsorDescUpdatedAt.Default.(func() time.Time)
 	// sponsor.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.

@@ -32,6 +32,8 @@ const (
 	FieldPlanPayMonths = "plan_pay_months"
 	// FieldMessage holds the string denoting the message field in the database.
 	FieldMessage = "message"
+	// FieldPublicMessage holds the string denoting the public_message field in the database.
+	FieldPublicMessage = "public_message"
 	// FieldSource holds the string denoting the source field in the database.
 	FieldSource = "source"
 	// FieldIsActive holds the string denoting the is_active field in the database.
@@ -80,6 +82,7 @@ var Columns = []string{
 	FieldPlanRank,
 	FieldPlanPayMonths,
 	FieldMessage,
+	FieldPublicMessage,
 	FieldSource,
 	FieldIsActive,
 	FieldAfdianSyncDisabled,
@@ -125,6 +128,8 @@ var (
 	DefaultPlanRank int
 	// MessageValidator is a validator for the "message" field. It is called by the builders before save.
 	MessageValidator func(string) error
+	// PublicMessageValidator is a validator for the "public_message" field. It is called by the builders before save.
+	PublicMessageValidator func(string) error
 	// DefaultIsActive holds the default value on creation for the "is_active" field.
 	DefaultIsActive bool
 	// DefaultAfdianSyncDisabled holds the default value on creation for the "afdian_sync_disabled" field.
@@ -226,6 +231,11 @@ func ByPlanPayMonths(opts ...sql.OrderTermOption) OrderOption {
 // ByMessage orders the results by the message field.
 func ByMessage(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldMessage, opts...).ToFunc()
+}
+
+// ByPublicMessage orders the results by the public_message field.
+func ByPublicMessage(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPublicMessage, opts...).ToFunc()
 }
 
 // BySource orders the results by the source field.

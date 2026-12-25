@@ -36,6 +36,8 @@ type Sponsor struct {
 	PlanPayMonths *int `json:"plan_pay_months,omitzero"`
 	// Message holds the value of the "message" field.
 	Message *string `json:"message,omitzero"`
+	// PublicMessage holds the value of the "public_message" field.
+	PublicMessage *string `json:"public_message,omitzero"`
 	// Source holds the value of the "source" field.
 	Source sponsor.Source `json:"source,omitempty"`
 	// IsActive holds the value of the "is_active" field.
@@ -82,7 +84,7 @@ func (*Sponsor) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case sponsor.FieldPlanRank, sponsor.FieldPlanPayMonths, sponsor.FieldAfdianDurationMonths, sponsor.FieldSupportCount:
 			values[i] = new(sql.NullInt64)
-		case sponsor.FieldID, sponsor.FieldAfdianUserID, sponsor.FieldOutTradeNo, sponsor.FieldName, sponsor.FieldAvatar, sponsor.FieldPlanID, sponsor.FieldPlanName, sponsor.FieldMessage, sponsor.FieldSource, sponsor.FieldTotalAmount:
+		case sponsor.FieldID, sponsor.FieldAfdianUserID, sponsor.FieldOutTradeNo, sponsor.FieldName, sponsor.FieldAvatar, sponsor.FieldPlanID, sponsor.FieldPlanName, sponsor.FieldMessage, sponsor.FieldPublicMessage, sponsor.FieldSource, sponsor.FieldTotalAmount:
 			values[i] = new(sql.NullString)
 		case sponsor.FieldPaidAt, sponsor.FieldPlanExpiresAt, sponsor.FieldAfdianExpiresAt, sponsor.FieldAfdianReportedExpiresAt, sponsor.FieldAfdianReportedAt, sponsor.FieldDurationSplitAt, sponsor.FieldCreatedAt, sponsor.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -168,6 +170,13 @@ func (_m *Sponsor) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Message = new(string)
 				*_m.Message = value.String
+			}
+		case sponsor.FieldPublicMessage:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field public_message", values[i])
+			} else if value.Valid {
+				_m.PublicMessage = new(string)
+				*_m.PublicMessage = value.String
 			}
 		case sponsor.FieldSource:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -350,6 +359,11 @@ func (_m *Sponsor) String() string {
 	builder.WriteString(", ")
 	if v := _m.Message; v != nil {
 		builder.WriteString("message=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.PublicMessage; v != nil {
+		builder.WriteString("public_message=")
 		builder.WriteString(*v)
 	}
 	builder.WriteString(", ")

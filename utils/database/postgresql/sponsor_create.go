@@ -146,6 +146,20 @@ func (_c *SponsorCreate) SetNillableMessage(v *string) *SponsorCreate {
 	return _c
 }
 
+// SetPublicMessage sets the "public_message" field.
+func (_c *SponsorCreate) SetPublicMessage(v string) *SponsorCreate {
+	_c.mutation.SetPublicMessage(v)
+	return _c
+}
+
+// SetNillablePublicMessage sets the "public_message" field if the given value is not nil.
+func (_c *SponsorCreate) SetNillablePublicMessage(v *string) *SponsorCreate {
+	if v != nil {
+		_c.SetPublicMessage(*v)
+	}
+	return _c
+}
+
 // SetSource sets the "source" field.
 func (_c *SponsorCreate) SetSource(v sponsor.Source) *SponsorCreate {
 	_c.mutation.SetSource(v)
@@ -481,6 +495,11 @@ func (_c *SponsorCreate) check() error {
 			return &ValidationError{Name: "message", err: fmt.Errorf(`postgresql: validator failed for field "Sponsor.message": %w`, err)}
 		}
 	}
+	if v, ok := _c.mutation.PublicMessage(); ok {
+		if err := sponsor.PublicMessageValidator(v); err != nil {
+			return &ValidationError{Name: "public_message", err: fmt.Errorf(`postgresql: validator failed for field "Sponsor.public_message": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Source(); !ok {
 		return &ValidationError{Name: "source", err: errors.New(`postgresql: missing required field "Sponsor.source"`)}
 	}
@@ -590,6 +609,10 @@ func (_c *SponsorCreate) createSpec() (*Sponsor, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Message(); ok {
 		_spec.SetField(sponsor.FieldMessage, field.TypeString, value)
 		_node.Message = &value
+	}
+	if value, ok := _c.mutation.PublicMessage(); ok {
+		_spec.SetField(sponsor.FieldPublicMessage, field.TypeString, value)
+		_node.PublicMessage = &value
 	}
 	if value, ok := _c.mutation.Source(); ok {
 		_spec.SetField(sponsor.FieldSource, field.TypeEnum, value)
