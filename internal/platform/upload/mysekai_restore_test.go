@@ -45,7 +45,7 @@ func TestMysekaiJSONSyncUsesConfiguredRegion(t *testing.T) {
 		t.Fatal(err)
 	}
 	sent := 0
-	runDataSyncerTargets([]syncTarget{{url: "unused", sendJSONZstandard: true}}, 42, utils.SupportedDataUploadServerTW, utils.UploadDataTypeMysekai, raw, cryptor, service, func(_ string, _ int64, _ utils.SupportedDataUploadServer, _ utils.UploadDataType, b []byte, format string, _ map[string]string) {
+	runDataSyncerTargets([]syncTarget{{url: "unused", sendJSONZstandard: true}}, 42, utils.SupportedDataUploadServerTW, utils.UploadDataTypeMysekai, raw, cryptor, service, syncDecoder{}, func(_ string, _ int64, _ utils.SupportedDataUploadServer, _ utils.UploadDataType, b []byte, format string, _ map[string]string) {
 		sent++
 		if format != utils.HarukiDataSyncerDataFormatJsonZstd {
 			t.Errorf("unexpected format %s", format)

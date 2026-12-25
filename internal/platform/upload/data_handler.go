@@ -152,8 +152,9 @@ func (h *DataHandler) RunUploadFanout(raw []byte, data map[string]any, server ut
 		if err != nil {
 			h.Logger.Errorf("pack birthday party data failed: %v", err)
 		} else if len(body) > 0 {
-			p := newPush(func(resize func(int64)) {
-				h.syncUpload(targets, userID, server, dataType, body, settings, resize)
+			var p *push
+			p = newPush(func(resize func(int64)) {
+				p.gaveUp = h.syncUpload(targets, userID, server, dataType, body, settings, owner, resize)
 			})
 			p.holds = int64(len(body))
 			p.needs = syncBytes(targets, dataType, p.holds)
@@ -193,8 +194,9 @@ func (h *DataHandler) RunUploadFanout(raw []byte, data map[string]any, server ut
 }
 
 // syncUpload sends one upload to its data providers. The sharing switches are
-// read again when the push runs, which may be a while after the upload.
-func (h *DataHandler) syncUpload(targets []syncTarget, userID int64, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, body []byte, settings apiHelper.HarukiToolboxGameAccountPrivacySettings, resize func(int64)) {
+// read again when the push runs, which may be a while after the upload. It
+// returns whether a delivery was given up.
+func (h *DataHandler) syncUpload(targets []syncTarget, userID int64, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, body []byte, settings apiHelper.HarukiToolboxGameAccountPrivacySettings, owner string, resize func(int64)) bool {
 	refreshTargets := func(queued []syncTarget) []syncTarget {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -203,7 +205,8 @@ func (h *DataHandler) syncUpload(targets []syncTarget, userID int64, server util
 		return slices.DeleteFunc(queued, func(target syncTarget) bool { return !slices.Contains(allowed, target) })
 	}
 	encoded := func(bytes int) { resize(int64(len(body) + bytes)) }
-	runDataSyncerTargets(targets, userID, server, dataType, body, h.ServerCryptor, h.SuiteRestoreService, sendData, refreshTargets, encoded)
+	decoder := syncDecoder{budget: h.DocumentBudget, owner: owner}
+	return runDataSyncerTargets(targets, userID, server, dataType, body, h.ServerCryptor, h.SuiteRestoreService, decoder, sendData, refreshTargets, encoded)
 }
 
 // syncBytes estimates what a sync push holds at most: the upload, one compressed

@@ -48,6 +48,10 @@ type syncTarget struct {
 	restoreSuite      bool
 }
 
+func (t syncTarget) getsRestoredSuite(dataType utils.UploadDataType) bool {
+	return t.sendJSONZstandard && t.restoreSuite && dataType == utils.UploadDataTypeSuite
+}
+
 func buildSyncTargets(
 	cfg harukiConfig.ThirdPartyDataProviderConfig,
 	dataType utils.UploadDataType,
@@ -147,7 +151,7 @@ func computeProcessingNeeds(targets []syncTarget, dataType utils.UploadDataType)
 		if !target.sendJSONZstandard {
 			continue
 		}
-		if target.restoreSuite && dataType == utils.UploadDataTypeSuite {
+		if target.getsRestoredSuite(dataType) {
 			needsRestored = true
 			continue
 		}
@@ -166,7 +170,7 @@ func chooseSyncPayload(
 	needsProcessed bool,
 	needsRestored bool,
 ) ([]byte, string) {
-	if target.sendJSONZstandard && target.restoreSuite && dataType == utils.UploadDataTypeSuite && needsRestored {
+	if target.getsRestoredSuite(dataType) && needsRestored {
 		return restoredData, utils.HarukiDataSyncerDataFormatJsonZstd
 	}
 	if target.sendJSONZstandard && needsProcessed {
