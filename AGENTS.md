@@ -114,6 +114,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - 必须保留 `user_system.auth_proxy_session_header`
 - 代理密钥的比较只经 `SessionHandler.AuthProxyTrustedValueMatches`：更换密钥期间它同时接受 `user_system.auth_proxy_previous_trusted_value`，平时该项必须为空（设置时启动会记录警告）
 - 涉及管理员二次确认、敏感操作复用校验等逻辑时，必须使用“代理会话级标识”，不能只用 `user_id` 或 `kratos_identity_id`
+- 管理端每个改状态的路由都要在 `api/route_permissions_test.go` 的两张表之一里：需要管理员近期输入过密码（`RequireRecentAdminReauth`），或明确不需要
 
 当前实现对 `auth_proxy_session_header` 有启动期强校验，不能省略。
 

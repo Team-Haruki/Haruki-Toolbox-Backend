@@ -222,6 +222,12 @@ suite 上传的 upsert 对每列执行 `COALESCE(EXCLUDED.c, t.c)`，值未变�
 - 上传深度、字段名、剩余长度等不可信输入限制；
 - 管理员角色层级、对象级 scope 和公开接口的防枚举行为。
 
+管理员操作的密码确认：改变账号归属、绑定、社交账号、OAuth2 客户端、webhook 端点或运行配置的
+操作要求当前会话近期用 `POST /api/admin/me/reauth` 验证过密码，否则返回 403
+`reauthentication required`。封禁、解封、强制下线和风控规则不要求，以便出事时迅速处理。两类
+路由的完整清单在 `api/route_permissions_test.go`。密码输错按管理员计数，15 分钟内 10 次，超出
+返回 429 和 `Retry-After`；Redis 不可用时不校验密码。
+
 管理员角色层级必须在数据库查询阶段生效，而不是在构造响应时事后隐藏：
 普通 `admin` 的列表、分页总数、聚合、导出与详情都不得包含
 `super_admin` 作为 actor、owner、creator 或 target 的用户级对象；写操作同样先调用

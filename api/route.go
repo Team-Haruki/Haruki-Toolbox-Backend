@@ -187,7 +187,7 @@ func registerAdminRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 	adminModule.RegisterAdminRoutes(apiHelper, adminGroup)
 	adminUsersModule.RegisterAdminUserRoutes(apiHelper, adminGroup, dependencies.HydraConfig, dependencies.UserDataBuilder, requireReauth, dependencies.UserProfileConfig.AvatarSaveDir())
 	adminContentModule.RegisterAdminContentRoutes(apiHelper, adminGroup)
-	adminGameBindingsModule.RegisterAdminGlobalGameAccountBindingRoutes(apiHelper, adminGroup)
+	adminGameBindingsModule.RegisterAdminGlobalGameAccountBindingRoutes(apiHelper, adminGroup, requireReauth)
 	adminOAuthModule.RegisterAdminOAuthClientRoutes(apiHelper, adminGroup, dependencies.HydraConfig, requireReauth)
 	adminRiskModule.RegisterAdminRiskRoutes(apiHelper, adminGroup)
 	adminSponsorModule.RegisterAdminSponsorRoutes(apiHelper, adminGroup, dependencies.AfdianConfig)
