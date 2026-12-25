@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1207,6 +1208,49 @@ func TestReapWithNothingToDo(t *testing.T) {
 	res, err := env.store.Reap(context.Background())
 	if err != nil || res != (ReapResult{}) {
 		t.Fatalf("Reap = %+v, %v", res, err)
+	}
+}
+
+// What the vault promises to delete goes on time, with or without the master key.
+func TestReapNeedsNoMasterKey(t *testing.T) {
+	env := newStoreEnv(t)
+	ctx := t.Context()
+	u := newUser(t, env, "u1", "pw-123456")
+	for _, id := range []string{"expired", "code", "destroyed", "parked"} {
+		if id == "parked" {
+			env.withDBDown(t, func() { putCredential(t, env.store, u, id, "cred") })
+			continue
+		}
+		putCredential(t, env.store, u, id, "cred")
+	}
+	if _, err := env.store.PutCode(ctx, codeInput(u, "code", "NEWCODE000000001")); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.Destroy(ctx, "u1", "destroyed"); err != nil {
+		t.Fatal(err)
+	}
+	env.store.db.InheritVaultEntry.UpdateOneID("expired").SetCredentialExpiresAt(env.now).ExecX(ctx)
+	env.now = env.now.Add(CodeLifetime + time.Minute)
+
+	keyless := NewStore(env.store.db, env.store.redis, nil)
+	keyless.now = env.store.now
+	runCtx, cancel := context.WithCancel(ctx)
+	wait := StartReaper(runCtx, keyless, time.Hour, nil)
+	waitFor(t, "the first pass", func() bool {
+		rows := env.store.db.InheritVaultEntry.Query().AllX(ctx)
+		return len(rows) == 2 && !slices.ContainsFunc(rows, func(e *postgresql.InheritVaultEntry) bool {
+			return e.ID != "code" && e.ID != "parked" || e.CodeSealed != nil && len(*e.CodeSealed) > 0
+		})
+	})
+	cancel()
+	wait()
+	// The credentials that are still good can be opened once the key is back.
+	entry, err := env.store.Get(ctx, "u1", "parked")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := u.OpenCredential(entry); err != nil || string(got) != "cred" {
+		t.Fatalf("credential = %q, %v", got, err)
 	}
 }
 

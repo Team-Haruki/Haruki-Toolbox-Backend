@@ -314,7 +314,8 @@ func (a *Application) newUploadFanout() *harukiHandler.Fanout {
 // newInheritVaultStore loads the inherit vault master key. A missing or
 // malformed key file, or one that does not open the stored keys, only disables
 // inherit jobs and the vault (their endpoints answer 503); the rest of the
-// backend starts normally. The key itself is never logged.
+// backend starts normally, and what expires in the vault is still deleted. The
+// key itself is never logged.
 func newInheritVaultStore(cfg harukiConfig.Config, resources *applicationResources, logger *harukiLogger.Logger) *inheritvault.Store {
 	var master *inheritvault.MasterKey
 	if strings.TrimSpace(cfg.InheritVault.MasterKeyFile) == "" {

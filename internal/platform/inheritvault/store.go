@@ -72,7 +72,11 @@ func NewStore(db *postgresql.Client, rdb *redis.Client, master *MasterKey) *Stor
 }
 
 // Available reports whether the vault can be used.
-func (s *Store) Available() bool { return s != nil && s.master != nil && s.db != nil }
+func (s *Store) Available() bool { return s.hasDB() && s.master != nil }
+
+// hasDB is all that the clean-up needs: what expires is deleted whether or not
+// the master key can be used.
+func (s *Store) hasDB() bool { return s != nil && s.db != nil }
 
 // Master is the loaded master key (nil when unavailable).
 func (s *Store) Master() *MasterKey {
@@ -769,7 +773,7 @@ func (s *Store) dropFallbackSnapshot(ctx context.Context, id, userID string, sna
 // Reconcile moves parked Redis records into PostgreSQL: all of them, or only
 // userID's when it is set. It returns how many records were moved.
 func (s *Store) Reconcile(ctx context.Context, userID string) (int, error) {
-	if !s.Available() || s.redis == nil {
+	if !s.hasDB() || s.redis == nil {
 		return 0, nil
 	}
 	setKey := fallbackIndexKey
@@ -1097,7 +1101,7 @@ type ReapResult struct {
 // entries, and wipes transfer codes the game no longer accepts.
 func (s *Store) Reap(ctx context.Context) (ReapResult, error) {
 	var res ReapResult
-	if !s.Available() {
+	if !s.hasDB() {
 		return res, nil
 	}
 	var errs []error
