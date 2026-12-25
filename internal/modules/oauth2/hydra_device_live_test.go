@@ -1346,6 +1346,10 @@ func newLiveBackend(t *testing.T, h *liveHydra) *liveBackend {
 	b.alice = newUser("1001", "Alice", userSchema.RoleUser)
 	b.bob = newUser("1002", "Bob", userSchema.RoleUser)
 	b.admin = newUser("1003", "Carol", userSchema.RoleSuperAdmin)
+	// What POST /api/admin/me/reauth leaves: changing OAuth clients needs it.
+	if err := b.redis.Set("admin:reauth:"+b.admin.id+":authproxy-session:"+b.admin.session, "now"); err != nil {
+		t.Fatal(err)
+	}
 
 	sessionHandler := harukiAPIHelper.NewSessionHandler(redisManager.Redis, "")
 	sessionHandler.ConfigureIdentityProvider("kratos", "", "", "", "", false, false, time.Second, entClient)
