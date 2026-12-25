@@ -326,6 +326,11 @@ func HydraOAuthClientSwitchesToConfidential(current *HydraOAuthClient, clientTyp
 // PatchHydraOAuthClient sends ops as a JSON array to PATCH /admin/clients/{id}.
 // Unlike PUT, which replaces the whole client, a patch leaves every member it
 // does not name untouched.
+//
+// Hydra reads the client, applies ops and then stores all of it again, without
+// looking whether it has changed in between. So whoever changes a client holds
+// LockClientGrants for it, exclusively, from the first read to the end
+// (TestClientsArePatchedUnderTheirLock in internal/architecture).
 func PatchHydraOAuthClient(ctx context.Context, hydraConfig *harukiOAuth2.HydraConfig, clientID string, ops []HydraJSONPatchOp) (*HydraOAuthClient, error) {
 	clientID = strings.TrimSpace(clientID)
 	if clientID == "" {

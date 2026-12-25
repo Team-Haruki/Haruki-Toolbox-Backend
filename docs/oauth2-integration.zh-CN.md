@@ -1090,7 +1090,7 @@ station:room:write
 
 服务端创建逻辑见 [`hydra_client_handlers.go`](../internal/modules/adminoauth/hydra_client_handlers.go)。
 
-编辑、启停、恢复和轮换 secret 都用 JSON Patch 只改管理端负责的字段。在 Hydra 侧单独配置的 token 寿命和其他 metadata 不会被覆盖，没传 `grantTypes` 时授权类型也不会。另外：
+编辑、启停、恢复和轮换 secret 都用 JSON Patch 只改管理端负责的字段。在 Hydra 侧单独配置的 token 寿命和其他 metadata 不会被覆盖，没传 `grantTypes` 时授权类型也不会。Hydra 处理每个修改时都会写回整个客户端，所以同一个客户端的这些操作（包括轮换 secret）依次进行，在 Hydra 侧直接修改客户端时不要同时在管理端操作它。另外：
 
 - 编辑时省略 `postLogoutRedirectUris` 表示保留现有列表，传 `[]` 表示清空
 - 编辑时省略 `grantTypes` 表示保留现有授权类型；传了就整体替换，`response_types` 随之重新推导。把客户端改成仅设备（`redirectUris: []`）时，`postLogoutRedirectUris` 会在同一次修改中清空
