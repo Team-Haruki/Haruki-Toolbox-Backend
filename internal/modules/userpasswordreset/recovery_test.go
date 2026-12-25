@@ -395,6 +395,32 @@ func TestLimitedClientDoesNotCountForTheAddress(t *testing.T) {
 	}
 }
 
+func TestClientsOfAnIPv6NetworkShareTheLimit(t *testing.T) {
+	test := newRecoveryTest(t)
+	test.app = fiber.New(fiber.Config{ProxyHeader: "X-Real-Ip", TrustProxy: true, TrustProxyConfig: fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0"}}})
+	test.app.Post("/send", handleBeginRecovery(test.service, harukiCloudflare.NewClient(harukiCloudflare.Config{Bypass: true})))
+	from := func(ip string, request int) int {
+		req := httptest.NewRequest(http.MethodPost, "/send", strings.NewReader(fmt.Sprintf(`{"email":"nobody%d@example.com"}`, request)))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Real-Ip", ip)
+		resp, err := test.app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode
+	}
+	for i := range recoveryIPLimit {
+		if status := from(fmt.Sprintf("2001:db8:0:1::%x", i+1), i); status != fiber.StatusOK {
+			t.Fatalf("request %d = %d", i, status)
+		}
+	}
+	for ip, want := range map[string]int{"2001:db8:0:1:ffff::1": fiber.StatusTooManyRequests, "2001:db8:0:2::1": fiber.StatusOK, "192.0.2.1": fiber.StatusOK} {
+		if status := from(ip, 100); status != want {
+			t.Errorf("%s = %d, want %d", ip, status, want)
+		}
+	}
+}
+
 func TestBeginRejects(t *testing.T) {
 	test := newRecoveryTest(t)
 	for _, body := range []string{"", "{", `{}`, `{"email":" "}`, `{"email":"nobody"}`, `{"email":"@example.com"}`, `{"email":"a b@example.com"}`} {

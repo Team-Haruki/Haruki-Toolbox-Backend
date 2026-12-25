@@ -9,7 +9,6 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
 	harukiCloudflare "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
-	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
@@ -58,7 +57,7 @@ func handleBeginRecovery(service *recoveryService, turnstileVerifier harukiCloud
 			return unavailable()
 		}
 		retryAfter, err := service.admit(c.Context(),
-			recoveryLimit{harukiRedis.BuildRecoveryMailRateLimitIPKey(clientIP), recoveryIPLimit},
+			clientLimit(clientIP),
 			service.addressLimit(email),
 		)
 		if err != nil {

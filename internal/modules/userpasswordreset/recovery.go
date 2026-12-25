@@ -12,6 +12,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 	harukiSMTP "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/smtp"
 
@@ -81,6 +82,11 @@ func (s *recoveryService) redis() *harukiRedis.HarukiRedisManager {
 type recoveryLimit struct {
 	key   string
 	limit int
+}
+
+// clientLimit counts all of an IPv6 /64 as one client.
+func clientLimit(ip string) recoveryLimit {
+	return recoveryLimit{harukiRedis.BuildRecoveryMailRateLimitIPKey(fairslots.AddressName(ip)), recoveryIPLimit}
 }
 
 func (s *recoveryService) addressLimit(email string) recoveryLimit {
