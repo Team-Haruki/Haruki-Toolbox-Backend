@@ -29,6 +29,7 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | `internal/platform/gamebindings` | 游戏账号绑定的规则：绑定、转移、解绑与默认账号，用户端与管理端共用 |
 | `internal/platform/runtimeconfig` | 可由管理员修改的运行期设置（如 `oauth2DeviceFlowEnabled`、`diagnosticsEnabled`） |
 | `internal/platform/mailnotify` | 有界的通知邮件派发 |
+| `internal/platform/mailcode` | 寄到 QQ 邮箱的 6 位验证码：所有用户合计的错误上限 |
 | `internal/platform/mailtemplate` | 所有邮件（含生成的 Kratos 邮件模板）的统一版式与内容 |
 | `internal/platform/{authheader,filtering,identity,pagination,timeutil}` | bearer 头解析、CSV 过滤值、邮箱规范化、分页与时间范围工具 |
 | `internal/platform/oauth2` | Hydra 客户端（含不跟随重定向的 `DoWithoutRedirect`）、token introspection（bearer 中间件与内部 API 共用 `IntrospectAccessToken`）、scope 定义与鉴权中间件 |
@@ -254,6 +255,21 @@ suite 上传的 upsert 对每列执行 `COALESCE(EXCLUDED.c, t.c)`，值未变�
 
 新增管理员全局视图时，应同时覆盖正常列表与
 alternate route（统计、审计、风险、OAuth、工单等），并为普通管理员不可见超级管理员数据补回归测试。
+
+### 寄到 QQ 邮箱的验证码
+
+注册 HarukiBot NEO（或重置凭据）和绑定 QQ 时，后端向 `<QQ>@qq.com` 寄 6 位数字的验证码。每个验证码最多错 5 次、
+每个用户和每个收件人能收几封都有各自的上限；除此之外，`internal/platform/mailcode` 把两处的错误合在一起计数：
+
+- 全站每 24 小时 2500 次。一次猜测猜中的机会是 10⁻⁶，与寄给谁无关，所以全年期望猜中 365 × 2500 × 10⁻⁶ ≈ 0.91 次，
+  不超过 1 次（`TestMissBudget` 核对）。
+- 每个用户每 24 小时 20 次，这样少数几个用户用不完全站的额度。
+
+达到任一上限后，无论对错一律 429（带 `Retry-After`），验证码保留不动；猜对的不计数。全站达到三分之一时记一条警告，达到
+上限时记一条错误，都带最后一次的用户 ID。确认是误报或已处理以后，删除 Redis 键 `haruki:rate-limit:mail-code-miss` 即可
+提前恢复。Redis 不可用时不核对验证码。
+
+Bot 凭据每次签发都写审计 `user.bot.credential.issue`（`reset` 表示是否替换了原有凭据）；替换时另给该 QQ 邮箱寄通知。
 
 ### 上传限额
 

@@ -709,3 +709,36 @@ func TestVerificationFailsClosedWhenRateStoreIsUnavailable(t *testing.T) {
 		t.Fatal("a code was consumed without quota admission")
 	}
 }
+
+// Codes have a limit of their own, and all users have one together.
+func TestVerificationRefusesOverTheLimitOfAllUsers(t *testing.T) {
+	t.Parallel()
+	helper, cache, server := newEmailVerifyFixture(t)
+	const owner, email = "owner", "123456@qq.com"
+	key := cache.KeyBuilder().BuildOwnedEmailVerifyKey(owner, email)
+	if err := cache.Redis.Set(t.Context(), key, "fixture:123456", time.Minute).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if status := runVerifyEmailHandlerStatus(t, helper, owner, email, "654321"); status != http.StatusBadRequest {
+		t.Fatalf("a wrong code answered %d", status)
+	}
+	misses := cache.KeyBuilder().BuildMailCodeMissKey()
+	if count, err := server.Get(misses); err != nil || count != "1" {
+		t.Fatalf("misses of all users = %q, %v", count, err)
+	}
+	if err := cache.Redis.Set(t.Context(), misses, 1_000_000, time.Minute).Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{"654321", "123456"} {
+		if status := runVerifyEmailHandlerStatus(t, helper, owner, email, code); status != http.StatusTooManyRequests {
+			t.Fatalf("%s answered %d over the limit of all users", code, status)
+		}
+	}
+	server.FastForward(time.Minute)
+	if err := cache.Redis.Set(t.Context(), key, "fixture:123456", time.Minute).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if status := runVerifyEmailHandlerStatus(t, helper, owner, email, "123456"); status != http.StatusNoContent {
+		t.Fatalf("the right code answered %d after the window", status)
+	}
+}

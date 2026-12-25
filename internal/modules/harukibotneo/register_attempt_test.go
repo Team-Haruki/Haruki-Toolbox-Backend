@@ -2,6 +2,7 @@ package harukibotneo
 
 import (
 	"context"
+	json "encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,9 @@ import (
 	api "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/neopg/enttest"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
+	toolboxtest "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 	harukiSMTP "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/smtp"
 
@@ -317,4 +321,120 @@ func TestBotMailLimitLeavesTheRecipientTheirOwn(t *testing.T) {
 	send("owner", 1, http.StatusOK)
 	send("owner", sendMailTargetLimit-sendMailPairLimit-1, http.StatusOK)
 	send("third", 1, http.StatusTooManyRequests)
+}
+
+type sentMail struct {
+	to  string
+	msg harukiSMTP.Message
+}
+
+func newRegisterFixture(t *testing.T) (post func(actor, code string) *http.Response, manager *harukiRedis.HarukiRedisManager, db *postgresql.Client, mails chan sentMail) {
+	t.Helper()
+	client := goredis.NewClient(&goredis.Options{Addr: miniredis.RunT(t).Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	botDB := enttest.Open(t, "sqlite3", "file:"+t.Name()+"-bot?mode=memory&cache=shared&_fk=1")
+	t.Cleanup(func() { _ = botDB.Close() })
+	db = toolboxtest.Open(t, "sqlite3", "file:"+t.Name()+"?mode=memory&cache=shared&_fk=1")
+	t.Cleanup(func() { _ = db.Close() })
+	manager = &harukiRedis.HarukiRedisManager{Redis: client}
+	helper := &api.HarukiToolboxRouterHelpers{
+		DBManager:              &database.HarukiToolboxDBManager{DB: db, BotDB: botDB, Redis: manager},
+		BotRegistrationEnabled: true,
+		BotCredentialSignToken: "fixture-signing-token",
+	}
+	mails = make(chan sentMail, 4)
+	app := fiber.New()
+	app.Post("/register", func(c fiber.Ctx) error {
+		c.Locals("userID", c.Get("Fixture-Actor"))
+		return c.Next()
+	}, registerHandler(helper, func(to []string, msg harukiSMTP.Message, _ string) error {
+		mails <- sentMail{strings.Join(to, ","), msg}
+		return nil
+	}))
+	return func(actor, code string) *http.Response {
+		t.Helper()
+		if err := manager.SetCache(t.Context(), manager.KeyBuilder().BuildBotVerifyCodeKey(actor, "123"), actor+"-challenge.123456", verifyCodeTTL); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(`{"qq_number":123,"verification_code":"`+code+`"}`))
+		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+		req.Header.Set("Fixture-Actor", actor)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = resp.Body.Close() })
+		return resp
+	}, manager, db, mails
+}
+
+// The owner of the QQ learns that the credential of their bot was replaced, and
+// the log says by whom.
+func TestCredentialResetIsMailedAndLogged(t *testing.T) {
+	post, _, db, mails := newRegisterFixture(t)
+	if resp := post("owner", "123456"); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("registration answered %d", resp.StatusCode)
+	}
+	resp := post("somebody-else", "123456")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("reset answered %d", resp.StatusCode)
+	}
+	var answer struct {
+		UpdatedData registrationResultData `json:"updatedData"`
+	}
+	if err := json.UnmarshalRead(resp.Body, &answer); err != nil || answer.UpdatedData.Credential == "" {
+		t.Fatalf("reset answered %+v, %v", answer, err)
+	}
+	select {
+	case mail := <-mails:
+		if mail.to != "123@qq.com" || !strings.Contains(mail.msg.Text, answer.UpdatedData.BotID) || !strings.Contains(mail.msg.Text, "凭据已重置") {
+			t.Fatalf("mail to %s: %s", mail.to, mail.msg.Text)
+		}
+		if strings.Contains(mail.msg.Text+mail.msg.HTML, answer.UpdatedData.Credential) {
+			t.Fatal("the mail carries the credential")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("nobody told the owner of the QQ")
+	}
+	logs := db.SystemLog.Query().Where(systemlog.ActionEQ("user.bot.credential.issue")).Order(systemlog.ByID()).AllX(t.Context())
+	if len(logs) != 2 {
+		t.Fatalf("log entries = %v", logs)
+	}
+	for i, want := range []struct {
+		actor string
+		reset bool
+	}{{"owner", false}, {"somebody-else", true}} {
+		if entry := logs[i]; entry.ActorUserID == nil || *entry.ActorUserID != want.actor || entry.Result != systemlog.ResultSuccess ||
+			entry.Metadata["reset"] != want.reset || entry.Metadata["botId"] != answer.UpdatedData.BotID {
+			t.Errorf("log entry %d = %v, want %+v", i, entry, want)
+		}
+	}
+	if len(mails) != 0 {
+		t.Fatal("the first registration sent a notice, too")
+	}
+}
+
+func TestRegistrationRefusesOverTheLimitOfAllUsers(t *testing.T) {
+	post, manager, _, _ := newRegisterFixture(t)
+	if resp := post("owner", "654321"); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("a wrong code answered %d", resp.StatusCode)
+	}
+	misses := manager.KeyBuilder().BuildMailCodeMissKey()
+	if count, err := manager.Redis.Get(t.Context(), misses).Result(); err != nil || count != "1" {
+		t.Fatalf("misses of all users = %q, %v", count, err)
+	}
+	if err := manager.Redis.Set(t.Context(), misses, 1_000_000, time.Hour).Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{"654321", "123456"} {
+		if resp := post("owner", code); resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "3600" {
+			t.Fatalf("%s answered %d over the limit of all users, retry after %q", code, resp.StatusCode, resp.Header.Get("Retry-After"))
+		}
+	}
+	if err := manager.Redis.Del(t.Context(), misses).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if resp := post("owner", "123456"); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("the right code answered %d after the window", resp.StatusCode)
+	}
 }

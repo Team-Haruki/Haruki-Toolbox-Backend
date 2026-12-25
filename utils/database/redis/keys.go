@@ -42,6 +42,7 @@ const (
 	KeyActionBotSecurityIngest = "bot-security-ingest"
 	KeyActionInternalUpload    = "internal-upload"
 	KeyActionOAuth2Logout      = "oauth2-logout"
+	KeyActionMailCodeMiss      = "mail-code-miss"
 
 	KeyModulePublicAPI = "public-api"
 	KeyActionCache     = "cache"
@@ -268,6 +269,15 @@ func BuildStatusTokenOwnerKey(token string) string {
 
 func BuildStatusTokenBindingKey(token string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleSocial, KeyActionStatusToken, token, KeyActionBinding)
+}
+
+// BuildMailCodeMissKey counts the wrong guesses of all users at mailed codes.
+func (b KeyBuilder) BuildMailCodeMissKey() string {
+	return buildKey(KeyPrefixHaruki, KeyModuleRateLimit, KeyActionMailCodeMiss)
+}
+
+func (b KeyBuilder) BuildMailCodeMissUserKey(userID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleRateLimit, KeyActionMailCodeMiss, b.hashExactIdentifier("mail-code-user", userID))
 }
 
 func BuildOTPVerifyAttemptIPKey(clientIP string) string {

@@ -47,6 +47,23 @@ func BotVerificationCode(code string, ttl time.Duration) Email {
 	}
 }
 
+// BotCredentialReset tells the owner of a QQ that the credential of their
+// HarukiBot NEO was replaced. It never carries the credential.
+func BotCredentialReset(botID string, at time.Time) Email {
+	return Email{
+		Subject: subject("HarukiBot NEO 凭据已重置"),
+		Title:   "HarukiBot NEO 凭据已重置",
+		Intro: []string{
+			"您的 HarukiBot NEO 刚刚通过寄到此邮箱的验证码换了新的凭据，原来的凭据已失效。仍在使用原凭据的 Bot 需要换上新凭据才能继续连接。",
+		},
+		Details: nonEmptyDetails(
+			Detail{Label: "Bot ID", Value: strings.TrimSpace(botID)},
+			Detail{Label: "时间", Value: FormatTime(at)},
+		),
+		Notice: "如果这不是您本人的操作，请立即在 Haruki 工具箱中再次重置凭据，使刚刚签发的凭据失效，并联系管理员。请勿将验证码告诉任何人。",
+	}
+}
+
 // AccountRecovery carries everything a recovery needs. The code only works on
 // the page behind link, so the two belong together and to this mailbox.
 func AccountRecovery(code, link string, ttl time.Duration) Email {
