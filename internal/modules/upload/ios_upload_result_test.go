@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
 	redisManager "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -61,8 +63,9 @@ func TestIOSScriptUploadAnswersWithTheProcessingResult(t *testing.T) {
 	previous := config.Cfg.SekaiClient
 	t.Cleanup(func() { config.Cfg.SekaiClient = previous })
 	config.Cfg.SekaiClient = config.SekaiClientConfig{JPServerAPIHost: "jp.example.test", ENServerAPIHost: "en.example.test", TWServerAPIHost: "tw.example.test", KRServerAPIHost: "kr.example.test", CNServerAPIHost: "cn.example.test"}
-	previousWait := scriptUploadAckWait
-	t.Cleanup(func() { scriptUploadAckWait = previousWait })
+	previousWait, previousSlotWait := scriptUploadAckWait, iosUploadAssemblyWait
+	t.Cleanup(func() { scriptUploadAckWait, iosUploadAssemblyWait = previousWait, previousSlotWait })
+	iosUploadAssemblyWait = 20 * time.Millisecond
 
 	db := enttest.Open(t, "sqlite3", uniqueUploadAuditSQLiteDSN(t, "script-result"))
 	defer db.Close()
@@ -115,9 +118,9 @@ func TestIOSScriptUploadAnswersWithTheProcessingResult(t *testing.T) {
 		d := testUploadDependencies()
 		d.BackgroundTasks = background.InlineRunner{}
 		func() {
-			for range cap(iosUploadAssemblySlots) {
-				iosUploadAssemblySlots <- struct{}{}
-				defer func() { <-iosUploadAssemblySlots }()
+			for i := range iosUploadAssemblies {
+				release, _, _ := iosUploadAssembly.Acquire(t.Context(), 0, fairslots.Share{Name: strconv.Itoa(i), Running: 1})
+				defer release()
 			}
 			if status, _ := post(t, d, "capacity"); status != fiber.StatusTooManyRequests {
 				t.Fatalf("busy assembly returned %d", status)

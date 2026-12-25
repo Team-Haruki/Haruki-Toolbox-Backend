@@ -73,6 +73,10 @@ func handleHarukiProxyUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		if !ok || id == "" {
 			return proxyResponse(c, 401, "invalid_token", "OAuth2 authentication required", false, nil)
 		}
+		if delay := openUploadLimiter.retryAfter(c.Context(), apiHelper, userUploadRateBucket(id), time.Now().UTC()); delay > 0 {
+			c.Set(fiber.HeaderRetryAfter, strconv.Itoa(delay))
+			return proxyResponse(c, fiber.StatusTooManyRequests, "rate_limited", "too many requests", true, nil)
+		}
 		_, err = runUpload(c.Context(), c.Request().Body(), server, dataType, &gameUserID, &id, apiHelper, oauthUploadDependencies(c, apiHelper, dependencies), harukiUtils.UploadMethodHarukiProxy, a)
 		if reason, skipped := uploadSkipReason(err); skipped {
 			return proxySkippedResponse(c, reason)

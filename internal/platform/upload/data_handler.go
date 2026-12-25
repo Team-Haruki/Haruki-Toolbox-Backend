@@ -29,7 +29,7 @@ func (h *DataHandler) HandleAndUpdateData(
 	expectedUserID *int64,
 	settings apiHelper.HarukiToolboxGameAccountPrivacySettings,
 ) (*utils.HandleDataResult, error) {
-	unpackedMap, release, result, err := h.DecodeUploadData(ctx, raw, server, nil)
+	unpackedMap, release, result, err := h.DecodeUploadData(ctx, settings.OwnerID, raw, server, nil)
 	defer func() { release() }()
 	if err != nil || result != nil {
 		return result, err
@@ -52,9 +52,10 @@ func (h *DataHandler) HandleAndUpdateData(
 }
 
 // DecodeUploadData decrypts and decodes one payload. A large document first
-// waits for its share of the DocumentBudget, inside park. Call release, which is
-// never nil, once the decoded document is no longer needed.
-func (h *DataHandler) DecodeUploadData(ctx context.Context, raw []byte, server utils.SupportedDataUploadServer, park ParkFunc) (decoded map[string]any, release func(), result *utils.HandleDataResult, err error) {
+// waits for its share of the DocumentBudget, inside park; caller names whose upload
+// it is. Call release, which is never nil, once the decoded document is no longer
+// needed.
+func (h *DataHandler) DecodeUploadData(ctx context.Context, caller string, raw []byte, server utils.SupportedDataUploadServer, park ParkFunc) (decoded map[string]any, release func(), result *utils.HandleDataResult, err error) {
 	release = func() {}
 	defer func() {
 		if err != nil {
@@ -67,7 +68,7 @@ func (h *DataHandler) DecodeUploadData(ctx context.Context, raw []byte, server u
 		budget = defaultDocumentBudget
 	}
 	decoded, result, err = h.decodeUploadData(raw, server, func(size msgpackcodec.Size) error {
-		admitted, err := budget.admit(ctx, documentCost(size, h.SuiteRestoreService.restoresRows(server)), park)
+		admitted, err := budget.admit(ctx, caller, documentCost(size, h.SuiteRestoreService.restoresRows(server)), park)
 		if err == nil {
 			release = admitted
 		}

@@ -105,7 +105,8 @@ Content-Type: application/octet-stream
 | 413（无 error_code） | 请求体超过上传上限（默认 64 MiB），不重试 |
 | 503 temporarily_unavailable | 仅 retryable=true 时有限退避；有 Retry-After 时至少等待该秒数 |
 | 500 internal_error | 可能已发生写入，不盲目重试 |
-| 429（边缘/限流层） | 尊重 Retry-After，有限退避 |
+| 429 rate_limited | 该用户一分钟内的上传过多（所有应用与手动上传合计 180 次）：至少等待 Retry-After 秒，有限退避 |
+| 429（无 error_code，边缘/限流层） | 尊重 Retry-After，有限退避 |
 
 刷新成功后使用新 access token，并保存返回的新 refresh token（若提供）。刷新失败或撤销授权后暂停上传。网络超时不是“未写入”的证明；本协议没有承诺幂等上传，禁止无限重试。refresh token 使用平台安全存储，禁止进入日志、URL 或共享配置。
 

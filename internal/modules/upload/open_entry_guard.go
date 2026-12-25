@@ -108,6 +108,12 @@ func iosScriptUploadRateBucket(userID string) string {
 	return "ios-script|" + userID
 }
 
+// userUploadRateBucket counts the whole documents a signed-in user sends, on
+// whichever route.
+func userUploadRateBucket(userID string) string {
+	return "user-upload|" + userID
+}
+
 func (l *openUploadRateLimiter) retryAfter(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, bucket string, now time.Time) int {
 	allowed, retryAfter, err := l.consumeRedis(ctx, apiHelper, bucket, now)
 	if err != nil {
