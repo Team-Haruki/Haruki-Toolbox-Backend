@@ -23,6 +23,17 @@ func respondGrantStoreNotConfigured(c fiber.Ctx) error {
 	return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusServiceUnavailable, "oauth grant store is not configured", nil)
 }
 
+// writeRevocationAuditLog logs what a revocation did. One that may have left grants
+// is a failure: somebody still has to finish it.
+func writeRevocationAuditLog(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, action, clientID string, complete bool, metadata map[string]any) {
+	result := harukiAPIHelper.SystemLogResultSuccess
+	if !complete {
+		result = harukiAPIHelper.SystemLogResultFailure
+		metadata = adminCoreModule.AdminFailureMetadata(adminFailureReasonRevocationIncomplete, metadata)
+	}
+	adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeOAuthClient, clientID, result, metadata)
+}
+
 func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		clientID := strings.TrimSpace(c.Params("client_id"))
@@ -127,7 +138,7 @@ func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 				}
 				revokedSubjects = revoked
 			} else {
-				failure := map[string]any{"hydraMode": true}
+				failure := map[string]any{"hydraMode": true, "refreshGrantsPurged": true}
 				if revokeTokensErr != nil {
 					failure["revokeTokensFailed"] = true
 				}
@@ -154,7 +165,7 @@ func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 			}
 		}
 		if revokeTokensErr != nil {
-			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRevoke, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonRevokeTokensFailed, map[string]any{"hydraMode": true, "revokedSubjects": revokedSubjects, "failedSubjects": failedSubjectCount}))
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRevoke, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonRevokeTokensFailed, map[string]any{"hydraMode": true, "refreshGrantsPurged": true, "revokedSubjects": revokedSubjects, "failedSubjects": failedSubjectCount}))
 			return harukiAPIHelper.ErrorInternal(c, revokeTokensErr, "failed to revoke oauth tokens")
 		}
 		var targetUserID *string
@@ -169,6 +180,7 @@ func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 			RevokeTokens:          options.RevokeTokens && targetUser == nil,
 			RevokedAuthorizations: revokedAuthorizations,
 			RevokedTokens:         revokedTokens,
+			RefreshGrantsPurged:   targetUser == nil,
 			RevokedSubjects:       revokedSubjects,
 			FailedSubjects:        failedSubjects,
 			RevocationComplete:    failedSubjectCount == 0,
@@ -179,6 +191,7 @@ func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 			"revokeTokens":          options.RevokeTokens && targetUser == nil,
 			"revokedAuthorizations": revokedAuthorizations,
 			"revokedTokens":         revokedTokens,
+			"refreshGrantsPurged":   resp.RefreshGrantsPurged,
 			"revokedSubjects":       revokedSubjects,
 			"failedSubjects":        failedSubjectCount,
 			"revocationComplete":    resp.RevocationComplete,
@@ -190,10 +203,13 @@ func handleRevokeHydraOAuthClient(apiHelper *harukiAPIHelper.HarukiToolboxRouter
 			metadata["queryAuthorizationsFailed"] = true
 		}
 		message := "oauth client authorizations revoked"
+		if !options.RevokeAuthorizations {
+			message = "oauth client tokens revoked"
+		}
 		if !resp.RevocationComplete {
 			message = "oauth client authorizations revoked partially"
 		}
-		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionOAuthClientRevoke, adminAuditTargetTypeOAuthClient, clientID, harukiAPIHelper.SystemLogResultSuccess, metadata)
+		writeRevocationAuditLog(c, apiHelper, adminAuditActionOAuthClientRevoke, clientID, resp.RevocationComplete, metadata)
 		return harukiAPIHelper.Responses.SuccessResponse(c, message, &resp)
 	}
 }

@@ -81,6 +81,7 @@ const (
 	adminFailureReasonRestoreClientFailed             = "restore_client_failed"
 	adminFailureReasonRevokeAuthorizationsFailed      = "revoke_authorizations_failed"
 	adminFailureReasonRevokeTokensFailed              = "revoke_tokens_failed"
+	adminFailureReasonRevocationIncomplete            = "revocation_incomplete"
 	adminFailureReasonStartTransactionFailed          = "start_transaction_failed"
 	adminFailureReasonTargetUserNotFound              = "target_user_not_found"
 	adminFailureReasonUpdateClientFailed              = "update_client_failed"

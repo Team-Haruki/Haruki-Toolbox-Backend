@@ -63,6 +63,7 @@ func TestDisableClientRevokesPerSubject(t *testing.T) {
 	}
 	assertLatestAuditMetadata(t, helper, adminAuditActionOAuthClientActiveUpdate, map[string]any{
 		"active": false, "revokedSubjects": float64(6), "failedSubjects": float64(1), "revocationComplete": false,
+		"refreshGrantsPurged": true, "reason": adminFailureReasonRevocationIncomplete,
 	})
 
 	// Enabling revokes nothing.
@@ -163,7 +164,7 @@ func TestDisableClientHidesSuperAdminSubjectsFromPlainAdmin(t *testing.T) {
 	if !reflect.DeepEqual(resp.FailedSubjects, []string{"kratos-1", "kratos-admin"}) || resp.RevokedSubjects != 3 || resp.RevocationComplete {
 		t.Fatalf("response = %#v", resp)
 	}
-	assertLatestAuditMetadata(t, helper, adminAuditActionOAuthClientActiveUpdate, map[string]any{"failedSubjects": float64(3)})
+	assertLatestAuditMetadata(t, helper, adminAuditActionOAuthClientActiveUpdate, map[string]any{"failedSubjects": float64(3), "revocationComplete": false, "reason": adminFailureReasonRevocationIncomplete})
 }
 
 func TestAdminRevokeAllPerSubject(t *testing.T) {
@@ -215,6 +216,7 @@ func TestAdminRevokeAllPerSubject(t *testing.T) {
 		if resp.RevokedSubjects != 6 || !reflect.DeepEqual(resp.FailedSubjects, []string{"u-2"}) || resp.RevocationComplete || resp.RevokedAuthorizations != 2 {
 			t.Fatalf("response = %#v", resp)
 		}
+		assertLatestAuditMetadata(t, helper, adminAuditActionOAuthClientRevoke, map[string]any{"revocationComplete": false, "refreshGrantsPurged": true})
 		if got := consentRevocations(t, hydra.takeRequests()); !reflect.DeepEqual(got, allSubjects) {
 			t.Fatalf("consent revocations = %v, want every subject tried", got)
 		}
@@ -239,6 +241,7 @@ func TestAdminRevokeAllPerSubject(t *testing.T) {
 		assertAccessStopsBeforeSweep(t, requests, "GET /admin/clients/bot-1")
 		assertLatestAuditRow(t, helper, adminAuditActionOAuthClientRevoke, systemlog.ResultFailure, map[string]any{
 			"reason": adminFailureReasonRevokeAuthorizationsFailed, "revokedSubjects": float64(0), "failedSubjects": float64(7),
+			"refreshGrantsPurged": true,
 		})
 	})
 
@@ -892,6 +895,38 @@ func seedAdminOAuthTestUser(t *testing.T, helper *harukiAPIHelper.HarukiToolboxR
 	}
 }
 
+// A revocation for all users deletes every refresh token of the client, whichever
+// option asked for it. One for a single user leaves them alone.
+func TestRevocationSaysThatRefreshTokensAreGone(t *testing.T) {
+	for _, tc := range []struct {
+		body, message string
+		purged        bool
+	}{
+		{`{"revokeAuthorizations":true,"revokeTokens":false}`, "oauth client authorizations revoked", true},
+		{`{"revokeAuthorizations":false,"revokeTokens":true}`, "oauth client tokens revoked", true},
+		{`{"targetUserId":"u-1","revokeAuthorizations":true,"revokeTokens":false}`, "oauth client authorizations revoked", false},
+	} {
+		t.Run(tc.body, func(t *testing.T) {
+			hydra := newFakeHydraClients(t, confidentialBotClient)
+			hydra.serveGrantSubjects()
+			hydra.refreshGrants["bot-1"] = []string{"fixture"}
+			helper := newAdminOAuthTestHelper(t)
+			seedBotGrantHolders(t, helper, hydra)
+			app := newHydraClientHandlerTestAppAs(helper, hydra.config, "super-admin-1", adminCoreModule.RoleSuperAdmin)
+			status, envelope := doAdminOAuthClientRequest(t, app, http.MethodPost, "/oauth-clients/bot-1/revoke", tc.body)
+			var resp adminOAuthClientRevokeResponse
+			decodeUpdatedData(t, envelope, &resp)
+			if status != http.StatusOK || envelope.Message != tc.message || resp.RefreshGrantsPurged != tc.purged {
+				t.Fatalf("status %d, %q, purged = %v, want %q and %v", status, envelope.Message, resp.RefreshGrantsPurged, tc.message, tc.purged)
+			}
+			if _, left := hydra.refreshGrants["bot-1"]; left == tc.purged {
+				t.Fatalf("refresh tokens left = %v", left)
+			}
+			assertLatestAuditMetadata(t, helper, adminAuditActionOAuthClientRevoke, map[string]any{"refreshGrantsPurged": tc.purged})
+		})
+	}
+}
+
 // seedBotGrantHolders seeds three holders of a bot-1 grant and one bystander:
 //   - u-1 (kratos-1): session under its Kratos identity
 //   - u-2 (kratos-2): legacy session under its local user ID
@@ -952,7 +987,11 @@ func assertConsentClients(t *testing.T, hydra *fakeHydraClients, want map[string
 
 func assertLatestAuditMetadata(t *testing.T, helper *harukiAPIHelper.HarukiToolboxRouterHelpers, action string, want map[string]any) {
 	t.Helper()
-	assertLatestAuditRow(t, helper, action, systemlog.ResultSuccess, want)
+	result := systemlog.ResultSuccess
+	if want["revocationComplete"] == false {
+		result = systemlog.ResultFailure
+	}
+	assertLatestAuditRow(t, helper, action, result, want)
 }
 
 func assertLatestAuditRow(t *testing.T, helper *harukiAPIHelper.HarukiToolboxRouterHelpers, action string, result systemlog.Result, want map[string]any) {
