@@ -329,6 +329,41 @@ func TestIdentityWithoutAPasswordCreatesAPINKey(t *testing.T) {
 	}
 }
 
+// An owner whose password is gone still opens a password based key with the
+// password it was made with, by moving it to a PIN, or resets the vault. A
+// password that nobody can check must not protect the key from then on.
+func TestPasswordKeyOfAnIdentityWithoutAPassword(t *testing.T) {
+	keyWithoutPassword := func(t *testing.T) (env *inheritTestEnv, entryID string) {
+		env = newInheritTestEnv(t)
+		_, job := env.runToSuccess()
+		env.identity[testOwner] = false
+		delete(env.password, testOwner)
+		return env, job["vault_entry_id"].(string)
+	}
+	t.Run("open", func(t *testing.T) {
+		env, entryID := keyWithoutPassword(t)
+		before := env.keyInfo()
+		expectCode(t, "the old password alone", env.reveal(entryID, ownerPW()), errPasswordInvalid)
+		expectCode(t, "an unchecked password for the key", env.reveal(entryID, map[string]any{"password": testChangedPW, "previous_password": testOwnerPassword}), errPasswordInvalid)
+		if info := env.keyInfo(); info.SecretKind != inheritvault.SecretKindPassword || !info.UpdatedAt.Equal(before.UpdatedAt) {
+			t.Fatalf("a refused request changed the key: %+v", info)
+		}
+		expectOK(t, "move to a PIN", env.reveal(entryID, movePIN(testOwnerPassword, testVaultPIN)))
+		expectOK(t, "PIN alone", env.reveal(entryID, pinOnly(testVaultPIN)))
+	})
+	t.Run("reset", func(t *testing.T) {
+		env, _ := keyWithoutPassword(t)
+		reset := env.call(testOwner, "POST", "/api/inherit/vault/key/reset", map[string]any{"confirm": true})
+		expectOK(t, "reset without a password", reset)
+		if reset.data()["destroyed_entries"] != float64(1) {
+			t.Fatalf("reset = %s", reset.Raw)
+		}
+		if key := env.call(testOwner, "GET", "/api/inherit/vault/key", nil).data(); key["kind"] != "pin" || key["identity_has_password"] != false {
+			t.Fatalf("key after the reset = %v", key)
+		}
+	})
+}
+
 // When Kratos cannot say whether there is a password, or whether it is right,
 // no key is made: not knowing is not the same as having none.
 func TestNoPINKeyWhileKratosIsAway(t *testing.T) {

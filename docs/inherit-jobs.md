@@ -301,7 +301,7 @@ Confirming a job, revealing and re-issuing all carry the owner's secret in the b
 | `pin` | `vault_pin`: 8–128 characters | opening the key |
 
 - **First use.** The first job confirmation creates the key pair from the same input: the password for identities that have one, otherwise a new vault PIN the owner chooses then. An owner with a password can choose a PIN as well (§6.1). Ask for the PIN twice in the UI; it cannot be recovered.
-- **Identities without a password.** Toolbox accounts created through Google or Apple sign-in, or with a passkey only, have no Toolbox password; they use a vault PIN. Such an account that later adds a password keeps its PIN for the vault.
+- **Identities without a password.** Toolbox accounts created through Google or Apple sign-in, or with a passkey only, have no Toolbox password; they use a vault PIN. Such an account that later adds a password keeps its PIN for the vault. An owner whose password is gone but whose key is still password based opens it with `previous_password` and a new `vault_pin` (§6.1), or resets the vault without a password.
 - **Password changed.** Toolbox passwords are changed in the Kratos settings page, which the backend never sees. After a change, the new password passes Kratos but does not open the key: the request fails with `409 vault_password_changed`. Ask for the previous password once and repeat the request with both:
 
   ```json

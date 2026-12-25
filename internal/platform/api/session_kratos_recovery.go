@@ -152,27 +152,34 @@ func (s *SessionHandler) SetKratosVerification(ctx context.Context, account Krat
 	return nil
 }
 
-// requestKratosAdmin sends payload as JSON and returns the answer if it has the
-// status want. Its errors name the path and the status only: an answer of the
-// recovery endpoints is a credential.
+// requestKratosAdmin sends payload as JSON, unless it is nil, and returns the
+// answer if it has the status want. path may end with a query. Its errors name
+// the path and the status only: an answer of the recovery endpoints is a
+// credential, and one about an identity can contain the hash of a password.
 func (s *SessionHandler) requestKratosAdmin(ctx context.Context, method, path string, want int, payload any) ([]byte, error) {
 	if strings.TrimSpace(s.KratosAdminURL) == "" {
 		return nil, fmt.Errorf("%w: kratos admin url is not configured", errIdentityProviderUnavailable)
 	}
+	path, query, _ := strings.Cut(path, "?")
 	endpoint, err := buildProviderEndpoint(s.KratosAdminURL, path)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errIdentityProviderUnavailable, err)
 	}
-	encoded, err := json.Marshal(payload)
-	if err != nil {
-		return nil, fmt.Errorf("%w: encode the request: %v", errKratosInvalidInput, err)
+	var encoded []byte
+	if payload != nil {
+		if encoded, err = json.Marshal(payload); err != nil {
+			return nil, fmt.Errorf("%w: encode the request: %v", errKratosInvalidInput, err)
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(encoded))
 	if err != nil {
 		return nil, fmt.Errorf("%w: build the request: %v", errIdentityProviderUnavailable, err)
 	}
+	req.URL.RawQuery = query
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/json")
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := s.kratosHTTPClient().Do(req)
 	if err != nil {
 		return nil, errors.Join(errIdentityProviderUnavailable, err)

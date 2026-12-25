@@ -79,7 +79,8 @@ type kratosIdentityRecord struct {
 	Traits              map[string]any           `json:"traits"`
 	VerifiableAddresses []kratosVerifiableRecord `json:"verifiable_addresses"`
 	// Credentials lists the identity's login methods by type (password,
-	// oidc, passkey, ...). The admin API omits their secret configuration.
+	// oidc, passkey, ...). The admin API omits their secret configuration. A
+	// password entry can be there without a password: KratosIdentityHasPassword.
 	Credentials map[string]kratosCredentialRecord `json:"credentials"`
 }
 

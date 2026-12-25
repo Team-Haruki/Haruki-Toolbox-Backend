@@ -757,7 +757,7 @@ func TestKratosAdaptersNeedKratos(t *testing.T) {
 	kratos := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/admin/identities/with-password" {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":"with-password","traits":{"email":"a@example.com"},"credentials":{"password":{"type":"password"}}}`))
+			_, _ = w.Write([]byte(`{"id":"with-password","traits":{"email":"a@example.com"},"credentials":{"password":{"type":"password","config":{"hashed_password":"$2a$04$x"}}}}`))
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
