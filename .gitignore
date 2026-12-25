@@ -24,14 +24,24 @@ profile.cov
 go.work
 go.work.sum
 
-# env file
+# env files
 .env
+.env.*
+!.env.example
+
+# Keys and certificates
+*.key
+*.pem
+*.p8
 
 # Editor/IDE
 .idea/
 .vscode/
 .gocache/
 
+# Configuration with secrets, by its current and its former name
+haruki-toolbox-configs*.yaml
+!haruki-toolbox-configs.example.yaml
 haruki-suite-configs.yaml
 haruki-suite-configs.prod-backup.yaml
 HarukiToolboxBackend
