@@ -289,6 +289,7 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 要保持的规则：
 
 - Kratos 只完成后端发起的找回。验证码正确之后、签发会话之前，Kratos 先询问后端（`selfservice.flows.recovery.after.hooks` 的第一项）；其他来源的验证码一律拒绝，不签发会话，也不影响该账号已有的会话，后端改为发送上述邮件。后端没有回答时同样拒绝。
+- 验证码必须从受信任的页面提交。后端发起的 recovery flow 不属于任何浏览器，Kratos 不检查它是从哪里提交的，所以由后端检查：带 `Origin` 时必须是 §6.3 列出的来源之一，否则拒绝；没有 `Origin` 的不是浏览器，放行。`Origin` 由 `external/kratos/recovery.jsonnet` 传给后端，部署时要一起更新这个文件，否则这项检查不起作用。Kratos `serve.public.cors.allowed_origins` 里能打开找回页面的来源，都要在后端受信任。
 - 由 Kratos 管理接口直接生成的验证码不是后端发起的，会被拒绝。帮助用户时使用管理端的代重置密码，或让用户重新发起找回。
 - recovery flow 的 ID 与验证码同等保密：只出现在邮件里，不进入任何响应、日志或 Redis 键名（键名经 `KeyBuilder` 做 HMAC）。
 - 是否存在账号不得从响应内容、响应时间或限流看出，所以与账号有关的操作都在回答之后进行，限流对所有地址一视同仁。

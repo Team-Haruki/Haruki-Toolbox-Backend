@@ -247,12 +247,17 @@ func (t *recoveryTest) begin(email string) (int, http.Header, string) {
 	return t.post("/send", "", fmt.Sprintf(`{"email":%q,"challengeToken":"x"}`, email))
 }
 
-func (t *recoveryTest) ask(flowID, identityID string) (int, string) {
+// ask is the question of Kratos about a code from a page of these origins.
+func (t *recoveryTest) ask(flowID, identityID string, origins ...string) (int, string) {
 	t.Helper()
 	t.kratos.Lock()
 	email := t.kratos.identities[identityID].email
 	t.kratos.Unlock()
-	status, _, answer := t.post(RecoveryHookPath, "Bearer "+hookToken, fmt.Sprintf(`{"flow_id":%q,"identity_id":%q,"email":%q}`, flowID, identityID, email))
+	question, err := json.Marshal(recoveryHookPayload{FlowID: flowID, IdentityID: identityID, Email: email, Origins: origins})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, _, answer := t.post(RecoveryHookPath, "Bearer "+hookToken, string(question))
 	return status, answer
 }
 
@@ -446,6 +451,30 @@ func TestOtherRecoveriesAreRefused(t *testing.T) {
 		test.mail("owner@example.com")
 	}
 	test.noMail()
+}
+
+func TestCodeFromThePageOfAnotherSiteIsRefused(t *testing.T) {
+	test := newRecoveryTest(t)
+	test.service.api.SessionHandler.ConfigureTrustedBrowserOrigins("https://toolbox.example.com/", "https://dev.example.com:8443")
+	test.begin("owner@example.com")
+	flow, _ := test.mail("owner@example.com")
+	for _, origins := range [][]string{nil, {"https://toolbox.example.com"}, {"https://dev.example.com:8443"}} {
+		if status, answer := test.ask(flow, owner, origins...); status != fiber.StatusNoContent {
+			t.Errorf("%q: hook = %d %s, want 204", origins, status, answer)
+		}
+	}
+	for _, origins := range [][]string{{"https://other.example.com"}, {"https://dev.example.com"}, {"null"}, {""}, {"https://toolbox.example.com", "https://other.example.com"}} {
+		status, answer := test.ask(flow, owner, origins...)
+		if status != fiber.StatusForbidden || !strings.Contains(answer, fmt.Sprint(foreignRecoveryMessageID)) {
+			t.Errorf("%q: hook = %d %s, want a refusal", origins, status, answer)
+		}
+	}
+	// The account asked for this mail and can still use it.
+	test.noMail()
+	if status, answer := test.ask(uuid.NewString(), owner, "https://other.example.com"); status != fiber.StatusForbidden || !strings.Contains(answer, fmt.Sprint(recoveryRefusedMessageID)) {
+		t.Errorf("a recovery that the backend did not begin: hook = %d %s", status, answer)
+	}
+	test.mail("owner@example.com")
 }
 
 // An address that waits for its confirmation is not in the users table yet.

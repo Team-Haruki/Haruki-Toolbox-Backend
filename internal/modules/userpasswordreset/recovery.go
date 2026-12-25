@@ -180,6 +180,16 @@ func (s *recoveryService) began(ctx context.Context, flowID, identityID, email s
 	return record == s.recordFor(identityID, email), nil
 }
 
+// fromTrustedPage reports whether the page that sent the code is one of ours.
+// A recovery that ends in a browser session follows the rule for every request
+// that changes something with one (see checkBrowserMutation). Kratos leaves it
+// to the backend for a recovery begun through the admin API. Browsers always
+// send Origin with a form, so a code without one comes from another kind of
+// client.
+func (s *recoveryService) fromTrustedPage(origins []string) bool {
+	return len(origins) == 0 || (len(origins) == 1 && s.api.SessionHandler.TrustsBrowserOrigin(origins[0]))
+}
+
 // confirm marks email as verified, as Kratos does for the codes it mails
 // itself: whoever has the code has the mailbox.
 func (s *recoveryService) confirm(ctx context.Context, identityID, email string) error {

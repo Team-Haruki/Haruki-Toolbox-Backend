@@ -33,6 +33,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// liveOrigins are the pages that the backend trusts. KRATOS_LIVE_ORIGINS adds
+// those of an installation.
+var liveOrigins = strings.TrimSuffix("https://toolbox.example.com,https://dev.example.com:8443,"+os.Getenv("KRATOS_LIVE_ORIGINS"), ",")
+
 type recoveryLive struct {
 	*testing.T
 	backend *recoveryTest
@@ -188,6 +192,7 @@ func newRecoveryLive(t *testing.T) *recoveryLive {
 		return resp.StatusCode == http.StatusOK
 	})
 	live.backend.service.api.SessionHandler.ConfigureIdentityProvider("kratos", live.public, live.admin, "", "", true, true, 10*time.Second, live.backend.db)
+	live.backend.service.api.SessionHandler.ConfigureTrustedBrowserOrigins(strings.Split(liveOrigins, ",")...)
 	return live
 }
 
@@ -328,6 +333,7 @@ func (l *recoveryLive) kratosCode(account liveAccount) string {
 type liveBrowser struct {
 	*recoveryLive
 	cookies map[string]string
+	origin  string // of the page that sends the form; "" for a client that names none
 }
 
 type liveFlow struct {
@@ -357,7 +363,9 @@ func (f liveFlow) csrfToken() string {
 	return ""
 }
 
-func (l *recoveryLive) browser() *liveBrowser { return &liveBrowser{l, map[string]string{}} }
+func (l *recoveryLive) browser() *liveBrowser {
+	return &liveBrowser{l, map[string]string{}, "https://toolbox.example.com"}
+}
 
 func (b *liveBrowser) request(method, address string, form url.Values, accept string) (status int, location, body string) {
 	b.Helper()
@@ -365,6 +373,9 @@ func (b *liveBrowser) request(method, address string, form url.Values, accept st
 	req.Header.Set("Accept", accept)
 	if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if b.origin != "" {
+			req.Header.Set("Origin", b.origin)
+		}
 	}
 	for name, value := range b.cookies {
 		req.AddCookie(&http.Cookie{Name: name, Value: value})
@@ -497,6 +508,30 @@ func TestRecoveryLive(t *testing.T) {
 		}
 		link, code := l.mailedPage(account)
 		browser.wantAccepted(account, browser.send(browser.open(link), url.Values{"code": {code}}))
+	})
+
+	run("the page of another site", func(l *recoveryLive) {
+		for _, origin := range []string{"https://other.example.com", "https://toolbox.example.com.other.example", "http://toolbox.example.com", "null"} {
+			account, browser := l.account(true), l.browser()
+			browser.origin = origin
+			l.backend.begin(account.email)
+			link, code := l.mailedPage(account)
+			next := browser.open(browser.send(browser.open(link), url.Values{"code": {code}}))
+			browser.wantRefused(account)
+			if len(next.UI.Messages) != 1 || next.UI.Messages[0].ID != foreignRecoveryMessageID || next.UI.Messages[0].Text != foreignRecoveryMessage {
+				l.Fatalf("%s: the page shows %+v", origin, next.UI.Messages)
+			}
+		}
+	})
+
+	run("every page that may, and a client that is no browser", func(l *recoveryLive) {
+		for _, origin := range append(strings.Split(liveOrigins, ","), "") {
+			account, browser := l.account(true), l.browser()
+			browser.origin = origin
+			l.backend.begin(account.email)
+			link, code := l.mailedPage(account)
+			browser.wantAccepted(account, browser.send(browser.open(link), url.Values{"code": {code}}))
+		}
 	})
 
 	run("an address without an account", func(l *recoveryLive) {

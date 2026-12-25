@@ -27,10 +27,12 @@ const (
 	recoveryHookTimeout      = 15 * time.Second
 	maxRecoveryHookBodyBytes = 4 << 10
 
-	// recoveryRefusedMessageID is outside the ranges of Kratos's own messages.
-	// The recovery page may show its own text for it.
+	// These IDs are outside the ranges of Kratos's own messages. The recovery
+	// page may show its own text for them.
 	recoveryRefusedMessageID = 4990001
 	recoveryRefusedMessage   = "此验证码不能用于找回账号。请使用我们刚发到您邮箱的邮件：打开其中的链接，并在打开的页面输入那封邮件里的验证码。如果几分钟内没有收到，请重新发起找回。"
+	foreignRecoveryMessageID = 4990002
+	foreignRecoveryMessage   = "找回账号没有完成：验证码不是从本站的页面提交的。请打开邮件里的链接，并在打开的页面输入验证码。"
 )
 
 // HookConfig is the immutable configuration of the endpoint that Kratos asks.
@@ -77,6 +79,8 @@ type recoveryHookPayload struct {
 	IdentityID string `json:"identity_id"`
 	// Email is the address the identity has now.
 	Email string `json:"email"`
+	// Origins is what the browser that sent the code said in its Origin header.
+	Origins []string `json:"origins"`
 }
 
 // recoveryRefusal is the answer with which Kratos goes back to the recovery
@@ -123,6 +127,10 @@ func handleRecoveryHook(service *recoveryService, config HookConfig) fiber.Handl
 			harukiLogger.Errorf("Refused a recovery that could not be checked: identity=%s err=%v", identityID, err)
 			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusServiceUnavailable, "recovery service unavailable", nil)
 		}
+		if began && !service.fromTrustedPage(payload.Origins) {
+			harukiLogger.Warnf("Refused a recovery whose code came from the page of another site: identity=%s", identityID)
+			return refuseRecovery(c, foreignRecoveryMessageID, foreignRecoveryMessage)
+		}
 		if began {
 			if err := service.confirm(ctx, identityID, email); err != nil {
 				harukiLogger.Errorf("Failed to mark the address of an accepted recovery as verified: identity=%s err=%v", identityID, err)
@@ -132,11 +140,15 @@ func handleRecoveryHook(service *recoveryService, config HookConfig) fiber.Handl
 		}
 		userID := service.refuse(ctx, identityID)
 		harukiLogger.Warnf("Refused a recovery that the backend did not begin: identity=%s user=%s", identityID, userID)
-		return harukiAPIHelper.Responses.ResponseWithStruct(c, fiber.StatusForbidden, recoveryRefusal{
-			Messages: []recoveryRefusalField{{
-				InstancePtr: "#/",
-				Messages:    []recoveryRefusalMessage{{ID: recoveryRefusedMessageID, Text: recoveryRefusedMessage, Type: "error"}},
-			}},
-		})
+		return refuseRecovery(c, recoveryRefusedMessageID, recoveryRefusedMessage)
 	}
+}
+
+func refuseRecovery(c fiber.Ctx, messageID int, message string) error {
+	return harukiAPIHelper.Responses.ResponseWithStruct(c, fiber.StatusForbidden, recoveryRefusal{
+		Messages: []recoveryRefusalField{{
+			InstancePtr: "#/",
+			Messages:    []recoveryRefusalMessage{{ID: messageID, Text: message, Type: "error"}},
+		}},
+	})
 }
