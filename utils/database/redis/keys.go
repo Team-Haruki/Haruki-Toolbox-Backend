@@ -289,6 +289,12 @@ func (b KeyBuilder) BuildAdminAccessDeniedAuditKey(userID, reason string) string
 	return buildKey(KeyPrefixHaruki, "audit", "admin-denied", reason, b.hashExactIdentifier("admin-denied-actor", userID))
 }
 
+// BuildAdminReauthAttemptKey counts the wrong passwords of an administrator who
+// confirms a sensitive operation.
+func (b KeyBuilder) BuildAdminReauthAttemptKey(userID string) string {
+	return buildKey(KeyPrefixHaruki, "admin", "reauth", "attempt", b.hashExactIdentifier("admin-reauth-actor", userID))
+}
+
 func BuildUploadIngressRateLimitKey(windowUnix int64, bucket string) string {
 	return buildKey(
 		KeyPrefixHaruki,

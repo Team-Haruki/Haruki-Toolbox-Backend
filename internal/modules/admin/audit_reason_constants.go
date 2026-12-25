@@ -131,6 +131,7 @@ const (
 	adminFailureReasonRevokeAuthorizationsFailed           = "revoke_authorizations_failed"
 	adminFailureReasonRevokeTokensFailed                   = "revoke_tokens_failed"
 	adminFailureReasonSessionStoreUnavailable              = "session_store_unavailable"
+	adminFailureReasonTooManyPasswords                     = "too_many_passwords"
 	adminFailureReasonSocialPlatformConflict               = "social_platform_conflict"
 	adminFailureReasonUnbanUserFailed                      = "unban_user_failed"
 	adminFailureReasonUpdateAllowCnMysekaiFailed           = "update_allow_cn_mysekai_failed"
