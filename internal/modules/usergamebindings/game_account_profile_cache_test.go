@@ -303,6 +303,31 @@ func TestVerifyOwnershipUsesItsOwnDeadline(t *testing.T) {
 	}
 }
 
+// Without the code of the account, the answer does not depend on who has it.
+func TestBindingAnswersTheSameWhoeverHasTheAccount(t *testing.T) {
+	env := newProfileTestEnv(t, sekaiapi.Options{})
+	db := env.helper.DBManager.DB
+	env.app.Post("/:server/:game_user_id", handleCreateGameAccountBinding(env.helper))
+	answer := func(gameUserID string) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/tw/"+gameUserID, strings.NewReader(`{"suite":{},"mysekai":{}}`))
+		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+		req.Header.Set("X-Test-User", "grantee")
+		resp, err := env.app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Sprint(resp.StatusCode, " ", string(body))
+	}
+	unbound, bound := answer("999"), answer("123")
+	db.User.UpdateOneID("owner").SetBanned(true).ExecX(t.Context())
+	if banned := answer("123"); unbound != bound || bound != banned || !strings.HasPrefix(banned, "400 ") {
+		t.Fatalf("not bound: %s\nbound: %s\nby a banned user: %s", unbound, bound, banned)
+	}
+}
+
 func TestBindingTransferRechecksARecentlyBannedOwner(t *testing.T) {
 	env := newProfileTestEnv(t, sekaiapi.Options{})
 	const code = "fixture-otp"

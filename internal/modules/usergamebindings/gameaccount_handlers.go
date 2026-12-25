@@ -122,8 +122,7 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		}
 		harukiLogger.Infof("[GameAccountBinding] existing binding: %v", existing != nil)
 
-		switch classifyExistingBinding(existing, userID) {
-		case existingBindingStateVerifiedBySelf:
+		if classifyExistingBinding(existing, userID) == existingBindingStateVerifiedBySelf {
 			if err := applySubmittedSwitches(ctx, apiHelper, serverStr, gameUserIDStr, userID, req); err != nil {
 				if postgresql.IsNotFound(err) {
 					reason = "binding_owner_changed"
@@ -144,12 +143,9 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			reason = "already_verified"
 			harukiLogger.Infof("[GameAccountBinding] existing verified binding found, short-circuiting")
 			return harukiAPIHelper.Responses.SuccessResponse(c, "account already verified", &ud)
-		case existingBindingStateOwnedByOther:
-			if bindingOwnerBanned(existing) {
-				reason = "binding_owner_banned"
-				return harukiAPIHelper.ErrorForbidden(c, "this account is bound by a banned user")
-			}
 		}
+		// That a banned user has this account is told below, once the code has
+		// proved that it belongs to the caller.
 		harukiLogger.Infof("[GameAccountBinding] existing binding check passed, proceeding to verification code check")
 
 		code, err := getVerificationCode(ctx, apiHelper, userID, serverStr, gameUserIDStr)
