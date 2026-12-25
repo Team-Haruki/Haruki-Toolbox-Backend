@@ -2,6 +2,7 @@ package userpasswordreset
 
 import (
 	"bytes"
+	"context"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -379,7 +380,7 @@ func TestMailsStayGoodWhileTheLimitHolds(t *testing.T) {
 // mails of an address.
 func TestLimitedClientDoesNotCountForTheAddress(t *testing.T) {
 	test := newRecoveryTest(t)
-	for i := range recoveryIPLimit {
+	for i := range 20 { // the documented number
 		if status, _, _ := test.begin(fmt.Sprintf("nobody%d@example.com", i)); status != fiber.StatusOK {
 			t.Fatalf("request %d = %d", i, status)
 		}
@@ -410,6 +411,38 @@ func TestBeginRejects(t *testing.T) {
 		t.Errorf("without Redis = %d, want 503", status)
 	}
 	test.noMail()
+}
+
+// failedChallenge is an answer of Turnstile, and not an error.
+type failedChallenge struct{}
+
+func (failedChallenge) Verify(context.Context, string, string) (*harukiCloudflare.TurnstileResponse, error) {
+	return &harukiCloudflare.TurnstileResponse{Success: false}, nil
+}
+
+func TestFailedChallengeSendsNothing(t *testing.T) {
+	test := newRecoveryTest(t)
+	test.app.Post("/challenged", handleBeginRecovery(test.service, failedChallenge{}))
+	if status, _, answer := test.post("/challenged", "", `{"email":"owner@example.com","challengeToken":"x"}`); status != fiber.StatusBadRequest {
+		t.Fatalf("status = %d %s, want 400", status, answer)
+	}
+	if keys := test.redis.Keys(); len(keys) != 0 {
+		t.Fatalf("the request counts: %q", keys)
+	}
+	test.noMail()
+}
+
+// Kratos gives an address to one identity only, so the two differ together in
+// all other tests.
+func TestRecordNamesTheIdentity(t *testing.T) {
+	test := newRecoveryTest(t)
+	test.begin("owner@example.com")
+	flow, _ := test.mail("owner@example.com")
+	for identity, want := range map[string]bool{owner: true, newcomer: false} {
+		if began, err := test.service.began(t.Context(), flow, identity, "owner@example.com"); err != nil || began != want {
+			t.Errorf("%s: began = %v %v, want %v", identity, began, err, want)
+		}
+	}
 }
 
 func TestOtherRecoveriesAreRefused(t *testing.T) {
