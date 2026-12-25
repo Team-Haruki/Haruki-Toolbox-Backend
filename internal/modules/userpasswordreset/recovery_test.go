@@ -153,15 +153,21 @@ type recoveryTest struct {
 	db      *postgresql.Client
 	mails   chan sentMail
 	mailErr atomic.Pointer[error]
-	log     lockedLog
+	log     *lockedLog
+}
+
+// recoveryTestLog has the log of the test that runs. It is set up once: the mail
+// worker outlives the test that gave it a mail and may still write to the log.
+var recoveryTestLog lockedLog
+
+func init() {
+	harukiLogger.SetDefaultLogger(harukiLogger.NewLogger("Test", "DEBUG", &recoveryTestLog))
 }
 
 func newRecoveryTest(t *testing.T) *recoveryTest {
 	t.Helper()
-	test := &recoveryTest{T: t, app: fiber.New(), redis: miniredis.RunT(t), mails: make(chan sentMail, 50)}
-	previous := harukiLogger.DefaultLogger
-	harukiLogger.SetDefaultLogger(harukiLogger.NewLogger("Test", "DEBUG", &test.log))
-	t.Cleanup(func() { harukiLogger.SetDefaultLogger(previous) })
+	test := &recoveryTest{T: t, app: fiber.New(), redis: miniredis.RunT(t), mails: make(chan sentMail, 50), log: &recoveryTestLog}
+	test.log.reset()
 
 	// Kratos marks an address before it asks, so every one is marked here.
 	test.kratos = &fakeKratosAdmin{identities: map[string]*testIdentity{
@@ -205,6 +211,12 @@ func (l *lockedLog) Write(p []byte) (int, error) {
 	return l.text.Write(p)
 }
 
+func (l *lockedLog) reset() {
+	l.lock.Lock()
+	defer l.lock.Unlock()
+	l.text.Reset()
+}
+
 func (l *lockedLog) String() string {
 	l.lock.Lock()
 	defer l.lock.Unlock()
@@ -226,7 +238,7 @@ func (t *recoveryTest) failMail(address string, begin func()) (flow, code string
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("the failure is not in the log:\n%s", &t.log)
+	t.Fatalf("the failure is not in the log:\n%s", t.log)
 	return "", ""
 }
 
@@ -283,7 +295,7 @@ func (t *recoveryTest) mail(address string) (flow, code string) {
 		}
 		return found[2], found[1]
 	case <-time.After(5 * time.Second):
-		t.Fatalf("no mail to %s; log:\n%s", address, &t.log)
+		t.Fatalf("no mail to %s; log:\n%s", address, t.log)
 		return "", ""
 	}
 }
@@ -583,7 +595,7 @@ func TestAcceptedRecoveryGoesOnWithoutTheMark(t *testing.T) {
 		t.Fatalf("hook = %d, want 204", status)
 	}
 	if !strings.Contains(test.log.String(), "Failed to mark the address of an accepted recovery as verified: identity="+owner) {
-		t.Fatalf("the log does not tell:\n%s", &test.log)
+		t.Fatalf("the log does not tell:\n%s", test.log)
 	}
 }
 
@@ -743,7 +755,7 @@ func TestRecoveryCredentialsStayInTheMail(t *testing.T) {
 		}
 	}
 	if !strings.Contains(test.log.String(), "Refused a recovery") {
-		t.Errorf("the log does not tell what happened:\n%s", &test.log)
+		t.Errorf("the log does not tell what happened:\n%s", test.log)
 	}
 }
 

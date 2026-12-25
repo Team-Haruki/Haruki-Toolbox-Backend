@@ -481,7 +481,7 @@ func (l *recoveryLive) mailedPage(account liveAccount) (link, code string) {
 		}
 		return "https://toolbox.example.com/user/recovery?flow=" + found[2], found[1]
 	case <-time.After(15 * time.Second):
-		l.Fatalf("no mail; log:\n%s", &l.backend.log)
+		l.Fatalf("no mail; log:\n%s", l.backend.log)
 		return "", ""
 	}
 }

@@ -24,6 +24,17 @@ func allocated(fn func()) uint64 {
 	return after.TotalAlloc - before.TotalAlloc
 }
 
+// allocatedAtLeast is allocated for what takes its buffers from a pool. A
+// garbage collection empties the pool, and the race detector drops buffers at
+// random, so only the best of several runs tells what fn itself needs.
+func allocatedAtLeast(fn func()) uint64 {
+	least := allocated(fn)
+	for range 19 {
+		least = min(least, allocated(fn))
+	}
+	return least
+}
+
 // ★ An upload over a limit is refused before it is written out: a control
 // character takes six bytes as JSON, so the text of a small upload can be over
 // every limit.
@@ -217,12 +228,12 @@ func TestUnknownKeysAreEncodedOnce(t *testing.T) {
 		"child":     {"updatedResources": map[string]any{"noSuchKey": text}},
 	} {
 		store := &Store{cat: catalog.Mysekai()}
-		if _, err := store.EncodeOnly(data, WriteMysekai, DefaultLimits()); err != nil { // fills the buffer pool
+		var err error
+		took := allocatedAtLeast(func() { _, err = store.EncodeOnly(data, WriteMysekai, DefaultLimits()) })
+		if err != nil {
 			t.Fatal(err)
 		}
-		took := allocated(func() { _, _ = store.EncodeOnly(data, WriteMysekai, DefaultLimits()) })
-		// The result, and at worst the buffer of the encoder next to it.
-		if took > 2*size+size/2 {
+		if took > size+size/2 { // the result, and nothing of its size next to it
 			t.Errorf("%s: allocated %d KiB for %d KiB", name, took>>10, size>>10)
 		}
 	}
