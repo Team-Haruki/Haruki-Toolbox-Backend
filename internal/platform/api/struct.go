@@ -48,9 +48,13 @@ type SendQQMailPayload struct {
 	ChallengeToken string `json:"challengeToken"`
 }
 
+// VerifyQQMailPayload has a QQ number and the code mailed to its mailbox. With
+// UseAccountEmail both are left out: the verified address of the account names
+// the number and proves it.
 type VerifyQQMailPayload struct {
 	QQ              string `json:"qq"`
 	OneTimePassword string `json:"oneTimePassword"`
+	UseAccountEmail bool   `json:"useAccountEmail,omitzero"`
 }
 
 type GenerateSocialPlatformCodePayload struct {

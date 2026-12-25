@@ -86,9 +86,10 @@ type kratosIdentityRecord struct {
 }
 
 type kratosVerifiableRecord struct {
-	Value    string `json:"value"`
-	Verified bool   `json:"verified"`
-	Status   string `json:"status"`
+	Value      string     `json:"value"`
+	Verified   bool       `json:"verified"`
+	Status     string     `json:"status"`
+	VerifiedAt *time.Time `json:"verified_at"`
 }
 
 type kratosFlowResponse struct {

@@ -277,6 +277,11 @@ alternate route（统计、审计、风险、OAuth、工单等），并为普通
 上限时记一条错误，都带最后一次的用户 ID。确认是误报或已处理以后，删除 Redis 键 `haruki:rate-limit:mail-code-miss` 即可
 提前恢复。Redis 不可用时不核对验证码。
 
+账号邮箱本身就是 `<QQ>@qq.com` 时，绑定 QQ 不必再寄一次：`verify-qq-mail` 带 `"useAccountEmail": true`，不带 QQ 号和验证码。
+后端向 Kratos 同时读取这个地址和它的确认时间（不能用 `users.email`，更改邮箱还没确认时那里是旧地址），180 天以内确认过、
+并且是 5–10 位数字的 `@qq.com` 地址才算数；否则回 400，照常寄验证码。QQ 号只属于工具箱，不写进 Kratos 的身份。审计的
+`method` 是 `account_email` 或 `mail_code`。
+
 Bot 凭据每次签发都写审计 `user.bot.credential.issue`（`reset` 表示是否替换了原有凭据）；替换时另给该 QQ 邮箱寄通知。
 
 ### 上传限额

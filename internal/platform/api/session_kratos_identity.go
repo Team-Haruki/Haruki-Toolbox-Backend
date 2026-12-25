@@ -53,6 +53,23 @@ func extractKratosIdentityEmail(identity kratosIdentityRecord) string {
 	return ""
 }
 
+// EmailVerification asks the identity provider for the address of an identity and
+// when its owner confirmed it. The time is zero when the address is not verified,
+// or when nobody knows since when it is.
+func (s *SessionHandler) EmailVerification(ctx context.Context, identityID string) (email string, confirmedAt time.Time, err error) {
+	identity, err := s.fetchKratosIdentityByID(ctx, identityID)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	email = platformIdentity.NormalizeEmail(extractEmailFromTraitValue(identity.Traits))
+	for _, address := range identity.VerifiableAddresses {
+		if email != "" && platformIdentity.NormalizeEmail(address.Value) == email && address.Verified && address.VerifiedAt != nil {
+			return email, *address.VerifiedAt, nil
+		}
+	}
+	return email, time.Time{}, nil
+}
+
 func extractKratosIdentityEmailVerification(identity kratosIdentityRecord) *bool {
 	traitsEmail := platformIdentity.NormalizeEmail(extractEmailFromTraitValue(identity.Traits))
 	for _, address := range identity.VerifiableAddresses {
