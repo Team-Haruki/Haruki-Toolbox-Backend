@@ -21,6 +21,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/nuverserestore"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
+	harukiHttp "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/http"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/perfstats"
 	harukiVersion "github.com/Team-Haruki/Haruki-Toolbox-Backend/version"
@@ -38,6 +39,8 @@ func init() {
 	httpClient.SetTimeout(dataSyncerTimeoutSeconds * time.Second)
 	httpClient.SetHeader("User-Agent", fmt.Sprintf(defaultUserAgentName, harukiVersion.Version))
 	httpClient.SetHeader("Accept", defaultAcceptOctetStream)
+	httpClient.SetResponseBodyLimit(dataSyncerMaxResponse)
+	httpClient.SetRedirectPolicy(resty.RedirectPolicyFunc(harukiHttp.SameHostRedirects))
 }
 
 var zstdEncoderPool = sync.Pool{
@@ -125,7 +128,7 @@ func sendData(url string, userID int64, server utils.SupportedDataUploadServer, 
 	}
 
 	resp, err := req.Post(url)
-	if err != nil {
+	if err != nil && !errors.Is(err, resty.ErrResponseBodyTooLarge) { // only the status counts
 		logger.Warnf("Failed to sync data to %s: %v", url, err)
 		return
 	}
@@ -147,7 +150,7 @@ func checkUserExists(ctx context.Context, t syncTarget, userID int64, server uti
 	req := httpClient.R().SetContext(ctx).SetHeaders(buildCheckHeaders(t))
 
 	resp, err := req.Get(url)
-	if err != nil {
+	if err != nil && !errors.Is(err, resty.ErrResponseBodyTooLarge) { // only the status counts
 		logger.Warnf("Check user failed for %s: %v", url, err)
 		return false
 	}

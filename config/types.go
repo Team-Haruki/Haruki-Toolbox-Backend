@@ -506,8 +506,9 @@ type LogRetentionConfig struct {
 // is not positive takes its default; the defaults leave a wide margin over real
 // documents, and a refusal logs the counts it saw.
 type UploadLimitsConfig struct {
-	// MaxBodyMiB is the largest upload request. Routes that take no game
-	// document have much smaller limits of their own.
+	// MaxBodyMiB is the largest upload request, and the largest answer of a game
+	// server to the iOS proxy or an inherit. Routes that take no game document have
+	// much smaller limits of their own.
 	MaxBodyMiB int `yaml:"max_body_mib"`
 	// MaxDecodedValues counts everything in the decoded document, map keys,
 	// nil and empty containers included.

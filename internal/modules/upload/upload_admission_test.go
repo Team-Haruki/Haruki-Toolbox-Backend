@@ -90,7 +90,7 @@ func newUploadRoutes(t *testing.T) (*birthdayPartyPipeline, *fiber.App, []upload
 	t.Cleanup(func() { config.Cfg.SekaiClient, proxyCallAPI = previousConfig, previousCall })
 	config.Cfg.SekaiClient = config.SekaiClientConfig{JPServerAPIHost: "jp.example.test", ENServerAPIHost: "en.example.test", TWServerAPIHost: "tw.example.test", KRServerAPIHost: "kr.example.test", CNServerAPIHost: "cn.example.test"}
 	document := p.pack(t, map[string]any{"userProfile": map[string]any{"userId": birthdayPartyTestGameUserID}})
-	proxyCallAPI = func(context.Context, map[string]string, string, harukiUtils.SupportedDataUploadServer, harukiUtils.UploadDataType, []byte, map[string]string, string, int64, *int64) (*harukiUtils.SekaiDataRetrieverResponse, error) {
+	proxyCallAPI = func(context.Context, map[string]string, string, harukiUtils.SupportedDataUploadServer, harukiUtils.UploadDataType, []byte, map[string]string, string, int64, *int64, int) (*harukiUtils.SekaiDataRetrieverResponse, error) {
 		return &harukiUtils.SekaiDataRetrieverResponse{RawBody: document, StatusCode: http.StatusOK}, nil
 	}
 

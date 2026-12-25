@@ -224,6 +224,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 				MaxValues: cfg.UploadLimits.MaxDecodedValues,
 				MaxMaps:   cfg.UploadLimits.MaxDecodedMaps,
 			},
+			MaxDocumentBytes: uploadBodyLimit(cfg),
 		}),
 		UploadDocumentBudget:     harukiHandler.NewDocumentBudget(int64(cfg.UploadLimits.LargeDocumentsMiB) << 20),
 		UploadFanout:             uploadFanout,

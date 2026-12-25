@@ -24,6 +24,7 @@ const (
 	httpStatusOK             = 200
 	httpStatusNotFound       = 404
 	dataSyncerTimeoutSeconds = 30
+	dataSyncerMaxResponse    = 64 << 10
 	defaultAcceptOctetStream = "application/octet-stream"
 	defaultUserAgentName     = "Haruki-Toolbox-Backend/%s"
 )

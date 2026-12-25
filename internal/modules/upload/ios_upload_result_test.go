@@ -281,7 +281,7 @@ func TestIOSProxyUploadReportsTheResultInHeaders(t *testing.T) {
 	previousCall := proxyCallAPI
 	t.Cleanup(func() { proxyCallAPI = previousCall })
 	upstreamFails := false
-	proxyCallAPI = func(_ context.Context, _ map[string]string, _ string, _ harukiUtils.SupportedDataUploadServer, _ harukiUtils.UploadDataType, _ []byte, _ map[string]string, _ string, _ int64, _ *int64) (*harukiUtils.SekaiDataRetrieverResponse, error) {
+	proxyCallAPI = func(_ context.Context, _ map[string]string, _ string, _ harukiUtils.SupportedDataUploadServer, _ harukiUtils.UploadDataType, _ []byte, _ map[string]string, _ string, _ int64, _ *int64, _ int) (*harukiUtils.SekaiDataRetrieverResponse, error) {
 		if upstreamFails {
 			return nil, errors.New("dial tcp 10.0.0.1:443: connection refused")
 		}
@@ -340,7 +340,7 @@ func TestIOSProxyUploadReportsTheResultInHeaders(t *testing.T) {
 func TestIOSProxyDropsUpstreamCacheHeaders(t *testing.T) {
 	previousCall := proxyCallAPI
 	t.Cleanup(func() { proxyCallAPI = previousCall })
-	proxyCallAPI = func(_ context.Context, _ map[string]string, _ string, _ harukiUtils.SupportedDataUploadServer, _ harukiUtils.UploadDataType, _ []byte, _ map[string]string, _ string, _ int64, _ *int64) (*harukiUtils.SekaiDataRetrieverResponse, error) {
+	proxyCallAPI = func(_ context.Context, _ map[string]string, _ string, _ harukiUtils.SupportedDataUploadServer, _ harukiUtils.UploadDataType, _ []byte, _ map[string]string, _ string, _ int64, _ *int64, _ int) (*harukiUtils.SekaiDataRetrieverResponse, error) {
 		return &harukiUtils.SekaiDataRetrieverResponse{RawBody: []byte("game body"), StatusCode: 200, NewHeaders: map[string][]string{
 			"Cache-Control":   {"public, max-age=3600"},
 			"Expires":         {"Thu, 01 Jan 2099 00:00:00 GMT"},

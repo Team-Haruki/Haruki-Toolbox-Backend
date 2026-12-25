@@ -219,6 +219,7 @@ suite 上传的 upsert 对每列执行 `COALESCE(EXCLUDED.c, t.c)`，值未变�
 - Redis key、TTL 与原子计数语义；
 - PostgreSQL 游戏数据列、响应字段和 int64 精度；
 - Webhook 的 dial-time DNS 校验、IP pin、重定向与 proxy 限制；
+- 带凭据的外发请求（游戏服务器、SekaiAPI、数据同步、生日通知）只跟随同一主机内的重定向，指向别处的重定向按失败的回答处理；回答有大小上限：游戏数据同 `max_body_mib`，SekaiAPI 8 MiB，数据同步 64 KiB，`utils/http` 的其余请求 1 MiB。引继取 Cookie 和版本号的请求不带凭据，可以跟到其他主机（`harukiHttp.AnyHost`）；
 - 上传深度、字段名、剩余长度等不可信输入限制；
 - 管理员角色层级、对象级 scope 和公开接口的防枚举行为。
 
@@ -256,7 +257,7 @@ alternate route（统计、审计、风险、OAuth、工单等），并为普通
 
 | 配置 | 缺省值 | 作用 |
 | --- | --- | --- |
-| `max_body_mib` | 64 | 单次上传请求体，与 iOS 分块上传的总量相同 |
+| `max_body_mib` | 64 | 单次上传请求体，与 iOS 分块上传的总量相同；游戏服务器给 iOS 代理和引继的单次回答也用这个上限 |
 | `max_decoded_values` | 10,000,000 | 文档里的全部值，map 的键、`nil`、空容器都计入 |
 | `max_decoded_maps` | 1,000,000 | map 数量，单个 map 的开销最大 |
 | `max_restored_rows` | 1,000,000 | 配置了结构文件的区服：由位置数组还原成 map 的行数，含嵌套行；还原前先计数 |
