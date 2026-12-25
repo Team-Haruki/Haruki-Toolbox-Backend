@@ -256,8 +256,8 @@ func TestStoredChangesEndAccessAfterTheRequestDeadline(t *testing.T) {
 			case <-time.After(100 * time.Millisecond):
 				ended.Add(1)
 			}
+			w.WriteHeader(http.StatusNoContent)
 		}
-		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(ory.Close)
 	helper, _, _ := newAdminUserIntegrationSessionHelper(t)
