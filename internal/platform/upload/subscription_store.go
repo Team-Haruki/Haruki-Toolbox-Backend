@@ -21,6 +21,10 @@ const maxBirthdayMonitorLifetime = 3 * time.Hour
 
 var errBirthdayMonitorChanged = errors.New("birthday monitor is no longer current")
 
+// ErrBirthdayMonitorUnavailable means that a monitor was not registered because
+// the database or Redis failed. The request itself may be right.
+var ErrBirthdayMonitorUnavailable = errors.New("birthday monitor storage is unavailable")
+
 const birthdayMirrorLua = birthdayReleaseLua + `
 local function read(key)
     local value = redis.call('GET', key)
@@ -95,7 +99,7 @@ func birthdayMirrorArgs(mode, subscriptionID, version string) []any {
 func RegisterBirthdayMonitor(ctx context.Context, manager *database.HarukiToolboxDBManager, monitor BirthdayMonitorMirror) error {
 	binding, _, err := birthdayMonitorBinding(ctx, manager, strings.TrimSpace(monitor.Region), strings.TrimSpace(monitor.UID))
 	if err != nil {
-		return fmt.Errorf("game account lookup failed: %w", err)
+		return fmt.Errorf("%w: look up the game account: %w", ErrBirthdayMonitorUnavailable, err)
 	}
 	monitor.Binding = &binding
 	return UpsertBirthdayMonitorMirror(ctx, manager.Redis, monitor)
@@ -119,7 +123,7 @@ func birthdayMonitorBinding(ctx context.Context, manager *database.HarukiToolbox
 
 func UpsertBirthdayMonitorMirror(ctx context.Context, redisManager *harukiRedis.HarukiRedisManager, monitor BirthdayMonitorMirror) error {
 	if redisManager == nil || redisManager.Redis == nil {
-		return fmt.Errorf("redis client is nil")
+		return fmt.Errorf("%w: redis client is nil", ErrBirthdayMonitorUnavailable)
 	}
 	monitor.SubscriptionID = strings.TrimSpace(monitor.SubscriptionID)
 	monitor.SubscriptionVersion = strings.TrimSpace(monitor.SubscriptionVersion)
@@ -161,7 +165,7 @@ func UpsertBirthdayMonitorMirror(ctx context.Context, redisManager *harukiRedis.
 	args := append(birthdayMirrorArgs("upsert", monitor.SubscriptionID, monitor.SubscriptionVersion), monitorData, indexData, ttl.Milliseconds())
 	updated, err := redisManager.Redis.Eval(ctx, birthdayMirrorLua, keys, args...).Int()
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrBirthdayMonitorUnavailable, err)
 	}
 	if updated == 0 {
 		return errBirthdayMonitorChanged

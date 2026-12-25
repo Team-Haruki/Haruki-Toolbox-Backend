@@ -1,11 +1,13 @@
 package subscription
 
 import (
+	"errors"
 	"strings"
 
 	userPrivateAPI "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userprivateapi"
 	apiHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	dataHandler "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -38,7 +40,12 @@ func handleUpsertBirthdayMonitor(apiHelper *apiHelper.HarukiToolboxRouterHelpers
 			return fiber.NewError(fiber.StatusBadRequest, "invalid request payload")
 		}
 		req.SubscriptionID = strings.TrimSpace(c.Params("subscription_id"))
-		if err := dataHandler.RegisterBirthdayMonitor(c.Context(), apiHelper.DBManager, req); err != nil {
+		err := dataHandler.RegisterBirthdayMonitor(c.Context(), apiHelper.DBManager, req)
+		if errors.Is(err, dataHandler.ErrBirthdayMonitorUnavailable) {
+			harukiLogger.Errorf("Failed to register a birthday monitor: %v", err)
+			return fiber.NewError(fiber.StatusServiceUnavailable, "birthday monitors are unavailable")
+		}
+		if err != nil {
 			return fiber.NewError(fiber.StatusBadRequest, err.Error())
 		}
 		return c.Status(fiber.StatusOK).JSON(fiber.Map{"status": "ok"})
