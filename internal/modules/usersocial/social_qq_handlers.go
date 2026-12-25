@@ -80,7 +80,7 @@ func handleVerifyQQMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) f
 		if err != nil {
 			var verificationErr *fiber.Error
 			if errors.As(err, &verificationErr) {
-				reason = "verify_email_otp_failed"
+				reason = userCoreModule.LockFailureReason(verificationErr, "verify_email_otp_failed")
 				return respondQQVerificationError(c, err)
 			}
 			reason = "verify_social_platform_failed"
@@ -101,7 +101,7 @@ func handleVerifyQQMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) f
 }
 
 func verifyOwnedQQBinding(ctx context.Context, db *postgresql.Client, userID, qq string) error {
-	release, err := db.LockUserMutations(ctx, userID)
+	release, err := userCoreModule.LockUser(ctx, db, userID)
 	if err != nil {
 		return err
 	}

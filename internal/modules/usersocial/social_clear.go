@@ -31,10 +31,10 @@ func handleClearSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 		}()
 
 		db := apiHelper.DBManager.DB
-		unlock, err := db.LockUserMutations(ctx, userID)
+		unlock, err := userCoreModule.LockUser(ctx, db, userID)
 		if err != nil {
-			reason = "lock_social_platform_failed"
-			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve social platform update")
+			reason = userCoreModule.LockFailureReason(err, "lock_social_platform_failed")
+			return userCoreModule.RespondFiberOrInternal(c, err, "failed to reserve social platform update")
 		}
 		defer unlock()
 		links, grants, err := db.ClearSocialLinkAndGrants(ctx, userID)

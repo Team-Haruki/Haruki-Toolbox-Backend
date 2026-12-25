@@ -31,6 +31,7 @@ type profileUpstream struct {
 	statuses map[string]int
 	words    map[string]string
 	delay    time.Duration
+	asked    func() // called before the answer
 	hits     atomic.Int64
 }
 
@@ -46,8 +47,11 @@ func (u *profileUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/") // api/<server>/<uid>/profile
 	uid := parts[2]
 	u.mu.Lock()
-	status, word, delay := u.statuses[uid], u.words[uid], u.delay
+	status, word, delay, asked := u.statuses[uid], u.words[uid], u.delay, u.asked
 	u.mu.Unlock()
+	if asked != nil {
+		asked()
+	}
 	if delay > 0 {
 		select {
 		case <-time.After(delay):

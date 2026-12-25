@@ -1,14 +1,10 @@
 package usercore
 
 import (
-	"context"
 	"strconv"
 	"strings"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
-	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -37,25 +33,8 @@ func CheckUserNotBanned(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) f
 		if err != nil {
 			return harukiAPIHelper.ErrorUnauthorized(c, "user not authenticated")
 		}
-		ctx, cancel := context.WithTimeout(c.Context(), harukiAPIHelper.StoreCheckTimeout)
-		user, err := apiHelper.DBManager.DB.User.Query().
-			Where(userSchema.IDEQ(userID)).
-			Select(userSchema.FieldBanned, userSchema.FieldBanReason).
-			Only(ctx)
-		cancel()
-		if err != nil {
-			if postgresql.IsNotFound(err) {
-				return harukiAPIHelper.ErrorUnauthorized(c, "invalid user session")
-			}
-			harukiLogger.Errorf("Failed to check whether a user is banned: %v", err)
-			return harukiAPIHelper.ErrorServiceUnavailable(c, "failed to validate user status")
-		}
-		if user.Banned {
-			banMessage := "Your account has been banned"
-			if user.BanReason != nil && *user.BanReason != "" {
-				banMessage = "Your account has been banned: " + *user.BanReason
-			}
-			return harukiAPIHelper.ErrorForbidden(c, banMessage)
+		if err := EnsureNotBanned(c.Context(), apiHelper.DBManager.DB, userID); err != nil {
+			return RespondFiberOrInternal(c, err, "failed to validate user status")
 		}
 		return c.Next()
 	}
