@@ -894,7 +894,7 @@ curl -X POST 'https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/revoke' \
 
 - `GET /api/oauth2/game-data/:server/:data_type/:user_id`
 - 需要 scope：`game-data:read`
-- MYSEKAI 默认返回该账号已保存的游戏数据。`key` 接受一个或多个用逗号分隔的顶层字段名，响应对象只包含请求中存在的字段。例如 `key=updatedResources` 返回 `{"updatedResources":{...}}`，保留其中的嵌套结构。请求的字段全部不存在时返回 404。
+- MYSEKAI 默认返回该账号已保存的游戏数据。`key` 接受一个或多个用逗号分隔的顶层字段名，响应对象只包含请求中存在的字段。例如 `key=updatedResources` 返回 `{"updatedResources":{...}}`，保留其中的嵌套结构。请求的字段全部不存在时返回 404。退款和未完成订单（`userBillingRefunds`、`userUnprocessedOrders`）不提供，按不存在处理。
 
 该接口还会校验 token 对应的用户拥有这个已验证的绑定，或持有当前所有者授予的有效读授权（见 §7.4）；不满足时返回 404。
 

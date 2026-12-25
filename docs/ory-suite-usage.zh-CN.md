@@ -383,6 +383,7 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 
 - `GET /api/public/:server/mysekai/:user_id` 与 `GET /public/:server/mysekai/:user_id` 行为一致。绑定必须已验证，账号必须开启 Mysekai 公开访问。
 - 不带 `key` 时返回该账号已保存的 Mysekai 游戏数据。`key` 接受逗号分隔的顶层字段名，只返回请求中存在的字段，保留 JSON 对象和嵌套结构。请求的字段全部不存在时返回 `404`。
+- 退款和未完成订单（`userBillingRefunds`、`userUnprocessedOrders`，不论在顶层还是 `updatedResources` 里）不在公开和 OAuth2 的回答里，用 `key` 指定也按不存在处理；账号主人的私有读取不变。嵌套的 `userGamedata` 与顶层的一样只含七个字段。
 - 客户端用 `If-None-Match` 回传同一路径和字段选择的 `ETag`，并附带 `known_upload_time`。指定 `key` 时需包含 `upload_time` 才可能收到 `304`。
 
 ## 10. Hydra 在项目里的具体作用

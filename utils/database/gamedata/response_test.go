@@ -2,6 +2,7 @@ package gamedata
 
 import (
 	json "encoding/json/v2"
+	"strings"
 	"testing"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata/catalog"
@@ -517,6 +518,66 @@ func TestPublishedWholeDocumentPreservesSmallExtraFields(t *testing.T) {
 	children, _ := got["updatedResources"].(map[string]any)
 	if got["additionalField"] == nil || children["additionalChild"] == nil || children["userMysekaiPhotos"] == nil {
 		t.Fatalf("published document lost an extra field: %s", body)
+	}
+}
+
+// Payments are in nobody's answer but the owner's, wherever an upload has them
+// and whatever is asked for; the rest of the document stays.
+func TestWithoutPaymentsLeavesThemOutEverywhere(t *testing.T) {
+	newRow := func() *Row {
+		return newTestRow(t, catalog.Mysekai(), map[string]string{
+			"updatedResources.userBillingRefunds":    `[{"secret":1}]`,
+			"updatedResources.userUnprocessedOrders": `[{"secret":2}]`,
+			"updatedResources.userMysekaiPhotos":     `["photo"]`,
+		}, `{"userBillingRefunds":["secret"],"compactUserUnprocessedOrders":["secret"],"other":"kept",
+			"updatedResources":{"compactUserBillingRefunds":["secret"],"userUnprocessedOrders":["secret"],"child":"kept"}}`)
+	}
+	for _, keys := range [][]string{
+		nil, {"updatedResources"}, {"other", "updatedResources"},
+		{"userBillingRefunds", "compactUserUnprocessedOrders", "updatedResources.userBillingRefunds", "updatedResources.userUnprocessedOrders", "other"},
+	} {
+		row := newRow()
+		row.WithoutPayments()
+		body, err := row.PublishedMysekaiBody(keys)
+		if err != nil || strings.Contains(string(body), "secret") || strings.Contains(string(body), "Refunds") || strings.Contains(string(body), "Orders") {
+			t.Errorf("%v: %s, %v", keys, body, err)
+		}
+		if !strings.Contains(string(body), "kept") {
+			t.Errorf("%v lost another member: %s", keys, body)
+		}
+	}
+	row := newRow()
+	row.WithoutPayments()
+	if row.HasAny([]string{"userBillingRefunds"}) || row.HasAny([]string{"updatedResources.userUnprocessedOrders"}) {
+		t.Error("a selection of payments alone finds something")
+	}
+	if body, err := newRow().PrivateBody(nil); err != nil || strings.Count(string(body), "secret") != 6 {
+		t.Errorf("the owner's own read: %s, %v", body, err)
+	}
+}
+
+// A userGamedata inside the flattened parent has the fields of the one at the
+// top level, in every answer.
+func TestNestedUserGamedataIsFilteredToo(t *testing.T) {
+	for parked, want := range map[string]string{
+		`{"userId":9007199254740993,"name":"n","other":"secret"}`: `"userGamedata":{"userId":9007199254740993,"name":"n","userIdString":"9007199254740993"}`,
+		`["secret"]`: "",
+	} {
+		newRow := func() *Row {
+			return newTestRow(t, catalog.Mysekai(), map[string]string{"updatedResources.userMysekaiPhotos": "[]"},
+				`{"updatedResources":{"userGamedata":`+parked+`}}`)
+		}
+		for name, render := range map[string]func() ([]byte, error){
+			"public":           func() ([]byte, error) { return newRow().PublishedMysekaiBody(nil) },
+			"public selection": func() ([]byte, error) { return newRow().PublishedMysekaiBody([]string{"updatedResources"}) },
+			"private":          func() ([]byte, error) { return newRow().PrivateBody(nil) },
+			"private, one key": func() ([]byte, error) { return newRow().PrivateBody([]string{"updatedResources"}) },
+		} {
+			body, err := render()
+			if err != nil || strings.Contains(string(body), "secret") || !strings.Contains(string(body), want) || !strings.Contains(string(body), "userMysekaiPhotos") {
+				t.Errorf("%s: %s, %v", name, body, err)
+			}
+		}
 	}
 }
 

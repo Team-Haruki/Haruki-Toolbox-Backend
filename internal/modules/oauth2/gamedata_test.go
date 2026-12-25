@@ -74,7 +74,11 @@ func TestOAuth2MysekaiFieldSelectionFromPostgres(t *testing.T) {
 		"updatedResources": map[string]any{
 			"userMysekaiItems": []int{1, 2},
 			"userMysekaiGates": []int{3},
+			// Payments are in neither answer: nothing below expects them.
+			"userBillingRefunds":    []int{4},
+			"userUnprocessedOrders": []int{5},
 		},
+		"userBillingRefunds":   []int{4},
 		"fixtureUnlistedField": true,
 	}
 	if _, err := env.db.GameData.Mysekai().Write(ctx, gameID, "jp", fixture, gamedata.WriteMysekai, env.db.GameData.Limits()); err != nil {
@@ -127,6 +131,7 @@ func TestOAuth2MysekaiFieldSelectionFromPostgres(t *testing.T) {
 		t.Fatalf("explicit key returned unexpected projection: %v", body)
 	}
 	get("owner", "?key=fixtureMissingField", "", http.StatusNotFound)
+	get("owner", "?key=userBillingRefunds", "", http.StatusNotFound)
 	get("owner", "?key=updatedResources.userMysekaiItems", "", http.StatusBadRequest)
 	query := "?key=updatedResources,upload_time&known_upload_time=" + strconv.FormatInt(stamp, 10)
 	body, header := get("grantee", query, "", http.StatusOK)

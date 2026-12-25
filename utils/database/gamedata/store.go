@@ -64,6 +64,8 @@ type Row struct {
 	// extraMembers is parsed lazily from extra on first use.
 	extraMembers map[string]jsontext.Value
 	extraParsed  bool
+	// withoutPayments: see WithoutPayments.
+	withoutPayments bool
 	// expanded is keyed by canonical column, so compact aliases share work.
 	expanded      map[string]rowValue
 	parent        *rowValue
@@ -376,23 +378,71 @@ func (r *Row) flattenParent() ([]byte, bool, error) {
 		any = true
 	}
 
-	if parked, ok := r.extraMember(r.cat.FlattenKey); ok {
-		var m map[string]jsontext.Value
-		if err := json.Unmarshal(parked, &m); err == nil {
-			for k, v := range m {
-				out, err = appendBoundedMember(out, &first, k, v, maxPrivateResponseBytes)
-				if err != nil {
-					return nil, false, err
-				}
-				any = true
-			}
+	for k, v := range r.extraFlattened() {
+		var err error
+		out, err = appendBoundedMember(out, &first, k, v, maxPrivateResponseBytes)
+		if err != nil {
+			return nil, false, err
 		}
+		any = true
 	}
 
 	if !any {
 		return nil, false, nil
 	}
 	return append(out, '}'), true, nil
+}
+
+// extraFlattened returns the children of the flattened parent that the catalog
+// does not name, as a response may serve them.
+func (r *Row) extraFlattened() map[string]jsontext.Value {
+	if r.cat.FlattenKey == "" {
+		return nil
+	}
+	parked, ok := r.extraMember(r.cat.FlattenKey)
+	if !ok {
+		return nil
+	}
+	var children map[string]jsontext.Value
+	if err := json.Unmarshal(parked, &children); err != nil {
+		return nil
+	}
+	if raw, ok := children[userGamedataKey]; ok {
+		// Like the one at the top level. What is no object has none of its fields.
+		if filtered, err := filterUserGamedata(raw, true); err == nil {
+			children[userGamedataKey] = filtered
+		} else {
+			delete(children, userGamedataKey)
+		}
+	}
+	if r.withoutPayments {
+		for _, key := range paymentKeys {
+			delete(children, key)
+		}
+	}
+	return children
+}
+
+// paymentKeys is what a document tells about payments, in both spellings.
+var paymentKeys = []string{
+	"userBillingRefunds", catalog.CompactFieldName("userBillingRefunds"),
+	"userUnprocessedOrders", catalog.CompactFieldName("userUnprocessedOrders"),
+}
+
+// WithoutPayments takes the payment keys out of the row, at the top level and in
+// the flattened parent, for an answer to others than the owner. No selection of
+// keys brings them back. Call it before anything of the row is asked for.
+func (r *Row) WithoutPayments() {
+	r.withoutPayments = true
+	r.extraMember("") // parses extraMembers
+	for _, key := range paymentKeys {
+		delete(r.extraMembers, key)
+		for _, name := range []string{key, r.cat.FlattenKey + "." + key} {
+			if e, place := r.cat.Resolve(name); place == catalog.PlaceColumn {
+				delete(r.byColumn, e.Column)
+			}
+		}
+	}
 }
 
 func (r *Row) metadataValue(key string) ([]byte, bool, error) {

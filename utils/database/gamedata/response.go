@@ -431,17 +431,7 @@ type kvPair struct {
 // extraFlattenedChildren returns the members stored under the flattened parent
 // inside `extra` — children the catalog does not name.
 func (r *Row) extraFlattenedChildren() []kvPair {
-	if r.cat.FlattenKey == "" {
-		return nil
-	}
-	raw, ok := r.extraMember(r.cat.FlattenKey)
-	if !ok {
-		return nil
-	}
-	var m map[string]jsontext.Value
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil
-	}
+	m := r.extraFlattened()
 	out := make([]kvPair, 0, len(m))
 	for k, v := range m {
 		out = append(out, kvPair{key: k, val: v})
