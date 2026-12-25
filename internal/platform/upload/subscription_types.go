@@ -17,6 +17,16 @@ type BirthdayMonitorMirror struct {
 	MaterialIDs         []int    `json:"material_ids"`
 	ExpiresAt           int64    `json:"expires_at"`
 	NotifyEmpty         bool     `json:"notify_empty"`
+	// Binding is set by RegisterBirthdayMonitor, never by the caller. It is
+	// missing in monitors that an earlier release registered.
+	Binding *BirthdayMonitorBinding `json:"binding,omitempty"`
+}
+
+// BirthdayMonitorBinding is the game account binding a monitor was registered
+// for. The zero value stands for an account that nobody had verified.
+type BirthdayMonitorBinding struct {
+	ID      int    `json:"id"`
+	OwnerID string `json:"owner_id"`
 }
 
 type BirthdayMonitorSubscriptionIndex struct {
