@@ -98,7 +98,7 @@ func (s *Store) CheckMasterKey(ctx context.Context) error {
 	tried := 0
 	for _, order := range []inheritvaultkey.OrderOption{inheritvaultkey.ByCreatedAt(), inheritvaultkey.ByCreatedAt(sql.OrderDesc())} {
 		rows, err := s.db.InheritVaultKey.Query().
-			Where(inheritvaultkey.MasterKeyVersionEQ(s.master.version), inheritvaultkey.WrapSchemeEQ(KeyWrapScheme)).
+			Where(inheritvaultkey.MasterKeyVersionEQ(s.master.version), inheritvaultkey.WrapSchemeIn(KeyWrapSchemeV1, KeyWrapSchemeV2)).
 			Order(order).Limit(masterKeySamples).All(ctx)
 		if err != nil {
 			return err
@@ -118,10 +118,10 @@ func (s *Store) CheckMasterKey(ctx context.Context) error {
 	return fmt.Errorf("%w: it opens none of the stored keys of version %d; put the previous key file back, or raise master_key_version if that key is lost", ErrMasterKey, s.master.version)
 }
 
-// KeyInfo is the public part of a user's key.
+// KeyInfo describes a user's key. It leaves out the public key, which is only
+// worth something once it was checked: see Unlock and VerifiedPublicKey.
 type KeyInfo struct {
 	KeyVersion int
-	PublicKey  []byte
 	SecretKind string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
@@ -144,7 +144,28 @@ func (s *Store) KeyInfo(ctx context.Context, userID string) (*KeyInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &KeyInfo{KeyVersion: row.KeyVersion, PublicKey: row.PublicKey, SecretKind: string(row.SecretKind), CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}, nil
+	return &KeyInfo{KeyVersion: row.KeyVersion, SecretKind: string(row.SecretKind), CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}, nil
+}
+
+// VerifiedPublicKey returns the public key of the user's current key, for a caller
+// without the owner's secret. The master key has to vouch for it, which it does
+// from wrap scheme 2 on; ErrPublicKey otherwise.
+func (s *Store) VerifiedPublicKey(ctx context.Context, userID string) (public []byte, keyVersion int, err error) {
+	row, err := s.loadKeyRow(ctx, userID)
+	if err != nil {
+		return nil, 0, err
+	}
+	k, err := wrappedFromRow(row)
+	if err != nil {
+		return nil, 0, err
+	}
+	if k.WrapScheme == KeyWrapSchemeV1 {
+		return nil, 0, fmt.Errorf("%w: key wrap scheme %s does not cover it", ErrPublicKey, k.WrapScheme)
+	}
+	if _, err := s.master.openOuter(k); err != nil {
+		return nil, 0, err
+	}
+	return k.PublicKey, k.KeyVersion, nil
 }
 
 func wrappedFromRow(row *postgresql.InheritVaultKey) (*WrappedKey, error) {
@@ -245,7 +266,7 @@ func (s *Store) insertKey(ctx context.Context, k *WrappedKey, kind string) error
 
 // Unlock unwraps the user's private key with secret. ErrDecrypt means the
 // secret does not open the key (a changed password, or a wrong PIN), and
-// ErrMasterKey that no secret could.
+// ErrMasterKey or ErrPublicKey that no secret could.
 func (s *Store) Unlock(ctx context.Context, userID string, secret []byte) (*Unlocked, error) {
 	row, err := s.loadKeyRow(ctx, userID)
 	if err != nil {
@@ -258,6 +279,18 @@ func (s *Store) Unlock(ctx context.Context, userID string, secret []byte) (*Unlo
 	priv, err := unwrapPrivateKeyContext(ctx, s.master, k, secret)
 	if err != nil {
 		return nil, err
+	}
+	if upgraded := s.master.upgradeOuter(k); upgraded != nil {
+		// The key is open either way. After a failure the next unlock tries again.
+		_, _ = s.db.InheritVaultKey.Update().
+			Where(
+				inheritvaultkey.UserIDEQ(k.UserID),
+				inheritvaultkey.KeyVersionEQ(k.KeyVersion),
+				inheritvaultkey.WrappedPrivateKeyEQ(k.WrappedPrivate),
+			).
+			SetWrappedPrivateKey(upgraded.WrappedPrivate).
+			SetWrapScheme(upgraded.WrapScheme).
+			Save(ctx)
 	}
 	return &Unlocked{UserID: userID, KeyVersion: k.KeyVersion, PublicKey: k.PublicKey, SecretKind: string(row.SecretKind), priv: priv}, nil
 }
@@ -322,6 +355,7 @@ func (s *Store) replaceWrap(ctx context.Context, k *WrappedKey, priv, secret []b
 			inheritvaultkey.WrappedPrivateKeyEQ(k.WrappedPrivate),
 		).
 		SetWrappedPrivateKey(nk.WrappedPrivate).
+		SetWrapScheme(nk.WrapScheme).
 		SetSecretKind(kind).
 		SetKdfParams(string(params)).
 		SetMasterKeyVersion(nk.MasterKeyVersion).

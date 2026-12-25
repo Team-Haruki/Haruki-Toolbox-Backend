@@ -170,7 +170,7 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 	case errors.Is(err, inheritvault.ErrKDFBusy):
 		res.untried = true
 		return nil, res, errStoreUnavailable
-	case errors.Is(err, inheritvault.ErrMasterKey):
+	case errors.Is(err, inheritvault.ErrMasterKey), errors.Is(err, inheritvault.ErrPublicKey):
 		// Neither a wrong secret nor a changed one: only the operator can
 		// help, so nothing here may suggest a vault reset.
 		s.logger.Errorf("Inherit vault key of user %s cannot be opened: %v", meta.UserID, err)
@@ -196,6 +196,12 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 	if errors.Is(err, inheritvault.ErrDecrypt) {
 		return nil, res, errPreviousPwInvalid
 	}
+	if errors.Is(err, inheritvault.ErrPublicKey) {
+		// As for an unlock above.
+		s.logger.Errorf("Inherit vault key of user %s cannot be opened: %v", meta.UserID, err)
+		res.untried = true
+		return nil, res, errVaultUnavailable
+	}
 	if errors.Is(err, inheritvault.ErrNoKey) {
 		// As for a move above.
 		return nil, res, errStoreUnavailable
@@ -214,7 +220,7 @@ func (s *inheritService) logKeyChange(meta requestMeta, action string, details m
 	case err == nil:
 		s.writeAudit(meta, action, "success", meta.UserID, details)
 	case errors.Is(err, inheritvault.ErrDecrypt), errors.Is(err, inheritvault.ErrNoKey),
-		errors.Is(err, inheritvault.ErrKDFBusy), errors.Is(err, inheritvault.ErrMasterKey):
+		errors.Is(err, inheritvault.ErrKDFBusy), errors.Is(err, inheritvault.ErrMasterKey), errors.Is(err, inheritvault.ErrPublicKey):
 		// Refused, nothing was stored.
 	default:
 		// The database may have stored the change and only its answer got

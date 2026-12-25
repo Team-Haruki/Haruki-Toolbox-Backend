@@ -353,7 +353,7 @@ func TestKeyInfoDescribesTheStoredKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.KeyVersion != u.KeyVersion || info.SecretKind != SecretKindPIN || !bytes.Equal(info.PublicKey, u.PublicKey) ||
+	if info.KeyVersion != u.KeyVersion || info.SecretKind != SecretKindPIN ||
 		!info.CreatedAt.Equal(env.now) || !info.UpdatedAt.Equal(env.now) {
 		t.Fatalf("KeyInfo = %+v", info)
 	}

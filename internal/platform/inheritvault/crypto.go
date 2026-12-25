@@ -17,6 +17,7 @@ import (
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -30,25 +31,29 @@ import (
 )
 
 const (
-	// KeyWrapScheme names how a user's private key is protected.
-	KeyWrapScheme = "x25519-argon2id-v1"
+	// KeyWrapSchemeV1 and KeyWrapSchemeV2 name how a user's private key is
+	// protected. In version 2 the outer layer is bound to the public key too, so
+	// the master key alone can tell that the two belong together.
+	KeyWrapSchemeV1 = "x25519-argon2id-v1"
+	KeyWrapSchemeV2 = "x25519-argon2id-v2"
 	// EntryWrapScheme names how a vault record is sealed to a public key.
 	EntryWrapScheme = "x25519-hkdf-sha256-aes256gcm-v1"
 
-	sealVersion        byte = 1
-	keySize                 = 32
-	nonceSize               = 12
-	saltSize                = 16
-	sealInfo                = "haruki/inherit-vault/seal/v1"
-	liveSealInfo            = "haruki/inherit-job/live-code/v1"
-	keySecretADPrefix       = "haruki/inherit-vault/key/v1|secret|"
-	keyMasterADPrefix       = "haruki/inherit-vault/key/v1|master|"
-	entryADPrefix           = "haruki/inherit-vault/entry/v1|"
-	liveADPrefix            = "haruki/inherit-job/live-code/v1|"
-	maxSecretBytes          = 1024
-	maximumMemoryKiB        = 1024 * 1024
-	maximumIterations       = 16
-	maximumParallelism      = 8
+	sealVersion         byte = 1
+	keySize                  = 32
+	nonceSize                = 12
+	saltSize                 = 16
+	sealInfo                 = "haruki/inherit-vault/seal/v1"
+	liveSealInfo             = "haruki/inherit-job/live-code/v1"
+	keySecretADPrefix        = "haruki/inherit-vault/key/v1|secret|"
+	keyMasterADPrefix        = "haruki/inherit-vault/key/v1|master|"
+	keyMasterADPrefixV2      = "haruki/inherit-vault/key/v2|master|"
+	entryADPrefix            = "haruki/inherit-vault/entry/v1|"
+	liveADPrefix             = "haruki/inherit-job/live-code/v1|"
+	maxSecretBytes           = 1024
+	maximumMemoryKiB         = 1024 * 1024
+	maximumIterations        = 16
+	maximumParallelism       = 8
 )
 
 var (
@@ -59,7 +64,17 @@ var (
 	// file, or a stored key that this master key does not open. The owner's
 	// secret has nothing to do with it.
 	ErrMasterKey = errors.New("inherit vault: invalid master key")
+	// ErrPublicKey reports a stored public key that is not known to belong to
+	// the stored private key. Nothing may be sealed to it.
+	ErrPublicKey = errors.New("inherit vault: unverified public key")
 )
+
+// newKeyWrapScheme is the scheme of keys that are created from now on; a key in
+// an older one moves to it when it is next opened. It stays at version 1 in
+// release 9.10, because the release before it opens nothing else and a rollback
+// must not lock anybody out. The release after 9.10 can set it to version 2.
+// Tests change it.
+var newKeyWrapScheme = KeyWrapSchemeV1
 
 // MasterKey is the server-side key that wraps every user's private key. It
 // is loaded once from a file and never logged.
@@ -242,6 +257,29 @@ func keyMasterAD(userID string, keyVersion, masterVersion int) []byte {
 	return []byte(keyMasterADPrefix + userID + "|" + strconv.Itoa(keyVersion) + "|" + strconv.Itoa(masterVersion))
 }
 
+// masterAD is the associated data of the master key's layer of k.
+func (k *WrappedKey) masterAD() ([]byte, error) {
+	switch k.WrapScheme {
+	case KeyWrapSchemeV1:
+		return keyMasterAD(k.UserID, k.KeyVersion, k.MasterKeyVersion), nil
+	case KeyWrapSchemeV2:
+		public := sha256.Sum256(k.PublicKey)
+		return []byte(keyMasterADPrefixV2 + k.UserID + "|" + strconv.Itoa(k.KeyVersion) + "|" + strconv.Itoa(k.MasterKeyVersion) + "|" + hex.EncodeToString(public[:])), nil
+	}
+	return nil, fmt.Errorf("inherit vault: unsupported key wrap scheme %q", k.WrapScheme)
+}
+
+// sealOuter puts the master key's layer around what the owner's secret sealed.
+func (m *MasterKey) sealOuter(k *WrappedKey, sealedBySecret []byte) error {
+	k.MasterKeyVersion = m.version
+	ad, err := k.masterAD()
+	if err != nil {
+		return err
+	}
+	k.WrappedPrivate = sealGCM(m.aead, sealedBySecret, ad)
+	return nil
+}
+
 // GenerateKey creates a key pair for userID and wraps its private key with
 // secret and master.
 func GenerateKey(master *MasterKey, userID string, keyVersion int, secret []byte) (*WrappedKey, error) {
@@ -261,7 +299,7 @@ func generateKeyContext(ctx context.Context, master *MasterKey, userID string, k
 	params := DefaultKDFParams
 	params.Salt = make([]byte, saltSize)
 	_, _ = rand.Read(params.Salt)
-	k, err := wrapPrivateKeyContext(ctx, master, userID, keyVersion, raw, priv.PublicKey().Bytes(), secret, params)
+	k, err := wrapPrivateKeyContext(ctx, master, newKeyWrapScheme, userID, keyVersion, raw, priv.PublicKey().Bytes(), secret, params)
 	if err != nil {
 		clear(raw)
 		return nil, nil, err
@@ -270,10 +308,10 @@ func generateKeyContext(ctx context.Context, master *MasterKey, userID string, k
 }
 
 func wrapPrivateKey(master *MasterKey, userID string, keyVersion int, raw, public, secret []byte, params KDFParams) (*WrappedKey, error) {
-	return wrapPrivateKeyContext(context.Background(), master, userID, keyVersion, raw, public, secret, params)
+	return wrapPrivateKeyContext(context.Background(), master, newKeyWrapScheme, userID, keyVersion, raw, public, secret, params)
 }
 
-func wrapPrivateKeyContext(ctx context.Context, master *MasterKey, userID string, keyVersion int, raw, public, secret []byte, params KDFParams) (*WrappedKey, error) {
+func wrapPrivateKeyContext(ctx context.Context, master *MasterKey, scheme, userID string, keyVersion int, raw, public, secret []byte, params KDFParams) (*WrappedKey, error) {
 	if master == nil {
 		return nil, ErrMasterKey
 	}
@@ -287,34 +325,38 @@ func wrapPrivateKeyContext(ctx context.Context, master *MasterKey, userID string
 		return nil, err
 	}
 	sealedBySecret := sealGCM(inner, raw, keySecretAD(userID, keyVersion))
-	return &WrappedKey{
-		UserID:           userID,
-		KeyVersion:       keyVersion,
-		PublicKey:        append([]byte(nil), public...),
-		WrappedPrivate:   sealGCM(master.aead, sealedBySecret, keyMasterAD(userID, keyVersion, master.version)),
-		KDF:              params,
-		MasterKeyVersion: master.version,
-		WrapScheme:       KeyWrapScheme,
-	}, nil
+	k := &WrappedKey{
+		UserID:     userID,
+		KeyVersion: keyVersion,
+		PublicKey:  append([]byte(nil), public...),
+		KDF:        params,
+		WrapScheme: scheme,
+	}
+	if err := master.sealOuter(k, sealedBySecret); err != nil {
+		return nil, err
+	}
+	return k, nil
 }
 
 // UnwrapPrivateKey returns the raw private key. The caller must clear it as
 // soon as it is done. ErrDecrypt means secret is not the one the key was
 // wrapped with; ErrMasterKey that the outer layer, which only needs the master
-// key, did not open (another key file, or a damaged record).
+// key, did not open (another key file, or a damaged record); ErrPublicKey that
+// the key pair does not fit together.
 func UnwrapPrivateKey(master *MasterKey, k *WrappedKey, secret []byte) ([]byte, error) {
 	return unwrapPrivateKeyContext(context.Background(), master, k, secret)
 }
 
 // openOuter removes the master key's layer from k.
 func (m *MasterKey) openOuter(k *WrappedKey) ([]byte, error) {
-	if k.WrapScheme != KeyWrapScheme {
-		return nil, fmt.Errorf("inherit vault: unsupported key wrap scheme %q", k.WrapScheme)
+	ad, err := k.masterAD()
+	if err != nil {
+		return nil, err
 	}
 	if k.MasterKeyVersion != m.version {
 		return nil, fmt.Errorf("%w: key wrapped by master key v%d, loaded v%d", ErrMasterKey, k.MasterKeyVersion, m.version)
 	}
-	sealedBySecret, err := openGCM(m.aead, k.WrappedPrivate, keyMasterAD(k.UserID, k.KeyVersion, k.MasterKeyVersion))
+	sealedBySecret, err := openGCM(m.aead, k.WrappedPrivate, ad)
 	if err != nil {
 		return nil, fmt.Errorf("%w: it does not open a stored key", ErrMasterKey)
 	}
@@ -346,7 +388,32 @@ func unwrapPrivateKeyContext(ctx context.Context, master *MasterKey, k *WrappedK
 		clear(raw)
 		return nil, ErrDecrypt
 	}
+	// The public key is stored in the clear, so the private key decides.
+	priv, err := ecdh.X25519().NewPrivateKey(raw)
+	if err != nil || subtle.ConstantTimeCompare(priv.PublicKey().Bytes(), k.PublicKey) != 1 {
+		clear(raw)
+		return nil, fmt.Errorf("%w: it does not belong to the private key", ErrPublicKey)
+	}
 	return raw, nil
+}
+
+// upgradeOuter returns k in the current wrap scheme, or nil when it is in no older
+// one. Only call it for a key pair that unwrapPrivateKeyContext has checked: the
+// new outer layer vouches for the public key.
+func (m *MasterKey) upgradeOuter(k *WrappedKey) *WrappedKey {
+	if k.WrapScheme != KeyWrapSchemeV1 || newKeyWrapScheme == KeyWrapSchemeV1 {
+		return nil
+	}
+	sealedBySecret, err := m.openOuter(k)
+	if err != nil {
+		return nil
+	}
+	upgraded := *k
+	upgraded.WrapScheme = newKeyWrapScheme
+	if m.sealOuter(&upgraded, sealedBySecret) != nil {
+		return nil
+	}
+	return &upgraded
 }
 
 // Rewrap re-protects an unwrapped private key with a new secret (after the
@@ -359,7 +426,11 @@ func rewrapContext(ctx context.Context, master *MasterKey, k *WrappedKey, raw, n
 	params := DefaultKDFParams
 	params.Salt = make([]byte, saltSize)
 	_, _ = rand.Read(params.Salt)
-	return wrapPrivateKeyContext(ctx, master, k.UserID, k.KeyVersion, raw, k.PublicKey, newSecret, params)
+	scheme := newKeyWrapScheme
+	if k.WrapScheme == KeyWrapSchemeV2 {
+		scheme = KeyWrapSchemeV2 // written by a later release
+	}
+	return wrapPrivateKeyContext(ctx, master, scheme, k.UserID, k.KeyVersion, raw, k.PublicKey, newSecret, params)
 }
 
 // EntryAD binds a sealed value to its vault row, owner, server, key version
