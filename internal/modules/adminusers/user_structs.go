@@ -187,6 +187,9 @@ type adminUserSocialPlatformResponse struct {
 	UserID         string                              `json:"userId"`
 	Exists         bool                                `json:"exists"`
 	SocialPlatform *harukiAPIHelper.SocialPlatformInfo `json:"socialPlatform,omitzero"`
+	// DeletedGrants counts the user's authorizations for social accounts, which
+	// are removed along with the link.
+	DeletedGrants int `json:"deletedGrants,omitzero"`
 }
 
 type adminUserAuthorizedSocialListResponse struct {

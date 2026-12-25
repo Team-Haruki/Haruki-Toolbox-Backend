@@ -347,7 +347,7 @@ func TestUnlinkedSocialAccountCannotDelegatePrivateAccess(t *testing.T) {
 	if count := active.Clone().CountX(ctx); count != 1 {
 		t.Fatalf("active grants before unlink = %d, want 1", count)
 	}
-	if _, err := db.ClearSocialLinkAndGrants(ctx, link.UserSocialPlatformInfo); err != nil {
+	if _, _, err := db.ClearSocialLinkAndGrants(ctx, link.UserSocialPlatformInfo); err != nil {
 		t.Fatal(err)
 	}
 	if count := active.Clone().CountX(ctx); count != 0 {

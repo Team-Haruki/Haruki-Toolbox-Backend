@@ -12,6 +12,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 	"github.com/gofiber/fiber/v3"
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -131,12 +132,17 @@ func TestClearSocialLinkRevokesLegacyGrantsForOwnerOnly(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		answer, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
-		if resp.StatusCode != want {
-			t.Fatalf("clear returned %d, want %d", resp.StatusCode, want)
+		if resp.StatusCode != want || want == http.StatusOK && !strings.Contains(string(answer), `"deletedGrants":1`) {
+			t.Fatalf("clear returned %d %s, want %d", resp.StatusCode, answer, want)
 		}
 	}
 	if grant := db.AuthorizeSocialPlatformInfo.Query().OnlyX(ctx); grant.UserID != "other" {
 		t.Fatalf("remaining grant belongs to %q", grant.UserID)
+	}
+	entries := db.SystemLog.Query().Where(systemlog.ActionEQ("user.social_platform.clear")).Order(systemlog.ByID()).AllX(ctx)
+	if len(entries) != 2 || entries[0].Metadata["deletedGrants"] != 1.0 || entries[1].Metadata["deletedGrants"] != 0.0 {
+		t.Fatalf("log entries = %v", entries)
 	}
 }
