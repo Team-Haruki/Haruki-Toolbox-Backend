@@ -35,7 +35,7 @@ func handleGetUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fi
 		}
 
 		// A plain admin must not read a higher-privilege user's role/ban status.
-		if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, dbUser.ID, string(dbUser.Role)); err != nil {
+		if err := adminCoreModule.EnsureAdminCanViewTargetUser(actorUserID, actorRole, dbUser.ID, string(dbUser.Role)); err != nil {
 			return adminCoreModule.RespondFiberOrForbidden(c, err, "insufficient permissions")
 		}
 

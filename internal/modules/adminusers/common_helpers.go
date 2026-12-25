@@ -47,8 +47,8 @@ func applyManagedTargetUserUpdateGuards(query *postgresql.UserUpdate, actorUserI
 		userSchema.IDEQ(strings.TrimSpace(targetUserID)),
 		userSchema.IDNEQ(strings.TrimSpace(actorUserID)),
 	)
-	if adminCoreModule.NormalizeRole(actorRole) != adminCoreModule.RoleSuperAdmin {
-		guarded = guarded.Where(userSchema.RoleNEQ(userSchema.RoleSuperAdmin))
+	if !adminCoreModule.CanManageAdmins(actorRole) {
+		guarded = guarded.Where(userSchema.RoleEQ(userSchema.RoleUser))
 	}
 	return guarded
 }

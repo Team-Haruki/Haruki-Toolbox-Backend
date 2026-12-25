@@ -15,7 +15,7 @@ import (
 func handleListUserAuthorizedSocialPlatforms(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		const action = adminAuditActionUserAuthorizedList
-		targetUser, err := resolveManageableTargetUser(c, apiHelper, action)
+		targetUser, err := resolveVisibleTargetUser(c, apiHelper, action)
 		if err != nil {
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to resolve target user")
 		}

@@ -180,6 +180,8 @@ Hydra 在当前项目里负责：
 
 管理员角色变更、代重置密码、更改用户邮箱、删除用户、写入或转移用户的游戏账号绑定和社交账号、重新生成用户的 iOS 上传码、代撤销用户 OAuth 授权、创建、修改、停用、删除或恢复 OAuth 客户端、轮换其密钥、写入 webhook 端点、修改 webhook 签名设置、修改运行配置和公开 API 字段前，需先在当前会话完成管理员重认证。封禁、解封、强制下线和风控规则不需要。完整清单在 `api/route_permissions_test.go`。更改邮箱后，原邮箱会收到一封通知邮件。
 
+目标账号是管理员时，这些操作连同封禁、解封和强制下线只有超级管理员能做，见 `docs/backend-architecture.zh-CN.md` 的管理员角色层级。
+
 Toolbox 和 Event Tracker 的受保护路由使用独立的代理凭据。运维资料另行维护。
 
 管理端写请求必须带有与 `user_system.frontend_url` 同源的 `Origin`。代重置密码时，若提交密码则使用 `application/json`。代撤销单个客户端授权时传入 `clientId`，撤销该用户全部 OAuth 授权时显式提交 JSON `{"revokeAll":true}`。

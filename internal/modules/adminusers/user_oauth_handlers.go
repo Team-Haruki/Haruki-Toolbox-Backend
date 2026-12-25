@@ -35,7 +35,7 @@ func handleListUserOAuthAuthorizations(apiHelper *harukiAPIHelper.HarukiToolboxR
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserOAuthList, adminAuditTargetTypeUser, targetUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonQueryTargetUserFailed, nil))
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query target user")
 		}
-		if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, targetUser.ID, string(targetUser.Role)); err != nil {
+		if err := adminCoreModule.EnsureAdminCanViewTargetUser(actorUserID, actorRole, targetUser.ID, string(targetUser.Role)); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserOAuthList, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonPermissionDenied, map[string]any{"actorRole": actorRole, "targetRole": adminCoreModule.NormalizeRole(string(targetUser.Role))}))
 			return adminCoreModule.RespondFiberOrForbidden(c, err, "insufficient permissions")
 		}

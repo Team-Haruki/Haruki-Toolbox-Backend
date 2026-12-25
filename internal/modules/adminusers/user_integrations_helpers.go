@@ -145,7 +145,17 @@ func parseAdminUpdateAllowCNMysekaiPayload(c fiber.Ctx) (*adminUpdateAllowCNMyse
 	}, nil
 }
 
+// resolveManageableTargetUser is for changes of the target user.
 func resolveManageableTargetUser(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, action string) (*postgresql.User, error) {
+	return resolveTargetUser(c, apiHelper, action, adminCoreModule.EnsureAdminCanManageTargetUser)
+}
+
+// resolveVisibleTargetUser is for reads.
+func resolveVisibleTargetUser(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, action string) (*postgresql.User, error) {
+	return resolveTargetUser(c, apiHelper, action, adminCoreModule.EnsureAdminCanViewTargetUser)
+}
+
+func resolveTargetUser(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, action string, ensure func(actorUserID, actorRole, targetUserID, targetRole string) error) (*postgresql.User, error) {
 	targetUserID := strings.TrimSpace(c.Params("target_user_id"))
 	if targetUserID == "" {
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, "", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonMissingTargetUserID, nil))
@@ -171,7 +181,7 @@ func resolveManageableTargetUser(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiT
 		return nil, harukiAPIHelper.InternalError(c, err, "failed to query target user")
 	}
 
-	if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, targetUser.ID, string(targetUser.Role)); err != nil {
+	if err := ensure(actorUserID, actorRole, targetUser.ID, string(targetUser.Role)); err != nil {
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonPermissionDenied, map[string]any{
 			"actorRole":  actorRole,
 			"targetRole": adminCoreModule.NormalizeRole(string(targetUser.Role)),

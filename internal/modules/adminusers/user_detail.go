@@ -132,7 +132,7 @@ func handleGetUserDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 		// The detail response includes the iOS upload code (a session-less bearer
 		// credential) and PII, so enforce the admin role hierarchy like the sibling
 		// activity endpoint — a plain admin must not read a super_admin's detail.
-		if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, dbUser.ID, string(dbUser.Role)); err != nil {
+		if err := adminCoreModule.EnsureAdminCanViewTargetUser(actorUserID, actorRole, dbUser.ID, string(dbUser.Role)); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserDetailQuery, adminAuditTargetTypeUser, dbUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonPermissionDenied, map[string]any{
 				"actorRole":  actorRole,
 				"targetRole": adminCoreModule.NormalizeRole(string(dbUser.Role)),

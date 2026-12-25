@@ -338,16 +338,35 @@ func TestEnsureAdminCanManageTargetUser(t *testing.T) {
 		requireFiberErrorCode(t, err, fiber.StatusForbidden)
 	})
 
-	t.Run("admin can manage normal admin", func(t *testing.T) {
-		if err := adminCoreModule.EnsureAdminCanManageTargetUser("1", roleAdmin, "2", roleAdmin); err != nil {
-			t.Fatalf("ensureAdminCanManageTargetUser returned error: %v", err)
-		}
+	t.Run("admin cannot manage normal admin", func(t *testing.T) {
+		err := adminCoreModule.EnsureAdminCanManageTargetUser("1", roleAdmin, "2", roleAdmin)
+		requireFiberErrorCode(t, err, fiber.StatusForbidden)
 	})
 
 	t.Run("cannot manage self", func(t *testing.T) {
 		err := adminCoreModule.EnsureAdminCanManageTargetUser("1", roleSuperAdmin, "1", roleUser)
 		requireFiberErrorCode(t, err, fiber.StatusBadRequest)
 	})
+}
+
+// The role can change between the check and the update, so the update has the
+// rule as well.
+func TestUpdatesLeaveOutWhoIsNotToBeManaged(t *testing.T) {
+	db := newAdminUserTicketNotificationTestHelper(t).DBManager.DB
+	for id, role := range map[string]user.Role{"actor": user.RoleAdmin, "member": user.RoleUser, "peer": user.RoleAdmin, "root": user.RoleSuperAdmin} {
+		db.User.Create().SetID(id).SetName(id).SetEmail(id + "@example.test").SetRole(role).ExecX(t.Context())
+	}
+	for _, tc := range []struct {
+		actorRole, target string
+		want              int
+	}{
+		{roleAdmin, "member", 1}, {roleAdmin, "peer", 0}, {roleAdmin, "root", 0}, {roleAdmin, "actor", 0},
+		{roleSuperAdmin, "member", 1}, {roleSuperAdmin, "peer", 1}, {roleSuperAdmin, "root", 1}, {roleSuperAdmin, "actor", 0},
+	} {
+		if got := applyManagedTargetUserUpdateGuards(db.User.Update().SetBanned(true), "actor", tc.actorRole, tc.target).SaveX(t.Context()); got != tc.want {
+			t.Errorf("%s changed %d rows of %s, want %d", tc.actorRole, got, tc.target, tc.want)
+		}
+	}
 }
 
 func TestSanitizeBanReason(t *testing.T) {

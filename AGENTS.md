@@ -71,7 +71,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `utils/database/neopg/` — Bot 数据库 Ent 客户端（生成）
 - `utils/database/gamedata/` — suite / mysekai 游戏数据的独立 PostgreSQL pool 与读写（含上传字段名校验和大小上限）
 - `utils/database/redis/` — Redis 客户端与 `KeyBuilder`
-- `internal/modules/admincore/` — 管理端共享逻辑（含角色层级守卫 `EnsureAdminCanManageTargetUser`、`CurrentAdminActor`）
+- `internal/modules/admincore/` — 管理端共享逻辑（含角色层级守卫 `EnsureAdminCanManageTargetUser`（写）与 `EnsureAdminCanViewTargetUser`（读）、`CurrentAdminActor`）
 - `internal/modules/usercore/` — 用户端共享逻辑
 - `internal/modules/harukibotneo/` — HarukiBot NEO 注册与凭据重置（状态、发信、注册/重置）
 - `internal/modules/botsecurity/` — Haruki Cloud 推送的 bot 安全告警：内部接收（`bot_security.ingest_token_sha256`，未配置不注册路由）与 `/api/admin/bot-security` 管理端；主人 QQ 从 Bot 库按页批量解析，Bot 库不可用时置空
@@ -163,7 +163,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - **Auth Proxy 身份只信 Oathkeeper 注入的 subject 头，不信客户端头。** auth-proxy 模式下身份必须经 `resolveKratosIdentityWithProfile` 从 `X-Kratos-Identity-Id` 解析；**绝不**把客户端自带的 `X-User-Id` 当权威——若存在必须等于解析结果，否则拒绝。后端**只能**经 Oathkeeper 访问（不要把后端端口发布到公网，绑内网/Tailscale 接口可以）。信任密钥是整个身份伪造边界：用 `crypto/subtle.ConstantTimeCompare` 比较；启动时拒绝占位值或 <16 字符；oathkeeper mutator 必须注入全部信任头（含会话 id）并清除 `X-User-Id`。
 - **封禁只影响工具箱，不撤销 OAuth2 授权。** 被封禁的用户仍能登录 Kratos，其 Hydra 令牌也仍然有效，所以每个会话路由和每处令牌校验都必须自己拒绝被封禁的用户：会话路由经 `CheckUserNotBanned`（管理端经 `requireAnyRole`），令牌经 `IntrospectAccessToken` 或 bearer 中间件，OAuth2 回调检查所属用户。`api/banned_user_routes_test.go` 遍历已注册的路由核对。
 - **所有密钥常量时间比较。** 共享密钥、token、OTP、验证码一律 `crypto/subtle.ConstantTimeCompare`，禁用 `==`/`!=`。
-- **对象级鉴权（防 IDOR）。** 每个 per-user 对象的读写都要 scope 到已认证本人或由数据解析出的属主，绝不信 body/param 里的 id。管理员对目标用户的**读取和**写入都必须过 `admincore.EnsureAdminCanManageTargetUser`（角色层级）——读取也要（detail/role/activity/system-logs）。绕过 Oathkeeper 的 token 网关端点（`/api/private/*`、harukiproxy、社交验证、`/internal/*`）每请求自鉴权，是最高价值攻击面。
+- **对象级鉴权（防 IDOR）。** 每个 per-user 对象的读写都要 scope 到已认证本人或由数据解析出的属主，绝不信 body/param 里的 id。管理员对目标用户的写入必须过 `admincore.EnsureAdminCanManageTargetUser`，读取（detail/role/activity/system-logs）必须过 `admincore.EnsureAdminCanViewTargetUser`：只有超级管理员能改动管理员的账号，普通管理员能看到其他管理员，看不到超级管理员。`api/route_permissions_test.go` 遍历已注册的路由核对。绕过 Oathkeeper 的 token 网关端点（`/api/private/*`、harukiproxy、社交验证、`/internal/*`）每请求自鉴权，是最高价值攻击面。
 - **不可信上传解析。** 上传体用**公开**的 Project Sekai 客户端密钥解密，解出的内容即攻击者可控：解码前校验嵌套深度和解码后的规模（`msgpackcodec.ValidateGenericDecode`，配置 `upload_limits`），按剩余长度封顶分配，按位置数组还原前先计数，大文档按估算内存共享一份预算（`internal/platform/upload/decode_admission.go`）；写入游戏数据库前拒绝含 `.`/`$`、NUL 或非法 UTF-8 的字段名（`gamedata.ValidateUploadFieldNames`，MongoDB 退役后仍保留），并按 `gamedata.Limits` 限制单键与整行大小。Go 栈溢出和内存耗尽是 fatal，`recover()` 救不了。请求体在登录检查前就已读入内存，只有接收游戏数据的路由允许大请求体（`internal/bootstrap/fiber.go`）。
 - **限流/计数原子化。** attempt 计数与限流用原子 `IncrementWithTTL`，禁用 GetCache 后 SetCache（竞态会绕过上限）。`c.IP()` 只在 `EnableIPValidation` 开启且 `trusted_proxies` 收窄到真实边缘代理时才可信。
 - **SSRF。** 对用户提供 URL 的出站请求（webhook 回调）必须在 **dial 时**重新解析并拒绝私网/链路本地 IP、pin 已校验 IP，而不只是事前校验 DNS（防 rebinding）。

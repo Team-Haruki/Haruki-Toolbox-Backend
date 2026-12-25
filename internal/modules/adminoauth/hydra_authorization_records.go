@@ -41,7 +41,7 @@ func scopeHydraClientAuthorizationRecordsForActor(records []hydraClientAuthoriza
 		if record.User == nil {
 			continue
 		}
-		if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, record.User.ID, string(record.User.Role)); err != nil {
+		if err := adminCoreModule.EnsureAdminCanViewTargetUser(actorUserID, actorRole, record.User.ID, string(record.User.Role)); err != nil {
 			continue
 		}
 		visible = append(visible, record)

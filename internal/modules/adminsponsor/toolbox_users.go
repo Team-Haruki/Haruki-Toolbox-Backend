@@ -42,8 +42,8 @@ func toolboxSponsorView(u *postgresql.User, access sponsor.ToolboxAccess) toolbo
 }
 
 func ensureCanManageToolboxSponsor(actorID, actorRole, targetID, targetRole string) error {
-	// Sponsorship changes only cosmetic access. A super admin may manage their
-	// own sponsorship; the shared account/role management guard stays unchanged.
+	// Sponsorship changes only cosmetic access, so a super admin may manage their
+	// own. Otherwise the rule for every change of an account holds.
 	if actorID == targetID && admincore.NormalizeRole(actorRole) == admincore.RoleSuperAdmin && admincore.NormalizeRole(targetRole) == admincore.RoleSuperAdmin {
 		return nil
 	}
@@ -104,7 +104,8 @@ func handleAdminListToolboxSponsors(helper *api.HarukiToolboxRouterHelpers) fibe
 		}
 		result := toolboxSponsorList{Items: make([]toolboxSponsorItem, 0, len(users)), Total: total, Page: page, PageSize: size}
 		for _, u := range users {
-			if err := ensureCanManageToolboxSponsor(actorID, role, u.ID, string(u.Role)); err != nil {
+			// The query leaves out who may not be seen; a super admin also finds themselves.
+			if err := admincore.EnsureAdminCanViewTargetUser(actorID, role, u.ID, string(u.Role)); err != nil && u.ID != actorID {
 				return admincore.RespondFiberOrForbidden(c, err, "cannot manage target user")
 			}
 			result.Items = append(result.Items, toolboxSponsorView(u, sponsor.ResolveToolboxAccess(u, rows, time.Now().UTC())))
@@ -160,8 +161,8 @@ func handleAdminUpdateToolboxSponsor(helper *api.HarukiToolboxRouterHelpers) fib
 		if actorID == id {
 			update.Where(user.RoleEQ(user.RoleSuperAdmin))
 		}
-		if role != admincore.RoleSuperAdmin {
-			update.Where(user.RoleNEQ(user.RoleSuperAdmin))
+		if !admincore.CanManageAdmins(role) {
+			update.Where(user.RoleEQ(user.RoleUser))
 		}
 		if payload.Access == "granted" {
 			update.Where(user.BannedEQ(false))

@@ -363,7 +363,7 @@ func ensureAdminCanManageTicketCreator(
 	if err != nil {
 		return err
 	}
-	return adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, creator.ID, string(creator.Role))
+	return adminCoreModule.EnsureAdminCanViewTargetUser(actorUserID, actorRole, creator.ID, string(creator.Role))
 }
 
 func ensureAdminCanAssignToTarget(actorUserID, actorRole string, target *postgresql.User) error {
@@ -377,5 +377,5 @@ func ensureAdminCanAssignToTarget(actorUserID, actorRole string, target *postgre
 	if strings.TrimSpace(actorUserID) == strings.TrimSpace(target.ID) {
 		return nil
 	}
-	return adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, target.ID, string(target.Role))
+	return adminCoreModule.EnsureAdminCanViewTargetUser(actorUserID, actorRole, target.ID, string(target.Role))
 }

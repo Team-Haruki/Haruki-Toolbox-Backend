@@ -147,6 +147,40 @@ func TestHandleAdminListTicketsScopesCountAndPaginationByCreatorRole(t *testing.
 	})
 }
 
+// Working on a ticket changes nothing of the account it comes from.
+func TestAdminsWorkOnTicketsOfOtherAdmins(t *testing.T) {
+	apiHelper := newAdminTicketVisibilityTestHelper(t)
+	for _, id := range []string{"admin-actor", "admin-creator", "admin-assignee"} {
+		seedAdminTicketVisibilityUser(t, apiHelper, id, adminCoreModule.RoleAdmin)
+	}
+	seedAdminTicketVisibilityTicket(t, apiHelper, "ticket-admin", "admin-creator", time.Now().UTC())
+	app := newAdminTicketVisibilityTestApp("admin-actor", adminCoreModule.RoleAdmin)
+	app.Get("/tickets/:ticket_id", handleAdminGetTicketDetail(apiHelper))
+	app.Post("/tickets/:ticket_id/messages", handleAdminAppendTicketMessage(apiHelper, ticketsModule.NotificationConfig{}))
+	app.Put("/tickets/:ticket_id/status", handleAdminUpdateTicketStatus(apiHelper))
+	app.Put("/tickets/:ticket_id/assign", handleAdminAssignTicket(apiHelper))
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodGet, "", ""},
+		{http.MethodPost, "/messages", `{"message":"a note","internal":true}`},
+		{http.MethodPut, "/status", `{"status":"resolved"}`},
+		{http.MethodPut, "/assign", `{"assigneeAdminId":"admin-assignee"}`},
+	} {
+		req := httptest.NewRequest(tc.method, "/tickets/ticket-admin"+tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != fiber.StatusOK {
+			t.Errorf("%s %s = %d", tc.method, tc.path, resp.StatusCode)
+		}
+	}
+	if row := apiHelper.DBManager.DB.Ticket.Query().OnlyX(t.Context()); row.AssigneeAdminID == nil || *row.AssigneeAdminID != "admin-assignee" {
+		t.Errorf("assignee = %v", row.AssigneeAdminID)
+	}
+}
+
 func TestAdminTicketOperationsRejectSuperAdminCreatorForPlainAdmin(t *testing.T) {
 	apiHelper := newAdminTicketVisibilityTestHelper(t)
 	seedAdminTicketVisibilityUser(t, apiHelper, "admin-actor", adminCoreModule.RoleAdmin)

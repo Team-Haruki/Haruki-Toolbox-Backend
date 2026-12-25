@@ -230,8 +230,23 @@ suite 上传的 upsert 对每列执行 `COALESCE(EXCLUDED.c, t.c)`，值未变�
 
 管理员角色层级必须在数据库查询阶段生效，而不是在构造响应时事后隐藏：
 普通 `admin` 的列表、分页总数、聚合、导出与详情都不得包含
-`super_admin` 作为 actor、owner、creator 或 target 的用户级对象；写操作同样先调用
-`admincore.EnsureAdminCanManageTargetUser`。新增管理员全局视图时，应同时覆盖正常列表与
+`super_admin` 作为 actor、owner、creator 或 target 的用户级对象。
+
+只有超级管理员管理管理员。对目标账号的操作按角色分为：
+
+| 操作者 | 目标是普通用户 | 目标是其他管理员 | 目标是其他超级管理员 | 目标是自己 |
+|---|---|---|---|---|
+| 普通管理员 | 读、写 | 只读，写入返回 403 `only super admin can manage admin users` | 看不到，写入被拒绝 | 不可以（400 `cannot manage current user`） |
+| 超级管理员 | 读、写 | 读、写 | 读、写 | 不可以（同上），赞助资格和工单通知开关除外 |
+
+写入包括封禁、解封、强制下线、重置密码、改邮箱、删除与恢复、绑定（作为原主人或新主人）、社交
+账号、iOS 上传码、代撤销 OAuth 授权、国服 MySekai 许可和赞助资格。批量操作逐个判断，被拒绝的
+那一项带 `code: permission_denied`，其余照常执行。写操作先调用
+`admincore.EnsureAdminCanManageTargetUser`，更新语句再带上同样的条件（角色可能在检查之后改变）；
+读操作和不改动账号的工作（答复与分配工单、记录风险事件）调用
+`admincore.EnsureAdminCanViewTargetUser`。
+
+新增管理员全局视图时，应同时覆盖正常列表与
 alternate route（统计、审计、风险、OAuth、工单等），并为普通管理员不可见超级管理员数据补回归测试。
 
 ### 上传限额
