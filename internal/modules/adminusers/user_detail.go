@@ -129,15 +129,22 @@ func handleGetUserDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query user detail")
 		}
 
-		// The detail response includes the iOS upload code (a session-less bearer
-		// credential) and PII, so enforce the admin role hierarchy like the sibling
-		// activity endpoint — a plain admin must not read a super_admin's detail.
+		// The detail response includes PII, so enforce the admin role hierarchy like
+		// the sibling activity endpoint — a plain admin must not read a super_admin's
+		// detail.
 		if err := adminCoreModule.EnsureAdminCanViewTargetUser(actorUserID, actorRole, dbUser.ID, string(dbUser.Role)); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserDetailQuery, adminAuditTargetTypeUser, dbUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonPermissionDenied, map[string]any{
 				"actorRole":  actorRole,
 				"targetRole": adminCoreModule.NormalizeRole(string(dbUser.Role)),
 			}))
 			return adminCoreModule.RespondFiberOrForbidden(c, err, "insufficient permissions")
+		}
+
+		// The iOS upload code is a credential: whoever has it uploads as the user.
+		// It goes to who may also manage the account. For the others the answer is
+		// that of a user without a code.
+		if adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, dbUser.ID, string(dbUser.Role)) != nil {
+			dbUser.Edges.IosScriptCode = nil
 		}
 
 		activitySummary, err := queryAdminUserDetailActivitySummary(c, apiHelper, targetUserID, actorRole, adminNow())

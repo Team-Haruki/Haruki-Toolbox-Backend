@@ -244,7 +244,8 @@ suite 上传的 upsert 对每列执行 `COALESCE(EXCLUDED.c, t.c)`，值未变�
 那一项带 `code: permission_denied`，其余照常执行。写操作先调用
 `admincore.EnsureAdminCanManageTargetUser`，更新语句再带上同样的条件（角色可能在检查之后改变）；
 读操作和不改动账号的工作（答复与分配工单、记录风险事件）调用
-`admincore.EnsureAdminCanViewTargetUser`。
+`admincore.EnsureAdminCanViewTargetUser`。iOS 上传码是凭据，读取也按写入的规则：普通管理员看其他管理员
+的详情时没有 `iosUploadCode` 字段，和没有上传码的账号一样。
 
 新增管理员全局视图时，应同时覆盖正常列表与
 alternate route（统计、审计、风险、OAuth、工单等），并为普通管理员不可见超级管理员数据补回归测试。

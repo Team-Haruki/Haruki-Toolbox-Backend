@@ -294,6 +294,19 @@ func TestOnlySuperAdminsChangeAdmins(t *testing.T) {
 			t.Errorf("reading %s = %d %s", path, status, body)
 		}
 	}
+	// The upload code is a credential, so it is not among what an admin reads of
+	// another one. The answer is that of somebody without a code.
+	admin.user("root", userSchema.RoleSuperAdmin)
+	admin.db.IOSScriptCode.Create().SetUserID("member").SetUploadCode("member-code").ExecX(ctx)
+	for _, tc := range []struct {
+		reader, target string
+		shown          bool
+	}{{"actor", "peer", false}, {"actor", "member", true}, {"root", "peer", true}} {
+		status, body := admin.send(tc.reader, "GET", "/api/admin/users/"+tc.target+"/detail", "")
+		if status != http.StatusOK || strings.Contains(body, "iosUploadCode") != tc.shown {
+			t.Errorf("%s reads %s = %d %s, code wanted: %v", tc.reader, tc.target, status, body, tc.shown)
+		}
+	}
 	if status, body := admin.send("actor", "PUT", "/api/admin/users/member/allow-cn-mysekai", `{"allowCNMysekai":true}`); status != http.StatusOK || !admin.db.User.GetX(ctx, "member").AllowCnMysekai {
 		t.Errorf("changing a user = %d %s", status, body)
 	}
