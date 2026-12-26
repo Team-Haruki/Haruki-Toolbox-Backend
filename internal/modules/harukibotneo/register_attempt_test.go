@@ -174,7 +174,7 @@ func TestBotRegistrationUsesActorScopedVerification(t *testing.T) {
 		return c.Next()
 	})
 	app.Post("/register", handleRegister(helper))
-	app.Post("/mail", handleSendMail(helper))
+	app.Post("/mail", handleSendMail(helper, false))
 	post := func(path, actor, body string, want int) {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
@@ -233,7 +233,7 @@ func TestBotMailLimitsTheUserAndRefundsOnlyUnsentMail(t *testing.T) {
 	app.Post("/mail", func(c fiber.Ctx) error {
 		c.Locals("userID", "owner")
 		return c.Next()
-	}, sendMailHandler(helper, func([]string, harukiSMTP.Message, string) error { return outcome }))
+	}, sendMailHandler(helper, false, func([]string, harukiSMTP.Message, string) error { return outcome }))
 	qq := 1000
 	send := func(want int) (string, http.Header) {
 		t.Helper()

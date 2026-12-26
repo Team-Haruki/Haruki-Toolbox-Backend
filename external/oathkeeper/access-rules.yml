@@ -433,8 +433,8 @@
 
 - id: haruki-protected-bot-neo
   match:
-    url: <http|https>://<[^/]+>/api/haruki-bot-neo/<send-mail|register>
-    methods: [POST]
+    url: <http|https>://<[^/]+>/api/haruki-bot-neo/<send-mail|register|verify|apps>
+    methods: [GET, POST]
   upstream:
     url: http://backend:16666
   authenticators:

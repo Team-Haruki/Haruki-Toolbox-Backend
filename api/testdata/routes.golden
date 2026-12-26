@@ -66,6 +66,7 @@ GET /api/admin/users/ticket-notification-recipients
 GET /api/admin/webhooks
 GET /api/admin/webhooks/:webhook_id/subscribers
 GET /api/admin/webhooks/settings
+GET /api/haruki-bot-neo/apps
 GET /api/haruki-bot-neo/status
 GET /api/health
 GET /api/inherit/captcha/ws
@@ -150,8 +151,10 @@ POST /api/admin/users/batch-force-logout
 POST /api/admin/users/batch-role
 POST /api/admin/users/batch-unban
 POST /api/admin/webhooks
+POST /api/haruki-bot-neo/apps
 POST /api/haruki-bot-neo/register
 POST /api/haruki-bot-neo/send-mail
+POST /api/haruki-bot-neo/verify
 POST /api/harukiproxy/:server/:user_id/:data_type/upload
 POST /api/harukiproxy/v3/:server/:user_id/:data_type/upload
 POST /api/inherit/:server/:upload_type/submit

@@ -265,7 +265,11 @@ func applyEnvOverrides(cfg *Config) error {
 	if err := overrideBool(&cfg.HarukiBot.EnableRegistration, "HARUKI_BOT_ENABLE_REGISTRATION"); err != nil {
 		return err
 	}
+	if err := overrideBool(&cfg.HarukiBot.EnableAppRegistration, "HARUKI_BOT_ENABLE_APP_REGISTRATION"); err != nil {
+		return err
+	}
 	overrideString(&cfg.HarukiBot.CredentialSignToken, "HARUKI_BOT_CREDENTIAL_SIGN_TOKEN")
+	overrideString(&cfg.HarukiBot.EgressIP, "HARUKI_BOT_EGRESS_IP")
 
 	// Checked by startup validation (64 hex characters when non-empty).
 	overrideString(&cfg.BotSecurity.IngestTokenSHA256, "BOT_SECURITY_INGEST_TOKEN_SHA256")

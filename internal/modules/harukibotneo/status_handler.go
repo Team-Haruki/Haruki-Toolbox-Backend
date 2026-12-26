@@ -6,9 +6,9 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-func handleGetStatus(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
+func handleGetStatus(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, appsEnabled bool) fiber.Handler {
 	return func(c fiber.Ctx) error {
-		resp := registrationStatusResponse{Enabled: apiHelper.BotRegistrationEnabled}
+		resp := registrationStatusResponse{Enabled: apiHelper.BotRegistrationEnabled, AppsEnabled: appsEnabled}
 		return harukiAPIHelper.Responses.SuccessResponse(c, "ok", &resp)
 	}
 }

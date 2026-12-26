@@ -338,6 +338,8 @@ haruki_bot:
   db_url: "postgresql://user:password@postgres:5432/haruki_bot?sslmode=disable"
   enable_registration: false
   credential_sign_token: "" # must match Haruki-Cloud's credential_sign_token
+  enable_app_registration: false # env HARUKI_BOT_ENABLE_APP_REGISTRATION; owners register the AppID of official QQ bots, also while enable_registration is off
+  egress_ip: "" # env HARUKI_BOT_EGRESS_IP; public IPv4 from which this backend asks the QQ platform, shown to owners of official bots who restrict the addresses of their app
 
 # Bot security alerts raised by Haruki Cloud. Cloud posts each alert to the
 # backend port with "Authorization: Bearer <ingest token>"; there is no

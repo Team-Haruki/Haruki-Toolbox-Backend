@@ -9,6 +9,35 @@ import (
 )
 
 var (
+	// BotAppColumns holds the columns for the "bot_app" table.
+	BotAppColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "bot_id", Type: field.TypeInt},
+		{Name: "platform", Type: field.TypeString, Size: 32},
+		{Name: "app_id", Type: field.TypeString, Size: 32},
+		{Name: "display_name", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "enabled", Type: field.TypeBool, Default: schema.Expr("true")},
+		{Name: "note", Type: field.TypeString, Size: 256, Default: ""},
+		{Name: "created_at", Type: field.TypeTime, Default: schema.Expr("CURRENT_TIMESTAMP")},
+	}
+	// BotAppTable holds the schema information for the "bot_app" table.
+	BotAppTable = &schema.Table{
+		Name:       "bot_app",
+		Columns:    BotAppColumns,
+		PrimaryKey: []*schema.Column{BotAppColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "botapp_platform_app_id",
+				Unique:  true,
+				Columns: []*schema.Column{BotAppColumns[2], BotAppColumns[3]},
+			},
+			{
+				Name:    "botapp_bot_id",
+				Unique:  false,
+				Columns: []*schema.Column{BotAppColumns[1]},
+			},
+		},
+	}
 	// CommandLogsColumns holds the columns for the "command_logs" table.
 	CommandLogsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -131,6 +160,7 @@ var (
 	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
+		BotAppTable,
 		CommandLogsTable,
 		CommandManifestsTable,
 		DailyRequestsTable,
@@ -141,6 +171,9 @@ var (
 )
 
 func init() {
+	BotAppTable.Annotation = &entsql.Annotation{
+		Table: "bot_app",
+	}
 	CommandLogsTable.Annotation = &entsql.Annotation{
 		Table: "command_logs",
 	}

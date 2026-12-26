@@ -124,6 +124,16 @@ func (b KeyBuilder) BuildBotRegisterRateLimitUserKey(actorID string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleBot, KeyActionRegister, KeyActionAttempt, b.hashExactIdentifier("bot-register-actor", actorID))
 }
 
+// BuildBotAppRateLimitUserKey counts the apps that one user has had checked.
+func (b KeyBuilder) BuildBotAppRateLimitUserKey(actorID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleBot, "app", KeyActionAttempt, b.hashExactIdentifier("bot-app-actor", actorID))
+}
+
+// BuildBotOwnerProofKey holds the QQ numbers that one user has proven lately.
+func (b KeyBuilder) BuildBotOwnerProofKey(actorID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleBot, "owner-proof", b.hashExactIdentifier("bot-owner-proof", actorID))
+}
+
 // BuildOAuth2LoginSeenKey keeps when a Hydra login request was first seen. The
 // challenge is a credential and enters the key only as a hash.
 func (b KeyBuilder) BuildOAuth2LoginSeenKey(loginChallenge string) string {
