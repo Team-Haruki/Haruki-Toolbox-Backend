@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,8 +45,15 @@ func TestSettingsNoticesLive(t *testing.T) {
 		account := l.account(true)
 		kinds := []string{"passkey", "lookup_secret", "totp"}
 		l.add(account, kinds...)
+		// Kratos does not wait for the hooks, so two that follow closely may change places.
+		var texts strings.Builder
+		for range kinds {
+			texts.WriteString(l.backend.changeNotice(account.email))
+		}
 		for _, kind := range kinds {
-			l.backend.changeNotice(account.email, signInMethodNames[kind])
+			if n := strings.Count(texts.String(), "登录方式："+signInMethodNames[kind]); n != 1 {
+				l.Errorf("%d mails about %s, want one", n, kind)
+			}
 		}
 		time.Sleep(settleHooks) // what else was sent for them, such as the codes that were shown
 	})
