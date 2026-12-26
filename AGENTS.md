@@ -249,7 +249,7 @@ Ory 相关改动尤其建议关注：
 
 - Ory 行为、认证流程、OAuth2 流程、Auth Proxy header 约定 → `docs/ory-suite-usage.zh-CN.md`（设备授权：架构 §10.5、配置与开关 §10.6、仓库内的部署配置 §11.3）
 - OAuth2 客户端对接 → `docs/oauth2-integration.zh-CN.md`（一份文档覆盖公开客户端、保密客户端、设备授权 §4A 与 OAuth2 Webhook）；只做 OIDC 登录的 RP 能看到的变化（Discovery、端点、登出）另同步 `docs/oidc-provider.zh-CN.md`
-- Webhook 行为 → `docs/webhook-integration.zh-CN.md`（Public API webhook）与 `docs/oauth2-integration.zh-CN.md` §8（OAuth2 webhook）
+- Webhook 行为 → `docs/oauth2-integration.zh-CN.md` §8
 - 架构、依赖方向、模块边界 → `docs/backend-architecture.zh-CN.md`；JSON / MessagePack 编解码约定 → `docs/json-conventions.zh-CN.md`、`docs/msgpack-codec.zh-CN.md`
 - 生产部署与上线步骤、监控告警、回滚、密钥轮换、数据库手工迁移、内部接口，以及站内前端契约（游戏账号数据授权、上传读写授权页面）、爱发电赞助、上传维护、MYSEKAI 复原、iOS 模块、游戏数据加密配置等运维资料 → 私有运维文档（不在本仓库；需要时向维护者索取）
 - 新增或移除公开/受保护端点 → `external/oathkeeper/access-rules.yml`；auth-proxy header 约定同时在 `external/oathkeeper/oathkeeper.yml`（header mutator）
@@ -267,7 +267,6 @@ Ory 相关改动尤其建议关注：
 - `docs/ory-suite-usage.zh-CN.md` — Ory 总体说明（含设备授权架构 §10.5、配置与开关 §10.6、部署配置 §11.3）
 - `docs/oauth2-integration.zh-CN.md` — OAuth2 / OIDC 接入(公开 + 保密客户端 + 设备授权 §4A + Webhook)
 - `docs/oidc-provider.zh-CN.md` — 只做 OIDC 登录的外部 RP 接入（令牌端点地址变化见 §1）
-- `docs/webhook-integration.zh-CN.md` — Webhook 对接
 - `docs/harukiproxy-v3-client-integration.zh-CN.md` — HarukiProxy v3 客户端对接（OAuth2 上传）
 - `docs/backend-architecture.zh-CN.md`、`docs/json-conventions.zh-CN.md`、`docs/msgpack-codec.zh-CN.md` — 贡献者的代码约定
 - `docs/inherit-jobs.md` — 引继任务与引继码保险库的前后端接口契约（前端上线后删除）

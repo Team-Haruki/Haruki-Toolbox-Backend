@@ -65,16 +65,16 @@ func TestServiceCopiesSnapshotsAndUpdates(t *testing.T) {
 	}
 
 	keys := []string{"b", "c"}
-	secret := "rotated"
+	agent := "rotated"
 	if err := service.Update(t.Context(), Update{
-		AllowedKeys:      &keys,
-		WebhookJWTSecret: &secret,
+		AllowedKeys:         &keys,
+		PrivateAPIUserAgent: &agent,
 	}); err != nil {
 		t.Fatalf("Update returned error: %v", err)
 	}
 	keys[0] = "changed"
 	updated, _ := service.Current(t.Context())
-	if !reflect.DeepEqual(updated.AllowedKeys, []string{"b", "c"}) || updated.WebhookJWTSecret != "rotated" {
+	if !reflect.DeepEqual(updated.AllowedKeys, []string{"b", "c"}) || updated.PrivateAPIUserAgent != "rotated" {
 		t.Fatalf("updated snapshot = %#v", updated)
 	}
 }
@@ -103,7 +103,7 @@ func TestServicesAtomicallyMergeConcurrentUpdates(t *testing.T) {
 		first := New(Snapshot{}, store)
 		second := New(Snapshot{}, store)
 		token := "token"
-		secret := "secret"
+		agent := "agent"
 		start := make(chan struct{})
 		errs := make(chan error, 2)
 		go func() {
@@ -112,7 +112,7 @@ func TestServicesAtomicallyMergeConcurrentUpdates(t *testing.T) {
 		}()
 		go func() {
 			<-start
-			errs <- second.Update(t.Context(), Update{WebhookJWTSecret: &secret})
+			errs <- second.Update(t.Context(), Update{PrivateAPIUserAgent: &agent})
 		}()
 		close(start)
 		for range 2 {
@@ -124,7 +124,7 @@ func TestServicesAtomicallyMergeConcurrentUpdates(t *testing.T) {
 		store.mu.Lock()
 		got := cloneSnapshot(store.snapshot)
 		store.mu.Unlock()
-		if got.PrivateAPIToken != token || got.WebhookJWTSecret != secret {
+		if got.PrivateAPIToken != token || got.PrivateAPIUserAgent != agent {
 			t.Fatalf("iteration %d lost a partial update: %#v", i, got)
 		}
 	}

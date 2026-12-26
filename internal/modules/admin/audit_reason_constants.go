@@ -93,7 +93,6 @@ const (
 	adminFailureReasonInvalidServer                        = "invalid_server"
 	adminFailureReasonInvalidTargetUser                    = "invalid_target_user"
 	adminFailureReasonInvalidUserIds                       = "invalid_user_ids"
-	adminFailureReasonInvalidWebhookJwtSecret              = "invalid_webhook_jwt_secret"
 	adminFailureReasonIosUploadCodeConflict                = "ios_upload_code_conflict"
 	adminFailureReasonListSessionsFailed                   = "list_sessions_failed"
 	adminFailureReasonMissingGameUserId                    = "missing_game_user_id"

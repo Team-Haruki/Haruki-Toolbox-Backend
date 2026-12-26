@@ -128,7 +128,6 @@ func TestHandleUpdateRuntimeConfig(t *testing.T) {
 	helper := &harukiAPIHelper.HarukiToolboxRouterHelpers{
 		PrivateAPIToken:     "old-token",
 		PrivateAPIUserAgent: "old-agent",
-		WebhookJWTSecret:    "old-webhook",
 	}
 	helper.SetAllowedKeys([]string{"old-key"})
 
@@ -139,10 +138,11 @@ func TestHandleUpdateRuntimeConfig(t *testing.T) {
 		"publicApiAllowedKeys": []string{" key-a ", "key-b"},
 		"privateApiToken":      "new-token",
 		"privateApiUserAgent":  "new-agent",
-		// The shared-key HarukiProxy settings are gone; an old admin client
-		// that still sends them is not refused.
+		// The shared-key HarukiProxy settings and the key that signed webhook
+		// tokens are gone; an old admin client that still sends them is not
+		// refused.
 		"harukiProxySecret": "ignored",
-		"webhookJwtSecret":  "new-webhook",
+		"webhookJwtSecret":  "ignored",
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -162,9 +162,6 @@ func TestHandleUpdateRuntimeConfig(t *testing.T) {
 	privateAPIToken, privateAPIUserAgent := helper.GetPrivateAPIAuth()
 	if privateAPIToken != "new-token" || privateAPIUserAgent != "new-agent" {
 		t.Fatalf("private api runtime config not updated: token=%q ua=%q", privateAPIToken, privateAPIUserAgent)
-	}
-	if helper.GetWebhookJWTSecret() != "new-webhook" {
-		t.Fatalf("webhook secret not updated")
 	}
 	if len(helper.GetAllowedKeys()) != 2 {
 		t.Fatalf("public api keys not updated: %#v", helper.GetAllowedKeys())
@@ -346,7 +343,6 @@ func TestHandleUpdateRuntimeConfigPropagatesAcrossHelpers(t *testing.T) {
 	body, err := json.Marshal(map[string]any{
 		"publicApiAllowedKeys": []string{"shared-key"},
 		"privateApiToken":      "shared-private-token",
-		"webhookJwtSecret":     "shared-webhook-secret",
 	})
 	if err != nil {
 		t.Fatalf("json.Marshal returned error: %v", err)
@@ -364,9 +360,6 @@ func TestHandleUpdateRuntimeConfigPropagatesAcrossHelpers(t *testing.T) {
 	privateAPIToken, _ := helper2.GetPrivateAPIAuth()
 	if privateAPIToken != "shared-private-token" {
 		t.Fatalf("helper2 private api token = %q, want %q", privateAPIToken, "shared-private-token")
-	}
-	if helper2.GetWebhookJWTSecret() != "shared-webhook-secret" {
-		t.Fatalf("helper2 webhook secret = %q, want %q", helper2.GetWebhookJWTSecret(), "shared-webhook-secret")
 	}
 	keys := helper2.GetAllowedKeys()
 	if len(keys) != 1 || keys[0] != "shared-key" {

@@ -45,8 +45,7 @@ type RedisConfig struct {
 }
 
 type WebhookConfig struct {
-	JWTSecret string `yaml:"jwt_secret"`
-	Enabled   bool   `yaml:"enabled"`
+	Enabled bool `yaml:"enabled"`
 }
 
 type SponsorFramesConfig struct {

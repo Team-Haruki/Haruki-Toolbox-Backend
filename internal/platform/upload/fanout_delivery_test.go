@@ -66,7 +66,7 @@ func TestFanoutSlowProviderHoldsUpNoUpload(t *testing.T) {
 	raw := bytes.Repeat([]byte{0x41}, 1<<20)
 	for range 6 {
 		id := int64(123)
-		h.RunUploadFanout(raw, nil, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &id, settings, false, func() {})
+		h.RunUploadFanout(raw, nil, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &id, settings, func() {})
 	}
 	clear(raw) // The HTTP body is reused as soon as the handler has returned.
 	for range 4 {
@@ -114,7 +114,7 @@ func TestFanoutQueuesWebhooksOnlyWhenOneIsRegistered(t *testing.T) {
 		t.Helper()
 		runner.tasks = nil
 		id := int64(123)
-		h.RunUploadFanout([]byte("raw"), nil, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &id, settings, true, func() {})
+		h.RunUploadFanout([]byte("raw"), nil, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &id, settings, func() {})
 		if len(runner.tasks) != want {
 			t.Fatalf("queued %d pushes, want %d", len(runner.tasks), want)
 		}
@@ -124,19 +124,12 @@ func TestFanoutQueuesWebhooksOnlyWhenOneIsRegistered(t *testing.T) {
 	}
 
 	db.OAuth2ClientWebhookEndpoint.Create().SetID("off").SetClientID("client").SetCallbackURL("http://127.0.0.1/off").SetEnabled(false).ExecX(t.Context())
-	db.WebhookEndpoint.Create().SetID("off").SetCredential("c").SetCallbackURL("http://127.0.0.1/off").SetEnabled(false).ExecX(t.Context())
-	db.WebhookSubscription.Create().SetWebhookID("off").SetUserID("123").SetServer("jp").SetDataType("suite").ExecX(t.Context())
 	upload(0)
 	h.CallOAuth2Webhook(t.Context(), 123, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite)
 	if asked := authorizer.asked.Load(); asked != 0 {
 		t.Fatalf("Hydra was asked %d times without a registered callback", asked)
 	}
 
-	db.WebhookEndpoint.UpdateOneID("off").SetEnabled(true).ExecX(t.Context())
-	upload(1)
-	if asked := authorizer.asked.Load(); asked != 0 {
-		t.Fatalf("Hydra was asked %d times for a subscriber webhook", asked)
-	}
 	db.OAuth2ClientWebhookEndpoint.UpdateOneID("off").SetEnabled(true).ExecX(t.Context())
 	upload(1)
 	if asked := authorizer.asked.Load(); asked != 1 {
@@ -178,16 +171,13 @@ func TestFanoutRechecksSharingAfterProviderLookup(t *testing.T) {
 		EndpointSakura: server.URL + "/deliver", CheckEnabledSakura: true, CheckURLSakura: server.URL + "/check",
 	})
 	id := gameID
-	h.RunUploadFanout([]byte("raw"), nil, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &id, settings, true, func() {})
+	h.RunUploadFanout([]byte("raw"), nil, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &id, settings, func() {})
 	if len(runner.tasks) != 1 {
 		t.Fatal("fanout not queued")
 	}
 	runner.tasks[0]()
 	if !checked.Load() || delivered.Load() {
 		t.Fatalf("provider lookup = %t, delivery = %t", checked.Load(), delivered.Load())
-	}
-	if h.currentUploadPrivacy(t.Context(), settings, gameID, utils.SupportedDataUploadServerJP).AllowsPublicAPI(utils.UploadDataTypeSuite) {
-		t.Fatal("the earlier public opt-in survived the privacy update")
 	}
 }
 

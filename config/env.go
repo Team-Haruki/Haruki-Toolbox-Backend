@@ -65,7 +65,6 @@ func applyEnvOverrides(cfg *Config) error {
 	}
 	overrideString(&cfg.Redis.Password, "REDIS_PASSWORD")
 
-	overrideString(&cfg.Webhook.JWTSecret, "WEBHOOK_JWT_SECRET")
 	if err := overrideBool(&cfg.Webhook.Enabled, "WEBHOOK_ENABLED"); err != nil {
 		return err
 	}
