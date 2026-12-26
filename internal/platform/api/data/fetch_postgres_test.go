@@ -114,7 +114,7 @@ func TestGameDataEndpointsRejectDuplicateSelectionsBeforeStorage(t *testing.T) {
 			return HandleSuiteRequest(ctx, helper, id, server, keys, nil, nil)
 		},
 		func(ctx context.Context, helper *harukiAPIHelper.HarukiToolboxRouterHelpers, id int64, server harukiUtils.SupportedDataUploadServer, keys string) (any, error) {
-			return HandleMysekaiRequest(ctx, helper, id, server, keys, nil)
+			return HandleMysekaiRequest(ctx, helper, id, server, keys, nil, true)
 		},
 		HandleUnfilteredMysekaiRequest,
 	} {

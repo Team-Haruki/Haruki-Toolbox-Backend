@@ -339,5 +339,16 @@ func (c *Catalog) FlattenChildren() []*Entry {
 }
 
 // IsDenied reports whether a key must never be stored. Kept as a function so
-// call sites read as intent rather than as a map lookup.
-func IsDenied(key string) bool { return DeniedKeys[key] }
+// call sites read as intent rather than as a map lookup. The game has moved keys
+// to their compact form before, so that form of a denied key counts as well.
+func IsDenied(key string) bool {
+	return DeniedKeys[key] || deniedCompactKeys[key]
+}
+
+var deniedCompactKeys = func() map[string]bool {
+	compact := make(map[string]bool, len(DeniedKeys))
+	for key := range DeniedKeys {
+		compact["compact"+strings.ToUpper(key[:1])+key[1:]] = true
+	}
+	return compact
+}()

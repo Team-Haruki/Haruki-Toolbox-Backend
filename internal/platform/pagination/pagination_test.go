@@ -95,6 +95,19 @@ func TestParsePageAndPageSize(t *testing.T) {
 		}
 	})
 
+	t.Run("page too large", func(t *testing.T) {
+		t.Parallel()
+		for page, want := range map[string]int{"1000000": fiber.StatusOK, "1000001": fiber.StatusBadRequest, "9223372036854775807": fiber.StatusBadRequest} {
+			resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/?page="+page, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != want {
+				t.Errorf("page %s: status %d, want %d", page, resp.StatusCode, want)
+			}
+		}
+	})
+
 	t.Run("page_size too large", func(t *testing.T) {
 		t.Parallel()
 		req := httptest.NewRequest(http.MethodGet, "/?page_size=101", nil)
