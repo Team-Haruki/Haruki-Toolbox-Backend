@@ -2,7 +2,7 @@ package bootstrap
 
 import (
 	"database/sql"
-	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -27,10 +27,12 @@ func TestStartKeepsWhatTheSchemaDoesNotKnow(t *testing.T) {
 		start       func(*testing.T, harukiConfig.Config, *sql.DB) error
 		own         []string // constraints that a start creates itself
 	}{
-		// Not prepareToolboxDatabase: its checks look only at the schema public.
-		{"toolbox", "game_account_bindings", func(t *testing.T, _ harukiConfig.Config, db *sql.DB) error {
-			client := postgresql.NewClient(postgresql.Driver(entsql.OpenDB("postgres", db)))
-			return errors.Join(client.Schema.Create(t.Context(), keepUnknownSchema), ensureCanonicalGameAccountBindings(t.Context(), db, true))
+		{"toolbox", "game_account_bindings", func(t *testing.T, cfg harukiConfig.Config, db *sql.DB) error {
+			err := prepareToolboxDatabase(cfg, postgresql.NewClient(postgresql.Driver(entsql.OpenDB("postgres", db))), log)
+			if err == nil || !strings.Contains(err.Error(), "validate upload grant schema") {
+				return fmt.Errorf("the start got past the checks that look only at the schema public, or failed before: %w", err)
+			}
+			return ensureCanonicalGameAccountBindings(t.Context(), db, true) // the step after them
 		}, []string{canonicalBindingConstraint}},
 		{"bot", "user", func(_ *testing.T, cfg harukiConfig.Config, _ *sql.DB) error {
 			resources, owner := &applicationResources{logger: log, databaseManager: &database.HarukiToolboxDBManager{}}, new(Application)
