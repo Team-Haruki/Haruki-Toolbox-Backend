@@ -62,9 +62,9 @@ func TestKratosCourierTemplatesAreGenerated(t *testing.T) {
 	})
 }
 
-// The models mirror the Kratos v25.4 courier template models
-// (courier/template/email/*.go); a field the templates use but Kratos does
-// not provide fails execution.
+// The models mirror the Kratos v26.2 courier template models
+// (courier/template/email/*.go) without UserRequestHeaders; a field the
+// templates use but Kratos does not provide fails execution.
 type kratosVerificationCodeValid struct {
 	To, VerificationURL, VerificationCode, RequestURL string
 	Identity, TransientPayload                        map[string]any
@@ -155,7 +155,7 @@ func TestKratosTemplatesExecuteWithKratosModels(t *testing.T) {
 	for _, tpl := range templates {
 		byDir[tpl.Dir] = tpl
 	}
-	// Every code-based email family Kratos v25.4 sends
+	// Every code-based email family Kratos v26.2 sends
 	// (selfservice/strategy/code/code_sender.go). The link-based
 	// recovery/valid and verification/valid families are unused because the
 	// recovery and verification flows are configured with `use: code`.
