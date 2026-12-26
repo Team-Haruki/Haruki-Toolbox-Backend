@@ -79,6 +79,43 @@ func TestForgedIdentity(t *testing.T) {
 	}
 }
 
+// TestAddressVerification reaches the routes for an address before its user has an account.
+// The backend has no mail server and no human check here, so the code itself still comes
+// from Kratos.
+func TestAddressVerification(t *testing.T) {
+	ask := func(b *browser, action string, header http.Header) (status int, message string, verified bool) {
+		var answer struct {
+			Message     string `json:"message"`
+			UpdatedData struct {
+				EmailInfo struct {
+					Verified bool `json:"verified"`
+				} `json:"emailInfo"`
+			} `json:"updatedData"`
+		}
+		status = b.fetch(http.MethodPost, stack.api+"/api/user/me/email-verification/"+action, header,
+			map[string]any{"code": "00000000", "challengeToken": ""}, &answer)
+		return status, answer.Message, answer.UpdatedData.EmailInfo.Verified
+	}
+	b, nobody := newBrowser(t), newBrowser(t)
+	user := b.register("Unverified user")
+	forged := http.Header{"X-Kratos-Identity-Id": {user.identityID}, "X-Auth-Proxy-Secret": {"a-guess-of-the-shared-secret"}}
+	for _, action := range []string{"send", "verify"} {
+		if status, _, _ := ask(nobody, action, forged); status != http.StatusUnauthorized {
+			t.Errorf("%s without a session: %d", action, status)
+		}
+	}
+	if status, message, _ := ask(b, "verify", nil); status != http.StatusBadRequest || message != "verification code expired or not found" {
+		t.Errorf("a code without a mail: %d %s", status, message)
+	}
+	if status, message, _ := ask(b, "send", nil); status != http.StatusServiceUnavailable || message != "captcha service unavailable" {
+		t.Errorf("a mail without the human check: %d %s", status, message)
+	}
+	b.verifyAddress(user)
+	if status, message, verified := ask(b, "verify", nil); status != http.StatusOK || !verified {
+		t.Errorf("a verified address: %d %s", status, message)
+	}
+}
+
 func TestSecondFactor(t *testing.T) {
 	b, user := newUser(t, "TOTP user")
 	settings := b.form("settings/browser")

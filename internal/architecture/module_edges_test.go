@@ -47,6 +47,7 @@ var moduleImportEdges = []string{
 	"useroauth -> oauth2",
 	"useroauth -> usercore",
 	"userpasswordreset -> userauth",
+	"userpasswordreset -> usercore",
 	"userplaylists -> usercore",
 	"userprofile -> userauth",
 	"userprofile -> usercore",

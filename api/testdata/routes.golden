@@ -198,6 +198,8 @@ POST /api/user/:toolbox_user_id/tickets/
 POST /api/user/:toolbox_user_id/tickets/:ticket_id/close
 POST /api/user/:toolbox_user_id/tickets/:ticket_id/messages
 POST /api/user/login
+POST /api/user/me/email-verification/send
+POST /api/user/me/email-verification/verify
 POST /api/user/register
 POST /api/user/reset-password
 POST /api/user/reset-password/send

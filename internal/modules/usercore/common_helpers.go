@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -34,6 +35,21 @@ func CheckUserNotBanned(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) f
 			return harukiAPIHelper.ErrorUnauthorized(c, "user not authenticated")
 		}
 		if err := EnsureNotBanned(c.Context(), apiHelper.DBManager.DB, userID); err != nil {
+			return RespondFiberOrInternal(c, err, "failed to validate user status")
+		}
+		return c.Next()
+	}
+}
+
+// CheckIdentityNotBanned does it behind VerifySessionIdentity, where an identity
+// need not have an account yet.
+func CheckIdentityNotBanned(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		identityID, err := CurrentKratosIdentityID(c)
+		if err != nil {
+			return harukiAPIHelper.ErrorUnauthorized(c, "user not authenticated")
+		}
+		if _, err := refuseBanned(c.Context(), apiHelper.DBManager.DB, userSchema.KratosIdentityIDEQ(identityID)); err != nil {
 			return RespondFiberOrInternal(c, err, "failed to validate user status")
 		}
 		return c.Next()

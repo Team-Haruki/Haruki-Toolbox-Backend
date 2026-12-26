@@ -252,6 +252,9 @@ func newRecoveryTest(t *testing.T) *recoveryTest {
 		return nil
 	}
 	test.app.Post("/send", handleBeginRecovery(test.service, harukiCloudflare.NewClient(harukiCloudflare.Config{Bypass: true})))
+	signedIn := func(c fiber.Ctx) error { c.Locals("identityID", c.Get("X-Test-Identity")); return c.Next() }
+	test.app.Post("/address/send", signedIn, handleSendAddressCode(test.service, harukiCloudflare.NewClient(harukiCloudflare.Config{Bypass: true})))
+	test.app.Post("/address/verify", signedIn, handleVerifyAddress(test.service))
 	test.app.Post(RecoveryHookPath, handleRecoveryHook(test.service, hookConfig(t, hookToken)))
 	test.app.Post(SettingsHookPath, handleSettingsHook(test.service, hookConfig(t, hookToken)))
 	return test
@@ -302,10 +305,15 @@ func (t *recoveryTest) failMail(address string, begin func()) (flow, code string
 func (t *recoveryTest) post(path, authorization, body string) (int, http.Header, string) {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
 	if authorization != "" {
 		req.Header.Set("Authorization", authorization)
 	}
+	return t.do(req)
+}
+
+func (t *recoveryTest) do(req *http.Request) (int, http.Header, string) {
+	t.Helper()
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := t.app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	if err != nil {
 		t.Fatal(err)

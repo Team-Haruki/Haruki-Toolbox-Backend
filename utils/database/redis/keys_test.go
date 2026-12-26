@@ -353,3 +353,33 @@ func TestOwnedEmailAndBirthdayEventKeyScopes(t *testing.T) {
 		t.Fatalf("event key = %q, want %q", got, want)
 	}
 }
+
+func TestAddressCodeKeysAndDigests(t *testing.T) {
+	keys := NewKeyBuilder("fixture-secret")
+	const identity, email, code = "identity-fixture", "a@example.com", "12345678"
+	digest := keys.AddressCodeDigest(identity, email, code)
+	if digest != keys.AddressCodeDigest(identity, " A@Example.com ", code) {
+		t.Error("the digest depends on how the address is written")
+	}
+	for name, other := range map[string]string{
+		"identity": keys.AddressCodeDigest("another", email, code),
+		"address":  keys.AddressCodeDigest(identity, "b@example.com", code),
+		"code":     keys.AddressCodeDigest(identity, email, "12345679"),
+		"secret":   NewKeyBuilder("another-secret").AddressCodeDigest(identity, email, code),
+	} {
+		if digest == other {
+			t.Errorf("the digest does not depend on the %s", name)
+		}
+	}
+	seen := map[string]bool{}
+	for _, key := range []string{
+		keys.BuildAddressCodesKey(identity), keys.BuildAddressTriesKey(email), keys.BuildAddressMailRateLimitTargetKey(email),
+		BuildAddressMailRateLimitIPKey("192.0.2.1"), BuildRecoveryMailRateLimitIPKey("192.0.2.1"), keys.BuildRecoveryMailRateLimitTargetKey(email),
+		BuildEmailVerifySendRateLimitIPKey("192.0.2.1"), keys.BuildEmailVerifySendRateLimitTargetKey(email),
+	} {
+		if seen[key] || strings.Contains(key, identity) || strings.Contains(key, email) {
+			t.Errorf("%s is in use already or names somebody", key)
+		}
+		seen[key] = true
+	}
+}

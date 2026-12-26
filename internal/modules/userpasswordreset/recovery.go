@@ -93,7 +93,7 @@ func (s *recoveryService) redis() *harukiRedis.HarukiRedisManager {
 	return s.api.DBManager.Redis
 }
 
-// recoveryLimit is one counter of the limits on mails.
+// recoveryLimit is one counter of the limits on mails and on entered codes.
 type recoveryLimit struct {
 	key   string
 	limit int
@@ -111,18 +111,22 @@ func (s *recoveryService) addressLimit(email string) recoveryLimit {
 // admit counts one mail. A retryAfter above zero means that it must not be
 // sent. The counters do not know whether the address has an account.
 func (s *recoveryService) admit(ctx context.Context, limits ...recoveryLimit) (retryAfter time.Duration, err error) {
+	return s.admitWithin(ctx, recoveryLimitWindow, limits...)
+}
+
+func (s *recoveryService) admitWithin(ctx context.Context, window time.Duration, limits ...recoveryLimit) (retryAfter time.Duration, err error) {
 	keys := make([]string, 0, len(limits))
-	args := []any{recoveryLimitWindow.Milliseconds()}
+	args := []any{window.Milliseconds()}
 	for _, limit := range limits {
 		keys = append(keys, limit.key)
 		args = append(args, limit.limit)
 	}
 	result, err := s.redis().Redis.Eval(ctx, recoveryLimitScript, keys, args...).Int64Slice()
 	if err != nil {
-		return 0, fmt.Errorf("count recovery mails: %w", err)
+		return 0, fmt.Errorf("count a request: %w", err)
 	}
 	if len(result) != 2 {
-		return 0, fmt.Errorf("count recovery mails: %d values", len(result))
+		return 0, fmt.Errorf("count a request: %d values", len(result))
 	}
 	if result[0] == 0 {
 		return 0, nil

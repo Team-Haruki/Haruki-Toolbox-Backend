@@ -208,3 +208,26 @@ func TestRecoveryCanBeBegunWithoutASession(t *testing.T) {
 		t.Errorf("%d rules match POST %s, want 1", matches, address)
 	}
 }
+
+// The gateway says whose address a request to verify one is about.
+func TestAddressVerificationNeedsASession(t *testing.T) {
+	rules := loadCompiledOathkeeperRules(t)
+	const prefix = "/api/user/me/email-verification/"
+	registered := 0
+	for _, route := range registeredRoutes(t) {
+		if !strings.HasPrefix(route.path, prefix) {
+			continue
+		}
+		registered++
+		for _, base := range oathkeeperProbeBases {
+			for _, suffix := range []string{"", "/"} {
+				rule := assertSingleRule(t, rules, route.method, base+route.path+suffix, "haruki-protected-user-post")
+				assertBackendUpstream(t, rule)
+				assertCookieSessionWithHeaders(t, rule)
+			}
+		}
+	}
+	if registered != 2 {
+		t.Errorf("route manifest lists %d routes below %s, want 2", registered, prefix)
+	}
+}

@@ -12,18 +12,25 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-func (s *SessionHandler) VerifySessionToken(c fiber.Ctx) error {
-	authHeader := c.Get("Authorization")
-	bearerToken, hasBearerToken := platformAuthHeader.ExtractBearerToken(authHeader)
-	kratosHeaderToken := strings.TrimSpace(c.Get(s.KratosSessionHeader))
-	cookieHeader := strings.TrimSpace(c.Get("Cookie"))
+// requestSession returns what a request without the auth proxy shows of its
+// session, or the reason to refuse the request as it is.
+func (s *SessionHandler) requestSession(c fiber.Ctx) (token, cookieHeader string, problem *fiber.Error) {
+	bearerToken, _ := platformAuthHeader.ExtractBearerToken(c.Get("Authorization"))
+	token = firstNonEmpty(c.Get(s.KratosSessionHeader), bearerToken)
+	cookieHeader = strings.TrimSpace(c.Get("Cookie"))
 
 	// Behind the auth proxy every session comes from the cookie. Without it a
 	// token header, which no other site's page can set, may carry the session.
-	if s.UsesAuthProxy() || (cookieHeader != "" && !hasBearerToken && kratosHeaderToken == "") {
-		if problem := s.checkBrowserMutation(c); problem != nil {
-			return Responses.UpdatedDataResponse[string](c, problem.Code, problem.Message, nil)
-		}
+	if s.UsesAuthProxy() || (cookieHeader != "" && token == "") {
+		problem = s.checkBrowserMutation(c)
+	}
+	return token, cookieHeader, problem
+}
+
+func (s *SessionHandler) VerifySessionToken(c fiber.Ctx) error {
+	token, cookieHeader, problem := s.requestSession(c)
+	if problem != nil {
+		return Responses.UpdatedDataResponse[string](c, problem.Code, problem.Message, nil)
 	}
 
 	applyResolvedUserIdentity := func(userID string, identityID string, displayName *string, emailVerified *bool) error {
@@ -67,15 +74,14 @@ func (s *SessionHandler) VerifySessionToken(c fiber.Ctx) error {
 		return Responses.UpdatedDataResponse[string](c, fiber.StatusUnauthorized, "missing auth proxy identity", nil)
 	}
 
-	if !hasBearerToken && kratosHeaderToken == "" && cookieHeader == "" {
+	if token == "" && cookieHeader == "" {
 		return Responses.UpdatedDataResponse[string](c, fiber.StatusUnauthorized, "missing token", nil)
 	}
 
 	if !s.hasKratosProviderConfigured() {
 		return respondSessionVerifyError(c, fmt.Errorf("%w: kratos public url is not configured", errIdentityProviderUnavailable))
 	}
-	kratosToken := firstNonEmpty(kratosHeaderToken, bearerToken)
-	resolved, err := s.resolveKratosSession(requestCtx, kratosToken, cookieHeader)
+	resolved, err := s.resolveKratosSession(requestCtx, token, cookieHeader)
 	if err != nil {
 		return respondSessionVerifyError(c, err)
 	}
@@ -83,6 +89,36 @@ func (s *SessionHandler) VerifySessionToken(c fiber.Ctx) error {
 	c.Locals(browserSessionAssuranceKey{}, resolved.AssuranceLevel)
 	c.Locals("kratosSessionEmail", resolved.Email)
 	return applyResolvedUserIdentity(resolved.UserID, resolved.IdentityID, resolved.DisplayName, resolved.EmailVerified)
+}
+
+// VerifySessionIdentity admits whoever is signed in at the identity provider,
+// also without an account of the Toolbox: nobody gets one before their address
+// is verified. It sets identityID and nothing else, so a handler behind it knows
+// neither a user nor a role.
+func (s *SessionHandler) VerifySessionIdentity(c fiber.Ctx) error {
+	token, cookieHeader, problem := s.requestSession(c)
+	if problem != nil {
+		return Responses.UpdatedDataResponse[string](c, problem.Code, problem.Message, nil)
+	}
+	identityID := ""
+	if s.UsesAuthProxy() {
+		if s.AuthProxyTrustedValueMatches(c.Get(s.AuthProxyTrustedHeader)) {
+			identityID = strings.TrimSpace(c.Get(s.AuthProxySubjectHeader))
+		}
+		if identityID == "" {
+			return Responses.UpdatedDataResponse[string](c, fiber.StatusUnauthorized, "missing auth proxy identity", nil)
+		}
+	} else {
+		ctx, cancel := context.WithTimeout(c.Context(), IdentityCheckTimeout)
+		defer cancel()
+		session, err := s.activeKratosSession(ctx, token, cookieHeader)
+		if err != nil {
+			return respondSessionVerifyError(c, err)
+		}
+		identityID = session.Identity.ID
+	}
+	c.Locals("identityID", identityID)
+	return c.Next()
 }
 
 type browserSessionAssuranceKey struct{}
