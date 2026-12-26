@@ -35,7 +35,7 @@ func handleGetUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fi
 		}
 
 		// A plain admin must not read a higher-privilege user's role/ban status.
-		if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, dbUser.ID, string(dbUser.Role)); err != nil {
+		if err := adminCoreModule.EnsureAdminCanViewTargetUser(actorUserID, actorRole, dbUser.ID, string(dbUser.Role)); err != nil {
 			return adminCoreModule.RespondFiberOrForbidden(c, err, "insufficient permissions")
 		}
 
@@ -78,6 +78,7 @@ func handleUpdateUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers)
 
 		release, err := apiHelper.DBManager.DB.LockUserMutations(c.Context(), targetUserID)
 		if err != nil {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserRoleUpdate, adminAuditTargetTypeUser, targetUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUserBusy, nil))
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve user role update")
 		}
 		defer release()

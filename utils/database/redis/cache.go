@@ -63,6 +63,13 @@ end
 return count
 `
 
+	redisGiveBackScript = `
+if tonumber(redis.call('GET', KEYS[1]) or '0') > 0 then
+  return redis.call('DECR', KEYS[1])
+end
+return 0
+`
+
 	redisDeleteIfMatchScript = `
 local current = redis.call('GET', KEYS[1])
 if not current then
@@ -388,6 +395,12 @@ func (r *HarukiRedisManager) IncrementWithTTL(ctx context.Context, key string, t
 		return 0, err
 	}
 	return result, nil
+}
+
+// GiveBack takes one back from a counter of IncrementWithTTL, whose window stays
+// as it is. A counter that has ended meanwhile is not started again.
+func (r *HarukiRedisManager) GiveBack(ctx context.Context, key string) error {
+	return r.Redis.Eval(ctx, redisGiveBackScript, []string{key}).Err()
 }
 
 func (r *HarukiRedisManager) ClearPublicGameDataCaches(ctx context.Context, server string, userID int64) error {

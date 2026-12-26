@@ -54,31 +54,32 @@ func (s *SessionHandler) VerifyKratosPasswordByIdentityID(ctx context.Context, i
 	return s.VerifyKratosPassword(ctx, identifier, password)
 }
 
-// KratosIdentityHasPassword reports whether the identity can log in with a
-// password. Identities created through social sign-in (OIDC) or a passkey
-// have none until the owner adds one in their settings.
-func (s *SessionHandler) KratosIdentityHasPassword(ctx context.Context, identityID string) (bool, error) {
-	identity, err := s.fetchKratosIdentityByID(ctx, identityID)
-	if err != nil {
-		return false, err
-	}
-	_, ok := identity.Credentials["password"]
-	return ok, nil
-}
-
-func (s *SessionHandler) UpdateKratosEmailByIdentityID(ctx context.Context, identityID string, email string) error {
+// UpdateKratosEmailByIdentityID gives the identity another address. Keep makes
+// sure that a change that was already running does not undo it.
+func (s *SessionHandler) UpdateKratosEmailByIdentityID(ctx context.Context, identityID string, email string) (KratosChange, error) {
 	identityID = strings.TrimSpace(identityID)
 	email = platformIdentity.NormalizeEmail(email)
 	if identityID == "" {
-		return fmt.Errorf("%w: empty identity id", errKratosInvalidInput)
+		return KratosChange{}, fmt.Errorf("%w: empty identity id", errKratosInvalidInput)
 	}
 	if email == "" {
-		return fmt.Errorf("%w: empty email", errKratosInvalidInput)
+		return KratosChange{}, fmt.Errorf("%w: empty email", errKratosInvalidInput)
 	}
 	if strings.TrimSpace(s.KratosAdminURL) == "" {
-		return fmt.Errorf("%w: kratos admin url is not configured", errIdentityProviderUnavailable)
+		return KratosChange{}, fmt.Errorf("%w: kratos admin url is not configured", errIdentityProviderUnavailable)
 	}
+	change := KratosChange{
+		sessions:   s,
+		identityID: identityID,
+		write: func(ctx context.Context) error {
+			return retryKratosCollision(ctx, func() error { return s.updateKratosEmail(ctx, identityID, email) })
+		},
+		holds: func(ctx context.Context) (bool, error) { return s.kratosEmailIs(ctx, identityID, email) },
+	}
+	return change, change.write(ctx)
+}
 
+func (s *SessionHandler) updateKratosEmail(ctx context.Context, identityID, email string) error {
 	if err := s.updateKratosEmailViaPatch(ctx, identityID, email); err == nil {
 		return nil
 	} else if !shouldFallbackFromKratosPatch(err) {
@@ -307,30 +308,6 @@ func (s *SessionHandler) FindKratosIdentityIDByEmail(ctx context.Context, email 
 	return "", fmt.Errorf("%w: ambiguous or empty identity result for email", errKratosInvalidInput)
 }
 
-func (s *SessionHandler) UpdateKratosPasswordByIdentityID(ctx context.Context, identityID string, newPassword string) error {
-	identityID = strings.TrimSpace(identityID)
-	if identityID == "" {
-		return fmt.Errorf("%w: empty identity id", errKratosInvalidInput)
-	}
-	if strings.TrimSpace(newPassword) == "" {
-		return fmt.Errorf("%w: empty password", errKratosInvalidInput)
-	}
-	if strings.TrimSpace(s.KratosAdminURL) == "" {
-		return fmt.Errorf("%w: kratos admin url is not configured", errIdentityProviderUnavailable)
-	}
-
-	if err := s.updateKratosPasswordViaPatch(ctx, identityID, newPassword); err == nil {
-		return nil
-	} else if !shouldFallbackFromKratosPatch(err) {
-		return err
-	}
-	if err := s.updateKratosPasswordViaPut(ctx, identityID, newPassword); err == nil {
-		return nil
-	} else {
-		return err
-	}
-}
-
 // RevokeKratosSessionsAfterChange is RevokeKratosSessionsByIdentityID for a change
 // that is already stored, such as a new password, and that the old sessions must
 // not survive. It has the whole time of a Kratos request, however little the
@@ -339,6 +316,8 @@ func (s *SessionHandler) RevokeKratosSessionsAfterChange(ctx context.Context, id
 	return s.RevokeKratosSessionsByIdentityID(context.WithoutCancel(ctx), identityID)
 }
 
+// RevokeKratosSessionsByIdentityID ends all sessions of an identity. An identity
+// without a session is a success: afterwards there is none, which is what counts.
 func (s *SessionHandler) RevokeKratosSessionsByIdentityID(ctx context.Context, identityID string) error {
 	identityID = strings.TrimSpace(identityID)
 	if identityID == "" {
@@ -374,7 +353,10 @@ func (s *SessionHandler) RevokeKratosSessionsByIdentityID(ctx context.Context, i
 	case http.StatusOK, http.StatusAccepted, http.StatusNoContent:
 		return nil
 	case http.StatusNotFound:
-		return fmt.Errorf("%w: identity not found", errKratosIdentityUnmapped)
+		// Kratos gives the same answer for an identity that has no session and
+		// for one that does not exist.
+		_, err := s.fetchKratosIdentityByID(ctx, identityID)
+		return err
 	default:
 		if resp.StatusCode >= http.StatusInternalServerError {
 			return fmt.Errorf("%w: revoke sessions failed status=%d body=%s", errIdentityProviderUnavailable, resp.StatusCode, strings.TrimSpace(string(body)))
@@ -495,57 +477,6 @@ func (s *SessionHandler) RevokeKratosSessionByID(ctx context.Context, sessionID 
 	}
 }
 
-func (s *SessionHandler) updateKratosPasswordViaPatch(ctx context.Context, identityID string, newPassword string) error {
-	endpoint, err := buildProviderEndpoint(s.KratosAdminURL, "/admin/identities/"+url.PathEscape(identityID))
-	if err != nil {
-		return fmt.Errorf("%w: %v", errIdentityProviderUnavailable, err)
-	}
-	patchPayload := []map[string]any{
-		{
-			"op":    "replace",
-			"path":  "/credentials/password/config/password",
-			"value": newPassword,
-		},
-	}
-	encoded, err := json.Marshal(patchPayload)
-	if err != nil {
-		return fmt.Errorf("%w: encode patch payload: %v", errIdentityProviderUnavailable, err)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, endpoint, bytes.NewReader(encoded))
-	if err != nil {
-		return fmt.Errorf("%w: build patch request: %v", errIdentityProviderUnavailable, err)
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := s.kratosHTTPClient().Do(req)
-	if err != nil {
-		return fmt.Errorf("%w: patch request failed: %v", errIdentityProviderUnavailable, err)
-	}
-	defer func(body io.ReadCloser) {
-		_ = body.Close()
-	}(resp.Body)
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return fmt.Errorf("%w: read patch response: %v", errIdentityProviderUnavailable, err)
-	}
-	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent {
-		return nil
-	}
-	if resp.StatusCode == http.StatusNotFound {
-		return fmt.Errorf("%w: identity not found", errKratosIdentityUnmapped)
-	}
-	// PATCH may be unsupported by some Kratos versions/setups; caller may fall back to PUT.
-	if resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusUnsupportedMediaType || resp.StatusCode == http.StatusBadRequest {
-		return fmt.Errorf("%w: patch strategy unsupported", errKratosInvalidInput)
-	}
-	if resp.StatusCode >= http.StatusInternalServerError {
-		return fmt.Errorf("%w: patch failed status=%d body=%s", errIdentityProviderUnavailable, resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-	return fmt.Errorf("%w: patch failed status=%d body=%s", errKratosInvalidInput, resp.StatusCode, strings.TrimSpace(string(body)))
-}
-
 func (s *SessionHandler) updateKratosEmailViaPatch(ctx context.Context, identityID string, email string) error {
 	endpoint, err := buildProviderEndpoint(s.KratosAdminURL, "/admin/identities/"+url.PathEscape(identityID))
 	if err != nil {
@@ -597,79 +528,6 @@ func (s *SessionHandler) updateKratosEmailViaPatch(ctx context.Context, identity
 		return fmt.Errorf("%w: patch failed status=%d body=%s", errIdentityProviderUnavailable, resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	return fmt.Errorf("%w: patch failed status=%d body=%s", errKratosInvalidInput, resp.StatusCode, strings.TrimSpace(string(body)))
-}
-
-func (s *SessionHandler) updateKratosPasswordViaPut(ctx context.Context, identityID string, newPassword string) error {
-	endpoint, err := buildProviderEndpoint(s.KratosAdminURL, "/admin/identities/"+url.PathEscape(identityID))
-	if err != nil {
-		return fmt.Errorf("%w: %v", errIdentityProviderUnavailable, err)
-	}
-
-	getReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return fmt.Errorf("%w: build get identity request: %v", errIdentityProviderUnavailable, err)
-	}
-	getReq.Header.Set("Accept", "application/json")
-
-	getResp, err := s.kratosHTTPClient().Do(getReq)
-	if err != nil {
-		return fmt.Errorf("%w: get identity request failed: %v", errIdentityProviderUnavailable, err)
-	}
-	defer func(body io.ReadCloser) {
-		_ = body.Close()
-	}(getResp.Body)
-	getBody, err := io.ReadAll(getResp.Body)
-	if err != nil {
-		return fmt.Errorf("%w: read get identity response: %v", errIdentityProviderUnavailable, err)
-	}
-	if getResp.StatusCode == http.StatusNotFound {
-		return fmt.Errorf("%w: identity not found", errKratosIdentityUnmapped)
-	}
-	if getResp.StatusCode != http.StatusOK {
-		if getResp.StatusCode >= http.StatusInternalServerError {
-			return fmt.Errorf("%w: get identity failed status=%d body=%s", errIdentityProviderUnavailable, getResp.StatusCode, strings.TrimSpace(string(getBody)))
-		}
-		return fmt.Errorf("%w: get identity failed status=%d body=%s", errKratosInvalidInput, getResp.StatusCode, strings.TrimSpace(string(getBody)))
-	}
-
-	var identity map[string]any
-	if err := json.Unmarshal(getBody, &identity); err != nil {
-		return fmt.Errorf("%w: decode identity response: %v", errIdentityProviderUnavailable, err)
-	}
-	applyPasswordIntoKratosIdentity(identity, newPassword)
-	encoded, err := json.Marshal(identity)
-	if err != nil {
-		return fmt.Errorf("%w: encode identity update payload: %v", errIdentityProviderUnavailable, err)
-	}
-
-	putReq, err := http.NewRequestWithContext(ctx, http.MethodPut, endpoint, bytes.NewReader(encoded))
-	if err != nil {
-		return fmt.Errorf("%w: build put identity request: %v", errIdentityProviderUnavailable, err)
-	}
-	putReq.Header.Set("Accept", "application/json")
-	putReq.Header.Set("Content-Type", "application/json")
-
-	putResp, err := s.kratosHTTPClient().Do(putReq)
-	if err != nil {
-		return fmt.Errorf("%w: put identity request failed: %v", errIdentityProviderUnavailable, err)
-	}
-	defer func(body io.ReadCloser) {
-		_ = body.Close()
-	}(putResp.Body)
-	putBody, err := io.ReadAll(putResp.Body)
-	if err != nil {
-		return fmt.Errorf("%w: read put identity response: %v", errIdentityProviderUnavailable, err)
-	}
-	if putResp.StatusCode == http.StatusOK || putResp.StatusCode == http.StatusNoContent {
-		return nil
-	}
-	if putResp.StatusCode == http.StatusNotFound {
-		return fmt.Errorf("%w: identity not found", errKratosIdentityUnmapped)
-	}
-	if putResp.StatusCode >= http.StatusInternalServerError {
-		return fmt.Errorf("%w: put identity failed status=%d body=%s", errIdentityProviderUnavailable, putResp.StatusCode, strings.TrimSpace(string(putBody)))
-	}
-	return fmt.Errorf("%w: put identity failed status=%d body=%s", errKratosInvalidInput, putResp.StatusCode, strings.TrimSpace(string(putBody)))
 }
 
 func (s *SessionHandler) updateKratosEmailViaPut(ctx context.Context, identityID string, email string) error {
@@ -746,22 +604,6 @@ func (s *SessionHandler) updateKratosEmailViaPut(ctx context.Context, identityID
 		return fmt.Errorf("%w: put identity failed status=%d body=%s", errIdentityProviderUnavailable, putResp.StatusCode, strings.TrimSpace(string(putBody)))
 	}
 	return fmt.Errorf("%w: put identity failed status=%d body=%s", errKratosInvalidInput, putResp.StatusCode, strings.TrimSpace(string(putBody)))
-}
-
-func applyPasswordIntoKratosIdentity(identity map[string]any, password string) {
-	credentials, ok := identity["credentials"].(map[string]any)
-	if !ok || credentials == nil {
-		credentials = map[string]any{}
-	}
-	passwordCredentials, ok := credentials["password"].(map[string]any)
-	if !ok || passwordCredentials == nil {
-		passwordCredentials = map[string]any{}
-	}
-	passwordCredentials["config"] = map[string]any{
-		"password": password,
-	}
-	credentials["password"] = passwordCredentials
-	identity["credentials"] = credentials
 }
 
 func applyEmailIntoKratosIdentity(identity map[string]any, email string) {

@@ -12,9 +12,11 @@ import (
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	platformIdentity "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/identity"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailcode"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
 	harukiCloudflare "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 	harukiSMTP "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/smtp"
 
@@ -28,9 +30,12 @@ const (
 
 	emailSendRateLimitWindow = 10 * time.Minute
 
-	emailSendUserLimit    = 10
-	emailSendIPLimit      = 20
-	emailSendTargetLimit  = 3
+	emailSendUserLimit = 10
+	emailSendIPLimit   = 20
+	// One user alone cannot use up what an address may get, so that its owner
+	// still gets a code.
+	emailSendPairLimit    = 3
+	emailSendTargetLimit  = 6
 	otpVerifyPerCodeLimit = 5
 	otpVerifyIPWindow     = 10 * time.Minute
 	otpVerifyPerIPLimit   = 50
@@ -166,7 +171,8 @@ func reserveEmailSend(c fiber.Ctx, helper *harukiAPIHelper.HarukiToolboxRouterHe
 	cache := helper.DBManager.Redis
 	buckets := []emailSendBucket{
 		{harukiRedis.BuildQQMailSendRateLimitUserKey(ownerID), emailSendUserLimit, "too many verification emails sent by this user"},
-		{harukiRedis.BuildEmailVerifySendRateLimitIPKey(c.IP()), emailSendIPLimit, "too many requests from this IP"},
+		{harukiRedis.BuildEmailVerifySendRateLimitIPKey(fairslots.AddressName(c.IP())), emailSendIPLimit, "too many requests from this IP"},
+		{cache.KeyBuilder().BuildEmailVerifySendRateLimitPairKey(ownerID, email), emailSendPairLimit, "too many verification emails sent to this address"},
 		{cache.KeyBuilder().BuildEmailVerifySendRateLimitTargetKey(email), emailSendTargetLimit, "too many verification emails sent to this address"},
 	}
 	keys := make([]string, 0, 2*len(buckets)+1)
@@ -189,12 +195,17 @@ func reserveEmailSend(c fiber.Ctx, helper *harukiAPIHelper.HarukiToolboxRouterHe
 		return keys, nil
 	}
 	bucket := buckets[rejected-1]
-	retryAfter := int64(emailSendRateLimitWindow.Seconds())
-	if ttl, err := cache.Redis.TTL(c.Context(), bucket.key).Result(); err == nil && ttl > 0 {
+	return nil, tooManyRequests(c, cache, bucket.key, emailSendRateLimitWindow, bucket.message)
+}
+
+// tooManyRequests says how long the counter at key still refuses.
+func tooManyRequests(c fiber.Ctx, cache *harukiRedis.HarukiRedisManager, key string, window time.Duration, message string) error {
+	retryAfter := int64(window.Seconds())
+	if ttl, err := cache.Redis.TTL(c.Context(), key).Result(); err == nil && ttl > 0 {
 		retryAfter = max(1, int64(ttl.Seconds()))
 	}
 	c.Set("Retry-After", fmt.Sprint(retryAfter))
-	return nil, fiber.NewError(fiber.StatusTooManyRequests, bucket.message)
+	return fiber.NewError(fiber.StatusTooManyRequests, message)
 }
 
 func SendEmailHandler(c fiber.Ctx, ownerID, email, challengeToken string, helper *harukiAPIHelper.HarukiToolboxRouterHelpers, turnstileVerifier harukiCloudflare.Verifier) error {
@@ -304,17 +315,26 @@ func VerifyEmailHandler(c fiber.Ctx, ownerID, email, oneTimePassword string, hel
 	if !ok || generation == "" || len(code) != 6 {
 		return expired
 	}
-	ipAttempts, err := cache.IncrementWithTTL(ctx, harukiRedis.BuildOTPVerifyAttemptIPKey(c.IP()), otpVerifyIPWindow)
+	ipAttempts, err := cache.IncrementWithTTL(ctx, harukiRedis.BuildOTPVerifyAttemptIPKey(fairslots.AddressName(c.IP())), otpVerifyIPWindow)
 	if err != nil {
 		return unavailable
 	}
 	if ipAttempts > otpVerifyPerIPLimit {
 		return fiber.NewError(fiber.StatusTooManyRequests, "too many verification attempts")
 	}
+	right := subtle.ConstantTimeCompare([]byte(oneTimePassword), []byte(code)) == 1
+	full, err := mailcode.CountGuess(ctx, cache, ownerID, right)
+	if err != nil {
+		harukiLogger.Errorf("Failed to check a verification code: %v", err)
+		return unavailable
+	}
+	if full != "" {
+		return tooManyRequests(c, cache, full, mailcode.MissWindow, "too many verification attempts")
+	}
 	attemptKey := cache.KeyBuilder().BuildOwnedEmailAttemptKey(generation)
 	keys := []string{key, attemptKey}
 	reservation := ""
-	if subtle.ConstantTimeCompare([]byte(oneTimePassword), []byte(code)) == 1 {
+	if right {
 		reservation = "claimed:" + uuid.NewString()
 	}
 	attempt, err := cache.Redis.Eval(ctx, emailAttemptScript, keys, challenge, otpVerifyPerCodeLimit, reservation).Int()

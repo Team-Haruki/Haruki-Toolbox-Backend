@@ -15,11 +15,14 @@ const maxAuditedUserIDLength = 64
 // batch has at most maxBatchUserOperationCount of them.
 func batchAuditMetadata(resp *batchUserOperationResponse) map[string]any {
 	changed, failed := make([]string, 0, resp.Success), make([]string, 0, resp.Failed)
-	var incomplete []string
+	var incomplete, busy []string
 	for _, item := range resp.Results {
 		id := item.UserID
 		if len(id) > maxAuditedUserIDLength {
 			id = strings.ToValidUTF8(id[:maxAuditedUserIDLength], "") + "..."
+		}
+		if item.Code == adminBatchResultCodeBusy {
+			busy = append(busy, id)
 		}
 		if !item.Success {
 			failed = append(failed, id)
@@ -39,6 +42,9 @@ func batchAuditMetadata(resp *batchUserOperationResponse) map[string]any {
 	}
 	if len(incomplete) > 0 {
 		metadata["cleanupFailedUserIds"] = incomplete
+	}
+	if len(busy) > 0 {
+		metadata["busyUserIds"] = busy
 	}
 	return metadata
 }

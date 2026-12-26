@@ -13768,6 +13768,7 @@ type SponsorMutation struct {
 	plan_pay_months            *int
 	addplan_pay_months         *int
 	message                    *string
+	public_message             *string
 	source                     *sponsor.Source
 	is_active                  *bool
 	afdian_sync_disabled       *bool
@@ -14363,6 +14364,55 @@ func (m *SponsorMutation) MessageCleared() bool {
 func (m *SponsorMutation) ResetMessage() {
 	m.message = nil
 	delete(m.clearedFields, sponsor.FieldMessage)
+}
+
+// SetPublicMessage sets the "public_message" field.
+func (m *SponsorMutation) SetPublicMessage(s string) {
+	m.public_message = &s
+}
+
+// PublicMessage returns the value of the "public_message" field in the mutation.
+func (m *SponsorMutation) PublicMessage() (r string, exists bool) {
+	v := m.public_message
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPublicMessage returns the old "public_message" field's value of the Sponsor entity.
+// If the Sponsor object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SponsorMutation) OldPublicMessage(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPublicMessage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPublicMessage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPublicMessage: %w", err)
+	}
+	return oldValue.PublicMessage, nil
+}
+
+// ClearPublicMessage clears the value of the "public_message" field.
+func (m *SponsorMutation) ClearPublicMessage() {
+	m.public_message = nil
+	m.clearedFields[sponsor.FieldPublicMessage] = struct{}{}
+}
+
+// PublicMessageCleared returns if the "public_message" field was cleared in this mutation.
+func (m *SponsorMutation) PublicMessageCleared() bool {
+	_, ok := m.clearedFields[sponsor.FieldPublicMessage]
+	return ok
+}
+
+// ResetPublicMessage resets all changes to the "public_message" field.
+func (m *SponsorMutation) ResetPublicMessage() {
+	m.public_message = nil
+	delete(m.clearedFields, sponsor.FieldPublicMessage)
 }
 
 // SetSource sets the "source" field.
@@ -15119,7 +15169,7 @@ func (m *SponsorMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SponsorMutation) Fields() []string {
-	fields := make([]string, 0, 25)
+	fields := make([]string, 0, 26)
 	if m.afdian_user_id != nil {
 		fields = append(fields, sponsor.FieldAfdianUserID)
 	}
@@ -15146,6 +15196,9 @@ func (m *SponsorMutation) Fields() []string {
 	}
 	if m.message != nil {
 		fields = append(fields, sponsor.FieldMessage)
+	}
+	if m.public_message != nil {
+		fields = append(fields, sponsor.FieldPublicMessage)
 	}
 	if m.source != nil {
 		fields = append(fields, sponsor.FieldSource)
@@ -15221,6 +15274,8 @@ func (m *SponsorMutation) Field(name string) (ent.Value, bool) {
 		return m.PlanPayMonths()
 	case sponsor.FieldMessage:
 		return m.Message()
+	case sponsor.FieldPublicMessage:
+		return m.PublicMessage()
 	case sponsor.FieldSource:
 		return m.Source()
 	case sponsor.FieldIsActive:
@@ -15280,6 +15335,8 @@ func (m *SponsorMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldPlanPayMonths(ctx)
 	case sponsor.FieldMessage:
 		return m.OldMessage(ctx)
+	case sponsor.FieldPublicMessage:
+		return m.OldPublicMessage(ctx)
 	case sponsor.FieldSource:
 		return m.OldSource(ctx)
 	case sponsor.FieldIsActive:
@@ -15383,6 +15440,13 @@ func (m *SponsorMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetMessage(v)
+		return nil
+	case sponsor.FieldPublicMessage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPublicMessage(v)
 		return nil
 	case sponsor.FieldSource:
 		v, ok := value.(sponsor.Source)
@@ -15601,6 +15665,9 @@ func (m *SponsorMutation) ClearedFields() []string {
 	if m.FieldCleared(sponsor.FieldMessage) {
 		fields = append(fields, sponsor.FieldMessage)
 	}
+	if m.FieldCleared(sponsor.FieldPublicMessage) {
+		fields = append(fields, sponsor.FieldPublicMessage)
+	}
 	if m.FieldCleared(sponsor.FieldPaidAt) {
 		fields = append(fields, sponsor.FieldPaidAt)
 	}
@@ -15663,6 +15730,9 @@ func (m *SponsorMutation) ClearField(name string) error {
 	case sponsor.FieldMessage:
 		m.ClearMessage()
 		return nil
+	case sponsor.FieldPublicMessage:
+		m.ClearPublicMessage()
+		return nil
 	case sponsor.FieldPaidAt:
 		m.ClearPaidAt()
 		return nil
@@ -15721,6 +15791,9 @@ func (m *SponsorMutation) ResetField(name string) error {
 		return nil
 	case sponsor.FieldMessage:
 		m.ResetMessage()
+		return nil
+	case sponsor.FieldPublicMessage:
+		m.ResetPublicMessage()
 		return nil
 	case sponsor.FieldSource:
 		m.ResetSource()

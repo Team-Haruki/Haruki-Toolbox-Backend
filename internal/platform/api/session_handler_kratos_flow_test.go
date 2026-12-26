@@ -253,74 +253,6 @@ func TestExtractKratosErrorReasonFallsBackToBody(t *testing.T) {
 	}
 }
 
-func TestUpdateKratosPasswordByIdentityIDPatchSuccess(t *testing.T) {
-	t.Parallel()
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPatch {
-			http.NotFound(w, r)
-			return
-		}
-		if r.URL.Path != "/admin/identities/identity-1" {
-			t.Fatalf("path = %q, want %q", r.URL.Path, "/admin/identities/identity-1")
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer server.Close()
-
-	handler := NewSessionHandler(newSessionTestRedisClient(t), "local-sign-key")
-	handler.ConfigureIdentityProvider("kratos", "http://unused", server.URL, "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
-
-	if err := handler.UpdateKratosPasswordByIdentityID(context.Background(), "identity-1", "new-pass"); err != nil {
-		t.Fatalf("UpdateKratosPasswordByIdentityID returned error: %v", err)
-	}
-}
-
-func TestUpdateKratosPasswordByIdentityIDFallbackToPut(t *testing.T) {
-	t.Parallel()
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodPatch:
-			w.WriteHeader(http.StatusMethodNotAllowed)
-		case http.MethodGet:
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":"identity-2","schema_id":"default","state":"active","traits":{"email":"u@example.com"}}`))
-		case http.MethodPut:
-			var payload map[string]any
-			if err := json.UnmarshalRead(r.Body, &payload); err != nil {
-				t.Fatalf("Decode payload failed: %v", err)
-			}
-			credentials, ok := payload["credentials"].(map[string]any)
-			if !ok {
-				t.Fatalf("credentials missing in update payload")
-			}
-			password, ok := credentials["password"].(map[string]any)
-			if !ok {
-				t.Fatalf("password credentials missing in update payload")
-			}
-			configValue, ok := password["config"].(map[string]any)
-			if !ok {
-				t.Fatalf("password config missing in update payload")
-			}
-			if configValue["password"] != "new-pass-2" {
-				t.Fatalf("password value = %v, want %q", configValue["password"], "new-pass-2")
-			}
-			w.WriteHeader(http.StatusOK)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	handler := NewSessionHandler(newSessionTestRedisClient(t), "local-sign-key")
-	handler.ConfigureIdentityProvider("kratos", "http://unused", server.URL, "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
-
-	if err := handler.UpdateKratosPasswordByIdentityID(context.Background(), "identity-2", "new-pass-2"); err != nil {
-		t.Fatalf("UpdateKratosPasswordByIdentityID returned error: %v", err)
-	}
-}
-
 func TestRevokeKratosSessionsByIdentityID(t *testing.T) {
 	t.Parallel()
 
@@ -344,28 +276,38 @@ func TestRevokeKratosSessionsByIdentityID(t *testing.T) {
 	}
 }
 
+// Kratos answers 404 both for an identity without a session and for one that
+// does not exist. Only the second is a failure.
 func TestRevokeKratosSessionsByIdentityIDNotFound(t *testing.T) {
 	t.Parallel()
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodDelete {
-			http.NotFound(w, r)
-			return
-		}
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte(`{"error":{"reason":"identity not found"}}`))
-	}))
-	defer server.Close()
+	for name, tc := range map[string]struct {
+		identity int
+		want     func(error) bool
+	}{
+		"no session":             {http.StatusOK, func(err error) bool { return err == nil }},
+		"no identity":            {http.StatusNotFound, IsKratosIdentityUnmappedError},
+		"identity not looked up": {http.StatusServiceUnavailable, IsIdentityProviderUnavailableError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet && r.URL.Path == "/admin/identities/identity-revoke-2" {
+					w.WriteHeader(tc.identity)
+					_, _ = w.Write([]byte(`{"id":"identity-revoke-2"}`))
+					return
+				}
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"error":{"reason":"not found"}}`))
+			}))
+			defer server.Close()
 
-	handler := NewSessionHandler(newSessionTestRedisClient(t), "local-sign-key")
-	handler.ConfigureIdentityProvider("kratos", "http://unused", server.URL, "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
-
-	err := handler.RevokeKratosSessionsByIdentityID(context.Background(), "identity-revoke-not-found")
-	if err == nil {
-		t.Fatalf("expected not found error, got nil")
-	}
-	if !IsKratosIdentityUnmappedError(err) {
-		t.Fatalf("expected unmapped error, got %v", err)
+			handler := NewSessionHandler(nil, "local-sign-key")
+			handler.ConfigureIdentityProvider("kratos", "http://unused", server.URL, "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
+			if err := handler.RevokeKratosSessionsByIdentityID(t.Context(), "identity-revoke-2"); !tc.want(err) {
+				t.Fatalf("error = %v", err)
+			}
+		})
 	}
 }
 
@@ -516,7 +458,7 @@ func TestUpdateKratosEmailByIdentityIDFallbackToPut(t *testing.T) {
 	handler := NewSessionHandler(newSessionTestRedisClient(t), "local-sign-key")
 	handler.ConfigureIdentityProvider("kratos", "http://unused", server.URL, "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
 
-	if err := handler.UpdateKratosEmailByIdentityID(context.Background(), "identity-email-1", "new@example.com"); err != nil {
+	if _, err := handler.UpdateKratosEmailByIdentityID(context.Background(), "identity-email-1", "new@example.com"); err != nil {
 		t.Fatalf("UpdateKratosEmailByIdentityID returned error: %v", err)
 	}
 }
@@ -537,7 +479,7 @@ func TestUpdateKratosEmailByIdentityIDConflict(t *testing.T) {
 	handler := NewSessionHandler(newSessionTestRedisClient(t), "local-sign-key")
 	handler.ConfigureIdentityProvider("kratos", "http://unused", server.URL, "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
 
-	err := handler.UpdateKratosEmailByIdentityID(context.Background(), "identity-email-2", "dup@example.com")
+	_, err := handler.UpdateKratosEmailByIdentityID(context.Background(), "identity-email-2", "dup@example.com")
 	if err == nil {
 		t.Fatalf("expected conflict error, got nil")
 	}

@@ -61,6 +61,33 @@ func TestIncrementWithTTL(t *testing.T) {
 	}
 }
 
+func TestGiveBack(t *testing.T) {
+	t.Parallel()
+
+	manager, srv := newTestRedisManager(t)
+	ctx := t.Context()
+	key := "rate-limit:give-back"
+	for range 2 {
+		if _, err := manager.IncrementWithTTL(ctx, key, 2*time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := manager.GiveBack(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := srv.Get(key); got != "1" || srv.TTL(key) <= 0 {
+		t.Fatalf("given back: %q, ttl %v", got, srv.TTL(key))
+	}
+	// A counter that is gone must not come back without an end, or below zero.
+	srv.FastForward(3 * time.Second)
+	if err := manager.GiveBack(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	if srv.Exists(key) {
+		t.Fatal("an ended counter was started again")
+	}
+}
+
 func TestDeleteCacheIfValueMatches(t *testing.T) {
 	t.Parallel()
 

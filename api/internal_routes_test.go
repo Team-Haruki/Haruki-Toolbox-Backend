@@ -13,6 +13,7 @@ import (
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	uploadModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/upload"
 	userGameBindingsModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usergamebindings"
+	userPasswordResetModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userpasswordreset"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	platformAuthHeader "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/authheader"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
@@ -45,6 +46,16 @@ func testBotSecurityIngestConfig(t *testing.T) botSecurityModule.IngestConfig {
 	cfg, err := botSecurityModule.ParseIngestConfig(hex.EncodeToString(sum[:]))
 	if err != nil {
 		t.Fatalf("ParseIngestConfig: %v", err)
+	}
+	return cfg
+}
+
+func testRecoveryHookConfig(t *testing.T) userPasswordResetModule.HookConfig {
+	t.Helper()
+	sum := sha256.Sum256([]byte("recovery-hook-route-test-token"))
+	cfg, err := userPasswordResetModule.ParseHookConfig(hex.EncodeToString(sum[:]))
+	if err != nil {
+		t.Fatalf("ParseHookConfig: %v", err)
 	}
 	return cfg
 }

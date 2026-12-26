@@ -467,9 +467,12 @@ func TestResetKeyDiscardsEverything(t *testing.T) {
 	defer other.Close()
 	putCredential(t, env.store, other, "e2", "cred")
 
-	n, err := env.store.ResetKey(ctx, "u1")
-	if err != nil || n != 2 {
-		t.Fatalf("ResetKey = %d, %v", n, err)
+	n, hadKey, err := env.store.ResetKey(ctx, "u1")
+	if err != nil || n != 2 || !hadKey {
+		t.Fatalf("ResetKey = %d, %v, %v", n, hadKey, err)
+	}
+	if n, hadKey, err := env.store.ResetKey(ctx, "u1"); err != nil || n != 0 || hadKey {
+		t.Fatalf("reset of an empty vault = %d, %v, %v", n, hadKey, err)
 	}
 	if _, err := env.store.KeyInfo(ctx, "u1"); !errors.Is(err, ErrNoKey) {
 		t.Fatalf("key after reset: %v", err)
@@ -503,7 +506,7 @@ func TestKeyCreatedAfterAResetHasANewVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer old.Close()
-	if _, err := env.store.ResetKey(ctx, "u1"); err != nil {
+	if _, _, err := env.store.ResetKey(ctx, "u1"); err != nil {
 		t.Fatal(err)
 	}
 	fresh, err := env.store.CreateKey(ctx, "u1", SecretKindPIN, []byte("pin-87654321"))

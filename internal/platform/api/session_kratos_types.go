@@ -78,20 +78,18 @@ type kratosIdentityRecord struct {
 	ID                  string                   `json:"id"`
 	Traits              map[string]any           `json:"traits"`
 	VerifiableAddresses []kratosVerifiableRecord `json:"verifiable_addresses"`
-	// Credentials lists the identity's login methods by type (password,
-	// oidc, passkey, ...). The admin API omits their secret configuration.
-	Credentials map[string]kratosCredentialRecord `json:"credentials"`
-}
-
-type kratosCredentialRecord struct {
-	Type        string   `json:"type"`
-	Identifiers []string `json:"identifiers"`
+	Credentials         struct {
+		Password struct {
+			Names []string `json:"identifiers"`
+		} `json:"password"`
+	} `json:"credentials"`
 }
 
 type kratosVerifiableRecord struct {
-	Value    string `json:"value"`
-	Verified bool   `json:"verified"`
-	Status   string `json:"status"`
+	Value      string     `json:"value"`
+	Verified   bool       `json:"verified"`
+	Status     string     `json:"status"`
+	VerifiedAt *time.Time `json:"verified_at"`
 }
 
 type kratosFlowResponse struct {

@@ -49,20 +49,21 @@ func ActiveSocialGrants(q *AuthorizeSocialPlatformInfoQuery) {
 }
 
 // ClearSocialLinkAndGrants removes the primary link and any legacy or current
-// delegations in one transaction. The caller holds the user's mutation lock.
-func (c *Client) ClearSocialLinkAndGrants(ctx context.Context, userID string) (int, error) {
+// delegations in one transaction, and returns how many there were of each. The
+// caller holds the user's mutation lock.
+func (c *Client) ClearSocialLinkAndGrants(ctx context.Context, userID string) (links, grants int, err error) {
 	tx, err := c.Tx(ctx)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	count, err := tx.SocialPlatformInfo.Delete().Where(socialplatforminfo.UserSocialPlatformInfoEQ(userID)).Exec(ctx)
+	links, err = tx.SocialPlatformInfo.Delete().Where(socialplatforminfo.UserSocialPlatformInfoEQ(userID)).Exec(ctx)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	grants, err := tx.AuthorizeSocialPlatformInfo.Delete().Where(authorizesocialplatforminfo.UserIDEQ(userID)).Exec(ctx)
+	grants, err = tx.AuthorizeSocialPlatformInfo.Delete().Where(authorizesocialplatforminfo.UserIDEQ(userID)).Exec(ctx)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return count + grants, tx.Commit()
+	return links, grants, tx.Commit()
 }

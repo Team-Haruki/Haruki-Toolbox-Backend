@@ -31,6 +31,7 @@ type profileUpstream struct {
 	statuses map[string]int
 	words    map[string]string
 	delay    time.Duration
+	asked    func() // called before the answer
 	hits     atomic.Int64
 }
 
@@ -46,8 +47,11 @@ func (u *profileUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/") // api/<server>/<uid>/profile
 	uid := parts[2]
 	u.mu.Lock()
-	status, word, delay := u.statuses[uid], u.words[uid], u.delay
+	status, word, delay, asked := u.statuses[uid], u.words[uid], u.delay, u.asked
 	u.mu.Unlock()
+	if asked != nil {
+		asked()
+	}
 	if delay > 0 {
 		select {
 		case <-time.After(delay):
@@ -300,6 +304,31 @@ func TestVerifyOwnershipUsesItsOwnDeadline(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
 		t.Fatalf("verify waited %s, past its deadline", elapsed)
+	}
+}
+
+// Without the code of the account, the answer does not depend on who has it.
+func TestBindingAnswersTheSameWhoeverHasTheAccount(t *testing.T) {
+	env := newProfileTestEnv(t, sekaiapi.Options{})
+	db := env.helper.DBManager.DB
+	env.app.Post("/:server/:game_user_id", handleCreateGameAccountBinding(env.helper))
+	answer := func(gameUserID string) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/tw/"+gameUserID, strings.NewReader(`{"suite":{},"mysekai":{}}`))
+		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+		req.Header.Set("X-Test-User", "grantee")
+		resp, err := env.app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Sprint(resp.StatusCode, " ", string(body))
+	}
+	unbound, bound := answer("999"), answer("123")
+	db.User.UpdateOneID("owner").SetBanned(true).ExecX(t.Context())
+	if banned := answer("123"); unbound != bound || bound != banned || !strings.HasPrefix(banned, "400 ") {
+		t.Fatalf("not bound: %s\nbound: %s\nby a banned user: %s", unbound, bound, banned)
 	}
 }
 

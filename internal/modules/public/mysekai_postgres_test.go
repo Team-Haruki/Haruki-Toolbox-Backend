@@ -35,7 +35,11 @@ func TestPublicMysekaiFieldSelectionFromPostgres(t *testing.T) {
 		"updatedResources": map[string]any{
 			"userMysekaiItems": []int{1, 2},
 			"userMysekaiGates": []int{3},
+			// Payments are in neither answer: nothing below expects them.
+			"userBillingRefunds":    []int{4},
+			"userUnprocessedOrders": []int{5},
 		},
+		"userBillingRefunds":   []int{4},
 		"fixtureUnlistedField": true,
 	}
 	if _, err := service.Mysekai().Write(ctx, 123, "jp", fixture, gamedata.WriteMysekai, service.Limits()); err != nil {
@@ -55,6 +59,7 @@ func TestPublicMysekaiFieldSelectionFromPostgres(t *testing.T) {
 		{"extra field", path + "?key=fixtureUnlistedField", `{` + extra + `}`, http.StatusOK},
 		{"multiple fields", path + "?key=fixtureUnlistedField,updatedResources,missingField", `{` + extra + `,` + resources + `}`, http.StatusOK},
 		{"missing field", path + "?key=missingField", "", http.StatusNotFound},
+		{"payments", path + "?key=userBillingRefunds", "", http.StatusNotFound},
 		{"nested path", path + "?key=updatedResources.userMysekaiItems", "", http.StatusNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

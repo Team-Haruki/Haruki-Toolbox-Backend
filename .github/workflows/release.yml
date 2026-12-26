@@ -20,14 +20,14 @@ jobs:
     permissions:
       contents: read
       checks: read
-    uses: seiunx-dev/ci-templates/.github/workflows/release-gate.yml@v1
+    uses: seiunx-dev/ci-templates/.github/workflows/release-gate.yml@f89d6fa8e49740abef16bbae2a90a17a4170bf5a # v1.1.15
     with:
       version-source: go
 
   binaries:
     name: Binaries
     needs: gate
-    uses: seiunx-dev/ci-templates/.github/workflows/go-release.yml@v1
+    uses: seiunx-dev/ci-templates/.github/workflows/go-release.yml@f89d6fa8e49740abef16bbae2a90a17a4170bf5a # v1.1.15
     with:
       version: ${{ needs.gate.outputs.version }}
       tag: ${{ needs.gate.outputs.tag }}
@@ -45,7 +45,7 @@ jobs:
       contents: read
       packages: write
       pull-requests: read
-    uses: seiunx-dev/ci-templates/.github/workflows/docker.yml@9ce637dab44626a8009b99fbca3b6ed34a23b6eb
+    uses: seiunx-dev/ci-templates/.github/workflows/docker.yml@f89d6fa8e49740abef16bbae2a90a17a4170bf5a # v1.1.15
     secrets:
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     with:
@@ -65,7 +65,7 @@ jobs:
     if: needs.gate.outputs.is-tag == 'true'
     permissions:
       contents: write
-    uses: seiunx-dev/ci-templates/.github/workflows/gh-release.yml@v1
+    uses: seiunx-dev/ci-templates/.github/workflows/gh-release.yml@f89d6fa8e49740abef16bbae2a90a17a4170bf5a # v1.1.15
     with:
       tag: ${{ needs.gate.outputs.tag }}
       prerelease: ${{ needs.gate.outputs.prerelease }}

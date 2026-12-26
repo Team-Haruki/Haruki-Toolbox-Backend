@@ -349,6 +349,10 @@ func queryAdminTicketByPublicID(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiTo
 		Only(c.Context())
 }
 
+// ensureAdminCanManageTicketCreator checks the rank of who opened a ticket that
+// queryAdminTicketByPublicID let the actor see. Somebody whose account is gone has
+// none: their ticket is listed like that of an ordinary user and is worked on
+// like it.
 func ensureAdminCanManageTicketCreator(
 	c fiber.Ctx,
 	apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers,
@@ -360,10 +364,13 @@ func ensureAdminCanManageTicketCreator(
 		Where(userSchema.IDEQ(row.CreatorUserID)).
 		Select(userSchema.FieldID, userSchema.FieldRole).
 		Only(c.Context())
+	if postgresql.IsNotFound(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	return adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, creator.ID, string(creator.Role))
+	return adminCoreModule.EnsureAdminCanViewTargetUser(actorUserID, actorRole, creator.ID, string(creator.Role))
 }
 
 func ensureAdminCanAssignToTarget(actorUserID, actorRole string, target *postgresql.User) error {
@@ -377,5 +384,5 @@ func ensureAdminCanAssignToTarget(actorUserID, actorRole string, target *postgre
 	if strings.TrimSpace(actorUserID) == strings.TrimSpace(target.ID) {
 		return nil
 	}
-	return adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, target.ID, string(target.Role))
+	return adminCoreModule.EnsureAdminCanViewTargetUser(actorUserID, actorRole, target.ID, string(target.Role))
 }

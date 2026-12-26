@@ -128,6 +128,13 @@ type UserSystemConfig struct {
 	// so that the proxy and the backend need not change the secret at the same
 	// moment. Set only while the secret is being changed.
 	AuthProxyPreviousTrustedValue string `yaml:"auth_proxy_previous_trusted_value"`
+
+	// KratosRecoveryTokenSHA256 is the hex SHA-256 (64 characters) of the
+	// bearer token with which Kratos asks whether the backend began a recovery
+	// and tells it what somebody changed in the settings; the token itself never
+	// goes into backend config. While it is empty, Kratos gets no answer and
+	// refuses the recovery, and nobody gets a mail about a change.
+	KratosRecoveryTokenSHA256 string `yaml:"kratos_recovery_hook_token_sha256"`
 }
 
 type BackendConfig struct {
@@ -445,6 +452,10 @@ type RestoreMysekaiConfig struct {
 }
 
 type Config struct {
+	// Warnings are for the log at the start: what the configuration says without
+	// any effect. They name settings and never contain a value.
+	Warnings []string `yaml:"-"`
+
 	Crypto         map[string]utils.CryptoMaterial `yaml:"crypto"`
 	MysekaiRestore RestoreMysekaiConfig            `yaml:"restore_mysekai"`
 	Proxy          string                          `yaml:"proxy"`
@@ -500,8 +511,9 @@ type LogRetentionConfig struct {
 // is not positive takes its default; the defaults leave a wide margin over real
 // documents, and a refusal logs the counts it saw.
 type UploadLimitsConfig struct {
-	// MaxBodyMiB is the largest upload request. Routes that take no game
-	// document have much smaller limits of their own.
+	// MaxBodyMiB is the largest upload request, and the largest answer of a game
+	// server to the iOS proxy or an inherit. Routes that take no game document have
+	// much smaller limits of their own.
 	MaxBodyMiB int `yaml:"max_body_mib"`
 	// MaxDecodedValues counts everything in the decoded document, map keys,
 	// nil and empty containers included.

@@ -23,11 +23,7 @@ func handleBatchUpdateUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 
 		results := make([]batchUserOperationItemResult, 0, len(payload.UserIDs))
 		successCount := 0
-		release, err := apiHelper.DBManager.DB.LockUserMutations(c.Context(), payload.UserIDs...)
-		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve batch role updates")
-		}
-		defer release()
+		locks := newTargetLocks(apiHelper.DBManager.DB)
 
 		// Batch fetch all users at once to avoid N+1 queries
 		userMap, err := batchFetchUsers(c.Context(), apiHelper, payload.UserIDs, actorRole)
@@ -54,12 +50,20 @@ func handleBatchUpdateUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 				continue
 			}
 
+			release, err := locks.lock(c.Context(), targetUser.ID)
+			if err != nil {
+				item.Code = adminBatchResultCodeBusy
+				item.Message = "user change in progress"
+				results = append(results, item)
+				continue
+			}
 			affected, err := applyManagedTargetUserUpdateGuards(
 				apiHelper.DBManager.DB.User.Update().SetRole(userSchema.Role(payload.Role)),
 				actorUserID,
 				actorRole,
 				targetUser.ID,
 			).Save(c.Context())
+			release()
 			if err != nil {
 				item.Code = adminBatchResultCodeOperationFailed
 				item.Message = "failed to update user role"

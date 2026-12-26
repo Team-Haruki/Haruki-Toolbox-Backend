@@ -109,6 +109,11 @@ func Message(v string) predicate.Sponsor {
 	return predicate.Sponsor(sql.FieldEQ(FieldMessage, v))
 }
 
+// PublicMessage applies equality check predicate on the "public_message" field. It's identical to PublicMessageEQ.
+func PublicMessage(v string) predicate.Sponsor {
+	return predicate.Sponsor(sql.FieldEQ(FieldPublicMessage, v))
+}
+
 // IsActive applies equality check predicate on the "is_active" field. It's identical to IsActiveEQ.
 func IsActive(v bool) predicate.Sponsor {
 	return predicate.Sponsor(sql.FieldEQ(FieldIsActive, v))
@@ -792,6 +797,81 @@ func MessageEqualFold(v string) predicate.Sponsor {
 // MessageContainsFold applies the ContainsFold predicate on the "message" field.
 func MessageContainsFold(v string) predicate.Sponsor {
 	return predicate.Sponsor(sql.FieldContainsFold(FieldMessage, v))
+}
+
+// PublicMessageEQ applies the EQ predicate on the "public_message" field.
+func PublicMessageEQ(v string) predicate.Sponsor {
+	return predicate.Sponsor(sql.FieldEQ(FieldPublicMessage, v))
+}
+
+// PublicMessageNEQ applies the NEQ predicate on the "public_message" field.
+func PublicMessageNEQ(v string) predicate.Sponsor {
+	return predicate.Sponsor(sql.FieldNEQ(FieldPublicMessage, v))
+}
+
+// PublicMessageIn applies the In predicate on the "public_message" field.
+func PublicMessageIn(vs ...string) predicate.Sponsor {
+	return predicate.Sponsor(sql.FieldIn(FieldPublicMessage, vs...))
+}
+
+// PublicMessageNotIn applies the NotIn predicate on the "public_message" field.
+func PublicMessageNotIn(vs ...string) predicate.Sponsor {
+	return predicate.Sponsor(sql.FieldNotIn(FieldPublicMessage, vs...))
+}
+
+// PublicMessageGT applies the GT predicate on the "public_message" field.
+func PublicMessageGT(v string) predicate.Sponsor {
+	return predicate.Sponsor(sql.FieldGT(FieldPublicMessage, v))
+}
+
+// PublicMessageGTE applies the GTE predicate on the "public_message" field.
+func PublicMessageGTE(v string) predicate.Sponsor {
+	return predicate.Sponsor(sql.FieldGTE(FieldPublicMessage, v))
+}
+
+// PublicMessageLT applies the LT predicate on the "public_message" field.
+func PublicMessageLT(v string) predicate.Sponsor {
+	return predicate.Sponsor(sql.FieldLT(FieldPublicMessage, v))
+}
+
+// PublicMessageLTE applies the LTE predicate on the "public_message" field.
+func PublicMessageLTE(v string) predicate.Sponsor {
+	return predicate.Sponsor(sql.FieldLTE(FieldPublicMessage, v))
+}
+
+// PublicMessageContains applies the Contains predicate on the "public_message" field.
+func PublicMessageContains(v string) predicate.Sponsor {
+	return predicate.Sponsor(sql.FieldContains(FieldPublicMessage, v))
+}
+
+// PublicMessageHasPrefix applies the HasPrefix predicate on the "public_message" field.
+func PublicMessageHasPrefix(v string) predicate.Sponsor {
+	return predicate.Sponsor(sql.FieldHasPrefix(FieldPublicMessage, v))
+}
+
+// PublicMessageHasSuffix applies the HasSuffix predicate on the "public_message" field.
+func PublicMessageHasSuffix(v string) predicate.Sponsor {
+	return predicate.Sponsor(sql.FieldHasSuffix(FieldPublicMessage, v))
+}
+
+// PublicMessageIsNil applies the IsNil predicate on the "public_message" field.
+func PublicMessageIsNil() predicate.Sponsor {
+	return predicate.Sponsor(sql.FieldIsNull(FieldPublicMessage))
+}
+
+// PublicMessageNotNil applies the NotNil predicate on the "public_message" field.
+func PublicMessageNotNil() predicate.Sponsor {
+	return predicate.Sponsor(sql.FieldNotNull(FieldPublicMessage))
+}
+
+// PublicMessageEqualFold applies the EqualFold predicate on the "public_message" field.
+func PublicMessageEqualFold(v string) predicate.Sponsor {
+	return predicate.Sponsor(sql.FieldEqualFold(FieldPublicMessage, v))
+}
+
+// PublicMessageContainsFold applies the ContainsFold predicate on the "public_message" field.
+func PublicMessageContainsFold(v string) predicate.Sponsor {
+	return predicate.Sponsor(sql.FieldContainsFold(FieldPublicMessage, v))
 }
 
 // SourceEQ applies the EQ predicate on the "source" field.

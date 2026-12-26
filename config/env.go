@@ -132,6 +132,7 @@ func applyEnvOverrides(cfg *Config) error {
 	}
 	overrideString(&cfg.UserSystem.KratosSessionHeader, "KRATOS_SESSION_HEADER")
 	overrideString(&cfg.UserSystem.KratosSessionCookie, "KRATOS_SESSION_COOKIE")
+	overrideString(&cfg.UserSystem.KratosRecoveryTokenSHA256, "KRATOS_RECOVERY_HOOK_TOKEN_SHA256")
 	if err := overrideBool(&cfg.UserSystem.KratosAutoLinkByEmail, "KRATOS_AUTO_LINK_BY_EMAIL"); err != nil {
 		return err
 	}

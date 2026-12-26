@@ -178,7 +178,9 @@ Hydra 在当前项目里负责：
 - `X-Kratos-Identity-Id` 用于定位 Kratos identity
 - `X-Auth-Proxy-Session-Id` 用于管理员敏感操作的“会话级重认证标记”
 
-管理员角色变更、代重置密码、更改用户邮箱、删除用户、重新生成用户的 iOS 上传码、代撤销用户 OAuth 授权、轮换 OAuth 客户端密钥、创建或修改 webhook 端点和修改 webhook 签名设置前，需先在当前会话完成管理员重认证。更改邮箱后，原邮箱会收到一封通知邮件。
+管理员角色变更、代重置密码、更改用户邮箱、删除或恢复用户、写入或转移用户的游戏账号绑定和社交账号、重新生成用户的 iOS 上传码、代撤销用户 OAuth 授权、创建、修改、停用、删除或恢复 OAuth 客户端、轮换其密钥、写入 webhook 端点（包括 OAuth 客户端的）、修改 webhook 签名设置、修改运行配置和公开 API 字段前，需先在当前会话完成管理员重认证。封禁、解封、强制下线、风控规则、撤销客户端的全部授权和清除上传码不需要。完整清单在 `api/route_permissions_test.go`。更改邮箱后，原邮箱会收到一封通知邮件。
+
+目标账号是管理员时，这些操作连同封禁、解封和强制下线只有超级管理员能做，见 `docs/backend-architecture.zh-CN.md` 的管理员角色层级。
 
 Toolbox 和 Event Tracker 的受保护路由使用独立的代理凭据。运维资料另行维护。
 
@@ -241,13 +243,13 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 
 ## 7. 浏览器登录、注册、找回密码、改密为什么大量返回 410
 
-这些流程由前端直接走 Kratos self-service flow，后端没有自己的实现。旧入口只为仍在调用它们的客户端保留，
+这些流程由前端直接走 Kratos self-service flow，后端没有自己的实现；只有找回账号由后端的
+`POST /api/user/reset-password/send` 发起（见 §8.3）。旧入口只为仍在调用它们的客户端保留，
 无论配置如何都返回 `410 Gone` 和统一提示
 `browser identity is managed by Ory Kratos; use Kratos self-service flows instead`：
 
 - `POST /api/user/login`
 - `POST /api/user/register`
-- `POST /api/user/reset-password/send`
 - `POST /api/user/reset-password`
 - `PUT /api/user/:toolbox_user_id/change-password`
 
@@ -266,19 +268,54 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 （`SessionHandler.resolveKratosIdentityWithProfile`）：
 
 - `users.kratos_identity_id` 已关联时直接使用
-- 未关联但邮箱已验证时，按 `kratos_auto_link_by_email` 关联同邮箱的旧账号，或按 `kratos_auto_provision_user` 新建账号
-- 邮箱未验证时不关联也不新建
+- 未关联、邮箱已验证、没有同邮箱的账号时，按 `kratos_auto_provision_user`（默认开）新建账号
+- 未关联、邮箱已验证、同邮箱的旧账号还没有关联任何身份时，看 `kratos_auto_link_by_email`：
+  - 关（默认，不写也是关）：不关联也不新建，每个需要会话的请求都返回 403 `an account with this email address exists but is not linked to this sign-in, please contact an administrator`
+  - 开：把旧账号关联到这个身份
+- 同邮箱的旧账号已关联另一个身份时不关联也不新建，返回 401
+- 邮箱未验证时不关联也不新建，返回 401，也不说明邮箱是否已有账号
 
 ### 8.2 后端自己调用 Kratos 的地方
 
 除了用 `whoami` 验证会话（§6），主要有：
 
 - 校验密码（`VerifyKratosPasswordByIdentityID`）：管理员二次确认和引继码保险库。后端走一次 native 登录流程，随后撤销这次登录产生的临时会话
-- 管理员重置用户密码、修改用户邮箱
-- 撤销会话（`RevokeKratosSessionsByIdentityID`）：封禁、强制下线、管理员重置密码、管理员改邮箱。浏览器会话只存在于 Kratos
+- 管理员重置用户密码、修改用户邮箱。重置后只有新密码能登录，原来没有密码的用户也会得到这个密码；通行密钥、第二因素和已关联的登录方式不变
+  - Kratos 的设置请求结束时会写回它开始时读到的整个身份。所以后端写完新密码或新邮箱、结束会话之后继续查看，被这样改回去就再写一次，直到连续 3 秒没有变化（`KratosChange.Keep`）。每次查看都再结束一次会话，因为改动之前已经开始的登录会在之后才建立会话。回答因此至少要 3 秒，最多约 10 秒
+  - 不能确认改动保持住时，回答仍是 200（临时密码照常返回），带 `changeUnconfirmed: true`，审计日志记为失败，`reason` 是 `change_unconfirmed`。管理员应检查结果，或再做一次
+  - 新邮箱与另一次更改恰好同时保存时，Kratos 可能把原邮箱留作第二个登录名，它的接口也去不掉（v25.4.0 和 v26.2.0 都是这样）。后端看到第二个登录名就按不能确认处理。这时再做一次没有用，要在 Kratos 的数据库里删掉多出来的那一条
+- 改一个身份的请求（密码、邮箱、移除登录方式、邮箱标记）遇到 409 时最多试 5 次：两次更改同时保存时，Kratos 让其中一次以 409 失败，什么都不写
+- 撤销会话（`RevokeKratosSessionsByIdentityID`）：封禁、强制下线、管理员重置密码、管理员改邮箱。浏览器会话只存在于 Kratos。身份存在但没有会话也算成功；Kratos 对两种情况都回答 404，所以后端会再查一次身份。强制下线没有成功时返回 503；封禁仍然有效，响应里是 `clearedSessions: false`。两者都在审计日志里记为失败
 - 删除登录身份（`DeleteKratosIdentity`）：永久删除账号
 
-### 8.3 邮箱验证状态
+### 8.3 找回账号
+
+找回账号由后端发起，在 Kratos 的 recovery 页面完成（`internal/modules/userpasswordreset`）：
+
+1. 找回页面调用 `POST /api/user/reset-password/send`，提交 `email` 与 Turnstile 的 `challengeToken`。
+2. 后端立即回答。之后才查找账号：有账号时经 Kratos admin API 创建 recovery flow 和验证码，发出一封同时带链接和验证码的邮件；没有账号时什么也不发。
+3. 用户打开邮件里的链接，输入验证码，随后在 settings 页面设置新密码。
+
+要保持的规则：
+
+- Kratos 只完成后端发起的找回。验证码正确之后、签发会话之前，Kratos 先询问后端（`selfservice.flows.recovery.after.hooks` 的第一项）；其他来源的验证码一律拒绝，不签发会话，也不影响该账号已有的会话，后端改为发送上述邮件。后端没有回答时同样拒绝。
+- 拒绝必须用 400 或以上的状态码。除了 204，Kratos 还会把 201、304 和带 JSON 的 200 当作同意，不看 JSON 的内容，所以 Kratos 与后端之间不能有会改写状态码的代理。更新 Kratos 或它的配置之后，要确认由 Kratos 自己发出的验证码仍被拒绝；只看有没有报错不够。
+- 验证码必须从受信任的页面提交。后端发起的 recovery flow 不属于任何浏览器，Kratos 不检查它是从哪里提交的，所以由后端检查：带 `Origin` 时必须是 §6.3 列出的来源之一，否则拒绝；没有 `Origin` 的不是浏览器，放行。`Origin` 由 `external/kratos/recovery.jsonnet` 传给后端，部署时要一起更新这个文件，否则这项检查不起作用。Kratos `serve.public.cors.allowed_origins` 里能打开找回页面的来源，都要在后端受信任。
+- 由 Kratos 管理接口直接生成的验证码不是后端发起的，会被拒绝。帮助用户时使用管理端的代重置密码，或让用户重新发起找回。
+- recovery flow 的 ID 与验证码同等保密：只出现在邮件里，不进入任何响应、日志或 Redis 键名（键名经 `KeyBuilder` 做 HMAC）。
+- 是否存在账号不得从响应内容、响应时间或限流看出，所以与账号有关的操作都在回答之后进行，限流对所有地址一视同仁。
+- 邮件 30 分钟内有效，后发的邮件不会使先发的失效。限流为每个 IP（IPv6 按 /64）每 10 分钟 20 封、每个邮箱每 10 分钟 3 封；邮件的有效期必须长于这个窗口，这样即使别人用完了次数，账号主人的邮箱里也总有一封可用的邮件。
+- 登记同时记下收件邮箱（HMAC）。账号换了邮箱之后，发到旧邮箱的邮件不再有效。
+- 邮箱从未验证过的账号被找回时，原有的登录方式全部移除（密码、通行密钥、TOTP、备用码、安全密钥和已关联的登录方式），所有会话结束，之后才登录找回的人。邮箱已验证的账号保留全部登录方式，否则只凭邮箱就能绕过第二因素。
+  - 是否验证过以 Kratos 的标记为准，但只对已有工具箱账号的身份有效；没有工具箱账号的身份一律移除。工具箱数据库没有回答时拒绝找回。
+  - 用一次 JSON PATCH 移除，要么全部成功，要么什么都不变（Kratos 的 DELETE 接口不支持通行密钥）。随后等 3 秒没有登录方式重新出现，期间反复结束会话，最后才标记邮箱：正在进行的设置请求结束时会把旧的登录方式写回去，正在进行的登录会在之后才建立会话。
+  - 之后的 30 秒里每 2 秒再看一次：旧的登录方式又出现就再移除并结束会话，用户需要重新找回；查询失败时下一次再试。这段时间里用户自己换了邮箱，不会因此被登出。后端在这 30 秒内重启时不再检查。
+  - 任何一步失败都拒绝找回，页面显示消息 4990003，用户可以重新发起。
+  - 工具箱账号的数据不变。系统日志 `user.reset_password.remove_sign_in_methods` 记下移除了哪几类登录方式；用户会收到一封邮件。
+  - 已知限制：用户把账号邮箱改成一个写错的、尚未验证的地址时，这个地址的主人可以找回该账号，原有的第二因素不再起作用。Kratos 的数据分不出这种情况与从未验证过邮箱的旧账号。
+- 通过后端邮件完成的找回会把该邮箱标记为已验证：能读到验证码就说明邮箱是本人的。标记失败时拒绝找回。Kratos 收到自己发出的正确验证码时，会在询问后端之前就把邮箱标为已验证。拒绝时，工具箱没有确认过这个邮箱的，后端撤回该标记；Redis 没有回答时同样撤回。工具箱数据库没有回答时标记保留，因为多数标记本来就有。后端停着时没有人能撤回：找回仍被拒绝，但该邮箱会留下已验证的标记。
+
+### 8.4 邮箱验证状态
 
 项目使用 Kratos identity 上的：
 
@@ -288,6 +325,27 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 来表示验证状态。传给 OAuth2 客户端的 `email_verified` 与发出的 `email` 绑定。只有会话中存在匹配的已验证地址才发出 `true`。
 
 本地历史 `users.email_verified` 只在迁移期和同步期有意义，不应再作为长期浏览器身份真相来源。
+
+### 8.5 用户更改邮箱或登录方式后的邮件
+
+用户在 Kratos 设置页存好更改之后，Kratos 通知后端（`selfservice.flows.settings.after` 下每种方式各有一个 `web_hook`），后端发一封邮件。处理函数在 `internal/modules/userpasswordreset/settings_hook.go`，与找回账号用同一个令牌。
+
+| 更改 | 收件人 | 会话 |
+| --- | --- | --- |
+| 邮箱 | 原邮箱 | 后端结束其他会话，保留进行更改的那一个（`RevokeOtherKratosSessions`） |
+| 密码 | 账号邮箱 | Kratos 结束其他会话（`revoke_active_sessions`） |
+| 通行密钥、安全密钥、验证器 App、备用恢复码、已关联的第三方登录 | 账号邮箱 | 不变 |
+| 只改名称 | 不发 | 不变 |
+
+要保持的规则：
+
+- Kratos 不等待后端（`response.ignore: true`）。后端停着、变慢或邮件发不出去，都不影响更改，也不会让设置请求变慢。
+- 收件人是工具箱记录的邮箱（`users.email`）。新邮箱验证之前它仍是原来的地址，所以换邮箱后接着改密码，通知也发到原邮箱。没有工具箱账号的身份没有经过验证的邮箱，不发邮件。
+- 邮箱是否换过，看 Kratos 从什么时候开始有这个地址（`external/kratos/settings.jsonnet` 传来的 `address_since` 与 `changed_at`），不看它与 `users.email` 是否相同：新邮箱未验证时两者一直不同，只改名称也会经过同一个接口。
+- 每人每小时最多 3 封换邮箱的通知和 5 封登录方式的通知，分开计数，所以别的更改不会用掉换邮箱的通知。最后一封写明一小时内不再逐一通知。Redis 不可用时不计数，照常发送。
+- 管理员的更改和找回账号时的移除经 Kratos admin API 进行，不触发这些 hook，它们有各自的邮件。找回之后用户在设置页设的新密码属于用户自己的更改，会发通知。
+- 邮件写明更改了什么、时间，以及不是本人操作时怎么办；不含新邮箱、IP 或操作链接。
+- `kratos.yml` 与 `docker-compose.yml` 的环境变量逐项对应，顺序相同（`internal/architecture/kratos_config_test.go` 会检查）。部署时要一起放上 `external/kratos/settings.jsonnet`，缺少时更改照常完成，但没有邮件，换邮箱也不会结束其他会话。
 
 ## 9. Oathkeeper 在项目里的具体作用
 
@@ -363,7 +421,9 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 
 - `GET /api/public/:server/mysekai/:user_id` 与 `GET /public/:server/mysekai/:user_id` 行为一致。绑定必须已验证，账号必须开启 Mysekai 公开访问。
 - 不带 `key` 时返回该账号已保存的 Mysekai 游戏数据。`key` 接受逗号分隔的顶层字段名，只返回请求中存在的字段，保留 JSON 对象和嵌套结构。请求的字段全部不存在时返回 `404`。
+- 退款和未完成订单（`userBillingRefunds`、`userUnprocessedOrders`，不论在顶层还是 `updatedResources` 里）不在公开和 OAuth2 的回答里，用 `key` 指定也按不存在处理；账号主人的私有读取不变。嵌套的 `userGamedata` 与顶层的一样只含七个字段。
 - 客户端用 `If-None-Match` 回传同一路径和字段选择的 `ETag`，并附带 `known_upload_time`。指定 `key` 时需包含 `upload_time` 才可能收到 `304`。
+- 所有响应（含错误）带 `Cache-Control: no-cache`：可以缓存，但每次使用前要先向后端确认。
 
 ## 10. Hydra 在项目里的具体作用
 
@@ -895,7 +955,7 @@ compose 总会设置 7 个 backend `OAUTH2_DEVICE_FLOW_*` 变量（空串也算�
 5. `user_code_ttl` 可解析且在 1–30 min，并通过 §10.5.10 的预算公式。
 6. `user_system.session_sign_token`（env `SESSION_SIGN_TOKEN`）trim 后至少 16 个字符。
 
-**`session_sign_token` 是什么**：它**不是**会话签名密钥（`NewSessionHandler` 忽略该参数，登录会话由 Kratos 管理），现在唯一的用途是 Redis 键名里邮箱、QQ 等标识的 HMAC 化名密钥，设备流程的 `hx` 也用它。设置或更改它只会让当时进行中的邮箱验证码、QQ 验证码与设备流程作废、限流计数归零，**不会让任何人掉登录**，也不影响找回密码：恢复码由 Kratos 签发和保存。所以在首次启用设备授权时生成写入，之后不再更改、不打印。
+**`session_sign_token` 是什么**：它**不是**会话签名密钥（`NewSessionHandler` 忽略该参数，登录会话由 Kratos 管理），现在唯一的用途是 Redis 键名里邮箱、QQ 等标识的 HMAC 化名密钥，设备流程的 `hx` 也用它。设置或更改它只会让当时进行中的邮箱验证码、QQ 验证码与设备流程作废、限流计数归零，**不会让任何人掉登录**。已经发出、还没有使用的找回邮件也会作废，重新要一封即可。所以在首次启用设备授权时生成写入，之后不再更改、不打印。
 
 #### 10.6.2 开关层级与运行时总开关
 
@@ -928,7 +988,7 @@ compose 总会设置 7 个 backend `OAUTH2_DEVICE_FLOW_*` 变量（空串也算�
 - `user_system.kratos_request_timeout_seconds`
 - `user_system.kratos_session_header`
 - `user_system.kratos_session_cookie`
-- `user_system.kratos_auto_link_by_email`
+- `user_system.kratos_auto_link_by_email`（默认 `false`，见 §8.1）
 - `user_system.kratos_auto_provision_user`
 
 环境变量覆盖项：
@@ -943,7 +1003,7 @@ compose 总会设置 7 个 backend `OAUTH2_DEVICE_FLOW_*` 变量（空串也算�
 - `KRATOS_AUTO_LINK_BY_EMAIL`
 - `KRATOS_AUTO_PROVISION_USER`
 
-改密码（`selfservice.flows.settings.after.password.hooks`）和找回账号（`selfservice.flows.recovery.after.hooks`）都带 `revoke_active_sessions`：完成后该账号在其他设备上的 Kratos session 全部失效，当前会话保留。找回账号在验证码通过时就会执行，早于设置新密码。这只影响浏览器和直接使用 Kratos session 的客户端；已授权的 OAuth2 客户端仍用各自的令牌，要断开需在授权管理里撤销。这两段是 Kratos 自己的配置，更新后端不会改变已部署的 `kratos.yml`。
+改密码（`selfservice.flows.settings.after.password.hooks`）和找回账号（`selfservice.flows.recovery.after.hooks`）都带 `revoke_active_sessions`：完成后该账号在其他设备上的 Kratos session 全部失效，当前会话保留。找回账号在后端接受该次找回后就会执行，早于设置新密码；`recovery.after.hooks` 的顺序不能颠倒，否则被拒绝的找回也会让其他设备退出。这只影响浏览器和直接使用 Kratos session 的客户端；已授权的 OAuth2 客户端仍用各自的令牌，要断开需在授权管理里撤销。这两段是 Kratos 自己的配置，更新后端不会改变已部署的 `kratos.yml`。
 
 #### 11.1.1 Sign in with Apple
 
@@ -1316,14 +1376,31 @@ done
 `/permanent` 并检查响应中的 `deleted: true`，避免后端回滚时误调用旧软删除逻辑。权限仍遵循
 管理员的目标用户层级守卫，不能删除自己。
 
-删除在同一数据库事务中移除用户及外键关联的主社交绑定、授权社交账号、游戏绑定、双方数据授权、
-iOS 上传码和加密引继码保险库。提交前撤销 Hydra 的两个兼容 subject 的授权，删除
+删除在同一数据库事务中移除用户、该用户创建的工单及其全部消息，以及外键关联的主社交绑定、授权社交
+账号、游戏绑定、双方数据授权、iOS 上传码和加密引继码保险库。提交前撤销 Hydra 的两个兼容 subject 的授权，删除
 Kratos 登录身份（会话随之失效；404 视为已完成，可重试），并清理保险库 Redis 暂存。清理服务失败会返回错误，
 数据库记录回滚；已撤销的授权或已删除的 Kratos 身份无法回滚，应重试删除。
 
 删除与引继任务共用账号级准入锁：存在活动引继任务时返回 409；删除过程中禁止新任务进入。
 未知 Kratos identity 自动创建工具箱账号前必须重新查询 Kratos，防止删除前已验证的延迟代理请求
-重新创建账号。审计日志、上传历史和按游戏 UID 存储的快照保留；删除工具箱账号不删除游戏账号。
+重新创建账号。审计日志和上传历史保留；删除工具箱账号不删除游戏账号。
+
+此刻绑定在该用户名下且已验证的每个游戏账号，存储的账号数据（suite）与烤森数据（mysekai）及其缓存一并
+删除。未验证的绑定、其他区服的相同游戏 ID，以及删除开始前已转给别人的游戏账号都不受影响；用户只是参与
+回复的他人工单也保留。封禁、解绑和转移绑定不删除任何数据。
+
+游戏数据可能在另一个数据库，两边不能在同一事务中提交，所以顺序固定：先锁住这些游戏账号和用户，在两个
+数据库各开一个事务执行删除但不提交，再处理 Hydra、Kratos 和保险库暂存，然后提交游戏数据的删除并清缓存，
+最后才提交账号的删除。中途失败时账号和绑定仍在，重试会做完剩下的部分；在提交游戏数据之前失败的，数据原样
+保留。
+
+上传在写入前锁住游戏账号并重新读取绑定，因此只会发生在删除之前或之后。删除后 1 小时内，不带用户身份的上传
+（例如 iOS 代理和引继任务）若指向数据已删除且无人绑定的游戏账号，会被拒绝（`upload_not_allowed`），
+避免仍在途中的上传把数据写回；iOS 代理照常把游戏服务器的响应交给游戏。之后的新上传按未绑定账号处理。
+
+响应的 `updatedData.removed` 与审计条目的 `removed` 是本次删除的数量：`gameAccounts`（已验证的游戏账号）、
+`suiteRecords`、`mysekaiRecords`、`tickets`、`ticketMessages`。失败的尝试若已删掉游戏数据，也记在它自己的
+审计条目里。
 
 原有 `[soft_deleted]` 记录不会被自动清除，仍可通过 `/restore` 恢复，也可由管理员明确确认后永久
 删除。封禁仍只限制访问并保留绑定，与永久删除是不同操作。
@@ -1331,6 +1408,15 @@ Kratos 登录身份（会话随之失效；404 视为已完成，可重试），
 封禁结束该用户的登录会话，但不撤销其 OAuth2 授权：其他应用里已有的登录不受影响，解封后原有授权
 照常可用。工具箱自己的会话路由（包括登录与授权确认，所以封禁期间不能批准新的授权）、bearer 资源接口、
 令牌校验和 OAuth2 回调每次都检查封禁状态并拒绝。
+
+封禁不受该用户正在做的事影响：先写入封禁标记，再结束会话，最后等他在封禁前开始的操作（执行引继、
+重新签发引继码、写入上传）结束，最多 5 秒。时间到了还没有结束时封禁照样有效，响应带
+`operationRunning: true`（批量封禁是那一项的 `code: busy`），审计日志记为失败；再封禁一次就是再确认
+一次。已经开始执行的引继会做完，凭据和新引继码仍存进保险库。强制下线只调用 Kratos，不等待。
+
+用户自己绑定、修改或解绑游戏账号，绑定或清除社交账号，写入社交授权和数据授权时，后端在写入前还会再查
+一次封禁：请求等待期间被封禁的，什么都不写，返回和其他接口相同的 403。封禁期间经 Bot 提交的社交账号
+验证码按已过期处理。
 
 管理员用户列表 `GET /api/admin/users?q=...` 同时搜索工具箱 ID、用户名、邮箱、主社交账号 ID 和
 授权社交账号 ID；包含 QQ、官方 Bot QID 等。社交匹配使用关联存在查询，不会因多条授权重复返回

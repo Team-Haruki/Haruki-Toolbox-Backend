@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -70,7 +69,18 @@ type WriteStats struct {
 	UnchangedBytes int
 }
 
-var errStoredMysekaiRowTooLarge = errors.New("stored Mysekai row exceeds the upload byte limit")
+var (
+	errStoredMysekaiRowTooLarge = errors.New("stored Mysekai row exceeds the upload byte limit")
+	errStoredSuiteRowTooLarge   = errors.New("stored suite row exceeds the limit on disk")
+)
+
+// maxStoredSuiteRowBytes bounds what one suite row takes on disk, several times
+// the largest real one. Each upload is limited by itself, but the row keeps the
+// columns an upload does not carry, so that many uploads could add up. It does
+// not bound the JSON size: the columns are compressed, and repetitive content
+// may be a hundred times as large as text. That size is bounded when the row is
+// read (fetchSelected); measuring it here would unpack every column at each upload.
+const maxStoredSuiteRowBytes = 16 << 20
 
 // Write persists one upload.
 func (s *Store) Write(ctx context.Context, userID int64, server string, data map[string]any, mode WriteMode, limits Limits) (WriteStats, error) {
@@ -89,11 +99,11 @@ func (s *Store) Write(ctx context.Context, userID int64, server string, data map
 		// filters on a real region.
 		code = catalog.ServerUnknown
 	}
-	if err := ValidateUploadFieldNames(data); err != nil {
+	bounds, err := validateUpload(data)
+	if err != nil {
 		return stats, err
 	}
-
-	enc, err := s.encode(data, mode, &stats)
+	enc, err := s.encode(data, bounds, mode, &stats, limits)
 	if err != nil {
 		return stats, err
 	}
@@ -167,7 +177,9 @@ type encoded struct {
 	hasUpload   bool
 }
 
-func (s *Store) encode(data map[string]any, mode WriteMode, stats *WriteStats) (*encoded, error) {
+// encode renders the upload and stops where it passes limits. bounds comes from
+// validateUpload.
+func (s *Store) encode(data map[string]any, bounds map[string]int, mode WriteMode, stats *WriteStats, limits Limits) (*encoded, error) {
 	enc := &encoded{
 		columns:     make(map[string][]byte, len(data)),
 		mergedRaw:   map[string]any{},
@@ -175,13 +187,12 @@ func (s *Store) encode(data map[string]any, mode WriteMode, stats *WriteStats) (
 	}
 	stats.DeniedDropped = map[string]int{}
 	stats.AliasConflicts = map[string]int{}
-	// writtenBy records which document key currently owns each column, so a key
-	// arriving in both spellings resolves DETERMINISTICALLY instead of by Go map
-	// iteration order.
-	writtenBy := make(map[string]string, len(data))
 
-	extraMembers := make(map[string]jsontext.Value)
-	flattenExtra := make(map[string]jsontext.Value)
+	out := uploadEncoder{limits: limits}
+	// What has no column goes into one object, which is encoded once at the end.
+	extraMembers := make(map[string]any)
+	flattenExtra := make(map[string]any)
+	extraBound := groupJSONBytes
 
 	for key, value := range data {
 		// DENIED: dropped before the value is encoded, so it never reaches a
@@ -205,11 +216,8 @@ func (s *Store) encode(data map[string]any, mode WriteMode, stats *WriteStats) (
 		if s.cat.FlattenKey != "" && key == s.cat.FlattenKey {
 			sub, ok := value.(map[string]any)
 			if !ok {
-				b, err := encodeJSON(value)
-				if err != nil {
-					return nil, err
-				}
-				extraMembers[key] = b
+				extraMembers[key] = value
+				extraBound += bounds[key]
 				continue
 			}
 			for child, cv := range sub {
@@ -217,14 +225,15 @@ func (s *Store) encode(data map[string]any, mode WriteMode, stats *WriteStats) (
 					stats.DeniedDropped[s.cat.FlattenKey+"."+child]++
 					continue
 				}
-				b, err := encodeJSON(cv)
-				if err != nil {
-					return nil, err
-				}
 				e, place := s.cat.Resolve(s.cat.FlattenKey + "." + child)
 				if place != catalog.PlaceColumn {
-					flattenExtra[child] = b
+					flattenExtra[child] = cv
 					continue
+				}
+				// The bound of the parent holds for each child.
+				b, err := out.column(e.Key, cv, bounds[key])
+				if err != nil {
+					return nil, err
 				}
 				enc.setColumn(e.Column, b)
 				enc.perKeyBytes[e.Key] = len(b)
@@ -234,11 +243,8 @@ func (s *Store) encode(data map[string]any, mode WriteMode, stats *WriteStats) (
 
 		e, place := s.cat.Resolve(key)
 		if place != catalog.PlaceColumn {
-			b, err := encodeJSON(value)
-			if err != nil {
-				return nil, err
-			}
-			extraMembers[key] = b
+			extraMembers[key] = value
+			extraBound += bounds[key]
 			stats.ExtraKeys = append(stats.ExtraKeys, key)
 			continue
 		}
@@ -250,39 +256,35 @@ func (s *Store) encode(data map[string]any, mode WriteMode, stats *WriteStats) (
 			continue
 		}
 
-		b, err := s.encodeColumnValue(mode, e.Column, value)
-		if err != nil {
-			return nil, err
-		}
 		// Both spellings of a compact key map to one column. Production resolves
 		// this in favour of the ROW form: GetValueFromResult scans for the exact
 		// key first and only falls back to compact<Key>. Without an explicit
 		// rule the winner would depend on Go map iteration order, so the same
 		// document could migrate differently on two runs.
-		if prev, taken := writtenBy[e.Column]; taken {
+		// The other one is kept in extra, and never written out as a column.
+		if e.IsAlias(key) && spellingFor(e, data) != key {
 			stats.AliasConflicts[e.Key]++
-			if e.IsAlias(key) && !e.IsAlias(prev) {
-				// The incumbent is the row form; keep it and park this one.
-				extraMembers[key] = b
-				continue
-			}
-			// This one is the row form; the incumbent was the compact alias.
-			extraMembers[prev] = enc.columns[e.Column]
+			extraMembers[key] = value
+			extraBound += bounds[key]
+			continue
 		}
-		writtenBy[e.Column] = key
+		b, err := out.column(e.Key, value, bounds[key], s.columnOptions(mode, e.Column))
+		if err != nil {
+			return nil, err
+		}
 		enc.setColumn(e.Column, b)
 		enc.perKeyBytes[e.Key] = len(b)
 	}
 
 	if len(flattenExtra) > 0 {
-		b, err := json.Marshal(flattenExtra)
-		if err != nil {
-			return nil, err
-		}
-		extraMembers[s.cat.FlattenKey] = b
+		extraMembers[s.cat.FlattenKey] = flattenExtra
+		extraBound += bounds[s.cat.FlattenKey]
 	}
 	if len(extraMembers) > 0 {
-		b, err := json.Marshal(extraMembers)
+		if err := checkLimits(limits, nil, len(stats.ExtraKeys), 0, 0); err != nil {
+			return nil, err
+		}
+		b, err := out.extra(extraMembers, extraBound)
 		if err != nil {
 			return nil, err
 		}
@@ -296,6 +298,17 @@ func (s *Store) encode(data map[string]any, mode WriteMode, stats *WriteStats) (
 	stats.Bytes += enc.extraBytes
 	stats.Columns = len(enc.columns)
 	return enc, nil
+}
+
+// spellingFor returns which key of data fills the column of e: the row form,
+// otherwise the first alias that is there.
+func spellingFor(e *catalog.Entry, data map[string]any) string {
+	for _, key := range append([]string{e.Key}, e.Aliases...) {
+		if _, ok := data[key]; ok {
+			return key
+		}
+	}
+	return ""
 }
 
 func (e *encoded) setColumn(col string, b []byte) {
@@ -402,6 +415,7 @@ func (s *Store) writeSuite(ctx context.Context, userID int64, code int16, enc *e
 		if err != nil {
 			return err
 		}
+		out := uploadEncoder{limits: limits, total: stats.Bytes + compactExtraBytes}
 		for key, uploaded := range enc.mergedRaw {
 			merged := mergeHistory(key, stored[key], uploaded)
 			if merged == nil {
@@ -410,7 +424,12 @@ func (s *Store) writeSuite(ctx context.Context, userID int64, code int16, enc *e
 				// none of that key.
 				continue
 			}
-			b, err := encodeJSON(merged)
+			bound, err := validateNames(merged, 1)
+			if err != nil {
+				// An old name in the stored part. It is written back as it is.
+				bound = unboundedJSONBytes
+			}
+			b, err := out.column(key, merged, bound)
 			if err != nil {
 				return err
 			}
@@ -437,7 +456,30 @@ func (s *Store) writeSuite(ctx context.Context, userID int64, code int16, enc *e
 	if _, err := tx.Exec(ctx, sql, args...); err != nil {
 		return fmt.Errorf("gamedata: upsert %s: %w", s.cat.Table, err)
 	}
+	if err := s.checkStoredSuiteRow(ctx, tx, userID, code); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
+}
+
+// checkStoredSuiteRow measures the row as the upsert left it. RETURNING would
+// not do: there the new values are not compressed yet.
+func (s *Store) checkStoredSuiteRow(ctx context.Context, tx pgx.Tx, userID int64, code int16) error {
+	cols, _ := s.selectWithout(nil)
+	sizes := make([]string, len(cols))
+	for i, col := range cols {
+		sizes[i] = "COALESCE(pg_column_size(" + col + "),0)::bigint"
+	}
+	query := fmt.Sprintf("SELECT %s FROM %s WHERE %s = $1 AND %s = $2", strings.Join(sizes, " + "),
+		catalog.QuoteIdent(s.cat.Table), catalog.QuoteIdent(catalog.ColUserID), catalog.QuoteIdent(catalog.ColServer))
+	var total int64
+	if err := tx.QueryRow(ctx, query, userID, code).Scan(&total); err != nil {
+		return fmt.Errorf("gamedata: measure stored suite row: %w", err)
+	}
+	if total > maxStoredSuiteRowBytes {
+		return fmt.Errorf("%w: %d bytes, limit %d", errStoredSuiteRowTooLarge, total, maxStoredSuiteRowBytes)
+	}
+	return nil
 }
 
 // changeGatedSuiteKeys are the suite keys whose column is rewritten only when
@@ -468,21 +510,14 @@ func (s *Store) isGatedColumn(col string) bool {
 	return false
 }
 
-// encodeColumnValue encodes one column value. A change-gated suite column is
-// encoded with sorted object keys: uploads decode to plain Go maps, whose
-// iteration order is random, so the default encoding of the same value
+// columnOptions says how the value of a column is encoded. A change-gated suite
+// column is encoded with sorted object keys: uploads decode to plain Go maps,
+// whose iteration order is random, so the default encoding of the same value
 // differs from one upload to the next and its digest would never match. Every
 // other column keeps the default encoding; only the gated columns pay for the
 // sort, and their key order carried no meaning before.
-func (s *Store) encodeColumnValue(mode WriteMode, col string, v any) ([]byte, error) {
-	if mode != WriteSuite || !s.isGatedColumn(col) {
-		return encodeJSON(v)
-	}
-	b, err := json.Marshal(v, json.Deterministic(true))
-	if err != nil {
-		return nil, fmt.Errorf("gamedata: encode value: %w", err)
-	}
-	return b, nil
+func (s *Store) columnOptions(mode WriteMode, col string) json.Options {
+	return json.Deterministic(mode == WriteSuite && s.isGatedColumn(col))
 }
 
 // gatedColumns returns, in a stable order, the change-gated columns this
@@ -752,16 +787,6 @@ func nullableBytes(b []byte) any {
 	return b
 }
 
-// encodeJSON renders one upload value. encoding/json emits int64 and uint64 as
-// exact integer literals, which is what keeps a game user id above 2^53 intact.
-func encodeJSON(v any) ([]byte, error) {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil, fmt.Errorf("gamedata: encode value: %w", err)
-	}
-	return b, nil
-}
-
 // decodeJSONNumbers decodes with jsonvalue.Numbers. Without it every number becomes a
 // float64 and an identity above 2^53 is silently corrupted before the merge even
 // compares it.
@@ -782,10 +807,11 @@ func decodeJSONNumbers(b []byte) (any, error) {
 // surfaces BEFORE the maintenance window instead of inside it.
 func (s *Store) EncodeOnly(data map[string]any, mode WriteMode, limits Limits) (WriteStats, error) {
 	var stats WriteStats
-	if err := ValidateUploadFieldNames(data); err != nil {
+	bounds, err := validateUpload(data)
+	if err != nil {
 		return stats, err
 	}
-	enc, err := s.encode(data, mode, &stats)
+	enc, err := s.encode(data, bounds, mode, &stats, limits)
 	if err != nil {
 		return stats, err
 	}

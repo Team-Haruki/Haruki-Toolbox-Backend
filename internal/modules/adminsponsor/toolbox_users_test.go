@@ -154,6 +154,21 @@ func TestSuperAdminCanSearchAndManageOwnSponsorship(t *testing.T) {
 	}
 }
 
+func TestOnlySuperAdminsManageTheSponsorshipOfAdmins(t *testing.T) {
+	e := newAdminTestEnv(t, sponsor.AfdianConfig{})
+	e.db.User.Create().SetID("admin-2").SetName("admin-2").SetEmail("admin-2@example.test").SetRole(user.RoleAdmin).ExecX(t.Context())
+	list := decode[toolboxSponsorList](t, e.do(t, "GET", toolboxUsersPath+"?scope=all&q=admin-2", "admin-1", ""))
+	if list.Total != 1 || len(list.Items) != 1 {
+		t.Fatalf("an admin does not see another one: %+v", list)
+	}
+	const grant = `{"access":"granted","note":"x"}`
+	expectStatus(t, e.do(t, "PUT", toolboxUsersPath+"/admin-2", "admin-1", grant), 403)
+	if e.db.User.GetX(t.Context(), "admin-2").SponsorAccessOverride != nil {
+		t.Fatal("an admin changed the sponsorship of another one")
+	}
+	expectStatus(t, e.do(t, "PUT", toolboxUsersPath+"/admin-2", "super-1", grant), 200)
+}
+
 func TestAdminToolboxSponsorRejectsInvalidMutations(t *testing.T) {
 	e := newAdminTestEnv(t, sponsor.AfdianConfig{})
 	path := toolboxUsersPath + "/user-1"

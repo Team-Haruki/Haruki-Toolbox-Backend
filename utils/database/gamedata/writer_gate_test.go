@@ -40,7 +40,7 @@ func encodeSuiteForTest(t *testing.T, data map[string]any) (*Store, *encoded, *W
 	t.Helper()
 	s := NewStore(nil, catalog.Suite())
 	stats := &WriteStats{}
-	enc, err := s.encode(data, WriteSuite, stats)
+	enc, err := encodeAll(s, data, WriteSuite, stats)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,11 +180,11 @@ func TestGatedColumnEncodingIsStable(t *testing.T) {
 	if s.isGatedColumn("user_cards_j") || !s.isGatedColumn(colCostumeShop) {
 		t.Fatal("isGatedColumn disagrees with changeGatedSuiteKeys")
 	}
-	b, err := s.encodeColumnValue(WriteMigrate, colCostumeStatuses, []any{1})
+	b, err := json.Marshal([]any{1}, s.columnOptions(WriteMigrate, colCostumeStatuses))
 	if err != nil || string(b) != "[1]" {
 		t.Fatalf("migrate encode = %s, %v", b, err)
 	}
-	if _, err := s.encodeColumnValue(WriteSuite, colCostumeStatuses, func() {}); err == nil {
+	if _, err := encodeAll(s, map[string]any{"userCostume3dStatuses": func() {}}, WriteSuite, &WriteStats{}); err == nil {
 		t.Fatal("unencodable gated value did not error")
 	}
 }

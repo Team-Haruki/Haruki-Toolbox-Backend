@@ -15,6 +15,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/botsecurityalert"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
@@ -321,7 +322,7 @@ func ingestRateLimited(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRout
 	slot := now.Unix() / window
 	ctx, cancel := context.WithTimeout(c.Context(), ingestRateLimitTimeout)
 	defer cancel()
-	count, err := apiHelper.DBManager.Redis.IncrementWithTTL(ctx, harukiRedis.BuildBotSecurityIngestRateLimitKey(slot, c.IP()), ingestRateLimitKeyTTL)
+	count, err := apiHelper.DBManager.Redis.IncrementWithTTL(ctx, harukiRedis.BuildBotSecurityIngestRateLimitKey(slot, fairslots.AddressName(c.IP())), ingestRateLimitKeyTTL)
 	if err != nil {
 		logger.Warnf("bot_security_ingest event=rate_limit_unavailable error_type=%T", err)
 		return 0, false

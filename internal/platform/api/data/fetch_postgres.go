@@ -68,6 +68,7 @@ func mysekaiBodyFromPostgres(
 	userID int64,
 	server harukiUtils.SupportedDataUploadServer,
 	keys []string,
+	payments bool,
 ) ([]byte, error) {
 	row, err := store.Fetch(ctx, userID, string(server), keys)
 	if err != nil {
@@ -75,6 +76,9 @@ func mysekaiBodyFromPostgres(
 			return nil, fiber.NewError(fiber.StatusNotFound, "Player data not found.")
 		}
 		return nil, readFailed("failed to get user data", fmt.Errorf("fetch: %w", err))
+	}
+	if !payments {
+		row.WithoutPayments()
 	}
 	if len(keys) > 0 && !row.HasAny(keys) {
 		return nil, fiber.NewError(fiber.StatusNotFound, "Player data not found.")

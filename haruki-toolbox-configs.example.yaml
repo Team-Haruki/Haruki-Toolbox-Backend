@@ -27,8 +27,14 @@ user_system:
   kratos_request_timeout_seconds: 10
   kratos_session_header: "X-Session-Token"
   kratos_session_cookie: "ory_kratos_session"
-  kratos_auto_link_by_email: true
+  # Links a new sign-in to an account that has the same verified address but no
+  # sign-in yet. Off: such a person is told to ask an administrator.
+  kratos_auto_link_by_email: false # env KRATOS_AUTO_LINK_BY_EMAIL
   kratos_auto_provision_user: true
+  # Hex SHA-256 of the token with which Kratos asks whether the backend began a
+  # recovery, and tells it what somebody changed in the settings. Without it every
+  # recovery is refused, and nobody gets a mail about a change.
+  kratos_recovery_hook_token_sha256: "" # env KRATOS_RECOVERY_HOOK_TOKEN_SHA256
   avatar_save_dir: "avatars"
   frontend_url: ""
   # Origins besides frontend_url whose pages may send state-changing requests
@@ -37,8 +43,7 @@ user_system:
   trusted_browser_origins: [] # env TRUSTED_BROWSER_ORIGINS (CSV)
   social_platform_verify_token: ""
 
-mongodb: # Legacy namespace for private API credentials; no MongoDB connection
-  private_api_secret: "Bearer "
+mongodb: # Legacy namespace for the private API; no MongoDB connection
   private_api_user_agent: ""
 
 # Dedicated PostgreSQL store for Project Sekai suite/mysekai game data.
@@ -61,7 +66,6 @@ redis:
   password: ""   # 为空表示无密码
 
 webhook:
-  jwt_secret: ""
   enabled: true
 
 afdian:

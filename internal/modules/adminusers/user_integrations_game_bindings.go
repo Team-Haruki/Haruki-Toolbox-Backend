@@ -18,7 +18,7 @@ import (
 func handleListUserGameAccountBindings(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		const action = adminAuditActionUserGameBindingsList
-		targetUser, err := resolveManageableTargetUser(c, apiHelper, action)
+		targetUser, err := resolveVisibleTargetUser(c, apiHelper, action)
 		if err != nil {
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to resolve target user")
 		}
@@ -78,6 +78,7 @@ func handleUpsertUserGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolbox
 		}
 		reservation, err := gamebindings.Reserve(c.Context(), apiHelper.DBManager, string(server), gameUserID, targetUser.ID)
 		if err != nil {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUserBusy, nil))
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve binding")
 		}
 		defer reservation.Release()
@@ -173,6 +174,7 @@ func handleDeleteUserGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolbox
 		gameUserID = strconv.FormatInt(numericID, 10)
 		reservation, err := gamebindings.Reserve(c.Context(), apiHelper.DBManager, string(server), gameUserID, targetUser.ID)
 		if err != nil {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUserBusy, nil))
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve binding")
 		}
 		defer reservation.Release()

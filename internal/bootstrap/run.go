@@ -17,6 +17,7 @@ import (
 	storyModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/story"
 	ticketsModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/tickets"
 	uploadModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/upload"
+	userPasswordResetModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userpasswordreset"
 	userProfileModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userprofile"
 	userSocialModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usersocial"
 	userSponsorModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usersponsor"
@@ -61,6 +62,9 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		return nil, err
 	}
 	if err := validateOAuth2InternalAPIConfig(cfg); err != nil {
+		return nil, err
+	}
+	if err := validateRecoveryHookConfig(cfg); err != nil {
 		return nil, err
 	}
 	if err := validateBotSecurityConfig(cfg); err != nil {
@@ -201,6 +205,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 			RememberSession:   cfg.OAuth2.RememberLoginSession,
 		},
 		BotSecurityIngest:   newBotSecurityIngestConfig(cfg),
+		RecoveryHook:        newRecoveryHookConfig(cfg),
 		BindingCheckToken:   bindingCheckToken,
 		InternalUpload:      newInternalUploadConfig(cfg, harukiLogger.NewLoggerFromGlobal("InternalUpload")),
 		OAuth2AvatarBaseURL: cfg.UserSystem.AvatarURL,
@@ -219,6 +224,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 				MaxValues: cfg.UploadLimits.MaxDecodedValues,
 				MaxMaps:   cfg.UploadLimits.MaxDecodedMaps,
 			},
+			MaxDocumentBytes: uploadBodyLimit(cfg),
 		}),
 		UploadDocumentBudget:     harukiHandler.NewDocumentBudget(int64(cfg.UploadLimits.LargeDocumentsMiB) << 20),
 		UploadFanout:             uploadFanout,
@@ -309,7 +315,8 @@ func (a *Application) newUploadFanout() *harukiHandler.Fanout {
 // newInheritVaultStore loads the inherit vault master key. A missing or
 // malformed key file, or one that does not open the stored keys, only disables
 // inherit jobs and the vault (their endpoints answer 503); the rest of the
-// backend starts normally. The key itself is never logged.
+// backend starts normally, and what expires in the vault is still deleted. The
+// key itself is never logged.
 func newInheritVaultStore(cfg harukiConfig.Config, resources *applicationResources, logger *harukiLogger.Logger) *inheritvault.Store {
 	var master *inheritvault.MasterKey
 	if strings.TrimSpace(cfg.InheritVault.MasterKeyFile) == "" {
@@ -457,6 +464,14 @@ func newOAuth2DeviceFlowConfig(cfg harukiConfig.Config, logger *harukiLogger.Log
 func newOAuth2InternalAPIConfig(cfg harukiConfig.Config) oauth2Module.InternalAPIConfig {
 	internalAPI, _ := oauth2Module.ParseInternalAPIConfig(internalAPISettings(cfg))
 	return internalAPI
+}
+
+// newRecoveryHookConfig turns user_system.kratos_recovery_hook_token_sha256
+// into the module's configuration. validateRecoveryHookConfig has already
+// refused an invalid value.
+func newRecoveryHookConfig(cfg harukiConfig.Config) userPasswordResetModule.HookConfig {
+	hook, _ := userPasswordResetModule.ParseHookConfig(cfg.UserSystem.KratosRecoveryTokenSHA256)
+	return hook
 }
 
 // newBotSecurityIngestConfig turns bot_security.ingest_token_sha256 into the

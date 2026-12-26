@@ -95,7 +95,8 @@ type composeService struct {
 	DependsOn   map[string]struct {
 		Condition string `yaml:"condition"`
 	} `yaml:"depends_on"`
-	Ports []string `yaml:"ports"`
+	Ports   []string `yaml:"ports"`
+	Volumes []string `yaml:"volumes"`
 }
 
 func loadComposeServices(t *testing.T, path string) map[string]composeService {

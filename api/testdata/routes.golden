@@ -206,6 +206,8 @@ POST /harukiproxy/:server/:user_id/:data_type/upload
 POST /harukiproxy/v3/:server/:user_id/:data_type/upload
 POST /internal/bot-security/alerts
 POST /internal/event-tracker/binding-check
+POST /internal/kratos/recovery
+POST /internal/kratos/settings/:method
 POST /internal/mysekai-birthday-events/:event_id/ack
 POST /internal/oauth2/introspect
 POST /internal/upload/:server/:user_id/:data_type

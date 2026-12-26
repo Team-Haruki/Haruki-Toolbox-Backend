@@ -1,6 +1,7 @@
 package upload
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -94,6 +95,7 @@ func HandleProxyUpload(
 			proxy,
 			userID,
 			mysekaiBirthdayPartyID,
+			dependencies.ServerCryptor.MaxDocumentBytes(),
 		)
 		if err != nil {
 			setProxyUploadResult(c, proxyUploadFailed, "game_server_unavailable")
@@ -135,7 +137,7 @@ func HandleProxyUpload(
 				// The game server has already done what the game asked for, and a
 				// second attempt would ask for it again. A failure that is not about
 				// the document does not cost the game its answer.
-				if mapped.Code == fiber.StatusServiceUnavailable {
+				if mapped.Code == fiber.StatusServiceUnavailable || errors.Is(err, errUploadDataDeleted) {
 					applyProxyResponseHeaders(c, resp.NewHeaders)
 					return c.Status(resp.StatusCode).Send(resp.RawBody)
 				}

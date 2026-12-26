@@ -10,6 +10,7 @@ import (
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 	"github.com/google/uuid"
 )
@@ -32,11 +33,14 @@ const (
 //   - PIN: vault_pin without password. It opens a PIN based key.
 //     previous_password next to it moves a password based key to that PIN; it
 //     is the password the key was last protected with, and opening the key is
-//     the only check of it. create_key says that the owner just chose the PIN
-//     for a new key; only identities without a password can leave it out.
+//     the only check of it.
 //   - Password: password, accepted by Kratos. previous_password next to it
 //     carries the key over after the Toolbox password changed. A vault_pin is
 //     ignored unless the key is PIN based or a new key must be.
+//
+// create_key next to vault_pin says that the owner just chose the PIN for a
+// new key. An identity with a password sends that as well (newKeySecret); one
+// without can leave create_key out.
 type unlockInput struct {
 	Password         string `json:"password"`
 	PreviousPassword string `json:"previous_password"`
@@ -121,11 +125,7 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 		if !allowCreate {
 			return nil, res, errVaultNotInitialized
 		}
-		kind, p := s.newKeyKind(ctx, meta, in)
-		if p != nil {
-			return nil, res, p
-		}
-		secret, p := s.checkSecret(ctx, meta, kind, in)
+		kind, secret, p := s.newKeySecret(ctx, meta, in)
 		if p != nil {
 			return nil, res, p
 		}
@@ -138,6 +138,7 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 		if err != nil {
 			return nil, res, internalProblem(err)
 		}
+		s.mailOwner(meta, mailtemplate.InheritVaultKeyCreated(s.keyChange(meta, kind)))
 		res.created = true
 		return u, res, nil
 	}
@@ -169,7 +170,7 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 	case errors.Is(err, inheritvault.ErrKDFBusy):
 		res.untried = true
 		return nil, res, errStoreUnavailable
-	case errors.Is(err, inheritvault.ErrMasterKey):
+	case errors.Is(err, inheritvault.ErrMasterKey), errors.Is(err, inheritvault.ErrPublicKey):
 		// Neither a wrong secret nor a changed one: only the operator can
 		// help, so nothing here may suggest a vault reset.
 		s.logger.Errorf("Inherit vault key of user %s cannot be opened: %v", meta.UserID, err)
@@ -195,6 +196,12 @@ func (s *inheritService) unlockOrCreate(ctx context.Context, meta requestMeta, i
 	if errors.Is(err, inheritvault.ErrDecrypt) {
 		return nil, res, errPreviousPwInvalid
 	}
+	if errors.Is(err, inheritvault.ErrPublicKey) {
+		// As for an unlock above.
+		s.logger.Errorf("Inherit vault key of user %s cannot be opened: %v", meta.UserID, err)
+		res.untried = true
+		return nil, res, errVaultUnavailable
+	}
 	if errors.Is(err, inheritvault.ErrNoKey) {
 		// As for a move above.
 		return nil, res, errStoreUnavailable
@@ -213,7 +220,7 @@ func (s *inheritService) logKeyChange(meta requestMeta, action string, details m
 	case err == nil:
 		s.writeAudit(meta, action, "success", meta.UserID, details)
 	case errors.Is(err, inheritvault.ErrDecrypt), errors.Is(err, inheritvault.ErrNoKey),
-		errors.Is(err, inheritvault.ErrKDFBusy), errors.Is(err, inheritvault.ErrMasterKey):
+		errors.Is(err, inheritvault.ErrKDFBusy), errors.Is(err, inheritvault.ErrMasterKey), errors.Is(err, inheritvault.ErrPublicKey):
 		// Refused, nothing was stored.
 	default:
 		// The database may have stored the change and only its answer got
@@ -225,7 +232,7 @@ func (s *inheritService) logKeyChange(meta requestMeta, action string, details m
 }
 
 // secretKindFor picks the secret a new key is wrapped with when the request
-// does not ask for a PIN.
+// does not ask for a PIN: the password of an identity that has one.
 func (s *inheritService) secretKindFor(ctx context.Context, meta requestMeta) (string, *apiProblem) {
 	_, identityID, err := s.userEmail(ctx, meta.UserID)
 	if err != nil {

@@ -14,6 +14,7 @@
 
 - 浏览器身份只用 Kratos，OAuth2 只用 Hydra，受保护浏览器 API 走 Oathkeeper → backend
 - 不要恢复旧的本地登录/注册/找回密码流程（保持 410 或交给 Ory）
+- 找回账号只由后端发起（`internal/modules/userpasswordreset`），Kratos 在签发会话前询问后端，查不到登记即拒绝；recovery flow ID 与验证码同等保密，不进响应、日志与 Redis 键名
 - 启用 auth proxy 时保留 trusted header 校验与 `user_system.auth_proxy_session_header`；管理员敏感操作用代理会话级标识，不要只靠 `user_id` 或 `kratos_identity_id`
 - 不破坏 Hydra subject 兼容（优先 `kratos_identity_id`，兼容旧 `users.id`）
 - 设备授权（RFC 8628）由后端中介：Hydra 的 `/oauth2/device/*` 不加 Oathkeeper 规则；`/api/oauth2/token` 对非设备授权许可逐字节转发；用户码配置只来自 `DEVICE_FLOW_USER_CODE_*`；`oauth2DeviceFlowEnabled` 缺失即关闭；原始用户码与 `hdc_…`、`ory_dc_…`、`dfh_…` 不进 Redis 键名与日志
@@ -26,7 +27,7 @@
 - 所有密钥、token、OTP、验证码用 `crypto/subtle.ConstantTimeCompare`，禁用 `==`/`!=`
 - 防 IDOR：per-user 读写 scope 到本人或数据属主，不信 body/param id；管理员对目标用户的读取和写入都过 `admincore.EnsureAdminCanManageTargetUser`
 - 不可信上传：解码前 `msgpackcodec.ValidateGenericDecode`（深度与规模），写库前 `gamedata.ValidateUploadFieldNames`，分配按长度封顶
-- 限流/计数用原子 `IncrementWithTTL`，禁用 GetCache 后 SetCache
+- 限流/计数用原子 `IncrementWithTTL`，禁用 GetCache 后 SetCache；按客户端地址计数用 `fairslots.AddressName(c.IP())`
 - 对用户 URL 的出站请求在 dial 时拒绝私网 IP 并 pin 已校验 IP
 - introspection 固定 `access_token`，拒绝已禁用 client 的 token，禁用 client 时吊销其 token/consent
 - 公开端点不暴露金额、PII、凭据；错误与时序不区分「不存在」与「无权限」

@@ -12,6 +12,7 @@ import (
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	botSecurityModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/botsecurity"
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
+	userPasswordResetModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userpasswordreset"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	platformAuthHeader "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/authheader"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
@@ -385,6 +386,13 @@ func internalAPISettings(cfg harukiConfig.Config) oauth2Module.InternalAPISettin
 		ClientID:    internalAPI.ClientID,
 		Audience:    internalAPI.Audience,
 	}
+}
+
+// validateRecoveryHookConfig checks user_system.kratos_recovery_hook_token_sha256:
+// empty leaves the endpoint out; otherwise it must be 64 hex characters.
+func validateRecoveryHookConfig(cfg harukiConfig.Config) error {
+	_, err := userPasswordResetModule.ParseHookConfig(cfg.UserSystem.KratosRecoveryTokenSHA256)
+	return err
 }
 
 // validateBotSecurityConfig checks bot_security.ingest_token_sha256: empty

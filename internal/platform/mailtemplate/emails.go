@@ -47,6 +47,53 @@ func BotVerificationCode(code string, ttl time.Duration) Email {
 	}
 }
 
+// BotCredentialReset tells the owner of a QQ that the credential of their
+// HarukiBot NEO was replaced. It never carries the credential.
+func BotCredentialReset(botID string, at time.Time) Email {
+	return Email{
+		Subject: subject("HarukiBot NEO 凭据已重置"),
+		Title:   "HarukiBot NEO 凭据已重置",
+		Intro: []string{
+			"您的 HarukiBot NEO 刚刚通过寄到此邮箱的验证码换了新的凭据，原来的凭据已失效。仍在使用原凭据的 Bot 需要换上新凭据才能继续连接。",
+		},
+		Details: nonEmptyDetails(
+			Detail{Label: "Bot ID", Value: strings.TrimSpace(botID)},
+			Detail{Label: "时间", Value: FormatTime(at)},
+		),
+		Notice: "如果这不是您本人的操作，请立即在 Haruki 工具箱中再次重置凭据，使刚刚签发的凭据失效，并联系管理员。请勿将验证码告诉任何人。",
+	}
+}
+
+// AccountRecovery carries everything a recovery needs. The code only works on
+// the page behind link, so the two belong together and to this mailbox.
+func AccountRecovery(code, link string, ttl time.Duration) Email {
+	return Email{
+		Subject:   subject("找回账号"),
+		Preheader: "找回账号的链接和验证码，" + codeNote(ttl) + "。",
+		Title:     "找回您的账号",
+		Intro:     []string{"我们收到了找回 Haruki 工具箱账号的请求。请点击下方按钮打开找回页面，并在该页面输入验证码，之后即可设置新密码。"},
+		Code:      &Code{Label: "验证码", Value: code, Note: codeNote(ttl)},
+		Action:    &Action{Label: "打开找回页面", URL: link},
+		Outro:     []string{"验证码只能在此链接打开的页面中使用。"},
+		Notice:    "如果这不是您本人的操作，请忽略此邮件，您的密码不会改变。请勿将此邮件或其中的验证码告诉任何人。",
+	}
+}
+
+// AccountRecoveredAnew follows a recovery that removed every earlier way to
+// sign in, because nobody had confirmed the address before.
+func AccountRecoveredAnew(at time.Time) Email {
+	return Email{
+		Subject: subject("账号已找回"),
+		Title:   "您的账号已找回",
+		Intro: []string{
+			"此邮箱以前没有验证过，所以找回时移除了账号原有的全部登录方式（密码、通行密钥、两步验证和已关联的登录方式），并退出了所有设备。",
+			"请在设置页面设置新密码，或添加其他登录方式。",
+		},
+		Details: []Detail{{Label: "时间", Value: FormatTime(at)}},
+		Notice:  "如果这不是您本人的操作，请重新找回账号，并联系管理员。",
+	}
+}
+
 // GameAccountTransferred tells the previous owner that a game account
 // binding moved to another Toolbox account after an in-game ownership check.
 func GameAccountTransferred(server, gameUserID string, at time.Time) Email {
@@ -96,6 +143,43 @@ func AccountEmailChangedByAdmin(at time.Time) Email {
 		Details: []Detail{{Label: "时间", Value: FormatTime(at)}},
 		Notice:  "如果您没有提出过这项申请，请尽快联系管理员。",
 	}
+}
+
+// noMoreChangeMails is in the last mail about changes for an hour.
+const noMoreChangeMails = "一小时内的后续更改不再逐一发送邮件，请到账号设置中核对。"
+
+// AccountEmailChanged goes to the address an account had before its owner, or
+// somebody with a session of theirs, set another one. last says that no further
+// mails follow for now.
+func AccountEmailChanged(at time.Time, last bool) Email {
+	return accountChanged(last, Email{
+		Subject: subject("账号邮箱已更改"),
+		Title:   "您的账号邮箱已更改",
+		Intro: []string{
+			"您的 Haruki 工具箱账号已改用另一个邮箱。此邮箱不再用于登录或找回该账号，除了进行更改的那台设备，其他设备都会退出登录。",
+		},
+		Details: []Detail{{Label: "时间", Value: FormatTime(at)}},
+		Notice:  "如果这不是您本人的操作，请立即联系管理员。请勿将密码或验证码告诉任何人。",
+	})
+}
+
+// AccountSignInMethodChanged follows a new, changed or removed way to sign in.
+// method names it.
+func AccountSignInMethodChanged(method string, at time.Time, last bool) Email {
+	return accountChanged(last, Email{
+		Subject: subject("账号的登录方式已更改"),
+		Title:   "您的登录方式已更改",
+		Intro:   []string{"您的 Haruki 工具箱账号刚刚添加、更改或移除了下面这种登录方式。"},
+		Details: []Detail{{Label: "登录方式", Value: method}, {Label: "时间", Value: FormatTime(at)}},
+		Notice:  "如果这不是您本人的操作，请立即打开工具箱，在账号设置中更改密码，并移除您不认识的登录方式。如果已经无法登录，请找回账号或联系管理员。",
+	})
+}
+
+func accountChanged(last bool, email Email) Email {
+	if last {
+		email.Outro = []string{noMoreChangeMails}
+	}
+	return email
 }
 
 // InheritVaultActivity describes one access to a stored transfer code. It
@@ -154,6 +238,68 @@ func InheritCodeReissued(a InheritVaultActivity) Email {
 		},
 		Details: a.details("重新签发引继码"),
 		Notice:  inheritNotYou,
+	}
+}
+
+// InheritVaultKeyChange describes a change of the key of an inherit vault. It
+// names what opens the vault, never the secret itself.
+type InheritVaultKeyChange struct {
+	// PIN says that a vault PIN opens the key, not the Toolbox password.
+	PIN bool
+	IP  string
+	At  time.Time
+}
+
+func (c InheritVaultKeyChange) details(action string) []Detail {
+	return nonEmptyDetails(
+		Detail{Label: "操作", Value: action},
+		Detail{Label: "时间", Value: FormatTime(c.At)},
+		Detail{Label: "IP 地址", Value: strings.TrimSpace(c.IP)},
+	)
+}
+
+const (
+	inheritKeyNotYou   = "如果这不是您本人的操作，请立即修改 Haruki 工具箱密码并退出其他设备，然后重置保险库（其中的条目会全部删除），并在游戏内重新生成引继码，使原引继码失效。"
+	inheritResetNotYou = "如果这不是您本人的操作，请立即修改 Haruki 工具箱密码并退出其他设备。"
+)
+
+// InheritVaultKeyCreated tells the owner that their inherit vault has a key
+// from now on, and what opens it.
+func InheritVaultKeyCreated(c InheritVaultKeyChange) Email {
+	opens := "您的 Haruki 工具箱密码"
+	if c.PIN {
+		opens = "刚刚设置的保险库 PIN"
+	}
+	return Email{
+		Subject: subject("引继码保险库已启用"),
+		Title:   "引继码保险库已启用",
+		Intro:   []string{"您的 Haruki 工具箱引继码保险库刚刚建立了密钥。以后查看或重新签发保险库中的引继码，需要输入" + opens + "。"},
+		Details: c.details("建立保险库密钥"),
+		Notice:  inheritKeyNotYou,
+	}
+}
+
+// InheritVaultKeyMovedToPIN tells the owner that a PIN opens their inherit
+// vault from now on instead of the Toolbox password.
+func InheritVaultKeyMovedToPIN(c InheritVaultKeyChange) Email {
+	return Email{
+		Subject: subject("引继码保险库已改用 PIN"),
+		Title:   "引继码保险库已改用 PIN",
+		Intro:   []string{"您的 Haruki 工具箱引继码保险库刚刚改用保险库 PIN。以后查看或重新签发保险库中的引继码，需要输入这个 PIN，不再使用工具箱密码。"},
+		Details: c.details("改用保险库 PIN"),
+		Notice:  inheritKeyNotYou,
+	}
+}
+
+// InheritVaultReset tells the owner that the key of their inherit vault and
+// every entry in it are gone.
+func InheritVaultReset(c InheritVaultKeyChange, destroyedEntries int) Email {
+	return Email{
+		Subject: subject("引继码保险库已重置"),
+		Title:   "引继码保险库已重置",
+		Intro:   []string{fmt.Sprintf("您的 Haruki 工具箱引继码保险库刚刚被重置，密钥和其中的 %d 个条目已删除，无法恢复。下次引继时会重新建立密钥。", destroyedEntries)},
+		Details: c.details("重置保险库"),
+		Notice:  inheritResetNotYou,
 	}
 }
 

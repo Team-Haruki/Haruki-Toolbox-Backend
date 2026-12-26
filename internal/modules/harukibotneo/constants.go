@@ -12,7 +12,8 @@ const (
 
 	sendMailRateLimitWindow = 60 * time.Minute
 	sendMailIPLimit         = 20
-	sendMailTargetLimit     = 5
+	sendMailTargetLimit     = 6
+	sendMailPairLimit       = 3 // of the user to the recipient: nobody alone uses up what a QQ may get
 	sendMailActorLimit      = 10
 
 	registerRateLimitWindow = 10 * time.Minute
@@ -28,6 +29,7 @@ const (
 	rateLimitLimitedByIP     = int64(1)
 	rateLimitLimitedByTarget = int64(2)
 	rateLimitLimitedByActor  = int64(3)
+	rateLimitLimitedByPair   = int64(4)
 
 	// KEYS are the counters, ARGV their limits followed by the window. It
 	// answers which counter is full, or 0 after counting on all of them.

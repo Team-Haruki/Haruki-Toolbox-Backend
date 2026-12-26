@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -251,6 +252,75 @@ func TestValidateWebhookCallbackURLRejectsTailscaleAndCGNATAddresses(t *testing.
 	}
 	if _, err := webhookSafeDialContext(context.Background(), "tcp", "tailnet-host.example:443"); err == nil || !strings.Contains(err.Error(), "blocked private webhook address") {
 		t.Fatalf("dial-time RFC 6598 validation error = %v, want blocked address", err)
+	}
+}
+
+// An address that is not public is refused as a literal, as the answer of a
+// lookup, and again when the connection is made.
+func TestWebhookRefusesEveryAddressThatIsNotPublic(t *testing.T) {
+	originalLookup := webhookIPAddrLookup
+	defer func() { webhookIPAddrLookup = originalLookup }()
+	resolved := ""
+	webhookIPAddrLookup = func(context.Context, string) ([]net.IPAddr, error) {
+		return []net.IPAddr{{IP: net.ParseIP("93.184.216.34")}, {IP: net.ParseIP(resolved)}}, nil
+	}
+	for _, address := range []string{
+		"0.0.0.0", "0.1.2.3", "10.1.2.3", "100.64.0.1", "127.0.0.1", "127.255.0.1", "169.254.1.1", "172.16.0.1", "192.168.0.1",
+		"192.0.0.1", "192.0.0.255", "198.18.0.1", "198.19.255.254", "224.0.0.1", "240.0.0.1", "255.255.255.255",
+		"::", "::1", "fe80::1", "fc00::1", "ff02::1", "::ffff:10.1.2.3", "::ffff:198.18.0.1", "64:ff9b::a01:203", "2002:a01:203::1",
+		"64:ff9b:1::a01:203", "64:ff9b:1:ffff:ffff::1", "2001::1", "2001:0:a01:203::1", "::10.1.2.3", "::5db8:d822",
+	} {
+		if isWebhookCallbackHostAllowed(address) {
+			t.Errorf("%s is allowed as a host", address)
+		}
+		if _, err := webhookSafeDialContext(t.Context(), "tcp", net.JoinHostPort(address, "443")); err == nil || !strings.Contains(err.Error(), "blocked private webhook address") {
+			t.Errorf("dialing %s: %v", address, err)
+		}
+		resolved = address
+		if _, ok := ValidateWebhookCallbackURL("https://callback.example/"); ok {
+			t.Errorf("a name for %s is allowed", address)
+		}
+		if _, err := webhookSafeDialContext(t.Context(), "tcp", "callback.example:443"); err == nil || !strings.Contains(err.Error(), "blocked private webhook address") {
+			t.Errorf("dialing a name for %s: %v", address, err)
+		}
+	}
+	// The neighbours of the refused ranges are public.
+	for _, address := range []string{
+		"1.0.0.1", "93.184.216.34", "100.63.255.255", "100.128.0.1", "191.255.255.255", "192.0.1.1", "198.17.255.255", "198.20.0.1", "223.255.255.254",
+		"64:ff9a::1", "64:ff9b:2::1", "::1:0:0", "2001:1::1", "2001:4860:4860::8888", "2003::1", "2606:4700::1111",
+	} {
+		if !isWebhookCallbackHostAllowed(address) {
+			t.Errorf("%s is refused", address)
+		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A callback goes to the address that was checked, with its credential, and
+// nowhere else: a redirect is an answer like any other.
+func TestWebhookDoesNotFollowRedirects(t *testing.T) {
+	original := webhookCallbackHTTPClient
+	defer func() { webhookCallbackHTTPClient = original }()
+	for _, status := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		var asked []string
+		client := *original
+		client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			asked = append(asked, r.URL.String())
+			response := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: http.NoBody, Request: r}
+			if len(asked) == 1 {
+				response.StatusCode = status
+				response.Header.Set("Location", "https://elsewhere.example/")
+			}
+			return response, nil
+		})
+		webhookCallbackHTTPClient = &client
+		got, err := doWebhookCallback(t.Context(), "https://callback.example/", map[string]string{"Authorization": "Bearer partner"})
+		if err != nil || got != status || len(asked) != 1 {
+			t.Errorf("%d: answered %d, %v, asked %v", status, got, err, asked)
+		}
 	}
 }
 

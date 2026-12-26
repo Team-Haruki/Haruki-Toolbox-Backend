@@ -8,8 +8,11 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
@@ -18,8 +21,6 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/nuverserestore"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
-
-	"golang.org/x/sync/semaphore"
 )
 
 const testCryptoKey = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
@@ -45,9 +46,9 @@ func limitedDataHandler(t *testing.T, limits msgpackcodec.Limits, log io.Writer)
 	}
 }
 
-// idle reports whether no document holds any of the budget.
+// idle reports whether no document holds any of the budget or a turn.
 func (b *DocumentBudget) idle() bool {
-	if !b.room.TryAcquire(b.total) {
+	if b.turns.Running() != 0 || !b.room.TryAcquire(b.total) {
 		return false
 	}
 	b.room.Release(b.total)
@@ -58,7 +59,7 @@ func TestDecodeUploadRefusesAnOversizedDocumentAndLogsItsCounts(t *testing.T) {
 	var log bytes.Buffer
 	h, pack := limitedDataHandler(t, msgpackcodec.Limits{MaxMaps: 40}, &log)
 	h.DocumentBudget.ordinary = 0
-	decoded, release, _, err := h.DecodeUploadData(t.Context(), pack(41), utils.SupportedDataUploadServerJP, nil)
+	decoded, release, _, err := h.DecodeUploadData(t.Context(), "", pack(41), utils.SupportedDataUploadServerJP, nil)
 	release()
 	if decoded != nil || !DocumentTooLarge(err) {
 		t.Fatalf("decoded %v, err %v", decoded, err)
@@ -90,9 +91,12 @@ func TestLargeDocumentsShareABudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	total := 2*cost + cost/2
-	h.DocumentBudget = &DocumentBudget{total: total, ordinary: cost - 1, wait: 20 * time.Millisecond, room: semaphore.NewWeighted(total)}
+	h.DocumentBudget = NewDocumentBudget(total)
+	h.DocumentBudget.ordinary, h.DocumentBudget.wait = cost-1, 20*time.Millisecond
+	callers := 0
 	decode := func(ctx context.Context, raw []byte) (func(), error) {
-		_, release, _, err := h.DecodeUploadData(ctx, raw, utils.SupportedDataUploadServerJP, nil)
+		callers++
+		_, release, _, err := h.DecodeUploadData(ctx, fmt.Sprint(callers), raw, utils.SupportedDataUploadServerJP, nil)
 		return release, err
 	}
 
@@ -156,19 +160,103 @@ func TestLargeDocumentsShareABudget(t *testing.T) {
 
 // A caller that cannot go on after the wait does not keep the room it got.
 func TestDocumentBudgetIsGivenBackWhenTheCallerCannotResume(t *testing.T) {
-	b := &DocumentBudget{total: 10, wait: time.Minute, room: semaphore.NewWeighted(10)}
-	first, err := b.admit(t.Context(), 10, nil)
+	b := NewDocumentBudget(10)
+	b.ordinary = 0
+	first, err := b.admit(t.Context(), "first", 10, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	gone := errors.New("no place left")
-	_, err = b.admit(t.Context(), 10, func(wait func() error) error {
+	_, err = b.admit(t.Context(), "second", 10, func(wait func() error) error {
 		first()
 		return errors.Join(wait(), gone)
 	})
 	if !errors.Is(err, gone) || errors.Is(err, ErrLargeDocumentsBusy) || !b.idle() {
 		t.Fatalf("err = %v, or its share is still held", err)
 	}
+}
+
+// ★ Large documents of one caller go one after the other. Somebody else's waits for
+// one of them, not for all.
+func TestLargeDocumentsGoRoundTheCallers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := NewDocumentBudget(10)
+		b.ordinary = 0
+		first, err := b.admit(t.Context(), "busy", 10, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var order []string
+		var refused int
+		work := func(ctx context.Context, caller string) {
+			release, err := b.admit(ctx, caller, 10, nil)
+			if err != nil {
+				if !errors.Is(err, ErrLargeDocumentsBusy) {
+					t.Error(err)
+				}
+				refused++
+				return
+			}
+			order = append(order, caller)
+			time.Sleep(time.Second)
+			release()
+		}
+		for range largeDocumentWaitersPerCaller + 3 {
+			go work(t.Context(), "busy")
+			synctest.Wait()
+		}
+		if refused != 3 || b.turns.Waiting() != largeDocumentWaitersPerCaller {
+			t.Errorf("%d refused, %d wait for a turn", refused, b.turns.Waiting())
+		}
+		// Whoever has a deadline of its own cannot be asked to come back.
+		patient, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		go work(patient, "busy")
+		synctest.Wait()
+		go work(t.Context(), "other")
+		synctest.Wait()
+		first()
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if want := []string{"other", "busy", "busy", "busy", "busy", "busy"}; !slices.Equal(order, want) || refused != 3 {
+			t.Errorf("served %v, want %v; %d refused", order, want, refused)
+		}
+		if !b.idle() {
+			t.Error("a part of the budget is still held")
+		}
+	})
+}
+
+// ★ Every waiting document holds its upload, so there is a limit however many
+// callers there are.
+func TestOnlySoManyLargeDocumentsWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := NewDocumentBudget(10)
+		b.ordinary = 0
+		ctx, cancel := context.WithCancel(t.Context())
+		var admitted, refused atomic.Int32
+		for i := range 100 {
+			go func() {
+				release, err := b.admit(ctx, fmt.Sprint(i), 10, nil)
+				if err != nil {
+					refused.Add(1)
+					return
+				}
+				admitted.Add(1)
+				<-ctx.Done()
+				release()
+			}()
+			synctest.Wait()
+		}
+		if waiting := 100 - admitted.Load() - refused.Load(); admitted.Load() != 1 || waiting != largeDocumentTurns-1+largeDocumentWaiters {
+			t.Errorf("%d admitted, %d refused, %d wait", admitted.Load(), refused.Load(), waiting)
+		}
+		cancel()
+		synctest.Wait()
+		if !b.idle() {
+			t.Error("a part of the budget is still held")
+		}
+	})
 }
 
 // msgpackRows is {"userGamedata":{},"userCards":[row, row, ...]}.
@@ -197,12 +285,12 @@ func TestRowsToRestoreCountForTheAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, release, _, err := h.DecodeUploadData(t.Context(), raw, utils.SupportedDataUploadServerCN, nil)
+	_, release, _, err := h.DecodeUploadData(t.Context(), "first", raw, utils.SupportedDataUploadServerCN, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
-	if _, _, _, err := h.DecodeUploadData(t.Context(), raw, utils.SupportedDataUploadServerCN, nil); !errors.Is(err, ErrLargeDocumentsBusy) {
+	if _, _, _, err := h.DecodeUploadData(t.Context(), "second", raw, utils.SupportedDataUploadServerCN, nil); !errors.Is(err, ErrLargeDocumentsBusy) {
 		t.Fatalf("a second such document was decoded next to the first: %v", err)
 	}
 }
@@ -257,7 +345,7 @@ func TestDocumentCostCoversTheDecodedDocument(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := liveHeap()
-		decoded, release, _, err := h.DecodeUploadData(t.Context(), raw, utils.SupportedDataUploadServerCN, nil)
+		decoded, release, _, err := h.DecodeUploadData(t.Context(), "", raw, utils.SupportedDataUploadServerCN, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}

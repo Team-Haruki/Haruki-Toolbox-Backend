@@ -37,14 +37,9 @@ func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 
 		results := make([]batchUserOperationItemResult, 0, len(userIDs))
 		successCount := 0
-		release, visibleIDs, err := lockVisibleAdminTargets(c.Context(), apiHelper.DBManager.DB, actorRole, userIDs...)
-		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve batch user operation")
-		}
-		defer release()
 
 		// Batch fetch all users at once to avoid N+1 queries
-		userMap, err := batchFetchUsers(c.Context(), apiHelper, visibleIDs, actorRole)
+		userMap, err := batchFetchUsers(c.Context(), apiHelper, userIDs, actorRole)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserBatchPrefix+action, adminAuditTargetTypeUser, "", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDatabaseError, nil))
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to fetch users")
@@ -72,11 +67,9 @@ func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			switch action {
 			case adminBatchActionBan:
 				affected, err = executeBatchBan(c.Context(), apiHelper, actorUserID, actorRole, targetUser.ID, reason)
-				if err == nil && affected == 1 {
-					if message, sessionClearFailed := cleanupManagedUserAccessAfterBan(c.Context(), apiHelper, targetUser.KratosIdentityID); sessionClearFailed {
-						item.Code = adminBatchResultCodeCleanupFailed
-						item.Message = message
-					}
+				if err == nil && affected == 1 && clearManagedUserSessions(c.Context(), apiHelper, targetUser.KratosIdentityID) {
+					item.Code = adminBatchResultCodeCleanupFailed
+					item.Message = banMessage(true, false)
 				}
 			case adminBatchActionUnban:
 				affected, err = executeBatchUnban(c.Context(), apiHelper, actorUserID, actorRole, targetUser.ID)
@@ -107,6 +100,11 @@ func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			results = append(results, item)
 		}
 
+		// Everybody is banned before anybody is waited for.
+		if action == adminBatchActionBan {
+			awaitBannedUsers(c.Context(), newTargetLocks(apiHelper.DBManager.DB), results)
+		}
+
 		resp := batchUserOperationResponse{
 			Action:  action,
 			Total:   len(userIDs),
@@ -115,7 +113,7 @@ func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			Results: results,
 		}
 		for _, item := range results {
-			if item.Success && item.Code == adminBatchResultCodeCleanupFailed {
+			if item.Success && item.Code != "" {
 				resp.Incomplete++
 			}
 		}

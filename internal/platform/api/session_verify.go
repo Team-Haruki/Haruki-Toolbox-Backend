@@ -103,6 +103,9 @@ func respondSessionVerifyError(c fiber.Ctx, err error) error {
 	case errors.Is(err, errUserStoreUnavailable):
 		harukiLogger.Errorf("User store unavailable: %v", err)
 		return Responses.UpdatedDataResponse[string](c, fiber.StatusServiceUnavailable, "user store unavailable", nil)
+	case errors.Is(err, errAccountNotLinked):
+		// The address is verified, so its owner may know that it has an account.
+		return ErrorForbidden(c, "an account with this email address exists but is not linked to this sign-in, please contact an administrator")
 	case errors.Is(err, errKratosIdentityUnmapped):
 		return Responses.UpdatedDataResponse[string](c, fiber.StatusUnauthorized, "invalid user session", nil)
 	default:

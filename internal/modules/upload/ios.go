@@ -16,6 +16,7 @@ import (
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/iosscriptcode"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
@@ -39,8 +40,19 @@ var scriptUploadAckWait = 15 * time.Second
 
 // Each assembler can hold both a full upload's chunks and the joined body.
 // Admit before reading any chunks from Redis and hold the slot until processing
-// finishes, including when the client receives an early 202.
-var iosUploadAssemblySlots = make(chan struct{}, 2)
+// finishes, including when the client receives an early 202. One user gets one of
+// the slots, so that nobody has to wait for all uploads of another.
+const (
+	iosUploadAssemblies              = 2
+	iosUploadAssemblyWaiters         = 32
+	iosUploadAssemblyWaitersPerOwner = 4
+)
+
+var iosUploadAssembly = fairslots.New(iosUploadAssemblies, iosUploadAssemblyWaiters)
+
+// iosUploadAssemblyWait is short because the game waits as well, and the script
+// asks again after a refusal.
+var iosUploadAssemblyWait = 2 * time.Second
 
 // The indexed upload-code lookup runs before the per-owner quota so invalid
 // credentials cannot spend a valid owner's budget on a shared proxy or NAT.
@@ -184,7 +196,7 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 		// Bound lookups per peer across both script route aliases before querying
 		// the database. Only verified codes spend the separate account quota.
 		now := time.Now().UTC()
-		if delay := iosScriptLookupLimiter.retryAfter(ctx, apiHelper, iosScriptLookupRateBucket(c.IP()), now); delay > 0 {
+		if delay := iosScriptLookupLimiter.retryAfter(ctx, apiHelper, iosScriptLookupRateBucket(fairslots.AddressName(c.IP())), now); delay > 0 {
 			return rejectOpenUpload(c, delay)
 		}
 		record, err := lookupIOSUploadCode(ctx, apiHelper.DBManager.DB, uploadCode)
@@ -264,15 +276,15 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 			return harukiAPIHelper.Responses.SuccessResponse[string](c, "Successfully uploaded data.", nil)
 		}
 
-		select {
-		case iosUploadAssemblySlots <- struct{}{}:
-		default:
+		releaseSlot, _, ok := iosUploadAssembly.Acquire(ctx, iosUploadAssemblyWait,
+			fairslots.Share{Name: toolboxUserID, Running: 1, Waiting: iosUploadAssemblyWaitersPerOwner})
+		if !ok {
 			return retryIOSUploadAssembly(c)
 		}
 		slotTransferred := false
 		defer func() {
 			if !slotTransferred {
-				<-iosUploadAssemblySlots
+				releaseSlot()
 			}
 		}()
 		claim := uuid.NewString()
@@ -302,7 +314,7 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 		attempt := newRequestAttempt(c, harukiUtils.UploadMethodIOSScript, 0)
 		processed := make(chan error, 1)
 		accepted := startBackgroundTask(dependencies.BackgroundTasks, logger, "ios-upload-assembly", func() {
-			defer func() { <-iosUploadAssemblySlots }()
+			defer releaseSlot()
 			cleanup, cancelCleanup := context.WithTimeout(context.Background(), 3*time.Second)
 			err := clearIOSUploadChunks(cleanup, redisClient, uploadKey, totalChunks, claim)
 			cancelCleanup()

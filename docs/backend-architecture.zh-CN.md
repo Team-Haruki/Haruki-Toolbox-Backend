@@ -29,6 +29,7 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | `internal/platform/gamebindings` | 游戏账号绑定的规则：绑定、转移、解绑与默认账号，用户端与管理端共用 |
 | `internal/platform/runtimeconfig` | 可由管理员修改的运行期设置（如 `oauth2DeviceFlowEnabled`、`diagnosticsEnabled`） |
 | `internal/platform/mailnotify` | 有界的通知邮件派发 |
+| `internal/platform/mailcode` | 寄到 QQ 邮箱的 6 位验证码：所有用户合计的错误上限 |
 | `internal/platform/mailtemplate` | 所有邮件（含生成的 Kratos 邮件模板）的统一版式与内容 |
 | `internal/platform/{authheader,filtering,identity,pagination,timeutil}` | bearer 头解析、CSV 过滤值、邮箱规范化、分页与时间范围工具 |
 | `internal/platform/oauth2` | Hydra 客户端（含不跟随重定向的 `DoWithoutRedirect`）、token introspection（bearer 中间件与内部 API 共用 `IntrospectAccessToken`）、scope 定义与鉴权中间件 |
@@ -52,7 +53,7 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | `internal/modules/upload/inherit_job*.go` | 任务模型与 Redis 记录、步骤编排（`runPhases`）、HTTP 与 WebSocket 接口、一次性 WebSocket 票据 |
 | `internal/modules/upload/inherit_unlock*.go` | 二次验证：Kratos 密码或保险库 PIN，首次使用时创建密钥，改密码后用旧密码迁移；旧密码加新 PIN 把密钥改为 PIN（不经 Kratos） |
 | `internal/modules/upload/inherit_vault_handlers.go` | 保险库列表、查看、重新签发、销毁与重置，邮件提醒 |
-| `internal/platform/inheritvault` | 加密格式、存储、Redis 暂存与回收器；主密钥由 `inherit_vault.master_key_file` 指定，缺失或打不开已存密钥时只关闭本功能 |
+| `internal/platform/inheritvault` | 加密格式、存储、Redis 暂存与回收器；主密钥由 `inherit_vault.master_key_file` 指定，缺失或打不开已存密钥时只关闭本功能，到期内容照常清理 |
 
 ### OAuth2 设备授权的代码落点
 
@@ -148,7 +149,14 @@ main -> bootstrap -> api -> modules -> platform
 配置分为两个明确平面：
 
 - **启动配置**：YAML 与环境变量加载得到的不可变配置，只在 composition root 读取，并以按能力裁剪后的值注入消费者。
-- **运行期设置**：管理员可修改、存储在 Redis 的设置，由 `internal/platform/runtimeconfig.Service` 统一拥有。
+- **运行期设置**：管理员可修改、存储在 PostgreSQL（`runtime_configurations`）的设置，由 `internal/platform/runtimeconfig.Service` 统一拥有。
+
+私有 API 的令牌和 webhook JWT 密钥只属于运行期设置，更换时在管理后台的运行配置里改，保存后立即生效；换掉 webhook JWT
+密钥以后，所有 webhook 端点的令牌都失效，要逐个重新签发。启动配置里的 `PRIVATE_API_SECRET`（`mongodb.private_api_secret`）和
+`WEBHOOK_JWT_SECRET`（`webhook.jwt_secret`）不起作用，模板里也没有。
+
+配置文件里程序不认识的键不会生效，也不阻止启动。启动日志对每个这样的键，以及上面两个仍然设置着的值，各写一条
+`Configuration:` 开头的警告，只写名字和行号，不写值（`config/warnings.go`）。升级或改过配置以后要看一眼。
 
 新代码不得直接读取全局 `config.Cfg`。迁移旧代码时先保持现有默认值、环境变量别名和覆盖顺序，再把所需字段收敛成 typed config 或窄接口。运行期设置必须保持现有 Redis key 和 JSON 字段兼容。
 
@@ -219,14 +227,62 @@ suite 上传的 upsert 对每列执行 `COALESCE(EXCLUDED.c, t.c)`，值未变�
 - Redis key、TTL 与原子计数语义；
 - PostgreSQL 游戏数据列、响应字段和 int64 精度；
 - Webhook 的 dial-time DNS 校验、IP pin、重定向与 proxy 限制；
+- 带凭据的外发请求（游戏服务器、SekaiAPI、数据同步、生日通知）只跟随同一主机内的重定向，指向别处的重定向按失败的回答处理；回答有大小上限：游戏数据同 `max_body_mib`，SekaiAPI 8 MiB，数据同步 64 KiB，`utils/http` 的其余请求 1 MiB。引继取 Cookie 和版本号的请求不带凭据，可以跟到其他主机（`harukiHttp.AnyHost`）；
 - 上传深度、字段名、剩余长度等不可信输入限制；
 - 管理员角色层级、对象级 scope 和公开接口的防枚举行为。
 
+管理员操作的密码确认：改变账号归属、绑定、社交账号、OAuth2 客户端、webhook 端点或运行配置的
+操作，以及删除和恢复用户，要求当前会话近期用 `POST /api/admin/me/reauth` 验证过密码，否则返回 403
+`reauthentication required`。封禁、解封、强制下线、风控规则、撤销 OAuth2 客户端的授权和清除上传码
+不要求，以便出事时迅速处理。两类路由的完整清单在 `api/route_permissions_test.go`。密码输错按管理员
+计数，15 分钟内 10 次，超出返回 429 和 `Retry-After`；Redis 不可用时不校验密码。
+
 管理员角色层级必须在数据库查询阶段生效，而不是在构造响应时事后隐藏：
 普通 `admin` 的列表、分页总数、聚合、导出与详情都不得包含
-`super_admin` 作为 actor、owner、creator 或 target 的用户级对象；写操作同样先调用
-`admincore.EnsureAdminCanManageTargetUser`。新增管理员全局视图时，应同时覆盖正常列表与
+`super_admin` 作为 actor、owner、creator 或 target 的用户级对象。
+
+只有超级管理员管理管理员。对目标账号的操作按角色分为：
+
+| 操作者 | 目标是普通用户 | 目标是其他管理员 | 目标是其他超级管理员 | 目标是自己 |
+|---|---|---|---|---|
+| 普通管理员 | 读、写 | 只读，写入返回 403 `only super admin can manage admin users` | 看不到，写入被拒绝 | 不可以（400 `cannot manage current user`） |
+| 超级管理员 | 读、写 | 读、写 | 读、写 | 不可以（同上），赞助资格和工单通知开关除外 |
+
+写入包括封禁、解封、强制下线、重置密码、改邮箱、删除与恢复、绑定（作为原主人或新主人）、社交
+账号、iOS 上传码、代撤销 OAuth 授权、国服 MySekai 许可和赞助资格。批量操作逐个判断，被拒绝的
+那一项带 `code: permission_denied`，其余照常执行；批量改角色也逐个加锁，正忙的用户带 `code: busy`，
+没有改动。单个操作等不到用户锁时不执行，在审计日志里记一条 `reason: user_busy` 的失败。封禁和强制
+下线不依赖这把锁，见 `docs/ory-suite-usage.zh-CN.md` 的封禁说明。写操作先调用
+`admincore.EnsureAdminCanManageTargetUser`，更新语句再带上同样的条件（角色可能在检查之后改变）；
+读操作和不改动账号的工作（答复与分配工单、记录风险事件）调用
+`admincore.EnsureAdminCanViewTargetUser`。iOS 上传码是凭据，读取也按写入的规则：普通管理员看其他管理员
+的详情时没有 `iosUploadCode` 字段，和没有上传码的账号一样。
+
+创建者的账号已删除时，工单按普通用户的工单处理：列表里看得到的管理员同样可以打开、答复、分配和关闭它
+（创建者只剩用户 ID，没有名字，也不再发通知邮件）。
+
+新增管理员全局视图时，应同时覆盖正常列表与
 alternate route（统计、审计、风险、OAuth、工单等），并为普通管理员不可见超级管理员数据补回归测试。
+
+### 寄到 QQ 邮箱的验证码
+
+注册 HarukiBot NEO（或重置凭据）和绑定 QQ 时，后端向 `<QQ>@qq.com` 寄 6 位数字的验证码。每个验证码最多错 5 次、
+每个用户和每个收件人能收几封都有各自的上限；除此之外，`internal/platform/mailcode` 把两处的错误合在一起计数：
+
+- 全站每 24 小时 2500 次。一次猜测猜中的机会是 10⁻⁶，与寄给谁无关，所以全年期望猜中 365 × 2500 × 10⁻⁶ ≈ 0.91 次，
+  不超过 1 次（`TestMissBudget` 核对）。
+- 每个用户每 24 小时 20 次，这样少数几个用户用不完全站的额度。
+
+达到任一上限后，无论对错一律 429（带 `Retry-After`），验证码保留不动；猜对的不计数。全站达到三分之一时记一条警告，达到
+上限时记一条错误，都带最后一次的用户 ID。确认是误报或已处理以后，删除 Redis 键 `haruki:rate-limit:mail-code-miss` 即可
+提前恢复。Redis 不可用时不核对验证码。
+
+账号邮箱本身就是 `<QQ>@qq.com` 时，绑定 QQ 不必再寄一次：`verify-qq-mail` 带 `"useAccountEmail": true`，不带 QQ 号和验证码。
+后端向 Kratos 同时读取这个地址和它的确认时间（不能用 `users.email`，更改邮箱还没确认时那里是旧地址），180 天以内确认过、
+并且是 5–10 位数字的 `@qq.com` 地址才算数；否则回 400，照常寄验证码。QQ 号只属于工具箱，不写进 Kratos 的身份。审计的
+`method` 是 `account_email` 或 `mail_code`。
+
+Bot 凭据每次签发都写审计 `user.bot.credential.issue`（`reset` 表示是否替换了原有凭据）；替换时另给该 QQ 邮箱寄通知。
 
 ### 上传限额
 
@@ -234,23 +290,29 @@ alternate route（统计、审计、风险、OAuth、工单等），并为普通
 
 | 配置 | 缺省值 | 作用 |
 | --- | --- | --- |
-| `max_body_mib` | 64 | 单次上传请求体，与 iOS 分块上传的总量相同 |
+| `max_body_mib` | 64 | 单次上传请求体，与 iOS 分块上传的总量相同；游戏服务器给 iOS 代理和引继的单次回答也用这个上限 |
 | `max_decoded_values` | 10,000,000 | 文档里的全部值，map 的键、`nil`、空容器都计入 |
 | `max_decoded_maps` | 1,000,000 | map 数量，单个 map 的开销最大 |
 | `max_restored_rows` | 1,000,000 | 配置了结构文件的区服：由位置数组还原成 map 的行数，含嵌套行；还原前先计数 |
 | `max_compact_columns` | 1024 | 单个 compact 列式值的列数；写入和读取都检查，游戏里最宽的 10 列 |
 | `large_documents_mib` | 512 | 所有正在处理的大文档合计占用的内存，按内容估算 |
 
+- 每次上传还受 `gamedata.Limits` 限制（单键 64 MiB、整个文档 192 MiB，按 JSON 大小）。行里会保留这次上传没有带的列，所以写入后在同一事务里再量一次整行，超出就回滚，已存的数据不变：MySekai 按 JSON 大小（192 MiB），suite 按磁盘占用（压缩后 16 MiB，`maxStoredSuiteRowBytes`）。suite 的 JSON 大小在读取时检查，超出 192 MiB 返回 422
 - 超限返回 413，`error_code` 仍是 `invalid_upload_payload`，不可重试。日志与上传审计只记录规模（字节数、值数、map 数、待还原行数、列数）和限额，不记录内容；真实文档被误拒时按日志里的规模调高限额
+- 每次写入前都锁住该游戏账号（`LockGameAccountAndUserMutations`）并重新读取绑定，直到写完：绑定的变更和永久删除不会与写入交错。删除后迟到的上传见 `ory-suite-usage.zh-CN.md`「管理员永久删除账号」
 - 请求体超过路由的字节上限时，后端先读掉并丢弃剩余的请求体，再返回 413，否则经过代理的客户端会随机收到 502 或连接中断。丢弃有上限：128 MiB、10 秒、对方停发 2 秒、同时 16 个；超出时立即拒绝（`internal/bootstrap/refused_request.go`）
 - 读取已存的 compact 值时，展开耗时与输入输出成正比，并随请求的 context 结束；公开接口遇到超限的值返回 422
 - 单个文档的限额挡不住同时上传的多个文档，所以解码前还要估算它解码并还原后占用的内存（`msgpackcodec.Size`；有结构文件的区服把数组也按还原后的 map 计入）。估算不超过 64 MiB 的是普通文档，从不为此等待，数量由上传并发数（10）限制；更大的共享 `large_documents_mib`，数据写入后立即归还，单个超过总额时独占处理（`internal/platform/upload/decode_admission.go`）。普通上传不会被大文档挡住：大文档等待时让出上传并发名额
-- 同时处理的上传最多 10 个。其余的排队，最多等 10 秒，等待的也最多 32 个，超出就返回 503：每个等待者都占着整个请求体的内存。引继任务和 iOS 脚本的上传不受这两个限制，因为它们的数据没有别的副本：脚本的分块在组装时已经删除，同时组装的最多 2 个
+- 同时处理的上传最多 10 个，由各操作者分用（`utils/fairslots`，规则见下文「公开读取的并发」）：一个用户同时最多 2 个、排队最多 8 个，没有操作者的上传（iOS 代理、内部上传）按游戏账号计。同一用户对同一游戏账号的上传本来就一份接一份写入，所以在取得名额之前排队。其余的排队最多等 10 秒，等待的合计最多 32 个，超出就返回 503：每个等待者都占着整个请求体的内存。引继任务和 iOS 脚本的上传不受等待时间和排队个数的限制，因为它们的数据没有别的副本：脚本的分块在组装时已经删除
+- iOS 脚本上传同时组装的最多 2 个，一个用户 1 个，其余在请求里最多等 2 秒，之后返回 429 和 `Retry-After: 3`，脚本会重发最后一块
+- 用完自己的份额也返回 503 而不是 429：HarukiProxy 收到带 `Retry-After` 的 429 后会停下全部上传，期间抓到的其他数据不会再传
+- 手动上传、OAuth2 上传和 HarukiProxy v3 合计每个用户每分钟 180 次，超出返回 429 和 `Retry-After`
+- 大文档的预算同样按操作者轮流使用：一个操作者同时只有一份在处理或等待内存，他的另外几份（最多 4 份）排在后面；所有操作者合计最多 16 份在处理或等待内存，另有最多 16 份排队，超出返回 503
 - 大文档的请求最多等 30 秒，之后返回 503；引继任务和 iOS 脚本上传有自己的期限，等到期限为止
 - 上传处理返回的 503 可重试并附 `Retry-After`（错误码 `temporarily_unavailable`）；数据库暂时不可用时也是如此，不会当成载荷错误返回 400。有两个例外：
   - iOS 脚本上传的 503 不附 `Retry-After`：分块已经删除，只重发最后一块不会成功，要从第一块重新上传
   - iOS 代理上传不返回 503：游戏服务器已经执行了这个请求，重试会让它再执行一次。游戏照常收到游戏服务器的响应，上传失败写在 `X-Haruki-Upload-Result: failed` 与 `X-Haruki-Upload-Error: temporarily_unavailable` 里
-- 估算的是存活内存，按默认 GC 设置进程可能占到两倍左右。数据同步在后台另行解码，最多同时 2 份，不计入这个总额
+- 估算的是存活内存，按默认 GC 设置进程可能占到两倍左右。数据同步要还原后的 JSON 时在后台另行解码，最多同时 2 份，大文档同样向这个总额申请，最多等 30 秒，等不到就放弃这些接收方的这一次推送；同一用户的同步和他自己的上传分开轮流
 - 请求体在进入 handler 和登录检查之前就已读入内存，而且 fasthttp 读完请求头就按 `Content-Length` 一次分配，不等请求体到达。所以大请求体只对接收整份游戏数据的路由开放，iOS 脚本的分块路由为 12 MiB（分块最大 10 MiB），名单在 `upload.GameDataBodyLimit`，按完整路径匹配；其他路由、未知路径和其他方法一律 1 MiB 或更小，见 `internal/bootstrap/fiber.go` 的 `requestBodyLimit`。新路由默认取小限额，需要更大时在那里显式声明
 
 ### Suite 复原与结构文件不一致
@@ -289,14 +351,23 @@ public API 与 OAuth2 的数据读取（`internal/platform/api/data/published.go
 - 没有任何接收方的上传不进入队列：数据同步看开关与配置，Webhook 先查本地数据库里有没有启用的订阅或回调，都没有就不询问 Hydra
 - 等待中的推送只持有上传原文的副本（生日订阅持有解码后的文档），解码后的文档在排队前释放。各队列等待的数量和字节数都有上限（256 / 64 / 512 个，前两者各 64 MiB），超出时**丢弃等待最久、尚未开始的推送**；某个用户占用超过四分之一时，先丢弃他自己等待最久的推送，避免一个用户的大量或超大上传挤掉其他人的。已经开始的推送不会被打断。所以「数据已保存」不保证「已推送」
 - 每次丢弃都有一行日志（区服、数据类型、等待时间和字节数，不含用户标识）并计数，性能采样日志的 `fanout` 字段给出每条队列的运行数、等待数、字节数、完成数和丢弃数
+- 生日订阅属于登记时的那条已验证绑定：推送前核对绑定和主人没有变、主人没有被封禁，不符就删除订阅、不推送；登记时没有已验证绑定的，之后账号一有主人也同样结束。查不到绑定（数据库故障）时只跳过这一次。登记时数据库或 Redis 出错返回 503，不带错误原文；400 只表示请求本身有误。订阅最长三小时
 - iOS 脚本上传和引继任务只等数据和审计记录写完，不等推送。它们结束后留下的推送仍会被已封口的任务组接收（`background.GoFollowUp`），条件是组里还有任务在运行
 - 停机时排队的推送在第 4 步的时限内继续执行，时限到了仍未开始的计数后丢弃，停机不会因此变长
+- 数据同步的大文档等不到内存时放弃相应的推送（见「上传限额」），同样有一行日志，这次推送计入丢弃数
 
 ### 缓存策略
 
 `internal/bootstrap/fiber.go` 的 `privateByDefault` 给所有响应（含错误响应）默认加上
 `Cache-Control: private, no-store`：浏览器会话接口的地址对所有用户相同（如 `/api/user/me`），而 CDN
-不按 cookie 区分缓存。对所有访问者内容一致的接口列在 `publicPathPrefixes` 里，由 handler 自己决定
+不按 cookie 区分缓存。
+
+公开游戏数据（`/public/`、`/api/public/`，列在 `publicDataPathPrefixes`）的所有响应，包括 304 和错误，
+都是 `Cache-Control: no-cache`：缓存可以保存，但每次使用前必须先向后端确认，所以下一次上传或主人关闭
+公开以后不会再给出旧的内容。带上 `known_upload_time`（MySekai 另需 `If-None-Match`）时确认才可能得到
+304，否则返回完整内容。
+
+其他对所有访问者内容一致的接口列在 `publicPathPrefixes` 里，由 handler 自己决定
 策略；其他 handler 也可以用 `c.Set` 改写默认值（剧情翻译、赞助边框预览即如此）。新增公开接口时两处都要改：
 `publicPathPrefixes` 与 `cache_policy_test.go` 的公开路由表。
 

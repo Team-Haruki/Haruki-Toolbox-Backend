@@ -209,7 +209,7 @@ func (s *InheritSession) call(ctx context.Context, method, path string, body []b
 	headers[headerRequestID] = newRequestID()
 	headers[headerWAFToken] = s.wafTokenHeader()
 
-	status, respHeaders, respBody, err := s.http.Request(ctx, method, s.api+path, headers, body)
+	status, respHeaders, respBody, err := s.http.Request(ctx, method, s.api+path, headers, body, harukiHttp.MaxResponse(s.cryptor.MaxDocumentBytes()))
 	if err != nil {
 		return nil, 0, NewAPIError(s.redactText(path), method, 0, "request failed", s.redactError(err))
 	}

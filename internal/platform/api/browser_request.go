@@ -35,6 +35,12 @@ func (s *SessionHandler) ConfigureTrustedBrowserOrigins(urls ...string) {
 	}
 }
 
+// TrustsBrowserOrigin reports whether pages of the origin, as a browser names it
+// in the Origin header, may change state with the browser session.
+func (s *SessionHandler) TrustsBrowserOrigin(origin string) bool {
+	return slices.Contains(s.trustedBrowserOrigins, origin)
+}
+
 // checkBrowserMutation rejects a state-changing request that another site's
 // page could have made with the visitor's session cookie. SameSite=Lax does not
 // cover sibling subdomains, and a form or a "simple" fetch needs no preflight.
@@ -52,7 +58,7 @@ func (s *SessionHandler) checkBrowserMutation(c fiber.Ctx) *fiber.Error {
 		}
 	}
 	origins := c.Request().Header.PeekAll(fiber.HeaderOrigin)
-	if len(origins) > 1 || (len(origins) == 1 && !slices.Contains(s.trustedBrowserOrigins, string(origins[0]))) {
+	if len(origins) > 1 || (len(origins) == 1 && !s.TrustsBrowserOrigin(string(origins[0]))) {
 		return fiber.NewError(fiber.StatusForbidden, "untrusted request origin")
 	}
 	if len(c.Request().Body()) > 0 && isFormMediaType(c.Get(fiber.HeaderContentType)) {

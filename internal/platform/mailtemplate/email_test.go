@@ -21,12 +21,20 @@ func sampleEmails() []sampleEmail {
 	activity := InheritVaultActivity{Server: "jp", MaskedGameUserID: "71****8204", IP: "203.0.113.9", At: sampleTime}
 	return []sampleEmail{
 		{"email-verification-code", "邮箱验证码（绑定 QQ 时发送）", EmailVerificationCode("483920", 5*time.Minute), []string{"483920", "5 分钟内有效"}},
+		{"account-recovery", "找回账号（链接与验证码）", AccountRecovery("483920", SiteURL+"/user/recovery?flow=5a4f1c1e-8f38-4d6e-9a1c-0c8b6ad0a001", 30*time.Minute), []string{"483920", "30 分钟内有效", SiteURL + "/user/recovery?flow=5a4f1c1e-8f38-4d6e-9a1c-0c8b6ad0a001"}},
+		{"account-recovered-anew", "账号已找回（移除了原有的登录方式）", AccountRecoveredAnew(sampleTime), []string{"移除了账号原有的全部登录方式", "设置新密码", "2026-10-31 14:05:09（北京时间）"}},
 		{"bot-verification-code", "HarukiBot NEO 注册 / 重置凭据验证码", BotVerificationCode("615204", 10*time.Minute), []string{"615204", "10 分钟内有效", "HarukiBot NEO"}},
+		{"bot-credential-reset", "HarukiBot NEO 凭据已重置（通知 QQ 主人）", BotCredentialReset("48203951", sampleTime), []string{"HarukiBot NEO", "48203951", "原来的凭据已失效", "再次重置凭据", "2026-10-31 14:05:09（北京时间）"}},
 		{"game-account-transferred", "游戏账号绑定已转移（通知原绑定者）", GameAccountTransferred("jp", "7105938261048204", sampleTime), []string{"JP", "7105938261048204", "2026-10-31 14:05:09（北京时间）"}},
 		{"game-account-moved-by-admin", "游戏账号绑定已由管理员转移（通知原绑定者）", GameAccountMovedByAdmin("jp", "7105938261048204", sampleTime), []string{"管理员", "JP", "7105938261048204", "2026-10-31 14:05:09（北京时间）"}},
+		{"account-email-changed", "账号邮箱已更改（发到原邮箱）", AccountEmailChanged(sampleTime, false), []string{"改用另一个邮箱", "其他设备都会退出登录", "联系管理员", "2026-10-31 14:05:09（北京时间）"}},
+		{"account-sign-in-method-changed", "登录方式已更改（一小时内的最后一封）", AccountSignInMethodChanged("通行密钥", sampleTime, true), []string{"通行密钥", "更改密码", "不再逐一发送邮件", "2026-10-31 14:05:09（北京时间）"}},
 		{"account-email-changed-by-admin", "账号邮箱已由管理员更改（发到原邮箱）", AccountEmailChangedByAdmin(sampleTime), []string{"管理员", "2026-10-31 14:05:09（北京时间）"}},
 		{"inherit-code-revealed", "引继码保险库：引继码已被查看", InheritCodeRevealed(activity), []string{"查看引继码", "Haruki 工具箱引继码保险库", "71****8204", "203.0.113.9", "2026-10-31 14:05:09（北京时间）", "修改 Haruki 工具箱密码"}},
 		{"inherit-code-reissued", "引继码保险库：引继码已重新签发", InheritCodeReissued(activity), []string{"重新签发引继码", "Haruki 工具箱引继码保险库", "71****8204", "原引继码已失效"}},
+		{"inherit-vault-key-created", "引继码保险库：已建立密钥", InheritVaultKeyCreated(InheritVaultKeyChange{PIN: true, IP: "203.0.113.9", At: sampleTime}), []string{"建立保险库密钥", "刚刚设置的保险库 PIN", "203.0.113.9", "2026-10-31 14:05:09（北京时间）", "重置保险库"}},
+		{"inherit-vault-key-moved-to-pin", "引继码保险库：已改用 PIN", InheritVaultKeyMovedToPIN(InheritVaultKeyChange{PIN: true, IP: "203.0.113.9", At: sampleTime}), []string{"改用保险库 PIN", "不再使用工具箱密码", "203.0.113.9"}},
+		{"inherit-vault-reset", "引继码保险库：已重置", InheritVaultReset(InheritVaultKeyChange{IP: "203.0.113.9", At: sampleTime}, 2), []string{"其中的 2 个条目已删除", "203.0.113.9", "修改 Haruki 工具箱密码"}},
 		{"ticket-created", "工单：新工单（发给管理员）", TicketNotification(Ticket{
 			Event: TicketCreated, PublicID: "TK-20261031-0042", Subject: "上传 MySekai 数据时提示超时",
 			Status: "新建", Preview: "从昨天开始用 iOS 模块上传 MySekai 数据一直提示超时，Suite 数据正常。", URL: SiteURL + "/tickets/TK-20261031-0042",
@@ -165,6 +173,7 @@ func TestTicketPreviewIsBounded(t *testing.T) {
 func TestRenderRejectsMissingValues(t *testing.T) {
 	cases := map[string]Email{
 		"empty code":       EmailVerificationCode(" ", 5*time.Minute),
+		"recovery no link": AccountRecovery("483920", "", 30*time.Minute),
 		"no subject":       {Title: "t"},
 		"no title":         {Subject: "s"},
 		"empty detail":     GameAccountTransferred("", "1", sampleTime),

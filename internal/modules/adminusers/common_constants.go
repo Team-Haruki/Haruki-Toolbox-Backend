@@ -123,6 +123,10 @@ const (
 	adminFailureReasonUpdateUserEmailFailed                   = "update_user_email_failed"
 	adminFailureReasonUpdateUserFailed                        = "update_user_failed"
 	adminFailureReasonDatabaseError                           = "database_error"
+	// Something the target user does, such as a transfer, did not end in time.
+	adminFailureReasonUserBusy = "user_busy"
+	// The change is stored in Kratos, but another one may have undone it.
+	adminFailureReasonChangeUnconfirmed = "change_unconfirmed"
 )
 
 const (
@@ -130,4 +134,7 @@ const (
 	adminBatchResultCodeOperationFailed = "operation_failed"
 	// The user is banned, but sessions may be left over.
 	adminBatchResultCodeCleanupFailed = "access_cleanup_failed"
+	// The user was busy. A ban holds, but what they had begun may still end; any
+	// other change was not made.
+	adminBatchResultCodeBusy = "busy"
 )

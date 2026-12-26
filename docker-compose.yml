@@ -4,9 +4,10 @@ name: ${COMPOSE_PROJECT_NAME:-haruki-toolbox}
 # binds 0.0.0.0, and Docker's DNAT rules bypass the host firewall's INPUT chain
 # entirely — ufw can report "default deny (incoming)" while the port answers
 # from the public internet. Bind to 127.0.0.1 (host-network consumers such as a
-# local WAF/reverse proxy) plus ${TAILSCALE_IP} (the host's private-network
+# local WAF/reverse proxy) plus ${TAILSCALE_IP:?...} (the host's private-network
 # address, for other nodes); public traffic must arrive through the edge proxy,
-# never at a container port.
+# never at a container port. Without the :? an empty TAILSCALE_IP would leave out
+# the host IP again. TestPublishedPortsNameAPrivateAddress checks all of this.
 services:
   mihomo:
     image: metacubex/mihomo
@@ -17,8 +18,8 @@ services:
     ports:
       - "127.0.0.1:7890:7890"
       - "127.0.0.1:9090:9090"
-      - "${TAILSCALE_IP}:7890:7890"
-      - "${TAILSCALE_IP}:9090:9090"
+      - "${TAILSCALE_IP:?Set TAILSCALE_IP to the private address of this host}:7890:7890"
+      - "${TAILSCALE_IP:?Set TAILSCALE_IP to the private address of this host}:9090:9090"
     volumes:
       - ${STACK_HOST_ROOT}/mihomo/${MIHOMO_PROFILE_NAME}.yaml:/root/.config/mihomo/config.yaml
     healthcheck:
@@ -55,7 +56,7 @@ services:
       HARUKI_DB_PASSWORD: ${HARUKI_DB_PASSWORD}
     ports:
       - "127.0.0.1:${POSTGRES_PORT}:5432"
-      - "${TAILSCALE_IP}:${POSTGRES_PORT}:5432"
+      - "${TAILSCALE_IP:?Set TAILSCALE_IP to the private address of this host}:${POSTGRES_PORT}:5432"
     volumes:
       - ${POSTGRES_DATA_PATH}:/var/lib/postgresql/18/docker
       - ${STACK_HOST_ROOT}/postgres-init:/docker-entrypoint-initdb.d:ro
@@ -85,7 +86,7 @@ services:
         exec docker-entrypoint.sh redis-server --save 60 1 --requirepass "$$REDIS_PASSWORD"
     ports:
       - "127.0.0.1:${REDIS_PORT}:6379"
-      - "${TAILSCALE_IP}:${REDIS_PORT}:6379"
+      - "${TAILSCALE_IP:?Set TAILSCALE_IP to the private address of this host}:${REDIS_PORT}:6379"
     volumes:
       - ${REDIS_DATA_PATH}:/data
     healthcheck:
@@ -125,7 +126,7 @@ services:
     command: serve -c /etc/config/kratos/kratos.yml all --watch-courier
     ports:
       - "127.0.0.1:${KRATOS_PUBLIC_PORT}:4433"
-      - "${TAILSCALE_IP}:${KRATOS_PUBLIC_PORT}:4433"
+      - "${TAILSCALE_IP:?Set TAILSCALE_IP to the private address of this host}:${KRATOS_PUBLIC_PORT}:4433"
       - "127.0.0.1:${KRATOS_ADMIN_PORT}:4434"
     environment:
       DSN: postgres://${KRATOS_DB_USER}:${KRATOS_DB_PASSWORD}@postgres:5432/kratos?sslmode=disable&max_conns=20&max_idle_conns=4
@@ -139,13 +140,92 @@ services:
       SELFSERVICE_ALLOWED_RETURN_URLS_1: ${BACKEND_PUBLIC_BASE_URL}
       SELFSERVICE_FLOWS_ERROR_UI_URL: ${FRONTEND_PUBLIC_URL}/user/error
       SELFSERVICE_FLOWS_SETTINGS_UI_URL: ${FRONTEND_PUBLIC_URL}/user/settings
+      # What somebody changes in the settings; see kratos.yml. As with the recovery
+      # below, both have to be alike and in the same order.
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PROFILE_HOOKS_0_HOOK: web_hook
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PROFILE_HOOKS_0_CONFIG_URL: http://backend:16666/internal/kratos/settings/profile
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PROFILE_HOOKS_0_CONFIG_METHOD: POST
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PROFILE_HOOKS_0_CONFIG_BODY: file:///etc/config/kratos/settings.jsonnet
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PROFILE_HOOKS_0_CONFIG_AUTH_TYPE: api_key
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PROFILE_HOOKS_0_CONFIG_AUTH_CONFIG_IN: header
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PROFILE_HOOKS_0_CONFIG_AUTH_CONFIG_NAME: Authorization
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PROFILE_HOOKS_0_CONFIG_AUTH_CONFIG_VALUE: Bearer ${KRATOS_RECOVERY_HOOK_TOKEN:?Set a deployment-specific KRATOS_RECOVERY_HOOK_TOKEN}
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PROFILE_HOOKS_0_CONFIG_RESPONSE_IGNORE: "true"
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSWORD_HOOKS_0_HOOK: revoke_active_sessions
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSWORD_HOOKS_1_HOOK: web_hook
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSWORD_HOOKS_1_CONFIG_URL: http://backend:16666/internal/kratos/settings/password
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSWORD_HOOKS_1_CONFIG_METHOD: POST
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSWORD_HOOKS_1_CONFIG_BODY: file:///etc/config/kratos/settings.jsonnet
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSWORD_HOOKS_1_CONFIG_AUTH_TYPE: api_key
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSWORD_HOOKS_1_CONFIG_AUTH_CONFIG_IN: header
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSWORD_HOOKS_1_CONFIG_AUTH_CONFIG_NAME: Authorization
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSWORD_HOOKS_1_CONFIG_AUTH_CONFIG_VALUE: Bearer ${KRATOS_RECOVERY_HOOK_TOKEN:?Set a deployment-specific KRATOS_RECOVERY_HOOK_TOKEN}
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSWORD_HOOKS_1_CONFIG_RESPONSE_IGNORE: "true"
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSKEY_HOOKS_0_HOOK: web_hook
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSKEY_HOOKS_0_CONFIG_URL: http://backend:16666/internal/kratos/settings/passkey
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSKEY_HOOKS_0_CONFIG_METHOD: POST
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSKEY_HOOKS_0_CONFIG_BODY: file:///etc/config/kratos/settings.jsonnet
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSKEY_HOOKS_0_CONFIG_AUTH_TYPE: api_key
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSKEY_HOOKS_0_CONFIG_AUTH_CONFIG_IN: header
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSKEY_HOOKS_0_CONFIG_AUTH_CONFIG_NAME: Authorization
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSKEY_HOOKS_0_CONFIG_AUTH_CONFIG_VALUE: Bearer ${KRATOS_RECOVERY_HOOK_TOKEN:?Set a deployment-specific KRATOS_RECOVERY_HOOK_TOKEN}
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_PASSKEY_HOOKS_0_CONFIG_RESPONSE_IGNORE: "true"
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_WEBAUTHN_HOOKS_0_HOOK: web_hook
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_WEBAUTHN_HOOKS_0_CONFIG_URL: http://backend:16666/internal/kratos/settings/webauthn
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_WEBAUTHN_HOOKS_0_CONFIG_METHOD: POST
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_WEBAUTHN_HOOKS_0_CONFIG_BODY: file:///etc/config/kratos/settings.jsonnet
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_WEBAUTHN_HOOKS_0_CONFIG_AUTH_TYPE: api_key
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_WEBAUTHN_HOOKS_0_CONFIG_AUTH_CONFIG_IN: header
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_WEBAUTHN_HOOKS_0_CONFIG_AUTH_CONFIG_NAME: Authorization
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_WEBAUTHN_HOOKS_0_CONFIG_AUTH_CONFIG_VALUE: Bearer ${KRATOS_RECOVERY_HOOK_TOKEN:?Set a deployment-specific KRATOS_RECOVERY_HOOK_TOKEN}
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_WEBAUTHN_HOOKS_0_CONFIG_RESPONSE_IGNORE: "true"
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_TOTP_HOOKS_0_HOOK: web_hook
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_TOTP_HOOKS_0_CONFIG_URL: http://backend:16666/internal/kratos/settings/totp
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_TOTP_HOOKS_0_CONFIG_METHOD: POST
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_TOTP_HOOKS_0_CONFIG_BODY: file:///etc/config/kratos/settings.jsonnet
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_TOTP_HOOKS_0_CONFIG_AUTH_TYPE: api_key
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_TOTP_HOOKS_0_CONFIG_AUTH_CONFIG_IN: header
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_TOTP_HOOKS_0_CONFIG_AUTH_CONFIG_NAME: Authorization
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_TOTP_HOOKS_0_CONFIG_AUTH_CONFIG_VALUE: Bearer ${KRATOS_RECOVERY_HOOK_TOKEN:?Set a deployment-specific KRATOS_RECOVERY_HOOK_TOKEN}
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_TOTP_HOOKS_0_CONFIG_RESPONSE_IGNORE: "true"
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_LOOKUP_SECRET_HOOKS_0_HOOK: web_hook
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_LOOKUP_SECRET_HOOKS_0_CONFIG_URL: http://backend:16666/internal/kratos/settings/lookup_secret
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_LOOKUP_SECRET_HOOKS_0_CONFIG_METHOD: POST
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_LOOKUP_SECRET_HOOKS_0_CONFIG_BODY: file:///etc/config/kratos/settings.jsonnet
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_LOOKUP_SECRET_HOOKS_0_CONFIG_AUTH_TYPE: api_key
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_LOOKUP_SECRET_HOOKS_0_CONFIG_AUTH_CONFIG_IN: header
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_LOOKUP_SECRET_HOOKS_0_CONFIG_AUTH_CONFIG_NAME: Authorization
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_LOOKUP_SECRET_HOOKS_0_CONFIG_AUTH_CONFIG_VALUE: Bearer ${KRATOS_RECOVERY_HOOK_TOKEN:?Set a deployment-specific KRATOS_RECOVERY_HOOK_TOKEN}
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_LOOKUP_SECRET_HOOKS_0_CONFIG_RESPONSE_IGNORE: "true"
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_OIDC_HOOKS_0_HOOK: web_hook
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_OIDC_HOOKS_0_CONFIG_URL: http://backend:16666/internal/kratos/settings/oidc
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_OIDC_HOOKS_0_CONFIG_METHOD: POST
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_OIDC_HOOKS_0_CONFIG_BODY: file:///etc/config/kratos/settings.jsonnet
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_OIDC_HOOKS_0_CONFIG_AUTH_TYPE: api_key
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_OIDC_HOOKS_0_CONFIG_AUTH_CONFIG_IN: header
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_OIDC_HOOKS_0_CONFIG_AUTH_CONFIG_NAME: Authorization
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_OIDC_HOOKS_0_CONFIG_AUTH_CONFIG_VALUE: Bearer ${KRATOS_RECOVERY_HOOK_TOKEN:?Set a deployment-specific KRATOS_RECOVERY_HOOK_TOKEN}
+      SELFSERVICE_FLOWS_SETTINGS_AFTER_OIDC_HOOKS_0_CONFIG_RESPONSE_IGNORE: "true"
       SELFSERVICE_FLOWS_RECOVERY_ENABLED: "true"
       SELFSERVICE_FLOWS_RECOVERY_UI_URL: ${FRONTEND_PUBLIC_URL}/user/recovery
       SELFSERVICE_FLOWS_RECOVERY_USE: code
+      # The backend has to accept a recovery before anything else happens; see
+      # kratos.yml. Kratos merges these into the list there entry by entry, so
+      # both have to be alike and in the same order.
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_HOOK: web_hook
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_URL: http://backend:16666/internal/kratos/recovery
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_METHOD: POST
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_BODY: file:///etc/config/kratos/recovery.jsonnet
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_AUTH_TYPE: api_key
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_AUTH_CONFIG_IN: header
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_AUTH_CONFIG_NAME: Authorization
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_AUTH_CONFIG_VALUE: Bearer ${KRATOS_RECOVERY_HOOK_TOKEN:?Set a deployment-specific KRATOS_RECOVERY_HOOK_TOKEN}
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_RESPONSE_PARSE: "true"
+      SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_1_HOOK: revoke_active_sessions
       SELFSERVICE_FLOWS_VERIFICATION_ENABLED: "true"
       SELFSERVICE_FLOWS_VERIFICATION_UI_URL: ${FRONTEND_PUBLIC_URL}/user/verification
       SELFSERVICE_FLOWS_VERIFICATION_USE: code
-      SELFSERVICE_METHODS_CODE_MAX_SUBMISSIONS: ${KRATOS_CODE_MAX_SUBMISSIONS:-3}
+      SELFSERVICE_METHODS_CODE_CONFIG_MAX_SUBMISSIONS: ${KRATOS_CODE_MAX_SUBMISSIONS:-3}
       SELFSERVICE_FLOWS_VERIFICATION_AFTER_DEFAULT_BROWSER_RETURN_URL: ${FRONTEND_PUBLIC_URL}/
       SELFSERVICE_FLOWS_LOGOUT_AFTER_DEFAULT_BROWSER_RETURN_URL: ${FRONTEND_PUBLIC_URL}/user/login
       SELFSERVICE_FLOWS_LOGIN_UI_URL: ${FRONTEND_PUBLIC_URL}/user/login
@@ -193,12 +273,15 @@ services:
       COURIER_TEMPLATE_OVERRIDE_PATH: /etc/config/kratos/courier-templates
       HTTP_PROXY: "http://haruki-mihomo:7890"
       HTTPS_PROXY: "http://haruki-mihomo:7890"
-      NO_PROXY: "localhost,127.0.0.1,0.0.0.0,192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,.sock,::1"
+      # backend is a name, so the address ranges do not cover it.
+      NO_PROXY: "backend,localhost,127.0.0.1,0.0.0.0,192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,.sock,::1"
     volumes:
       - ${STACK_HOST_ROOT}/kratos/kratos.yml:/etc/config/kratos/kratos.yml:ro
       - ${STACK_HOST_ROOT}/kratos/identity.schema.json:/etc/config/kratos/identity.schema.json:ro
       - ${STACK_HOST_ROOT}/kratos/oidc.google.jsonnet:/etc/config/kratos/oidc.google.jsonnet:ro
       - ${STACK_HOST_ROOT}/kratos/oidc.apple.jsonnet:/etc/config/kratos/oidc.apple.jsonnet:ro
+      - ${STACK_HOST_ROOT}/kratos/recovery.jsonnet:/etc/config/kratos/recovery.jsonnet:ro
+      - ${STACK_HOST_ROOT}/kratos/settings.jsonnet:/etc/config/kratos/settings.jsonnet:ro
       - ${STACK_HOST_ROOT}/kratos/courier-templates:/etc/config/kratos/courier-templates:ro
 
   hydra-migrate:
@@ -291,6 +374,7 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       KRATOS_PUBLIC_URL: http://kratos:4433
       KRATOS_ADMIN_URL: http://kratos:4434
+      KRATOS_RECOVERY_HOOK_TOKEN_SHA256: ${KRATOS_RECOVERY_HOOK_TOKEN_SHA256:?Set the SHA-256 of KRATOS_RECOVERY_HOOK_TOKEN}
       HYDRA_PUBLIC_URL: http://hydra:4444
       HYDRA_BROWSER_URL: ${BACKEND_PUBLIC_BASE_URL}
       HYDRA_ADMIN_URL: http://hydra:4445
@@ -333,9 +417,7 @@ services:
       SOCIAL_PLATFORM_VERIFY_TOKEN: ${SOCIAL_PLATFORM_VERIFY_TOKEN}
       GAME_DATA_URL: ${GAME_DATA_URL}
       GAME_DATA_READ_SOURCE: postgres
-      PRIVATE_API_SECRET: ${PRIVATE_API_SECRET}
       PRIVATE_API_USER_AGENT: ${PRIVATE_API_USER_AGENT}
-      WEBHOOK_JWT_SECRET: ${WEBHOOK_JWT_SECRET}
       AFDIAN_USER_ID: ${AFDIAN_USER_ID}
       AFDIAN_OAUTH_CLIENT_ID: ${AFDIAN_OAUTH_CLIENT_ID:-}
       AFDIAN_OAUTH_CLIENT_SECRET: ${AFDIAN_OAUTH_CLIENT_SECRET:-}
@@ -369,7 +451,7 @@ services:
     # is reachable only on the private network / compose network, never via the
     # public proxy, and still requires its internal token.
     ports:
-      - "${TAILSCALE_IP}:${BACKEND_PORT}:16666"
+      - "${TAILSCALE_IP:?Set TAILSCALE_IP to the private address of this host}:${BACKEND_PORT}:16666"
     volumes:
       - ${STACK_HOST_ROOT}/toolbox-backend/haruki-toolbox-configs.yaml:/app/config/haruki-toolbox-configs.yaml:ro
       - ${STACK_HOST_ROOT}/toolbox-backend/data:/app/data:ro
@@ -397,7 +479,7 @@ services:
     command: serve proxy -c /etc/config/oathkeeper/oathkeeper.yml
     ports:
       - "127.0.0.1:${OATHKEEPER_PROXY_PORT}:4455"
-      - "${TAILSCALE_IP}:${OATHKEEPER_PROXY_PORT}:4455"
+      - "${TAILSCALE_IP:?Set TAILSCALE_IP to the private address of this host}:${OATHKEEPER_PROXY_PORT}:4455"
     environment:
       LOG_LEVEL: info
       SERVE_PROXY_CORS_ALLOWED_ORIGINS_0: ${FRONTEND_PUBLIC_URL}

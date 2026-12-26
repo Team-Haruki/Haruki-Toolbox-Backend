@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
 	redisManager "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -61,8 +63,9 @@ func TestIOSScriptUploadAnswersWithTheProcessingResult(t *testing.T) {
 	previous := config.Cfg.SekaiClient
 	t.Cleanup(func() { config.Cfg.SekaiClient = previous })
 	config.Cfg.SekaiClient = config.SekaiClientConfig{JPServerAPIHost: "jp.example.test", ENServerAPIHost: "en.example.test", TWServerAPIHost: "tw.example.test", KRServerAPIHost: "kr.example.test", CNServerAPIHost: "cn.example.test"}
-	previousWait := scriptUploadAckWait
-	t.Cleanup(func() { scriptUploadAckWait = previousWait })
+	previousWait, previousSlotWait := scriptUploadAckWait, iosUploadAssemblyWait
+	t.Cleanup(func() { scriptUploadAckWait, iosUploadAssemblyWait = previousWait, previousSlotWait })
+	iosUploadAssemblyWait = 20 * time.Millisecond
 
 	db := enttest.Open(t, "sqlite3", uniqueUploadAuditSQLiteDSN(t, "script-result"))
 	defer db.Close()
@@ -115,9 +118,9 @@ func TestIOSScriptUploadAnswersWithTheProcessingResult(t *testing.T) {
 		d := testUploadDependencies()
 		d.BackgroundTasks = background.InlineRunner{}
 		func() {
-			for range cap(iosUploadAssemblySlots) {
-				iosUploadAssemblySlots <- struct{}{}
-				defer func() { <-iosUploadAssemblySlots }()
+			for i := range iosUploadAssemblies {
+				release, _, _ := iosUploadAssembly.Acquire(t.Context(), 0, fairslots.Share{Name: strconv.Itoa(i), Running: 1})
+				defer release()
 			}
 			if status, _ := post(t, d, "capacity"); status != fiber.StatusTooManyRequests {
 				t.Fatalf("busy assembly returned %d", status)
@@ -211,6 +214,36 @@ func TestIOSScriptUploadAnswersWithTheProcessingResult(t *testing.T) {
 			t.Fatalf("got %d %q", status, message)
 		}
 	})
+	t.Run("the code still has to be valid when the upload is written", func(t *testing.T) {
+		db.User.Create().SetID("other").SetName("other").SetEmail("other@example.com").ExecX(ctx)
+		restore := func() {
+			db.IOSScriptCode.UpdateOneID(record.ID).SetUserID("owner").SetUploadCode("owner-code").ExecX(ctx)
+		}
+		for name, tc := range map[string]struct {
+			while func() // the upload waits for its turn
+			want  error
+		}{
+			"unchanged":            {func() {}, nil},
+			"regenerated":          {func() { db.IOSScriptCode.UpdateOneID(record.ID).SetUploadCode("new-code").ExecX(ctx) }, errUploadOwnershipMismatch},
+			"now of somebody else": {func() { db.IOSScriptCode.UpdateOneID(record.ID).SetUserID("other").ExecX(ctx) }, errUploadOwnershipMismatch},
+		} {
+			var got error
+			stubRunUpload(t, func(ctx context.Context, _ []byte, _ harukiUtils.SupportedDataUploadServer, _ harukiUtils.UploadDataType, id *int64, _ *string, _ *api.HarukiToolboxRouterHelpers, d Dependencies, _ harukiUtils.UploadMethod, _ ...*platform.Attempt) (*harukiUtils.HandleDataResult, error) {
+				tc.while()
+				if d.ValidateUploadIdentity == nil {
+					t.Fatal("an upload with a code is not checked before the write")
+				}
+				got = d.ValidateUploadIdentity(ctx)
+				return &harukiUtils.HandleDataResult{UserID: id}, nil
+			})
+			d := testUploadDependencies()
+			d.BackgroundTasks = background.InlineRunner{}
+			if status, message := post(t, d, "changed-"+strings.ReplaceAll(name, " ", "-")); status != fiber.StatusOK || !errors.Is(got, tc.want) || (got == nil) != (tc.want == nil) {
+				t.Errorf("%s: the check says %v, want %v (%d %s)", name, got, tc.want, status, message)
+			}
+			restore()
+		}
+	})
 	t.Run("a refused upload is reported", func(t *testing.T) {
 		stubRunUpload(t, failingUpload(uploadStageAccountPolicy, errUploadOwnershipMismatch))
 		d := testUploadDependencies()
@@ -248,7 +281,7 @@ func TestIOSProxyUploadReportsTheResultInHeaders(t *testing.T) {
 	previousCall := proxyCallAPI
 	t.Cleanup(func() { proxyCallAPI = previousCall })
 	upstreamFails := false
-	proxyCallAPI = func(_ context.Context, _ map[string]string, _ string, _ harukiUtils.SupportedDataUploadServer, _ harukiUtils.UploadDataType, _ []byte, _ map[string]string, _ string, _ int64, _ *int64) (*harukiUtils.SekaiDataRetrieverResponse, error) {
+	proxyCallAPI = func(_ context.Context, _ map[string]string, _ string, _ harukiUtils.SupportedDataUploadServer, _ harukiUtils.UploadDataType, _ []byte, _ map[string]string, _ string, _ int64, _ *int64, _ int) (*harukiUtils.SekaiDataRetrieverResponse, error) {
 		if upstreamFails {
 			return nil, errors.New("dial tcp 10.0.0.1:443: connection refused")
 		}
@@ -307,7 +340,7 @@ func TestIOSProxyUploadReportsTheResultInHeaders(t *testing.T) {
 func TestIOSProxyDropsUpstreamCacheHeaders(t *testing.T) {
 	previousCall := proxyCallAPI
 	t.Cleanup(func() { proxyCallAPI = previousCall })
-	proxyCallAPI = func(_ context.Context, _ map[string]string, _ string, _ harukiUtils.SupportedDataUploadServer, _ harukiUtils.UploadDataType, _ []byte, _ map[string]string, _ string, _ int64, _ *int64) (*harukiUtils.SekaiDataRetrieverResponse, error) {
+	proxyCallAPI = func(_ context.Context, _ map[string]string, _ string, _ harukiUtils.SupportedDataUploadServer, _ harukiUtils.UploadDataType, _ []byte, _ map[string]string, _ string, _ int64, _ *int64, _ int) (*harukiUtils.SekaiDataRetrieverResponse, error) {
 		return &harukiUtils.SekaiDataRetrieverResponse{RawBody: []byte("game body"), StatusCode: 200, NewHeaders: map[string][]string{
 			"Cache-Control":   {"public, max-age=3600"},
 			"Expires":         {"Thu, 01 Jan 2099 00:00:00 GMT"},

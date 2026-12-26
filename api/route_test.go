@@ -101,6 +101,8 @@ func newManifestApp(t *testing.T) *fiber.App {
 		HydraConfig: harukiOAuth2.NewHydraConfig(harukiOAuth2.HydraConfigOptions{}),
 		// The internal API registers only when its token hash is configured.
 		OAuth2InternalAPI: testInternalAPIConfig(t),
+		// So does the endpoint that Kratos asks about a recovery.
+		RecoveryHook: testRecoveryHookConfig(t),
 		// So is the bot security alert ingest.
 		BotSecurityIngest: testBotSecurityIngestConfig(t),
 		// And the internal upload.
@@ -196,7 +198,6 @@ func TestFormerLoginRoutesAnswerGone(t *testing.T) {
 	for _, route := range []struct{ method, path string }{
 		{http.MethodPost, "/api/user/login"},
 		{http.MethodPost, "/api/user/register"},
-		{http.MethodPost, "/api/user/reset-password/send"},
 		{http.MethodPost, "/api/user/reset-password"},
 		{http.MethodPut, "/api/user/u-1/change-password"},
 	} {

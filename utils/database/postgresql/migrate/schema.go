@@ -594,6 +594,7 @@ var (
 		{Name: "plan_rank", Type: field.TypeInt, Default: 0},
 		{Name: "plan_pay_months", Type: field.TypeInt, Nullable: true},
 		{Name: "message", Type: field.TypeString, Nullable: true, Size: 1000},
+		{Name: "public_message", Type: field.TypeString, Nullable: true, Size: 1000},
 		{Name: "source", Type: field.TypeEnum, Enums: []string{"afdian", "manual", "legacy", "imported"}, Default: "afdian"},
 		{Name: "is_active", Type: field.TypeBool, Default: true},
 		{Name: "afdian_sync_disabled", Type: field.TypeBool, Default: false},
@@ -630,17 +631,17 @@ var (
 			{
 				Name:    "sponsor_source_is_active",
 				Unique:  false,
-				Columns: []*schema.Column{SponsorsColumns[10], SponsorsColumns[11]},
+				Columns: []*schema.Column{SponsorsColumns[11], SponsorsColumns[12]},
 			},
 			{
 				Name:    "sponsor_plan_rank_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{SponsorsColumns[7], SponsorsColumns[24]},
+				Columns: []*schema.Column{SponsorsColumns[7], SponsorsColumns[25]},
 			},
 			{
 				Name:    "sponsor_plan_expires_at",
 				Unique:  false,
-				Columns: []*schema.Column{SponsorsColumns[14]},
+				Columns: []*schema.Column{SponsorsColumns[15]},
 			},
 		},
 	}

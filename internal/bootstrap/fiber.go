@@ -53,11 +53,13 @@ const (
 // compressing them burns CPU and makes them slightly larger.
 var uncompressedPathPrefixes = []string{"/ios/proxy/", "/api/ios/proxy/"}
 
+// publicDataPathPrefixes are the public game data. What they answer ends with
+// the next upload, and when the owner stops sharing it.
+var publicDataPathPrefixes = []string{"/public/", "/api/public/"}
+
 // Answers under these paths are the same for every visitor. They keep whatever
 // cache policy their handler sets, or none.
 var publicPathPrefixes = []string{
-	"/public/",
-	"/api/public/",
 	"/api/misc/",
 	"/api/sponsor/",
 	"/api/health",
@@ -200,9 +202,14 @@ func skipCompression(c fiber.Ctx) bool {
 // privateByDefault keeps every answer out of shared and on-disk caches unless
 // its path is public or its handler sets another policy. Many of these answers
 // belong to one user under a URL that is the same for all of them
-// (/api/user/me), and a CDN does not key on the session cookie.
+// (/api/user/me), and a CDN does not key on the session cookie. A cache may keep
+// public game data, but asks here before it serves it, whatever the status: a
+// 404 becomes an answer as soon as the owner shares.
 func privateByDefault(c fiber.Ctx) error {
-	if !hasAnyPrefix(c.Path(), publicPathPrefixes) {
+	switch {
+	case hasAnyPrefix(c.Path(), publicDataPathPrefixes):
+		c.Set(fiber.HeaderCacheControl, "no-cache")
+	case !hasAnyPrefix(c.Path(), publicPathPrefixes):
 		c.Set(fiber.HeaderCacheControl, "private, no-store")
 	}
 	return c.Next()

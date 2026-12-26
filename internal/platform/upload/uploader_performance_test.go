@@ -72,7 +72,7 @@ func TestSyncEncodingMatchesBatch3AndOwnsResults(t *testing.T) {
 			t.Fatal(err)
 		}
 		if restored {
-			new, err = processRestoredMsgpack(mp, server, service, msgpackcodec.Limits{})
+			new, err = processRestoredMsgpack(mp, server, service, msgpackcodec.Limits{}, syncDecoder{})
 		} else {
 			new, err = processMsgpackOnce(mp)
 		}
@@ -113,13 +113,13 @@ func TestSyncRejectsRecipientsBeforeEncodingAndKeepsFallback(t *testing.T) {
 	sender := func(string, int64, utils.SupportedDataUploadServer, utils.UploadDataType, []byte, string, map[string]string) {
 		sent.Add(1)
 	}
-	runDataSyncerTargets([]syncTarget{{url: "unused", sendJSONZstandard: true, checkEnabled: true, checkURL: check.URL}}, 123, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, []byte("invalid encrypted body"), sekai.ServerCryptor{}, nil, sender, nil, nil)
+	runDataSyncerTargets([]syncTarget{{url: "unused", sendJSONZstandard: true, checkEnabled: true, checkURL: check.URL}}, 123, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, []byte("invalid encrypted body"), sekai.ServerCryptor{}, nil, syncDecoder{}, sender, nil, nil)
 	after := perfstats.Snapshot()
 	if checks.Load() != 1 || sent.Load() != 0 || after["sync_processed"].Count != before["sync_processed"].Count || after["sync_restored"].Count != before["sync_restored"].Count {
 		t.Fatal("rejected recipient caused processing/delivery")
 	}
 	var format string
-	runDataSyncerTargets([]syncTarget{{url: "unused", sendJSONZstandard: true}}, 123, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, []byte("raw"), sekai.ServerCryptor{}, nil, func(_ string, _ int64, _ utils.SupportedDataUploadServer, _ utils.UploadDataType, b []byte, f string, _ map[string]string) {
+	runDataSyncerTargets([]syncTarget{{url: "unused", sendJSONZstandard: true}}, 123, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, []byte("raw"), sekai.ServerCryptor{}, nil, syncDecoder{}, func(_ string, _ int64, _ utils.SupportedDataUploadServer, _ utils.UploadDataType, b []byte, f string, _ map[string]string) {
 		format = f
 		if string(b) != "raw" {
 			t.Error("fallback body changed")
@@ -190,7 +190,7 @@ func BenchmarkSyncBothFormats(b *testing.B) {
 			if _, err := processMsgpackOnce(mp); err != nil {
 				b.Fatal(err)
 			}
-			if _, err := processRestoredMsgpack(mp, server, service, msgpackcodec.Limits{}); err != nil {
+			if _, err := processRestoredMsgpack(mp, server, service, msgpackcodec.Limits{}, syncDecoder{}); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -215,13 +215,13 @@ func TestSyncBothFormatsDeliverAndRestoreFallback(t *testing.T) {
 		mu.Unlock()
 	}
 	targets := []syncTarget{{url: "processed", sendJSONZstandard: true}, {url: "restored", sendJSONZstandard: true, restoreSuite: true}}
-	runDataSyncerTargets(targets, 123, region, utils.UploadDataTypeSuite, raw, c, nil, send, nil, nil)
+	runDataSyncerTargets(targets, 123, region, utils.UploadDataTypeSuite, raw, c, nil, syncDecoder{}, send, nil, nil)
 	if len(results) != 2 || !bytes.Equal(results["processed"], results["restored"]) {
 		t.Fatal("failed restore no longer falls back to available processed format")
 	}
 	// A restored-only failure must retain raw fallback rather than inventing an
 	// unrequested processed representation.
-	runDataSyncerTargets(targets[1:], 123, region, utils.UploadDataTypeSuite, raw, c, nil, func(_ string, _ int64, _ utils.SupportedDataUploadServer, _ utils.UploadDataType, body []byte, format string, _ map[string]string) {
+	runDataSyncerTargets(targets[1:], 123, region, utils.UploadDataTypeSuite, raw, c, nil, syncDecoder{}, func(_ string, _ int64, _ utils.SupportedDataUploadServer, _ utils.UploadDataType, body []byte, format string, _ map[string]string) {
 		if format != utils.HarukiDataSyncerDataFormatRaw || !bytes.Equal(body, raw) {
 			t.Error("restored-only raw fallback changed")
 		}

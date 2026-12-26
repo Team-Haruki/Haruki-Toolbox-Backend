@@ -129,15 +129,22 @@ func handleGetUserDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query user detail")
 		}
 
-		// The detail response includes the iOS upload code (a session-less bearer
-		// credential) and PII, so enforce the admin role hierarchy like the sibling
-		// activity endpoint — a plain admin must not read a super_admin's detail.
-		if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, dbUser.ID, string(dbUser.Role)); err != nil {
+		// The detail response includes PII, so enforce the admin role hierarchy like
+		// the sibling activity endpoint — a plain admin must not read a super_admin's
+		// detail.
+		if err := adminCoreModule.EnsureAdminCanViewTargetUser(actorUserID, actorRole, dbUser.ID, string(dbUser.Role)); err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserDetailQuery, adminAuditTargetTypeUser, dbUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonPermissionDenied, map[string]any{
 				"actorRole":  actorRole,
 				"targetRole": adminCoreModule.NormalizeRole(string(dbUser.Role)),
 			}))
 			return adminCoreModule.RespondFiberOrForbidden(c, err, "insufficient permissions")
+		}
+
+		// The iOS upload code is a credential: whoever has it uploads as the user.
+		// It goes to who may also manage the account. For the others the answer is
+		// that of a user without a code.
+		if adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, dbUser.ID, string(dbUser.Role)) != nil {
+			dbUser.Edges.IosScriptCode = nil
 		}
 
 		activitySummary, err := queryAdminUserDetailActivitySummary(c, apiHelper, targetUserID, actorRole, adminNow())
@@ -167,8 +174,10 @@ func handleGetUserDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 	}
 }
 
+// handleForceLogoutUser only asks Kratos to end the sessions. It takes no
+// reservation, so nothing the user does can hold it up.
 func handleForceLogoutUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
-	return withManagedUserMutation(apiHelper, func(c fiber.Ctx) error {
+	return func(c fiber.Ctx) error {
 		targetUserID := strings.TrimSpace(c.Params("target_user_id"))
 		if targetUserID == "" {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserForceLogout, adminAuditTargetTypeUser, "", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonMissingTargetUserID, nil))
@@ -202,18 +211,12 @@ func handleForceLogoutUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			return adminCoreModule.RespondFiberOrForbidden(c, err, "insufficient permissions")
 		}
 
-		sessionClearFailed := clearManagedUserSessions(c.Context(), apiHelper, targetUser.KratosIdentityID)
-		resp := adminForceLogoutResponse{
-			UserID:          targetUser.ID,
-			ClearedSessions: !sessionClearFailed,
+		if clearManagedUserSessions(c.Context(), apiHelper, targetUser.KratosIdentityID) {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserForceLogout, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonClearSessionsFailed, nil))
+			return harukiAPIHelper.ErrorServiceUnavailable(c, "failed to clear user sessions")
 		}
-		if sessionClearFailed {
-			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserForceLogout, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
-				"sessionClearFailed": true,
-			})
-			return harukiAPIHelper.Responses.SuccessResponse(c, "user sessions cleared partially", &resp)
-		}
+		resp := adminForceLogoutResponse{UserID: targetUser.ID, ClearedSessions: true}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserForceLogout, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, nil)
 		return harukiAPIHelper.Responses.SuccessResponse(c, "user sessions cleared", &resp)
-	})
+	}
 }

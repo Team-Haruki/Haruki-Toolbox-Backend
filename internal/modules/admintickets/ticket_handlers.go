@@ -98,9 +98,6 @@ func handleAdminGetTicketDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket detail")
 		}
 		if err := ensureAdminCanManageTicketCreator(c, apiHelper, actorUserID, actorRole, row); err != nil {
-			if postgresql.IsNotFound(err) {
-				return harukiAPIHelper.ErrorNotFound(c, "ticket not found")
-			}
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to authorize ticket")
 		}
 
@@ -159,9 +156,6 @@ func handleAdminAppendTicketMessage(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket")
 		}
 		if err := ensureAdminCanManageTicketCreator(c, apiHelper, actorUserID, actorRole, row); err != nil {
-			if postgresql.IsNotFound(err) {
-				return harukiAPIHelper.ErrorNotFound(c, "ticket not found")
-			}
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to authorize ticket")
 		}
 
@@ -236,9 +230,6 @@ func handleAdminUpdateTicketStatus(apiHelper *harukiAPIHelper.HarukiToolboxRoute
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket")
 		}
 		if err := ensureAdminCanManageTicketCreator(c, apiHelper, actorUserID, actorRole, row); err != nil {
-			if postgresql.IsNotFound(err) {
-				return harukiAPIHelper.ErrorNotFound(c, "ticket not found")
-			}
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to authorize ticket")
 		}
 
@@ -293,9 +284,6 @@ func handleAdminAssignTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket")
 		}
 		if err := ensureAdminCanManageTicketCreator(c, apiHelper, actorUserID, actorRole, row); err != nil {
-			if postgresql.IsNotFound(err) {
-				return harukiAPIHelper.ErrorNotFound(c, "ticket not found")
-			}
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to authorize ticket")
 		}
 

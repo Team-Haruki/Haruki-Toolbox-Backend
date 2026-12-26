@@ -8,6 +8,28 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 )
 
+// Each kind of data has a switch of its own, and only that one opens it.
+func TestValidatePublicAPIAccessFollowsTheSwitchOfTheData(t *testing.T) {
+	t.Parallel()
+	for _, suite := range []*schema.SuiteDataPrivacySettings{nil, {}, {AllowPublicApi: true}} {
+		for _, mysekai := range []*schema.MysekaiDataPrivacySettings{nil, {}, {AllowPublicApi: true}} {
+			binding := &postgresql.GameAccountBinding{
+				Verified: true, Suite: suite, Mysekai: mysekai,
+				Edges: postgresql.GameAccountBindingEdges{User: &postgresql.User{}},
+			}
+			for dataType, want := range map[harukiUtils.UploadDataType]bool{
+				harukiUtils.UploadDataTypeSuite:   suite != nil && suite.AllowPublicApi,
+				harukiUtils.UploadDataTypeMysekai: mysekai != nil && mysekai.AllowPublicApi,
+				"profile":                         false,
+			} {
+				if got := validatePublicAPIAccess(binding, dataType); got != want {
+					t.Errorf("%s with suite %+v and mysekai %+v: %v, want %v", dataType, suite, mysekai, got, want)
+				}
+			}
+		}
+	}
+}
+
 func TestValidatePublicAPIAccessRequiresVerifiedBinding(t *testing.T) {
 	t.Parallel()
 

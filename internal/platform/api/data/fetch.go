@@ -127,17 +127,18 @@ func HandleMysekaiRequest(ctx context.Context, apiHelper *harukiAPIHelper.Haruki
 	if err != nil {
 		return nil, err
 	}
-	return mysekaiBodyFromPostgres(ctx, apiHelper.DBManager.GameData.Mysekai(), userID, server, keys)
+	return mysekaiBodyFromPostgres(ctx, apiHelper.DBManager.GameData.Mysekai(), userID, server, keys, true)
 }
 
 // HandleUnfilteredMysekaiRequest reads a Mysekai document after the caller has
 // authorized access to the account. An explicit key selects only that projection.
+// It serves the public and the OAuth2 answers: these say nothing about payments.
 func HandleUnfilteredMysekaiRequest(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, userID int64, server harukiUtils.SupportedDataUploadServer, requestKey string) (any, error) {
 	keys, err := mysekaiRequestedKeys(requestKey)
 	if err != nil {
 		return nil, err
 	}
-	return mysekaiBodyFromPostgres(ctx, apiHelper.DBManager.GameData.Mysekai(), userID, server, keys)
+	return mysekaiBodyFromPostgres(ctx, apiHelper.DBManager.GameData.Mysekai(), userID, server, keys, false)
 }
 
 func mysekaiRequestedKeys(requestKey string) ([]string, error) {

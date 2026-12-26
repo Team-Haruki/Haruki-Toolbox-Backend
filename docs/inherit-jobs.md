@@ -206,6 +206,7 @@ Client to server:
 {"type": "confirm", "vault_pin": "…"}
 {"type": "confirm", "password": "…", "previous_password": "…"}
 {"type": "confirm", "previous_password": "…", "vault_pin": "…"}
+{"type": "confirm", "password": "…", "vault_pin": "…", "create_key": true}
 {"type": "confirm", "vault_pin": "…", "create_key": true}
 {"type": "cancel"}
 {"type": "pong"}
@@ -300,7 +301,7 @@ Confirming a job, revealing and re-issuing all carry the owner's secret in the b
 | `pin` | `vault_pin`: 8–128 characters | opening the key |
 
 - **First use.** The first job confirmation creates the key pair from the same input: the password for identities that have one, otherwise a new vault PIN the owner chooses then. An owner with a password can choose a PIN as well (§6.1). Ask for the PIN twice in the UI; it cannot be recovered.
-- **Identities without a password.** Toolbox accounts created through Google or Apple sign-in, or with a passkey only, have no Toolbox password; they use a vault PIN. Such an account that later adds a password keeps its PIN for the vault.
+- **Identities without a password.** Toolbox accounts created through Google or Apple sign-in, or with a passkey only, have no Toolbox password; they use a vault PIN. Such an account that later adds a password keeps its PIN for the vault. An owner whose password is gone but whose key is still password based opens it with `previous_password` and a new `vault_pin` (§6.1), or resets the vault without a password.
 - **Password changed.** Toolbox passwords are changed in the Kratos settings page, which the backend never sees. After a change, the new password passes Kratos but does not open the key: the request fails with `409 vault_password_changed`. Ask for the previous password once and repeat the request with both:
 
   ```json
@@ -315,24 +316,28 @@ Unlock errors: `password_required`, `vault_pin_required`, `vault_pin_invalid_for
 
 ### 6.1 A PIN instead of the password
 
-The vault is moving from the Toolbox password to a PIN of its own. A request asks for a PIN based key by sending `vault_pin` and **no `password`**. Moving a key works wherever the unlock body goes: confirm, reveal and re-issue. Creating one works in the confirm, like every first use. The confirm takes the same fields over HTTP (§4.3) and over the WebSocket (§4.5).
+The vault is moving from the Toolbox password to a PIN of its own. A request moves a key to a PIN by sending `previous_password` and `vault_pin` and **no `password`**; it creates a PIN based key with `create_key`. Moving a key works wherever the unlock body goes: confirm, reveal and re-issue. Creating one works in the confirm, like every first use. The confirm takes the same fields over HTTP (§4.3) and over the WebSocket (§4.5).
 
 | Key (§5.1) | Send | Result |
 | --- | --- | --- |
-| `initialized: false` | `vault_pin`, `"create_key": true` | A PIN based key is created, also for identities with a password |
+| `initialized: false`, identity with a password | `password`, `vault_pin`, `"create_key": true` | The current password is checked like in every other unlock, then a PIN based key is created |
+| `initialized: false`, identity with a password | `vault_pin`, `"create_key": true` | `400 password_required`: ask for the current password as well; nothing is created |
+| `initialized: false`, identity without a password | `vault_pin`, `"create_key": true` | A PIN based key is created |
 | `initialized: false` | `vault_pin` | Identities with a password: `400 password_required`, nothing is created. Without one: a PIN based key is created, as before |
 | `kind: password` | `previous_password`, `vault_pin` | The key is opened with the old password and protected by the PIN from then on |
 | `kind: password` | `vault_pin` | `400 password_required`: ask for the old password as well |
 | `kind: pin` | `vault_pin` | The key is opened; a `previous_password` is ignored |
 
 - Send `create_key` only with a PIN that the owner has just typed twice. It is ignored when there is a key already, so the request can be repeated.
+- `identity_has_password` (§5.1) says whether the password is needed. A session alone never decides what opens the vault of an owner who has a password. While Kratos cannot tell, the answer is `503 identity_unavailable` and nothing is created.
+- A wrong password there gets `403 password_invalid` and counts as an attempt. A PIN of the wrong length is refused before the password is checked.
 - `password_required` in answer to a `vault_pin` means that the page is out of date: the key is password based, or it was reset meanwhile. Load `GET /api/inherit/vault/key` again and ask for what the table says.
 - `previous_password` is the password the vault was last protected with: the Toolbox password, or the one from before if it was changed and the vault was never carried over. Opening the key is the only check; the current password is not asked for. A wrong one gets `403 previous_password_invalid`.
 - The key changes in the unlock step. It is PIN based from then on, even if the same request fails afterwards for another reason (`code_not_available`, `game_degraded`, …). Entries stay readable and `key_version` stays the same. There is no way back to the password except a reset (§5.6).
 - When the answer was lost or was a `5xx`, the same unlock body can be sent again: a key that is already PIN based opens with `vault_pin`.
 - When two tabs choose different PINs, the first one counts. The other gets `403 vault_pin_invalid` (`429 unlock_rate_limited` while the first request is still running). A tab that still sends only `password` gets `400 vault_pin_required`.
 - An owner who does not know the old password any more has to reset the vault.
-- With a `password` in the body nothing changes: the request means what it meant before, and the `vault_pin` of a password based key is ignored. A later release will stop accepting passwords.
+- With a `password` and no `create_key` in the body nothing changes: the request means what it meant before, and the `vault_pin` of a password based key is ignored. A later release will stop accepting passwords.
 
 ## 7. Job error and warning codes
 
@@ -376,10 +381,12 @@ The vault is moving from the Toolbox password to a PIN of its own. A request ask
 
 ## 8. Storage, retention and security
 
-- **Encryption.** Each owner has an X25519 key pair. The private key is wrapped with a key derived from the owner's Toolbox password (or vault PIN) with Argon2id, then with a server master key. Vault records are sealed to the public key (ephemeral X25519, HKDF-SHA256, AES-256-GCM), bound to the entry ID, owner, server and key version. The database alone, the master key alone, or the owner's password alone cannot open a record. The format records `wrap_scheme` (`x25519-argon2id-v1` for keys, `x25519-hkdf-sha256-aes256gcm-v1` for entries), the Argon2id parameters and the key and master-key versions, so any of them can change later.
+- **Encryption.** Each owner has an X25519 key pair. The private key is wrapped with a key derived from the owner's Toolbox password (or vault PIN) with Argon2id, then with a server master key. Vault records are sealed to the public key (ephemeral X25519, HKDF-SHA256, AES-256-GCM), bound to the entry ID, owner, server and key version. The database alone, the master key alone, or the owner's password alone cannot open a record. The format records `wrap_scheme` (see below for keys, `x25519-hkdf-sha256-aes256gcm-v1` for entries), the Argon2id parameters and the key and master-key versions, so any of them can change later.
+- **The public key is checked before anything is sealed to it.** Opening the private key also computes its public key; when that is not the stored one, the vault answers `vault_unavailable`, counts no attempt and writes an error to the log. A job uses the key its owner confirmed with. If the owner replaced the key after confirming, the job needs the master key's word for the new one and otherwise ends with `store_unavailable`, `code_state: unused`.
+- **Key wrap schemes and rollback.** In `x25519-argon2id-v1` the master key's layer is bound to the owner and the versions. In `x25519-argon2id-v2` it is bound to the public key as well, so the master key can vouch for it without the owner's secret. Release 9.10 opens both and still writes `v1`, because 9.9.x opens nothing else and a rollback must not lock owners out. The release after it can set `newKeyWrapScheme` in `internal/platform/inheritvault/crypto.go` to `v2`: new keys then use it and existing ones move to it when they are next opened, without a new password or PIN. From then on 9.10 is the oldest release to roll back to.
 - **During a job** the confirm step uses only the public key; the private key is opened in memory for that request and dropped. The new code shown in the snapshot is kept, for the job record's hour, sealed under the master key alone and bound to the job and owner. This is the one place the server could read a code without the owner; it is limited to the newest code and one hour, and the 7-day credential is never stored that way.
-- **Retention.** The credential is deleted 7 days after the transfer, the code 24 hours after it was issued, a destroyed entry within minutes. A reset deletes everything.
-- **Audit and notices.** Job creation, confirmation and cancellation, credential storage, reveal, re-issue, destroy, key creation, key re-wrap and reset are recorded in the system log without secrets or full game user IDs. A reveal or re-issue also sends an email to a verified address.
+- **Retention.** The credential is deleted 7 days after the transfer, the code 24 hours after it was issued, a destroyed entry within minutes. A reset deletes everything. The clean-up needs only the database: it also runs while the vault is unavailable because of its master key.
+- **Audit and notices.** Job creation, confirmation and cancellation, credential storage, reveal, re-issue, destroy, key creation, key re-wrap and reset are recorded in the system log without secrets or full game user IDs. A reveal or re-issue also sends an email to a verified address, and so does a key that is created, moved to a PIN or reset. The change does not wait for the mail and stands if it cannot be sent.
 - **Frontend.** Do not keep the transfer code or its password in `localStorage` (the old "remember" option did); the job only needs them in the create request.
 
 ## 9. The old endpoint

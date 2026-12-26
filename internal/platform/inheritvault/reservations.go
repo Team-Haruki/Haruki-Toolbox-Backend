@@ -2,10 +2,11 @@ package inheritvault
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"sync/atomic"
 
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/inheritvaultkey"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/inheritvaulttombstone"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 )
@@ -64,14 +65,17 @@ func (s *Store) destroyed(ctx context.Context, userID, entryID string) (bool, er
 }
 
 func (s *Store) requireKeyVersion(ctx context.Context, userID string, version int) error {
-	key, err := s.loadKeyRow(ctx, userID)
-	if errors.Is(err, ErrNoKey) {
+	current, err := s.db.InheritVaultKey.Query().
+		Where(inheritvaultkey.UserIDEQ(userID)).
+		Select(inheritvaultkey.FieldKeyVersion).
+		Int(ctx)
+	if postgresql.IsNotFound(err) {
 		return ErrStale
 	}
 	if err != nil {
 		return err
 	}
-	if key.KeyVersion != version {
+	if current != version {
 		return ErrStale
 	}
 	return nil
