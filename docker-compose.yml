@@ -8,9 +8,16 @@ name: ${COMPOSE_PROJECT_NAME:-haruki-toolbox}
 # address, for other nodes); public traffic must arrive through the edge proxy,
 # never at a container port. Without the :? an empty TAILSCALE_IP would leave out
 # the host IP again. TestPublishedPortsNameAPrivateAddress checks all of this.
+
+# These services run as a user of their own on ports above 1024, so they need no
+# capability, and nothing they start may gain one.
+x-unprivileged: &unprivileged
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   mihomo:
-    image: metacubex/mihomo
+    image: metacubex/mihomo:v1.19.36@sha256:56cc59a16cd78486be9d02b48a3d43ce2581c49e3392f16022ce8b79a6599cfd
     container_name: haruki-mihomo
     restart: unless-stopped
     networks:
@@ -29,7 +36,7 @@ services:
       retries: 5
 
   postgres:
-    image: postgres:18-alpine
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     entrypoint:
       - /bin/sh
       - -ec
@@ -67,7 +74,7 @@ services:
       retries: 10
 
   redis:
-    image: redis:8-alpine
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     restart: unless-stopped
     depends_on:
       mihomo:
@@ -96,6 +103,7 @@ services:
       retries: 10
 
   kratos-migrate:
+    <<: *unprivileged
     image: oryd/kratos:${ORY_VERSION}
     networks:
       - haruki-net
@@ -114,6 +122,7 @@ services:
       - ${STACK_HOST_ROOT}/kratos/oidc.apple.jsonnet:/etc/config/kratos/oidc.apple.jsonnet:ro
 
   kratos:
+    <<: *unprivileged
     image: oryd/kratos:${ORY_VERSION}
     restart: unless-stopped
     networks:
@@ -285,6 +294,7 @@ services:
       - ${STACK_HOST_ROOT}/kratos/courier-templates:/etc/config/kratos/courier-templates:ro
 
   hydra-migrate:
+    <<: *unprivileged
     image: oryd/hydra:${ORY_VERSION}
     networks:
       - haruki-net
@@ -300,6 +310,7 @@ services:
       - ${STACK_HOST_ROOT}/hydra/hydra.yml:/etc/config/hydra/hydra.yml:ro
 
   hydra:
+    <<: *unprivileged
     image: oryd/hydra:${ORY_VERSION}
     restart: unless-stopped
     networks:
@@ -339,6 +350,7 @@ services:
       - ${STACK_HOST_ROOT}/hydra/hydra.yml:/etc/config/hydra/hydra.yml:ro
 
   backend:
+    <<: *unprivileged
     image: ${BACKEND_IMAGE}
     restart: unless-stopped
     # Docker kills after 10s by default. A backend that has asked the game to
@@ -465,6 +477,7 @@ services:
       start_period: 20s
 
   oathkeeper:
+    <<: *unprivileged
     image: oryd/oathkeeper:${ORY_VERSION}
     restart: unless-stopped
     networks:
@@ -491,7 +504,9 @@ services:
 
   kratos-admin:
     # Built 2026-02-07 (tag 64bff69be80f...). It can read and change every
-    # identity, so it is pinned and only reachable on the host itself.
+    # identity, so it is pinned, only reachable on the host itself, and only
+    # started on demand: docker compose --profile admin-ui up -d kratos-admin
+    profiles: ["admin-ui"]
     image: dhiagharsallaoui/kratos-admin-ui@sha256:eb0c21074664fa48f273235e2ac89e016937135a56586b4bf6714d2869cf67d7
     restart: unless-stopped
     networks:
@@ -519,7 +534,7 @@ services:
   # the SQL terminator sits at column 0 once the block scalar is de-indented.
   # expires_at is a UTC `timestamp without time zone`, hence the UTC wall clock.
   hydra-device-janitor:
-    image: postgres:18-alpine
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     restart: unless-stopped
     networks:
       - haruki-net

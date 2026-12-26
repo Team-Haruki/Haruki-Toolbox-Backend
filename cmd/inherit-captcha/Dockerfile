@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Build context: this directory (cmd/inherit-captcha).
-FROM golang:1.27.5 AS build
+FROM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
 ARG GOPROXY=https://proxy.golang.org,direct
 WORKDIR /src
 COPY go.mod go.sum ./

@@ -2,6 +2,7 @@ package architecture
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -21,5 +22,16 @@ func TestPublishedPortsNameAPrivateAddress(t *testing.T) {
 	}
 	if published == 0 {
 		t.Fatal("no published port was checked")
+	}
+}
+
+// The services that face the network run without any capability.
+func TestExampleServicesRunUnprivileged(t *testing.T) {
+	services := loadComposeServices(t, filepath.Join(repositoryRoot(t), "docker-compose.yml"))
+	for _, name := range []string{"backend", "kratos", "hydra", "oathkeeper"} {
+		service := services[name]
+		if !slices.Equal(service.CapDrop, []string{"ALL"}) || !slices.Contains(service.SecurityOpt, "no-new-privileges:true") {
+			t.Errorf("%s: cap_drop %v, security_opt %v", name, service.CapDrop, service.SecurityOpt)
+		}
 	}
 }

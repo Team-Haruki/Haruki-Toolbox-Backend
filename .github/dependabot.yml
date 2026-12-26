@@ -49,6 +49,39 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+  # Its Chromium moves by hand, together with chromedp and cdproto.
+  - package-ecosystem: docker
+    directory: "/cmd/inherit-captcha"
+    schedule:
+      interval: weekly
+      day: wednesday
+      time: "09:30"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "[Chore] "
+    cooldown:
+      default-days: 3
+    ignore:
+      - dependency-name: "chromedp/headless-shell"
+    groups:
+      docker:
+        patterns: ["*"]
+  - package-ecosystem: docker-compose
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: wednesday
+      time: "09:30"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "[Chore] "
+    cooldown:
+      default-days: 3
+    groups:
+      docker-compose:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

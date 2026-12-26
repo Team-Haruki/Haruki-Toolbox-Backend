@@ -1,4 +1,5 @@
-FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS builder
+# Base images are pinned: a tag can be pushed again. Dependabot moves tag and digest together.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 WORKDIR /app
 # Modules in their own layer: it only changes with go.mod/go.sum, and CI keeps it in the
 # registry build cache.
@@ -22,7 +23,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       -X 'github.com/Team-Haruki/Haruki-Toolbox-Backend/version.BuildDate=${BUILD_DATE}'" \
     -o haruki-toolbox-backend ./main.go
 
-FROM alpine:3.24
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 ENV TZ=Asia/Shanghai
 
