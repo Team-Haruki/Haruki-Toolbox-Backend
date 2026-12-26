@@ -13,7 +13,7 @@ import (
 	"github.com/lib/pq"
 )
 
-func (application *Application) buildHydraProviderConfig(cfg harukiConfig.Config, grantLocks *sql.DB) (*oauth2.HydraConfig, error) {
+func (application *Application) buildHydraProviderConfig(cfg harukiConfig.Config, grantLocks *sql.DB, withdrawals oauth2.ConsentWithdrawals) (*oauth2.HydraConfig, error) {
 	var purgeRefreshGrants func(context.Context, string) error
 	var consentSubjects func(context.Context, string, int) ([]string, error)
 	var grantSubjects func(context.Context, string) ([]string, error)
@@ -40,6 +40,7 @@ func (application *Application) buildHydraProviderConfig(cfg harukiConfig.Config
 		ConsentSubjects:    consentSubjects,
 		GrantSubjects:      grantSubjects,
 		LockClientGrants:   oauth2.NewHydraClientGrantLocker(grantLocks),
+		Withdrawals:        withdrawals,
 	}), nil
 }
 
