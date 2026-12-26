@@ -48,10 +48,11 @@ func applyEnvOverrides(cfg *Config) error {
 		"UPLOAD_MAX_COMPACT_COLUMNS": &cfg.UploadLimits.MaxCompactColumns,
 		"UPLOAD_LARGE_DOCUMENTS_MIB": &cfg.UploadLimits.LargeDocumentsMiB,
 
-		"LOG_RETENTION_UPLOAD_LOGS_DAYS":        &cfg.LogRetention.UploadLogsDays,
-		"LOG_RETENTION_SYSTEM_LOGS_UPLOAD_DAYS": &cfg.LogRetention.SystemLogsUploadDays,
-		"LOG_RETENTION_SYSTEM_LOGS_DAYS":        &cfg.LogRetention.SystemLogsDays,
-		"LOG_RETENTION_RISK_EVENTS_DAYS":        &cfg.LogRetention.RiskEventsDays,
+		"LOG_RETENTION_UPLOAD_LOGS_DAYS":         &cfg.LogRetention.UploadLogsDays,
+		"LOG_RETENTION_SYSTEM_LOGS_UPLOAD_DAYS":  &cfg.LogRetention.SystemLogsUploadDays,
+		"LOG_RETENTION_SYSTEM_LOGS_DAYS":         &cfg.LogRetention.SystemLogsDays,
+		"LOG_RETENTION_RISK_EVENTS_DAYS":         &cfg.LogRetention.RiskEventsDays,
+		"LOG_RETENTION_BOT_SECURITY_ALERTS_DAYS": &cfg.LogRetention.BotSecurityAlertsDays,
 	} {
 		if err := overrideInt(target, key); err != nil {
 			return err

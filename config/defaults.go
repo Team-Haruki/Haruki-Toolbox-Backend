@@ -47,10 +47,11 @@ func (c UploadLimitsConfig) OrDefault() UploadLimitsConfig {
 // DefaultLogRetention: see LogRetentionConfig.
 func DefaultLogRetention() LogRetentionConfig {
 	return LogRetentionConfig{
-		UploadLogsDays:       180,
-		SystemLogsUploadDays: 90,
-		SystemLogsDays:       365,
-		RiskEventsDays:       365,
+		UploadLogsDays:        180,
+		SystemLogsUploadDays:  90,
+		SystemLogsDays:        365,
+		RiskEventsDays:        365,
+		BotSecurityAlertsDays: 365,
 	}
 }
 
