@@ -214,6 +214,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - 涉及 Ent schema 时：
   - Toolbox: `go generate ./ent/toolbox`
   - Bot: `go generate ./ent/bot`
+  - 启动时的 `Schema.Create` 必须带 `keepUnknownSchema`（`internal/bootstrap`）：Ent 默认保留不认识的列和索引，但会删除不认识的 CHECK 约束。Bot 库与 Haruki-Cloud 共用，表结构以那边的 `ent/bot/schema` 为准；那边改了已有的列，这里要先同步，否则启动时会被改回去
 - 需要真实 PostgreSQL 的测试用 `pgtest.Schema(t, "<DSN 变量名>")`（`utils/database/pgtest`）取得 DSN，不要自己读环境变量再 `t.Skip`：
   - 每个测试得到一个独立的空 schema，结束时删除，所以所有变量可以指向同一个库，各包照常并行；测试里的表名不要写 schema 前缀
   - 本地没有设置变量时跳过；CI 设置了 `HARUKI_TEST_REQUIRE_PG`，缺少变量会直接失败。新增 DSN 变量时，同时加进 `ci.yml` 中 `go` job 的 `env`
