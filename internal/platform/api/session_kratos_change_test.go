@@ -63,38 +63,10 @@ func TestKratosChangeKeep(t *testing.T) {
 	t.Cleanup(func() { kratosKeepLimit = previous })
 
 	const other = "the hash of another password"
-	var writes, ended, looks atomic.Int32
-	var written atomic.Value                                              // the hash of the last PATCH
-	var answer func(hash string, writes int32) (status int, entry string) // to a look
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodPatch:
-			body, _ := io.ReadAll(r.Body)
-			_, hash, _ := strings.Cut(string(body), `"hashed_password":"`)
-			hash, _, _ = strings.Cut(hash, `"`)
-			written.Store(hash)
-			writes.Add(1)
-			_, _ = w.Write([]byte(`{}`))
-		case http.MethodDelete:
-			ended.Add(1)
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			if r.URL.RawQuery != "include_credential=password" {
-				t.Errorf("asked for %s", r.URL)
-			}
-			looks.Add(1)
-			status, entry := answer(written.Load().(string), writes.Load())
-			w.WriteHeader(status)
-			_, _ = io.WriteString(w, `{"id":"identity-1","credentials":{"password":`+entry+`}}`)
-		}
-	}))
-	t.Cleanup(server.Close)
-	handler := NewSessionHandler(newSessionTestRedisClient(t), "local-sign-key")
-	handler.ConfigureIdentityProvider("kratos", "http://unused", server.URL, "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
 	config := func(hash string) string { return `{"config":{"hashed_password":"` + hash + `"}}` }
 
 	for name, test := range map[string]struct {
-		answer      func(hash string, writes int32) (int, string)
+		answer      func(hash string, writes int32) (status int, entry string) // to a look
 		endSessions bool
 		wantWrites  int32
 		wantErr     bool
@@ -120,10 +92,34 @@ func TestKratosChangeKeep(t *testing.T) {
 		"the answer is no valid JSON": {func(hash string, _ int32) (int, string) { return 200, `"` + hash }, true, 1, true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			writes.Store(0)
-			ended.Store(0)
-			looks.Store(0)
-			answer = test.answer
+			// A server of its own: a request that ran out of time may still be answered in the next case.
+			var writes, ended, looks atomic.Int32
+			var written atomic.Value // the hash of the last PATCH
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method {
+				case http.MethodPatch:
+					body, _ := io.ReadAll(r.Body)
+					_, hash, _ := strings.Cut(string(body), `"hashed_password":"`)
+					hash, _, _ = strings.Cut(hash, `"`)
+					written.Store(hash)
+					writes.Add(1)
+					_, _ = w.Write([]byte(`{}`))
+				case http.MethodDelete:
+					ended.Add(1)
+					w.WriteHeader(http.StatusNoContent)
+				default:
+					if r.URL.RawQuery != "include_credential=password" {
+						t.Errorf("asked for %s", r.URL)
+					}
+					looks.Add(1)
+					status, entry := test.answer(written.Load().(string), writes.Load())
+					w.WriteHeader(status)
+					_, _ = io.WriteString(w, `{"id":"identity-1","credentials":{"password":`+entry+`}}`)
+				}
+			}))
+			t.Cleanup(server.Close)
+			handler := NewSessionHandler(newSessionTestRedisClient(t), "local-sign-key")
+			handler.ConfigureIdentityProvider("kratos", "http://unused", server.URL, "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
 			// The time of the request ends as soon as the change is stored.
 			ctx, cancel := context.WithCancel(t.Context())
 			change, err := handler.UpdateKratosPasswordByIdentityID(ctx, "identity-1", "new passphrase")
