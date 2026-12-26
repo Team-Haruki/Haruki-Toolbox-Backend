@@ -79,6 +79,10 @@ updates:
       prefix: "[Chore] "
     cooldown:
       default-days: 3
+    # A new major version does not read the data directory of the one before.
+    ignore:
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
     groups:
       docker-compose:
         patterns: ["*"]
