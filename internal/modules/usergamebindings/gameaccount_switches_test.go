@@ -35,7 +35,7 @@ func TestBindingWritesLeaveUnsentSwitchesAlone(t *testing.T) {
 		{"suite only", http.MethodPatch, `{"suite":{"allowResona":true}}`, 200, schema.SuiteDataPrivacySettings{AllowResona: true}, mysekaiOn, false},
 		// allowLuna is a switch of an earlier version: pages from then still send it.
 		{"full body with a removed switch", http.MethodPatch,
-			`{"suite":{"allowPublicApi":false,"allowSakura":false,"allow8823":true,"allowResona":false,"allowLuna":false},"mysekai":{"allowPublicApi":false,"allowFixtureApi":false,"allow8823":false,"allowResona":false,"allowLuna":true},"isDefault":true}`,
+			`{"suite":{"allowPublicApi":false,"allowSakura":false,"allow8823":true,"allowResona":false,"allowLuna":false},"mysekai":{"allowPublicApi":false,"allowFixtureApi":false,"allow8823":false,"allowResona":false,"allowLuna":true},"isDefault":true,"expected":{"suite":{"allowSakura":true,"allowLuna":false},"mysekai":{"allowPublicApi":true,"allowLuna":false}}}`,
 			200, schema.SuiteDataPrivacySettings{Allow8823: true}, schema.MysekaiDataPrivacySettings{}, true},
 		{"null turns off", http.MethodPatch, `{"suite":null,"mysekai":null}`, 200, schema.SuiteDataPrivacySettings{}, schema.MysekaiDataPrivacySettings{}, false},
 		{"null for one object", http.MethodPatch, `{"mysekai":null,"isDefault":true}`, 200, suiteOn, schema.MysekaiDataPrivacySettings{}, true},
