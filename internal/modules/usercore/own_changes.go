@@ -5,6 +5,7 @@ import (
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/predicate"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
@@ -15,27 +16,36 @@ import (
 // 403 with the reason of their ban, 401 when they no longer exist and 503 when
 // the database does not say.
 func EnsureNotBanned(ctx context.Context, db *postgresql.Client, userID string) error {
+	found, err := refuseBanned(ctx, db, userSchema.IDEQ(userID))
+	if err == nil && !found {
+		return fiber.NewError(fiber.StatusUnauthorized, "invalid user session")
+	}
+	return err
+}
+
+// refuseBanned returns an error for a banned user, and also if nobody can tell.
+func refuseBanned(ctx context.Context, db *postgresql.Client, who predicate.User) (found bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, harukiAPIHelper.StoreCheckTimeout)
 	defer cancel()
 	user, err := db.User.Query().
-		Where(userSchema.IDEQ(userID)).
+		Where(who).
 		Select(userSchema.FieldBanned, userSchema.FieldBanReason).
 		Only(ctx)
 	if postgresql.IsNotFound(err) {
-		return fiber.NewError(fiber.StatusUnauthorized, "invalid user session")
+		return false, nil
 	}
 	if err != nil {
 		harukiLogger.Errorf("Failed to check whether a user is banned: %v", err)
-		return fiber.NewError(fiber.StatusServiceUnavailable, "failed to validate user status")
+		return false, fiber.NewError(fiber.StatusServiceUnavailable, "failed to validate user status")
 	}
 	if !user.Banned {
-		return nil
+		return true, nil
 	}
 	message := "Your account has been banned"
 	if user.BanReason != nil && *user.BanReason != "" {
 		message += ": " + *user.BanReason
 	}
-	return fiber.NewError(fiber.StatusForbidden, message)
+	return true, fiber.NewError(fiber.StatusForbidden, message)
 }
 
 // LockUser is LockUserMutations for a change that users make themselves. It

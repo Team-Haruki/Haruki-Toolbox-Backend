@@ -29,7 +29,8 @@ func (s *SessionHandler) loginWithKratosPassword(ctx context.Context, identifier
 	return s.submitKratosSelfServiceFlow(ctx, "/self-service/login", flowID, payload)
 }
 
-func (s *SessionHandler) resolveKratosSession(ctx context.Context, sessionToken string, cookieHeader string) (*resolvedKratosSession, error) {
+// activeKratosSession is the session that Kratos knows for these credentials.
+func (s *SessionHandler) activeKratosSession(ctx context.Context, sessionToken string, cookieHeader string) (*kratosSessionWhoamiResponse, error) {
 	if !s.hasKratosProviderConfigured() {
 		return nil, fmt.Errorf("%w: kratos public url is not configured", errIdentityProviderUnavailable)
 	}
@@ -46,10 +47,19 @@ func (s *SessionHandler) resolveKratosSession(ctx context.Context, sessionToken 
 	if !whoami.Active {
 		return nil, fmt.Errorf("%w: kratos session is not active", errSessionUnauthorized)
 	}
-	identityID := strings.TrimSpace(whoami.Identity.ID)
-	if identityID == "" {
+	whoami.Identity.ID = strings.TrimSpace(whoami.Identity.ID)
+	if whoami.Identity.ID == "" {
 		return nil, fmt.Errorf("%w: kratos identity id is empty", errSessionUnauthorized)
 	}
+	return whoami, nil
+}
+
+func (s *SessionHandler) resolveKratosSession(ctx context.Context, sessionToken string, cookieHeader string) (*resolvedKratosSession, error) {
+	whoami, err := s.activeKratosSession(ctx, sessionToken, cookieHeader)
+	if err != nil {
+		return nil, err
+	}
+	identityID := whoami.Identity.ID
 	displayName := strings.TrimSpace(extractKratosIdentityName(whoami.Identity))
 	var displayNamePtr *string
 	if displayName != "" {

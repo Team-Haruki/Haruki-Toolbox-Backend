@@ -37,14 +37,8 @@ func handleBeginRecovery(service *recoveryService, turnstileVerifier harukiCloud
 		if email == "" {
 			return harukiAPIHelper.ErrorBadRequest(c, "a valid email is required")
 		}
-		clientIP := c.IP()
-		verified, err := harukiCloudflare.Verify(c.Context(), turnstileVerifier, payload.ChallengeToken, clientIP)
-		if err != nil {
-			harukiLogger.Warnf("Failed to verify the challenge of a recovery request: %v", err)
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusServiceUnavailable, "captcha service unavailable", nil)
-		}
-		if verified == nil || !verified.Success {
-			return harukiAPIHelper.ErrorBadRequest(c, "captcha verify failed")
+		if problem := checkChallenge(c, turnstileVerifier, payload.ChallengeToken); problem != nil {
+			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, problem.Code, problem.Message, nil)
 		}
 		if service.redis() == nil || service.api.SessionHandler == nil {
 			return unavailable()
@@ -57,7 +51,7 @@ func handleBeginRecovery(service *recoveryService, turnstileVerifier harukiCloud
 			return unavailable()
 		}
 		retryAfter, err := service.admit(c.Context(),
-			clientLimit(clientIP),
+			clientLimit(c.IP()),
 			service.addressLimit(email),
 		)
 		if err != nil {
@@ -68,8 +62,7 @@ func handleBeginRecovery(service *recoveryService, turnstileVerifier harukiCloud
 		if retryAfter > 0 {
 			reservation.Cancel()
 			auditRecoveryRequest(c, service.api, harukiAPIHelper.SystemLogResultFailure, "rate_limited")
-			c.Set(fiber.HeaderRetryAfter, strconv.FormatInt(int64((retryAfter+time.Second-1)/time.Second), 10))
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusTooManyRequests, "too many recovery emails requested", nil)
+			return tooManyRequests(c, retryAfter, "too many recovery emails requested")
 		}
 		// Fiber reuses the request buffer this may point into.
 		email = strings.Clone(email)
@@ -81,6 +74,24 @@ func handleBeginRecovery(service *recoveryService, turnstileVerifier harukiCloud
 		auditRecoveryRequest(c, service.api, harukiAPIHelper.SystemLogResultSuccess, "ok")
 		return harukiAPIHelper.Responses.SuccessResponse[string](c, recoveryStartedMessage, nil)
 	}
+}
+
+// checkChallenge returns why a request does not pass the human check.
+func checkChallenge(c fiber.Ctx, turnstileVerifier harukiCloudflare.Verifier, token string) *fiber.Error {
+	verified, err := harukiCloudflare.Verify(c.Context(), turnstileVerifier, token, c.IP())
+	if err != nil {
+		harukiLogger.Warnf("Failed to verify the challenge of a request for a mail: %v", err)
+		return fiber.NewError(fiber.StatusServiceUnavailable, "captcha service unavailable")
+	}
+	if verified == nil || !verified.Success {
+		return fiber.NewError(fiber.StatusBadRequest, "captcha verify failed")
+	}
+	return nil
+}
+
+func tooManyRequests(c fiber.Ctx, retryAfter time.Duration, message string) error {
+	c.Set(fiber.HeaderRetryAfter, strconv.FormatInt(int64((retryAfter+time.Second-1)/time.Second), 10))
+	return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusTooManyRequests, message, nil)
 }
 
 // auditRecoveryRequest names no account: whether there is one is not known yet.

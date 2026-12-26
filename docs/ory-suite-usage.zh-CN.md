@@ -200,6 +200,10 @@ Kratos 的会话校验要求达到身份已配置的最高认证等级。已启�
 
 然后调用 Kratos whoami / session 相关逻辑，再映射回本地用户。
 
+#### 还没有工具箱账号的身份
+
+邮箱验证之前没有工具箱账号，`VerifySessionToken` 对这样的会话返回 401。验证邮箱的两个接口（§8.4）因此使用 `VerifySessionIdentity`：来源检查、代理凭据和 Kratos 会话的要求都相同，但只写入 `identityID`，不查找、不关联也不新建账号，处理函数得不到用户和角色。它后面要接 `usercore.CheckIdentityNotBanned`。需要用户的接口不要使用它。
+
 ### 6.2 为什么 `auth_proxy_session_header` 很重要
 
 项目中有一类管理员敏感操作，要求不是“这个用户身份曾经登录过”就够，而是要验证：
@@ -244,7 +248,7 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 ## 7. 浏览器登录、注册、找回密码、改密为什么大量返回 410
 
 这些流程由前端直接走 Kratos self-service flow，后端没有自己的实现；只有找回账号由后端的
-`POST /api/user/reset-password/send` 发起（见 §8.3）。旧入口只为仍在调用它们的客户端保留，
+`POST /api/user/reset-password/send` 发起（见 §8.3），邮箱也可以由后端验证（见 §8.4）。旧入口只为仍在调用它们的客户端保留，
 无论配置如何都返回 `410 Gone` 和统一提示
 `browser identity is managed by Ory Kratos; use Kratos self-service flows instead`：
 
@@ -326,6 +330,45 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 
 本地历史 `users.email_verified` 只在迁移期和同步期有意义，不应再作为长期浏览器身份真相来源。
 
+#### 由后端验证邮箱
+
+已登录的用户用两个接口验证自己的邮箱（`internal/modules/userpasswordreset/verification.go`）。标记仍然只存在 Kratos 里，由后端经 admin API 写入：
+
+1. `POST /api/user/me/email-verification/send`，提交 Turnstile 的 `challengeToken`。后端把 8 位数字的验证码发到该身份当前的邮箱，30 分钟内有效。
+2. `POST /api/user/me/email-verification/verify`，提交 `code`。正确时标记邮箱已验证，下一个请求就会关联或新建工具箱账号（§8.1）。
+
+要保持的规则：
+
+- 地址只取自 Kratos 中的当前身份，请求里不能指定。
+- 验证码只对请求它的身份和当时的邮箱有效。Redis 里只存三者合起来的 HMAC，键名也由身份 ID 的 HMAC 得出；验证码和邮箱不进入日志或错误。
+- 输入的验证码按邮箱计数，每小时最多 10 次，不论它属于哪一封邮件；重新发送不会重新计数。格式不对的不算。
+- 次数只按邮箱限制，不设全站总数，否则少数人就能让所有人无法验证。验证码的位数按这一点选定；改动位数、次数或有效期时，要保持 `TestAddressCodeBudget` 的上限。
+- 邮件的限流与找回账号相同（每个邮箱每 10 分钟 3 封，每个 IP 20 封），但分开计数：用掉一种的次数不影响另一种。后发的邮件不会使先发的失效，有效期必须长于限流窗口。
+- 写入标记之后再读一次身份，邮箱已经换掉时返回 409，不算成功。更改邮箱总是使标记失效，换回原来的邮箱也要重新验证。
+- 验证码用过之后在有效期内仍可再用：同时进行的设置请求结束时可能把标记写回去，用户用同一个验证码就能再验证一次。
+- Redis 或 Kratos 没有回答时返回 503，不放行。
+- 被封禁的用户不能使用这两个接口。
+- 审计日志为 `user.email_verification.send` 与 `user.email_verification.verify`，`reason` 是 `ok`、`rate_limited`、`mail_failed`、`code_wrong`、`code_expired`、`address_changed` 或 `unavailable`；还没有工具箱账号时记下 `identityId`。
+
+社交登录注册的邮箱同样要用邮件验证：`external/kratos/` 的 Google 和 Apple mapper 不把地址标为已验证。
+
+#### 停用 Kratos 自己的验证
+
+Kratos 自己的验证流程默认仍然开着，两种方式可以同时使用，标记是同一个。按下面的顺序逐步切换：
+
+1. 更新后端，并更新 Oathkeeper 的 `access-rules.yml`（规则 `haruki-protected-user-post` 包含这两个接口）。原来的页面继续使用 Kratos 的流程，不受影响。
+2. 更新前端，使用这两个接口。
+3. 确认新页面可以注册并验证、浏览器里也不再有旧版前端之后（旧页面在这一步之后只会得到错误页），在 Kratos 的环境变量里设 `SELFSERVICE_FLOWS_VERIFICATION_ENABLED=false`（`docker-compose.yml`），把 `kratos.yml` 的 `selfservice.flows.verification.enabled` 改成一致，重建 Kratos 容器。各处的 `show_verification_ui` 可以留着，关闭后不起作用。
+4. 删除已经建立的流程：在 Kratos 的数据库执行 `DELETE FROM selfservice_verification_flows;`。只关闭开关时，已经打开的旧页面仍能继续使用。
+
+关闭之后（在 v25.4.0 与 v26.2.0 上测试过，`TestKratosWithoutItsVerificationLive`）：
+
+- 已验证的地址保持已验证，未验证的保持未验证；新注册和更改邮箱照常登记地址，状态为 `pending`，Kratos 不发邮件。
+- 切换时正在等 Kratos 验证码的用户，手上的验证码不再有效，在验证页面重新发送即可。
+- 注册完成后 Kratos 不再转到 `/user/verification`，而是直接回到 `return_to`，由前端把邮箱未验证的会话带到验证页面。
+
+要撤回时反过来做：先重新开启 Kratos 的验证并重建容器，再换回前端，最后换回后端（9.10.1 或更早的版本没有这两个接口）。后端写入的标记保留。关闭期间登记的地址不会自动收到 Kratos 的邮件，用户在设置页点「验证」后才会发送。
+
 ### 8.5 用户更改邮箱或登录方式后的邮件
 
 用户在 Kratos 设置页存好更改之后，Kratos 通知后端（`selfservice.flows.settings.after` 下每种方式各有一个 `web_hook`），后端发一封邮件。处理函数在 `internal/modules/userpasswordreset/settings_hook.go`，与找回账号用同一个令牌。
@@ -383,6 +426,8 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 | `/api/user/:toolbox_user_id/oauth2/authorizations[/:client_id[/consents/:consent_request_id]]` | GET / DELETE | `haruki-protected-user-get` / `haruki-protected-user`（未新增规则） | cookie_session + header mutator |
 | `/oauth2/device/auth`、`/oauth2/device/verify`、`/oauth2/fallbacks/device`（Hydra） | 任意 | **无**（404） | — |
 | `/oauth2/token`（兼容写死地址的授权码客户端） | POST | `haruki-public-legacy-token` | noop |
+
+验证邮箱的 `POST /api/user/me/email-verification/{send,verify}`（§8.4）属于 `haruki-protected-user-post`（cookie_session + header mutator），由 `TestAddressVerificationNeedsASession` 守护。
 
 - `TestDeviceAuthRoutesToPublicProxyOnly`：`/api/oauth2/device/` 下只有 `device/auth` 可匿名访问，且只到 backend
 - `TestDeviceDecisionRoutesRequireCookieSession`：lookup / approve / deny 任何方法都不能匿名命中
@@ -1180,6 +1225,7 @@ external/e2e/stack.sh down    # 失败时先用 stack.sh logs 看各服务日志
 
 - 注册、邮箱验证码、密码登录与退出，经 Oathkeeper 访问受保护接口
 - 没有会话、伪造身份头（经 Oathkeeper，以及直接访问 backend 端口）
+- 还没有工具箱账号的用户能到达后端验证邮箱的接口（backend 在这里没有发信服务器和人机验证，验证码仍由 Kratos 发出）
 - 开启 TOTP 后只输入密码不能访问，补上第二因素后可以
 - 授权码加 PKCE 的完整流程（登录、同意、换令牌、校验 ID Token）、刷新、用 access token 读取资源
 - 撤销授权后 access token 和 refresh token 都失效

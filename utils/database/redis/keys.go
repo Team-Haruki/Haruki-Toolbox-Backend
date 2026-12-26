@@ -19,6 +19,9 @@ const (
 	KeyDimensionUser = "target"
 
 	KeyActionRecovery = "recovery"
+	// KeyActionAddress is about the address of an account. KeyActionVerify under
+	// KeyModuleEmail is about the QQ mailboxes that somebody links.
+	KeyActionAddress = "address"
 
 	KeyModuleGameAccount = "game-account"
 
@@ -153,6 +156,31 @@ func BuildRecoveryMailRateLimitIPKey(clientIP string) string {
 
 func (b KeyBuilder) BuildRecoveryMailRateLimitTargetKey(email string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionRecovery, KeyActionSend, KeyDimensionUser, b.hashNormalizedIdentifier(email))
+}
+
+// BuildAddressCodesKey keeps the digests of the codes that were mailed to a
+// signed-in identity to verify its address.
+func (b KeyBuilder) BuildAddressCodesKey(identityID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionAddress, "codes", b.hashExactIdentifier("address-codes", identityID))
+}
+
+// AddressCodeDigest stands for a code that is good for this identity with this
+// address, and for nothing else.
+func (b KeyBuilder) AddressCodeDigest(identityID, email, code string) string {
+	return b.hashExactIdentifier("address-code", identityID+"\x00"+strings.ToLower(strings.TrimSpace(email))+"\x00"+code)
+}
+
+// BuildAddressTriesKey counts the codes that were entered for an address.
+func (b KeyBuilder) BuildAddressTriesKey(email string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionAddress, KeyActionAttempt, b.hashNormalizedIdentifier(email))
+}
+
+func BuildAddressMailRateLimitIPKey(clientIP string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionAddress, KeyActionSend, KeyDimensionIP, clientIP)
+}
+
+func (b KeyBuilder) BuildAddressMailRateLimitTargetKey(email string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionAddress, KeyActionSend, KeyDimensionUser, b.hashNormalizedIdentifier(email))
 }
 
 // BuildSettingsMailRateLimitKey counts the mails of one kind about what a person

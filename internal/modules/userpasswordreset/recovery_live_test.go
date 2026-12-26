@@ -6,6 +6,9 @@
 //
 //	KRATOS_LIVE_BIN=/path/to/kratos KRATOS_LIVE_POSTGRES_BIN=/path/to/postgres/bin \
 //	  go test -tags kratos_live -count=1 -run Live -v ./internal/modules/userpasswordreset
+//
+// KRATOS_LIVE_SETTINGS can hold further variables for Kratos, with spaces between
+// them, that win over those of docker-compose.yml.
 package userpasswordreset
 
 import (
@@ -25,6 +28,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -50,6 +54,9 @@ type recoveryLive struct {
 	db      *sql.DB
 	// settingsHook is the address of the backend for changes in the settings.
 	settingsHook string
+	// restart ends Kratos and starts it again with the same database. The
+	// variables win over those of docker-compose.yml.
+	restart func(variables ...string)
 }
 
 func freeAddress(t *testing.T) string {
@@ -62,8 +69,9 @@ func freeAddress(t *testing.T) string {
 	return listener.Addr().String()
 }
 
-// start runs a program until the test ends and shows its output if the test failed.
-func start(t *testing.T, env []string, program string, args ...string) {
+// start runs a program until stop or the end of the test, and shows its output
+// if the test failed.
+func start(t *testing.T, env []string, program string, args ...string) (stop func()) {
 	t.Helper()
 	log := &lockedLog{}
 	cmd := exec.Command(program, args...)
@@ -71,14 +79,18 @@ func start(t *testing.T, env []string, program string, args ...string) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
+	stop = sync.OnceFunc(func() {
 		_ = cmd.Process.Signal(syscall.SIGINT)
 		_ = cmd.Wait()
+	})
+	t.Cleanup(func() {
+		stop()
 		if t.Failed() {
 			lines := strings.Split(log.String(), "\n")
 			t.Logf("%s:\n%s", filepath.Base(program), strings.Join(lines[max(0, len(lines)-40):], "\n"))
 		}
 	})
+	return stop
 }
 
 func waitUntil(t *testing.T, what string, ready func() bool) {
@@ -199,20 +211,26 @@ func newRecoveryLive(t *testing.T, breachService ...string) *recoveryLive {
 		"SMTP_CONNECTION_URI": "smtp://127.0.0.1:1/", "KRATOS_RECOVERY_HOOK_TOKEN": hookToken,
 		"KRATOS_CODE_MAX_SUBMISSIONS": "2", // neither the default nor the value of kratos.yml
 	}, local)
+	env = append(env, strings.Fields(os.Getenv("KRATOS_LIVE_SETTINGS"))...)
 	migrate := exec.Command(kratos, "migrate", "sql", "-e", "--yes", "-c", configPath)
 	migrate.Env = env
 	if output, err := migrate.CombinedOutput(); err != nil {
 		t.Fatalf("migrate: %v\n%s", err, output)
 	}
-	start(t, env, kratos, "serve", "-c", configPath, "all")
-	waitUntil(t, "Kratos", func() bool {
-		resp, err := http.Get(live.admin + "/admin/health/ready")
-		if err != nil {
-			return false
-		}
-		defer resp.Body.Close()
-		return resp.StatusCode == http.StatusOK
-	})
+	stop := func() {}
+	live.restart = func(variables ...string) {
+		stop()
+		stop = start(t, slices.Concat(env, variables), kratos, "serve", "-c", configPath, "all")
+		waitUntil(t, "Kratos", func() bool {
+			resp, err := http.Get(live.admin + "/admin/health/ready")
+			if err != nil {
+				return false
+			}
+			defer resp.Body.Close()
+			return resp.StatusCode == http.StatusOK
+		})
+	}
+	live.restart()
 	live.backend.service.api.SessionHandler.ConfigureIdentityProvider("kratos", live.public, live.admin, "", "", true, true, 10*time.Second, live.backend.db)
 	live.backend.service.api.SessionHandler.ConfigureTrustedBrowserOrigins(strings.Split(liveOrigins, ",")...)
 	return live
@@ -433,12 +451,15 @@ func (b *liveBrowser) request(method, address string, form url.Values, accept st
 	return resp.StatusCode, resp.Header.Get("Location"), string(answer)
 }
 
-// open loads the flow of a link to the recovery, the settings or the login page.
+// open loads the flow of a link to one of the pages.
 func (b *liveBrowser) open(link string) (flow liveFlow) {
 	b.Helper()
 	kind, id, ok := strings.Cut(strings.TrimPrefix(link, "https://toolbox.example.com/user/"), "?flow=")
-	if !ok || (kind != "recovery" && kind != "settings" && kind != "login") {
+	if !ok || !slices.Contains([]string{"recovery", "settings", "login", "register", "verification"}, kind) {
 		b.Fatalf("%q is no page with a flow", link)
+	}
+	if kind == "register" {
+		kind = "registration"
 	}
 	status, _, body := b.request(http.MethodGet, b.public+"/self-service/"+kind+"/flows?id="+id, nil, "application/json")
 	if err := json.Unmarshal([]byte(body), &flow); err != nil || status != http.StatusOK {

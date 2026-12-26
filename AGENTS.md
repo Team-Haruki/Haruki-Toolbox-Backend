@@ -106,6 +106,8 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 
 `POST /api/user/reset-password/send` 是 Ory 驱动的：找回账号一律由后端经 Kratos admin API 发起，Kratos 在签发会话前询问后端，只有后端发起的找回才会完成（`internal/modules/userpasswordreset`，规则见 `docs/ory-suite-usage.zh-CN.md` §8.3）。用户在 Kratos 设置页更改邮箱或登录方式后，Kratos 通知后端，由后端发邮件（§8.5）；Kratos 不等待后端。
 
+`POST /api/user/me/email-verification/{send,verify}` 由后端验证当前身份的邮箱（§8.4）。地址只取自 Kratos 中的当前身份，次数按邮箱计数，标记只存在 Kratos。这时用户通常还没有工具箱账号，所以它们用 `VerifySessionIdentity` 与 `CheckIdentityNotBanned`；其他用户接口不要用这一组。
+
 ### 3. Auth Proxy 约束
 
 如果启用了 `user_system.auth_proxy_enabled`：
@@ -227,7 +229,7 @@ Ory 相关改动尤其建议关注：
 - `internal/architecture/` 中的 Oathkeeper 规则与 Ory 部署契约测试（改 `access-rules.yml`、`docker-compose.yml`、`hydra.yml`、`.env.example` 时）
 - `TestIntegrationDocGoSampleMatchesLiveTest`：`docs/oauth2-integration.zh-CN.md` §4A.8 Go 示例里的 `deviceLogin`、`authorizedAccountName`、`retryAfter`、`sleepContext`（连同注释）必须与 `internal/modules/oauth2/hydra_device_live_test.go` 中的同名函数逐字一致，改一处就要改另一处
 - 设备授权或 `ORY_VERSION` 的改动：在待部署的 commit 上手动触发 `Device flow live`（见下文 GitHub Actions）
-- 找回账号、`external/kratos/` 或 `ORY_VERSION` 的改动：用真实 Kratos 跑 `internal/modules/userpasswordreset` 的 live 测试（build tag `kratos_live`，不在 `go test ./...` 里，不需要 Docker，命令见 `recovery_live_test.go` 开头）。Kratos 在签发会话之前询问后端是它的内部行为，升级后必须重新确认
+- 找回账号、邮箱验证、`external/kratos/` 或 `ORY_VERSION` 的改动：用真实 Kratos 跑 `internal/modules/userpasswordreset` 的 live 测试（build tag `kratos_live`，不在 `go test ./...` 里，不需要 Docker，命令见 `recovery_live_test.go` 开头）。Kratos 在签发会话之前询问后端是它的内部行为，升级后必须重新确认
 
 ## 文档规则
 
