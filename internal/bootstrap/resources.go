@@ -7,6 +7,7 @@ import (
 	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/schema"
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	harukiDatabaseManager "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	harukiGameData "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata"
@@ -24,6 +25,11 @@ import (
 	"github.com/gofiber/fiber/v3"
 	_ "github.com/lib/pq"
 )
+
+// keepUnknownSchema goes with every Schema.Create. By default ent keeps columns
+// and indexes that it does not know, but drops CHECK constraints: those that an
+// operator or another service added would be gone after the next start.
+var keepUnknownSchema = schema.WithSkipChanges(schema.DropColumn | schema.DropIndex | schema.DropCheck)
 
 // applicationResources is a bootstrap-only record of concrete process
 // resources. It deliberately stays private to the composition root and is not
@@ -158,7 +164,7 @@ func acquireApplicationResources(cfg harukiConfig.Config, owner *Application) (*
 func prepareToolboxDatabase(cfg harukiConfig.Config, entClient *dbManager.Client, logger *harukiLogger.Logger) error {
 	if cfg.Backend.AutoMigrate {
 		schemaCtx, cancelSchema := startupContext()
-		if err := entClient.Schema.Create(schemaCtx); err != nil {
+		if err := entClient.Schema.Create(schemaCtx, keepUnknownSchema); err != nil {
 			cancelSchema()
 			return fmt.Errorf("create schema resources: %w", err)
 		}
@@ -256,7 +262,7 @@ func (r *applicationResources) acquireBotDatabase(cfg harukiConfig.Config, owner
 	owner.addResourceCloser("Bot PostgreSQL", botClient.Close)
 	if cfg.Backend.AutoMigrate {
 		botSchemaCtx, cancelBotSchema := startupContext()
-		if err := botClient.Schema.Create(botSchemaCtx); err != nil {
+		if err := botClient.Schema.Create(botSchemaCtx, keepUnknownSchema); err != nil {
 			cancelBotSchema()
 			return fmt.Errorf("create bot schema resources: %w", err)
 		}
