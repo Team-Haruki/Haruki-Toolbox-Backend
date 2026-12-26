@@ -138,7 +138,7 @@ func AccountEmailChangedByAdmin(at time.Time) Email {
 		Subject: subject("账号邮箱已由管理员更改"),
 		Title:   "账号邮箱已由管理员更改",
 		Intro: []string{
-			"管理员已更改您的 Haruki 工具箱账号邮箱。此邮箱不再用于登录或找回该账号。",
+			"管理员已更改您的 Haruki 工具箱账号邮箱。此邮箱不再用于密码登录或找回该账号；已关联的第三方登录和通行密钥不受影响。",
 		},
 		Details: []Detail{{Label: "时间", Value: FormatTime(at)}},
 		Notice:  "如果您没有提出过这项申请，请尽快联系管理员。",

@@ -8,6 +8,7 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/textproto"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -62,9 +63,10 @@ func sendMailWithClient(client *smtp.Client, auth smtp.Auth, from string, to []s
 	if err := client.Mail(from); err != nil {
 		return messageNotAccepted(fmt.Errorf("failed to set mail from: %w", err))
 	}
-	for _, recipient := range to {
+	for i, recipient := range to {
 		if err := client.Rcpt(recipient); err != nil {
-			return messageNotAccepted(fmt.Errorf("failed to set recipient %s: %w", recipient, err))
+			_, domain, _ := strings.Cut(recipient, "@")
+			return messageNotAccepted(fmt.Errorf("failed to set recipient %d of %d at %s: %w", i+1, len(to), domain, withoutAddresses(err, to)))
 		}
 	}
 	wc, err := client.Data()
@@ -77,7 +79,7 @@ func sendMailWithClient(client *smtp.Client, auth smtp.Auth, from string, to []s
 	if err := wc.Close(); err != nil {
 		var reply *textproto.Error
 		if errors.As(err, &reply) && reply.Code >= 400 && reply.Code < 600 {
-			return messageNotAccepted(fmt.Errorf("failed to close data writer: %w", err))
+			return messageNotAccepted(fmt.Errorf("failed to close data writer: %w", withoutAddresses(err, to)))
 		}
 		// The server may have accepted the message before the reply was lost.
 		return fmt.Errorf("failed to close data writer: %w", err)
@@ -85,6 +87,22 @@ func sendMailWithClient(client *smtp.Client, auth smtp.Auth, from string, to []s
 	// The positive DATA reply confirms acceptance. QUIT only closes the session.
 	_ = client.Quit()
 	return nil
+}
+
+// withoutAddresses takes the recipients out of a reply of the server, which often
+// repeats them. Errors end up in logs.
+func withoutAddresses(err error, recipients []string) error {
+	var reply *textproto.Error
+	if !errors.As(err, &reply) {
+		return err
+	}
+	text := reply.Msg
+	for _, recipient := range recipients {
+		if recipient != "" {
+			text = regexp.MustCompile("(?i)"+regexp.QuoteMeta(recipient)).ReplaceAllString(text, "(recipient)")
+		}
+	}
+	return &textproto.Error{Code: reply.Code, Msg: text}
 }
 
 func dialSMTPImplicitTLS(addr, host string, timeout time.Duration) (*smtp.Client, error) {
