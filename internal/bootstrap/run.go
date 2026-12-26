@@ -74,6 +74,9 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := validateBotEgressIP(cfg); err != nil {
+		return nil, err
+	}
 	if err := validateInheritWAFSolverConfig(cfg); err != nil {
 		return nil, err
 	}
@@ -204,6 +207,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 			EnforceFreshLogin: cfg.OAuth2.EnforceFreshLogin,
 			RememberSession:   cfg.OAuth2.RememberLoginSession,
 		},
+		BotEgressIP:         cfg.HarukiBot.EgressIP,
 		BotSecurityIngest:   newBotSecurityIngestConfig(cfg),
 		RecoveryHook:        newRecoveryHookConfig(cfg),
 		BindingCheckToken:   bindingCheckToken,

@@ -266,6 +266,7 @@ func applyEnvOverrides(cfg *Config) error {
 		return err
 	}
 	overrideString(&cfg.HarukiBot.CredentialSignToken, "HARUKI_BOT_CREDENTIAL_SIGN_TOKEN")
+	overrideString(&cfg.HarukiBot.EgressIP, "HARUKI_BOT_EGRESS_IP")
 
 	// Checked by startup validation (64 hex characters when non-empty).
 	overrideString(&cfg.BotSecurity.IngestTokenSHA256, "BOT_SECURITY_INGEST_TOKEN_SHA256")

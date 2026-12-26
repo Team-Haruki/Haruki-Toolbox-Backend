@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/bot/schema"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/neopg/botapp"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/neopg/commandlog"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/neopg/commandmanifest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/neopg/dailyrequests"
@@ -17,6 +18,64 @@ import (
 // (default values, validators, hooks and policies) and stitches it
 // to their package variables.
 func init() {
+	botappFields := schema.BotApp{}.Fields()
+	_ = botappFields
+	// botappDescPlatform is the schema descriptor for platform field.
+	botappDescPlatform := botappFields[1].Descriptor()
+	// botapp.PlatformValidator is a validator for the "platform" field. It is called by the builders before save.
+	botapp.PlatformValidator = func() func(string) error {
+		validators := botappDescPlatform.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(platform string) error {
+			for _, fn := range fns {
+				if err := fn(platform); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// botappDescAppID is the schema descriptor for app_id field.
+	botappDescAppID := botappFields[2].Descriptor()
+	// botapp.AppIDValidator is a validator for the "app_id" field. It is called by the builders before save.
+	botapp.AppIDValidator = func() func(string) error {
+		validators := botappDescAppID.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(app_id string) error {
+			for _, fn := range fns {
+				if err := fn(app_id); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// botappDescDisplayName is the schema descriptor for display_name field.
+	botappDescDisplayName := botappFields[3].Descriptor()
+	// botapp.DefaultDisplayName holds the default value on creation for the display_name field.
+	botapp.DefaultDisplayName = botappDescDisplayName.Default.(string)
+	// botapp.DisplayNameValidator is a validator for the "display_name" field. It is called by the builders before save.
+	botapp.DisplayNameValidator = botappDescDisplayName.Validators[0].(func(string) error)
+	// botappDescEnabled is the schema descriptor for enabled field.
+	botappDescEnabled := botappFields[4].Descriptor()
+	// botapp.DefaultEnabled holds the default value on creation for the enabled field.
+	botapp.DefaultEnabled = botappDescEnabled.Default.(bool)
+	// botappDescNote is the schema descriptor for note field.
+	botappDescNote := botappFields[5].Descriptor()
+	// botapp.DefaultNote holds the default value on creation for the note field.
+	botapp.DefaultNote = botappDescNote.Default.(string)
+	// botapp.NoteValidator is a validator for the "note" field. It is called by the builders before save.
+	botapp.NoteValidator = botappDescNote.Validators[0].(func(string) error)
+	// botappDescCreatedAt is the schema descriptor for created_at field.
+	botappDescCreatedAt := botappFields[6].Descriptor()
+	// botapp.DefaultCreatedAt holds the default value on creation for the created_at field.
+	botapp.DefaultCreatedAt = botappDescCreatedAt.Default.(func() time.Time)
 	commandlogFields := schema.CommandLog{}.Fields()
 	_ = commandlogFields
 	// commandlogDescPlatform is the schema descriptor for platform field.
