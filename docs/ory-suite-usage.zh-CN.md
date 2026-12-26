@@ -755,7 +755,7 @@ API = `https://toolbox-api-direct.haruki.seiunx.com`，FE = `https://haruki.seiu
 | `approval_failed` | 502（`retryable`） | Hydra 链路确定失败；可重试时流程回到 `claimed` | 否 |
 | `temporarily_unavailable` | 503 | Redis 或 Hydra 不可达；运行时配置读取出错 | 否 |
 
-Oathkeeper CORS 的 `exposed_headers` 只有 `Content-Type`，页面读不到 `Retry-After`，所以秒数同时放在 `updatedData.retryAfter`。
+秒数同时放在 `updatedData.retryAfter`：Oathkeeper CORS 的 `exposed_headers` 从 9.10.0 之后才有 `Retry-After`，按旧配置部署的网关上，页面读不到这个响应头。
 
 #### 10.5.6 按设备列出与撤销授权
 
