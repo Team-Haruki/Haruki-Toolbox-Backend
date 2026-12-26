@@ -324,7 +324,7 @@ func (l *recoveryLive) keepChanging(account liveAccount, stop <-chan struct{}) (
 func TestChangeThatEndsAfterTheRecoveryLive(t *testing.T) {
 	live := newRecoveryLive(t, "127.0.0.1:1")
 	defer live.serve(hookToken)()
-	live.backend.service.lateChange = 20 * time.Second
+	live.backend.service.lateChange, live.backend.service.latePoll = recoveryLateChange, recoveryLatePoll
 	account := live.account(false)
 	live.toolboxAccount(account)
 	methods := live.add(account, "passkey")

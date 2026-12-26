@@ -26,10 +26,11 @@ func allocated(fn func()) uint64 {
 
 // allocatedAtLeast is allocated for what takes its buffers from a pool. A
 // garbage collection empties the pool, and the race detector drops buffers at
-// random, so only the best of several runs tells what fn itself needs.
-func allocatedAtLeast(fn func()) uint64 {
+// random, so only the best of several runs tells what fn itself needs. It ends
+// with the first run that needs no more than most.
+func allocatedAtLeast(most uint64, fn func()) uint64 {
 	least := allocated(fn)
-	for range 19 {
+	for i := 1; i < 20 && least > most; i++ {
 		least = min(least, allocated(fn))
 	}
 	return least
@@ -69,7 +70,7 @@ func TestTextOverALimitIsNotWrittenOut(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			var err error
-			took := allocated(func() { _, err = tc.store.EncodeOnly(tc.data, tc.mode, limits) })
+			took := allocatedAtLeast(tc.most, func() { _, err = tc.store.EncodeOnly(tc.data, tc.mode, limits) })
 			if !errors.Is(err, errValueTooLarge) {
 				t.Fatalf("err = %v", err)
 			}
@@ -229,11 +230,12 @@ func TestUnknownKeysAreEncodedOnce(t *testing.T) {
 	} {
 		store := &Store{cat: catalog.Mysekai()}
 		var err error
-		took := allocatedAtLeast(func() { _, err = store.EncodeOnly(data, WriteMysekai, DefaultLimits()) })
+		const most = size + size/2 // the result, and nothing of its size next to it
+		took := allocatedAtLeast(most, func() { _, err = store.EncodeOnly(data, WriteMysekai, DefaultLimits()) })
 		if err != nil {
 			t.Fatal(err)
 		}
-		if took > size+size/2 { // the result, and nothing of its size next to it
+		if took > most {
 			t.Errorf("%s: allocated %d KiB for %d KiB", name, took>>10, size>>10)
 		}
 	}
