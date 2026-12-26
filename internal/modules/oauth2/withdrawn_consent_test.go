@@ -20,12 +20,6 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-func testRedisManager(t *testing.T) *harukiRedis.HarukiRedisManager {
-	t.Helper()
-	manager, _ := testRedisServer(t)
-	return manager
-}
-
 func testRedisServer(t *testing.T) (*harukiRedis.HarukiRedisManager, *miniredis.Miniredis) {
 	t.Helper()
 	server := miniredis.RunT(t)

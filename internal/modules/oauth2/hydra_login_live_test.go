@@ -54,13 +54,14 @@ const (
 
 func newHydraLoginLive(t *testing.T, remember bool) *hydraLoginLive {
 	t.Helper()
+	withdrawals, _ := testRedisServer(t)
 	env := func(name, fallback string) string { return cmp.Or(strings.TrimSpace(os.Getenv(name)), fallback) }
 	issuer := env("HYDRA_IT_ISSUER_URL", "https://toolbox-api.haruki-it.test")
 	public := env("HYDRA_IT_PUBLIC_URL", "http://127.0.0.1:14444")
 	live := &hydraLoginLive{t: t, issuer: issuer, subject: "kratos-1"}
 	live.config = harukiOAuth2.NewHydraConfig(harukiOAuth2.HydraConfigOptions{
 		Provider: "hydra", AdminURL: env("HYDRA_IT_ADMIN_URL", "http://127.0.0.1:14445"), PublicURL: public, RequestTimeout: 10 * time.Second,
-		Withdrawals: testRedisManager(t),
+		Withdrawals: withdrawals,
 	})
 	issuerURL, err := url.Parse(issuer)
 	if err != nil {
