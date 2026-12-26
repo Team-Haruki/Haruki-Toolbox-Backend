@@ -2,6 +2,7 @@ package adminusers
 
 import (
 	"encoding/json/v2"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -61,6 +62,10 @@ func newFakeKratos(t *testing.T, helper *harukiAPIHelper.HarukiToolboxRouterHelp
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/sessions") {
 			kratos.sessionsEnded.Add(1)
+		}
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/admin/identities/") && kratos.status.Load() < http.StatusBadRequest {
+			_, _ = io.WriteString(w, `{"id":"`+strings.TrimPrefix(r.URL.Path, "/admin/identities/")+`","credentials":{"totp":{}}}`)
+			return
 		}
 		w.WriteHeader(int(kratos.status.Load()))
 	}))

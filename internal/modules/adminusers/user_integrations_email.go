@@ -9,6 +9,7 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -157,6 +158,10 @@ func handleUpdateUserEmail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 
 		if kratosUpdated {
 			resp.ChangeUnconfirmed = changeUnconfirmed(c, change, targetUser.ID, true)
+			resp.RemainingSignInMethods, err = apiHelper.SessionHandler.KratosSignInMethods(c.Context(), *targetUser.KratosIdentityID)
+			if err != nil {
+				harukiLogger.Warnf("Failed to list the sign-in methods after an admin changed the address: user=%s err=%v", targetUser.ID, err)
+			}
 		}
 
 		metadata := map[string]any{
