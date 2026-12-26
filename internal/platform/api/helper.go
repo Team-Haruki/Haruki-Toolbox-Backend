@@ -29,7 +29,6 @@ type HarukiToolboxRouterHelpers struct {
 	AllowedKeys            []string
 	PrivateAPIToken        string
 	PrivateAPIUserAgent    string
-	WebhookJWTSecret       string
 	WebhookEnabled         *bool
 	BotRegistrationEnabled bool
 	BotCredentialSignToken string
@@ -81,7 +80,6 @@ func (h *HarukiToolboxRouterHelpers) legacyRuntimeConfigSnapshot() platformRunti
 		AllowedKeys:         allowedKeys,
 		PrivateAPIToken:     h.PrivateAPIToken,
 		PrivateAPIUserAgent: h.PrivateAPIUserAgent,
-		WebhookJWTSecret:    h.WebhookJWTSecret,
 		WebhookEnabled:      webhookEnabled,
 	}
 }
@@ -93,7 +91,6 @@ func (h *HarukiToolboxRouterHelpers) applyLegacyRuntimeConfigSnapshot(snapshot p
 	h.runtimeConfigMu.Lock()
 	h.PrivateAPIToken = snapshot.PrivateAPIToken
 	h.PrivateAPIUserAgent = snapshot.PrivateAPIUserAgent
-	h.WebhookJWTSecret = snapshot.WebhookJWTSecret
 	if snapshot.WebhookEnabled == nil {
 		h.WebhookEnabled = nil
 	} else {
@@ -199,14 +196,6 @@ func (h *HarukiToolboxRouterHelpers) SetPrivateAPIToken(token string) {
 
 func (h *HarukiToolboxRouterHelpers) SetPrivateAPIUserAgent(userAgent string) {
 	_ = h.UpdateRuntimeConfig(RuntimeConfigUpdate{PrivateAPIUserAgent: &userAgent})
-}
-
-func (h *HarukiToolboxRouterHelpers) GetWebhookJWTSecret() string {
-	return h.currentRuntimeConfigSnapshot().WebhookJWTSecret
-}
-
-func (h *HarukiToolboxRouterHelpers) SetWebhookJWTSecret(secret string) {
-	_ = h.UpdateRuntimeConfig(RuntimeConfigUpdate{WebhookJWTSecret: &secret})
 }
 
 func (h *HarukiToolboxRouterHelpers) GetWebhookEnabled() bool {

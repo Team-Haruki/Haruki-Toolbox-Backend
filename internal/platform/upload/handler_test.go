@@ -10,7 +10,6 @@ import (
 
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsonvalue"
-	dbManager "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
 
@@ -139,84 +138,6 @@ func TestExtractUserIDWithExpectedRejectsMismatchedUnsafeFloat(t *testing.T) {
 	_, err := extractUserIDFromGameDataWithExpected(data, &mismatchedExpected, logger)
 	if err == nil || !strings.Contains(err.Error(), "unsafe numeric userId") {
 		t.Fatalf("error = %v, want unsafe numeric userId", err)
-	}
-}
-
-func TestParseWebhookCallback(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name       string
-		in         map[string]any
-		wantURL    string
-		wantBearer string
-		wantOK     bool
-	}{
-		{
-			name:   "missing callback_url",
-			in:     map[string]any{"bearer": "token"},
-			wantOK: false,
-		},
-		{
-			name:   "callback_url invalid type",
-			in:     map[string]any{"callback_url": 123},
-			wantOK: false,
-		},
-		{
-			name:   "callback_url empty",
-			in:     map[string]any{"callback_url": " "},
-			wantOK: false,
-		},
-		{
-			name:       "lowercase bearer",
-			in:         map[string]any{"callback_url": "https://93.184.216.34", "bearer": "abc"},
-			wantURL:    "https://93.184.216.34",
-			wantBearer: "abc",
-			wantOK:     true,
-		},
-		{
-			name:       "legacy Bearer field fallback",
-			in:         map[string]any{"callback_url": "https://93.184.216.34", "Bearer": "legacy"},
-			wantURL:    "https://93.184.216.34",
-			wantBearer: "legacy",
-			wantOK:     true,
-		},
-	}
-
-	for _, tc := range tests {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			gotURL, gotBearer, gotOK := parseWebhookCallback(tc.in)
-			if gotOK != tc.wantOK {
-				t.Fatalf("parseWebhookCallback ok = %v, want %v", gotOK, tc.wantOK)
-			}
-			if gotURL != tc.wantURL {
-				t.Fatalf("parseWebhookCallback url = %q, want %q", gotURL, tc.wantURL)
-			}
-			if gotBearer != tc.wantBearer {
-				t.Fatalf("parseWebhookCallback bearer = %q, want %q", gotBearer, tc.wantBearer)
-			}
-		})
-	}
-}
-
-func TestParseWebhookCallbackSupportsOAuth2ClientWebhook(t *testing.T) {
-	t.Parallel()
-
-	gotURL, gotBearer, gotOK := parseWebhookCallback(dbManager.OAuth2ClientWebhookCallback{
-		ClientID:    "client-a",
-		CallbackURL: "https://93.184.216.34/oauth/{server}/{data_type}/{user_id}",
-		Bearer:      "oauth-bearer",
-	})
-	if !gotOK {
-		t.Fatalf("parseWebhookCallback returned ok=false")
-	}
-	if gotURL != "https://93.184.216.34/oauth/{server}/{data_type}/{user_id}" {
-		t.Fatalf("url = %q", gotURL)
-	}
-	if gotBearer != "oauth-bearer" {
-		t.Fatalf("bearer = %q, want oauth-bearer", gotBearer)
 	}
 }
 

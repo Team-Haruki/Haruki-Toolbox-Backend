@@ -39,8 +39,6 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/uploadlog"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/webhookendpoint"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/webhooksubscription"
 )
 
 // ent aliases to avoid import conflicts in user's code.
@@ -128,8 +126,6 @@ func checkColumn(t, c string) error {
 			ticketmessage.Table:               ticketmessage.ValidColumn,
 			uploadlog.Table:                   uploadlog.ValidColumn,
 			user.Table:                        user.ValidColumn,
-			webhookendpoint.Table:             webhookendpoint.ValidColumn,
-			webhooksubscription.Table:         webhooksubscription.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

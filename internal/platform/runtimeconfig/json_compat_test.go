@@ -103,9 +103,10 @@ func TestSnapshotJSONGo126Fixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The fixture still has the shared-key HarukiProxy members, which are
-	// read past and no longer written; everything else must match byte for byte.
-	retired := []byte(`"harukiProxyUserAgent":"","harukiProxyVersion":"","harukiProxySecret":"","harukiProxyUnpackKey":"",`)
+	// The fixture still has the shared-key HarukiProxy members and the key that
+	// signed webhook tokens, which are read past and no longer written; everything
+	// else must match byte for byte.
+	retired := []byte(`"harukiProxyUserAgent":"","harukiProxyVersion":"","harukiProxySecret":"","harukiProxyUnpackKey":"","webhookJwtSecret":"",`)
 	if !bytes.Contains(payload, retired) {
 		t.Fatal("fixture changed")
 	}
@@ -163,8 +164,8 @@ func TestOAuth2DeviceFlowSwitchUpdateKeepsOtherFields(t *testing.T) {
 	if err := service.Update(t.Context(), Update{OAuth2DeviceFlowEnabled: &enabled}); err != nil {
 		t.Fatal(err)
 	}
-	secret := "rotated"
-	if err := service.Update(t.Context(), Update{WebhookJWTSecret: &secret}); err != nil {
+	agent := "rotated"
+	if err := service.Update(t.Context(), Update{PrivateAPIUserAgent: &agent}); err != nil {
 		t.Fatal(err)
 	}
 	other := New(Snapshot{}, store)
@@ -172,7 +173,7 @@ func TestOAuth2DeviceFlowSwitchUpdateKeepsOtherFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !current.OAuth2DeviceFlowSwitchOn() || current.PrivateAPIToken != "seed" || current.WebhookJWTSecret != "rotated" {
+	if !current.OAuth2DeviceFlowSwitchOn() || current.PrivateAPIToken != "seed" || current.PrivateAPIUserAgent != "rotated" {
 		t.Fatalf("persisted snapshot = %+v", current)
 	}
 	// Copies never alias the stored switch.

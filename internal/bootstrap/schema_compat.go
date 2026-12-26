@@ -64,18 +64,6 @@ ADD COLUMN IF NOT EXISTS kratos_identity_id TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS users_kratos_identity_id_unique_idx
 ON users (kratos_identity_id);
 `
-
-	checkWebhookEndpointsTableExistsSQL         = `SELECT to_regclass('public.webhook_endpoints')`
-	checkWebhookSubscriptionsTableExistsSQL     = `SELECT to_regclass('public.webhook_subscriptions')`
-	checkWebhookEndpointsEnabledColumnExistsSQL = `
-SELECT EXISTS (
-	SELECT 1
-	FROM information_schema.columns
-	WHERE table_schema = 'public'
-		AND table_name = 'webhook_endpoints'
-		AND column_name = 'enabled'
-);
-`
 )
 
 func ensureUsersEmailLowerUniqueIndex(ctx context.Context, entClient *dbManager.Client) error {
@@ -193,35 +181,4 @@ func tableExists(ctx context.Context, entClient *dbManager.Client, query string)
 		return false, err
 	}
 	return regclassName.Valid && strings.TrimSpace(regclassName.String) != "", nil
-}
-
-func validateTableExists(ctx context.Context, entClient *dbManager.Client, query, tableName string) error {
-	exists, err := tableExists(ctx, entClient, query)
-	if err != nil {
-		return fmt.Errorf("check %s table existence: %w", tableName, err)
-	}
-	if !exists {
-		return fmt.Errorf("%s table is missing; run schema migration or enable backend.auto_migrate", tableName)
-	}
-	return nil
-}
-
-func ensureWebhookSchemaCompatibility(ctx context.Context, entClient *dbManager.Client, autoMigrate bool) error {
-	if autoMigrate {
-		return nil
-	}
-	if err := validateTableExists(ctx, entClient, checkWebhookEndpointsTableExistsSQL, "webhook_endpoints"); err != nil {
-		return err
-	}
-	if err := validateTableExists(ctx, entClient, checkWebhookSubscriptionsTableExistsSQL, "webhook_subscriptions"); err != nil {
-		return err
-	}
-	columnExists, err := querySchemaExists(ctx, entClient, checkWebhookEndpointsEnabledColumnExistsSQL)
-	if err != nil {
-		return fmt.Errorf("check webhook_endpoints.enabled column: %w", err)
-	}
-	if !columnExists {
-		return fmt.Errorf("webhook_endpoints.enabled column is missing; run schema migration or enable backend.auto_migrate")
-	}
-	return nil
 }

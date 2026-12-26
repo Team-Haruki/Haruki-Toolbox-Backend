@@ -18,9 +18,9 @@ func TestDurableRuntimeSettingsSurviveCacheLossAndRestart(t *testing.T) {
 	defer db.Close()
 	const read = `SELECT snapshot FROM runtime_configurations WHERE id = $1`
 	mock.ExpectQuery(regexp.QuoteMeta(read)).WithArgs(1).WillReturnRows(sqlmock.NewRows([]string{"snapshot"}))
-	seed := `{"publicApiAllowedKeys":null,"privateApiToken":"","privateApiUserAgent":"","webhookJwtSecret":""}`
+	seed := `{"publicApiAllowedKeys":null,"privateApiToken":"","privateApiUserAgent":""}`
 	mock.ExpectExec("INSERT INTO runtime_configurations").WithArgs(1, seed).WillReturnResult(sqlmock.NewResult(1, 1))
-	initial := Snapshot{PrivateAPIToken: "retired-fixture", WebhookJWTSecret: "retired-signer"}
+	initial := Snapshot{PrivateAPIToken: "retired-fixture"}
 	store, err := NewPostgresStore(t.Context(), db, nil, initial, true)
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +39,7 @@ func TestDurableRuntimeSettingsSurviveCacheLossAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := New(initial, store).Current(t.Context())
-	if err != nil || got.PrivateAPIToken != secret || got.WebhookJWTSecret != "" || got.Version != 1 {
+	if err != nil || got.PrivateAPIToken != secret || got.Version != 1 {
 		t.Fatalf("unexpected durable credential state: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -54,15 +54,15 @@ func TestPostgresRuntimeStoreImportsLegacyCredentialsOnce(t *testing.T) {
 	}
 	defer db.Close()
 	const read = `SELECT snapshot FROM runtime_configurations WHERE id = $1`
-	const imported = `{"publicApiAllowedKeys":null,"privateApiToken":"rotated-token","privateApiUserAgent":"","webhookJwtSecret":"rotated-signer"}`
+	const imported = `{"publicApiAllowedKeys":null,"privateApiToken":"rotated-token","privateApiUserAgent":"rotated-agent"}`
 	legacy := &memoryStore{
 		found: true,
 		snapshot: Snapshot{
-			PrivateAPIToken:  "rotated-token",
-			WebhookJWTSecret: "rotated-signer",
+			PrivateAPIToken:     "rotated-token",
+			PrivateAPIUserAgent: "rotated-agent",
 		},
 	}
-	startup := Snapshot{PrivateAPIToken: "stale-config-token", WebhookJWTSecret: "stale-config-signer"}
+	startup := Snapshot{PrivateAPIToken: "stale-config-token", PrivateAPIUserAgent: "stale-config-agent"}
 	mock.ExpectQuery(regexp.QuoteMeta(read)).WithArgs(1).WillReturnRows(sqlmock.NewRows([]string{"snapshot"}))
 	if _, err := NewPostgresStore(t.Context(), db, legacy, startup, false); !errors.Is(err, ErrRuntimeConfigCutoverRequired) {
 		t.Fatalf("initialized without explicit cutoff confirmation: %v", err)
@@ -83,7 +83,7 @@ func TestPostgresRuntimeStoreImportsLegacyCredentialsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot, found, err := store.Load(t.Context())
-	if err != nil || !found || snapshot.PrivateAPIToken != "rotated-token" || snapshot.WebhookJWTSecret != "rotated-signer" {
+	if err != nil || !found || snapshot.PrivateAPIToken != "rotated-token" || snapshot.PrivateAPIUserAgent != "rotated-agent" {
 		t.Fatalf("durable store did not preserve imported settings: found=%v err=%v", found, err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {

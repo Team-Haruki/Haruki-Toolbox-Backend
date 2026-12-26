@@ -64,10 +64,6 @@ var adminRoutesWithReauth = []string{
 	"DELETE /api/admin/users/:target_user_id/social-platform",
 	"PUT /api/admin/users/:target_user_id/social-platform",
 	"POST /api/admin/users/batch-role",
-	"POST /api/admin/webhooks",
-	"DELETE /api/admin/webhooks/:webhook_id",
-	"PUT /api/admin/webhooks/:webhook_id",
-	"PUT /api/admin/webhooks/settings",
 }
 
 // These need no password.

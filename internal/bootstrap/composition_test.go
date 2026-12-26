@@ -35,7 +35,7 @@ func TestShutdownClosesTheUploadQueues(t *testing.T) {
 	}
 	account := int64(1)
 	handler.RunUploadFanout([]byte("x"), nil, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &account,
-		harukiAPIHelper.HarukiToolboxGameAccountPrivacySettings{Suite: &schema.SuiteDataPrivacySettings{AllowSakura: true}}, false, func() {})
+		harukiAPIHelper.HarukiToolboxGameAccountPrivacySettings{Suite: &schema.SuiteDataPrivacySettings{AllowSakura: true}}, func() {})
 	if st := fanout.Stats().DataSync; st.Dropped != 1 || st.Active != 0 || st.Completed != 0 {
 		t.Errorf("a push after the shutdown was taken: %+v", st)
 	}

@@ -33,18 +33,12 @@ func unknownKeyWarnings(content string) []string {
 	return warnings
 }
 
-// unusedSecretWarnings names the secrets that live in the runtime configuration.
-// It never takes them from the start values, so changing them there changes
-// nothing.
+// unusedSecretWarnings names the private API token. It lives in the runtime
+// configuration and is never taken from the start values, so changing it there
+// changes nothing.
 func unusedSecretWarnings(cfg Config) []string {
-	var warnings []string
-	for _, secret := range []struct{ value, setting, name string }{
-		{strings.TrimPrefix(strings.TrimSpace(cfg.MongoDB.PrivateApiSecret), "Bearer"), "PRIVATE_API_SECRET (mongodb.private_api_secret)", "private API token"},
-		{cfg.Webhook.JWTSecret, "WEBHOOK_JWT_SECRET (webhook.jwt_secret)", "webhook JWT secret"},
-	} {
-		if strings.TrimSpace(secret.value) != "" {
-			warnings = append(warnings, fmt.Sprintf("%s has no effect; change the %s in the runtime configuration on the administration page", secret.setting, secret.name))
-		}
+	if strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(cfg.MongoDB.PrivateApiSecret), "Bearer")) == "" {
+		return nil
 	}
-	return warnings
+	return []string{"PRIVATE_API_SECRET (mongodb.private_api_secret) has no effect; change the private API token in the runtime configuration on the administration page"}
 }

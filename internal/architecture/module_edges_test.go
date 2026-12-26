@@ -30,8 +30,6 @@ var moduleImportEdges = []string{
 	"adminusers -> admincore",
 	"adminusers -> oauth2",
 	"adminusers -> userauth",
-	"adminwebhook -> admincore",
-	"adminwebhook -> webhook",
 	"botsecurity -> admincore",
 	"harukibotneo -> usercore",
 	"oauth2 -> usercore",

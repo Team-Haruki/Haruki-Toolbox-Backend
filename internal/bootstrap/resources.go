@@ -184,13 +184,6 @@ func prepareToolboxDatabase(cfg harukiConfig.Config, entClient *dbManager.Client
 	}
 	cancelUsersSchema()
 
-	webhookSchemaCtx, cancelWebhookSchema := startupContext()
-	if err := ensureWebhookSchemaCompatibility(webhookSchemaCtx, entClient, cfg.Backend.AutoMigrate); err != nil {
-		cancelWebhookSchema()
-		return fmt.Errorf("ensure webhook schema compatibility: %w", err)
-	}
-	cancelWebhookSchema()
-
 	uploadSchemaCtx, cancelUploadSchema := startupContext()
 	if err := validateUploadGrantSchema(uploadSchemaCtx, entClient); err != nil {
 		cancelUploadSchema()
