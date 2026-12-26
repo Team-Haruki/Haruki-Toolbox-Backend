@@ -120,6 +120,12 @@ type HarukiToolboxUserData struct {
 	SocialPlatformInfo          *SocialPlatformInfo            `json:"socialPlatformInfo,omitzero"`
 	AuthorizeSocialPlatformInfo *[]AuthorizeSocialPlatformInfo `json:"authorizeSocialPlatformInfo,omitzero"`
 	GameAccountBindings         *[]GameAccountBinding          `json:"gameAccountBindings,omitzero"`
+	// ConnectionsEnabled says which page the user gets: connections, or the
+	// grants to social accounts that they replace.
+	ConnectionsEnabled *bool `json:"connectionsEnabled,omitzero"`
+	// QQFeaturesEnabled is connections.QQFeatures, so that nobody derives it from
+	// the social account.
+	QQFeaturesEnabled *bool `json:"qqFeaturesEnabled,omitzero"`
 }
 
 type EmailInfo struct {

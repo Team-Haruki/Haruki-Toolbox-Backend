@@ -56,7 +56,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `api/`（`api/route.go`）只负责注册路由，不承载业务逻辑。
 - `internal/bootstrap/` 负责启动装配、依赖初始化、配置校验、Fiber 设置。
 - `internal/modules/<name>/` 放业务处理逻辑（handler 与模块内逻辑）。
-- `internal/platform/...` 放跨模块复用但偏业务的平台能力（`api`、`authheader`、`filtering`、`gamebindings`、`identity`、`mailnotify`、`mailtemplate`、`oauth2`、`pagination`、`runtimeconfig`、`timeutil`、`upload`）。
+- `internal/platform/...` 放跨模块复用但偏业务的平台能力（`api`、`authheader`、`connections`、`filtering`、`gamebindings`、`identity`、`mailnotify`、`mailtemplate`、`oauth2`、`pagination`、`runtimeconfig`、`timeutil`、`upload`）。
 - `utils/...` 放基础设施、通用 helper、外部系统适配器；`utils/codec/` 放通用编解码，`utils/game/` 放游戏协议和结构复原。
 - `internal/platform/api`、`upload`、`oauth2` 分别承载共享 API/会话能力、上传编排和 OAuth2 集成；`utils` 不得反向依赖平台层（`internal/architecture` 的 `TestUtilsDoNotImportPlatform`）。
 - handler 保持薄，复杂逻辑下沉到模块或 helper。
@@ -77,6 +77,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `internal/modules/botsecurity/` — Haruki Cloud 推送的 bot 安全告警：内部接收（`bot_security.ingest_token_sha256`，未配置不注册路由）与 `/api/admin/bot-security` 管理端；主人 QQ 从 Bot 库按页批量解析，Bot 库不可用时置空
 - `internal/modules/sponsor/` + `adminsponsor/` — 爱发电赞助墙（公开读取 + webhook；爱发电 webhook 无签名，真实性靠 URL secret 和/或经爱发电 API 回查订单）与管理端。赞助时长分两个来源：爱发电时长由 `sponsor_afdian_orders` 中的订单重算，手动时长是管理员录入的 `sponsor_manual_durations` 条目（带备注、录入人），实际到期 = 爱发电时长之后依次接上手动条目。订单分类（`ClassifyAfdianOrder`）、两源合并（`ComputeAfdianPeriod` / `ComputeEffectiveExpiry`）与「当前 / 曾经」分类（`SponsorCategory`，实际到期在未来即当前，其余一律为曾经）只在 `sponsor/duration.go` 与 `helpers.go` 各有一处，公开接口直接下发 `category`，不要在别处（包括前端）另行推导；`sponsors.plan_expires_at`、`is_active`、`has_duration` 等只是重算出的缓存。手动条目、备注与订单金额只出现在管理端接口。订单留言也是写给维护者的：`sponsors.message` 存最新的订单留言，赞助墙只显示 `public_message`（管理员写的，或管理员选择公开的文字，见 `sponsor/message.go`），新订单不会改动它
 - `internal/platform/gamebindings/` — 游戏账号绑定规则的唯一实现：绑定、转移、解绑、修改授权开关与选择默认账号都经 `Reserve` 得到的 `Reservation` 执行，它锁住游戏账号，在可能产生新的默认账号时一并锁住相关用户，并统一处理默认标记、赞助框、数据授权与公开缓存。用户端（`usergamebindings`）与管理端（`admingamebindings`、`adminusers`）共用，不要在模块里直接改绑定的属主或 `is_default`
+- `internal/platform/connections/` — 聊天身份读取用户数据的唯一判断（`Read` 读数据、`List` 列账号），以及连接的建立、修改和撤销。规则：对某个身份有连接时只看这个连接，不再看旧的 QQ 绑定和社交授权；建立或撤销连接时在同一事务里删除该用户对同一身份的旧数据；旧接口删除或改写这些旧数据时用 `ChangeLegacy`，它会结束因此失去最后一条旧数据的连接；不认识的范围或数据类型一律拒绝。`connectionsMode`（`off`、`trial`、`on`）按授权人生效，缺失或不认识都是 `off`，这时行为与没有连接时相同。`LoadPolicy` 读不到设置时用最后一次读到的，私有数据接口则用认证时严格读到的那一份。验证 QQ 的写入都要拿 `usercore.LockUserAndIdentity`，并同时查新旧两处；只有管理端改写绑定的接口仅持有用户锁。短码、确认码和官方机器人的用户 ID 不进日志与 Redis 键名。要求“有 QQ 的人才能用”的功能只调用 `QQFeatures`，不要自己查绑定
 - `internal/platform/inheritvault/` — 引继码保险库：用户密钥对（私钥先经 Argon2id 由 Toolbox 密码或保险库 PIN 包裹、再经服务端主密钥包裹）、按用户公钥密封的游戏登录凭据与新引继码、PostgreSQL 写入失败时的 Redis 暂存与回填、回收器。引继任务与保险库的接口在 `internal/modules/upload/inherit_*.go`，契约见 `docs/inherit-jobs.md`
 - `internal/platform/logretention/` — `upload_logs`、`system_logs`、`risk_events`、`bot_security_alerts` 的保留期清理（`log_retention`，按天，0 表示永久保留）。读取这些表的代码不能把它们当作完整历史；新增会随使用不断增长的日志表时，同时在这里给它保留期
 - `utils/game/sekai/` 的 `InheritSession` — 一次引继会话（HTTP client、请求头、会话 token、按步骤调用；JP/EN 的差异只在 `inheritRegions`）。它不写日志，进度经 `Progress` 回调交给任务层

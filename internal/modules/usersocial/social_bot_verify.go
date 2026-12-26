@@ -9,6 +9,7 @@ import (
 
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/connections"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
@@ -137,7 +138,7 @@ func handleVerifySocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "this social platform account is already bound", nil)
 		}
 
-		unlock, err := userCoreModule.LockUser(ctx, apiHelper.DBManager.DB, challenge.OwnerID)
+		unlock, err := userCoreModule.LockUserAndIdentity(ctx, apiHelper.DBManager.DB, challenge.OwnerID, string(req.Platform), req.UserID)
 		if err != nil {
 			reason = userCoreModule.LockFailureReason(err, "lock_social_platform_failed")
 			if refusal, ok := err.(*fiber.Error); ok && refusal.Code < fiber.StatusInternalServerError {
@@ -149,6 +150,28 @@ func handleVerifySocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 			return userCoreModule.RespondFiberOrInternal(c, err, "failed to update social platform info")
 		}
 		defer unlock()
+		policy, err := connections.LoadPolicy(ctx, apiHelper)
+		if err != nil {
+			reason = "read_settings_failed"
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to read the settings of connections")
+		}
+		if policy.EnabledFor(challenge.OwnerID) {
+			// The code is from before that. The link would open every account.
+			restoreChallenge = false
+			reason = "connections_enabled"
+			return harukiAPIHelper.ErrorBadRequest(c, "verification key expired or not found")
+		}
+		taken, err := connections.VerifiedByOther(ctx, apiHelper.DBManager.DB, challenge.OwnerID,
+			connections.Identity{Platform: string(req.Platform), PlatformUserID: req.UserID})
+		if err != nil {
+			reason = "query_social_platform_failed"
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query database")
+		}
+		if taken {
+			restoreChallenge = false
+			reason = "social_platform_conflict"
+			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "this social platform account is already bound", nil)
+		}
 
 		tx, err := apiHelper.DBManager.DB.Tx(ctx)
 		if err != nil {

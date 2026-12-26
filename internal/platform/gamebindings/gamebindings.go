@@ -9,7 +9,7 @@
 //   - A user who loses their default account has none until they choose another
 //     or bind one more. No other account of theirs is promoted.
 //   - A change of owner drops the previous owner's data grants, sponsor frame
-//     and default flag.
+//     and default flag, and takes the account out of their connections.
 package gamebindings
 
 import (
@@ -24,6 +24,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/connectionaccount"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountdatagrant"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/predicate"
@@ -186,6 +187,12 @@ func (r *Reservation) change(ctx context.Context, keepGrants bool, affected []st
 		if _, err := tx.GameAccountDataGrant.Delete().Where(
 			gameaccountdatagrant.ServerEQ(r.server), gameaccountdatagrant.GameUserIDEQ(r.gameUserID),
 		).Exec(ctx); err != nil {
+			return err
+		}
+		// The binding keeps its row when it changes hands.
+		if _, err := tx.ConnectionAccount.Delete().Where(connectionaccount.HasGameAccountBindingWith(
+			gameaccountbinding.ServerEQ(r.server), gameaccountbinding.GameUserIDEQ(r.gameUserID),
+		)).Exec(ctx); err != nil {
 			return err
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	userEmailModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/useremail"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/connections"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
@@ -44,6 +45,15 @@ func handleGenerateVerificationCode(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		if !validSocialVerificationUserID(req.UserID) {
 			reason = "invalid_platform_user_id"
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid platform user ID")
+		}
+		policy, err := connections.LoadPolicy(ctx, apiHelper)
+		if err != nil {
+			reason = "read_settings_failed"
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to read the settings of connections")
+		}
+		if policy.EnabledFor(userID) {
+			reason = "connections_enabled"
+			return refuse(c, fiber.StatusConflict, reason, "connect the account under connections instead")
 		}
 		redis := apiHelper.DBManager.Redis
 		userAttempts, err := redis.IncrementWithTTL(ctx, harukiRedis.BuildSocialPlatformVerificationIssueKey(userID), socialPlatformVerifyTTL)

@@ -55,6 +55,17 @@ func refuseBanned(ctx context.Context, db *postgresql.Client, who predicate.User
 // another lock calls EnsureNotBanned once it has it.
 func LockUser(ctx context.Context, db *postgresql.Client, userID string) (release func(), err error) {
 	release, err = db.LockUserMutations(ctx, userID)
+	return unlessBanned(ctx, db, userID, release, err)
+}
+
+// LockUserAndIdentity is LockUser for a change that also has to find out whether
+// somebody else has the same social account.
+func LockUserAndIdentity(ctx context.Context, db *postgresql.Client, userID, platform, platformUserID string) (release func(), err error) {
+	release, err = db.LockIdentityAndUserMutations(ctx, platform, platformUserID, userID)
+	return unlessBanned(ctx, db, userID, release, err)
+}
+
+func unlessBanned(ctx context.Context, db *postgresql.Client, userID string, release func(), err error) (func(), error) {
 	if err != nil {
 		return nil, err
 	}

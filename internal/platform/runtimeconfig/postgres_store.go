@@ -90,6 +90,16 @@ func (s *postgresStore) Apply(ctx context.Context, update Update, _ Snapshot) (S
 	if update.DiagnosticsEnabled != nil {
 		patch["diagnosticsEnabled"] = *update.DiagnosticsEnabled
 	}
+	if update.ConnectionsMode != nil {
+		patch["connectionsMode"] = *update.ConnectionsMode
+	}
+	if update.ConnectionsTrialUserIDs != nil {
+		patch["connectionsTrialUserIds"] = *update.ConnectionsTrialUserIDs
+	}
+	if update.LegacyGrantsEndAt != nil {
+		// null removes the date: || merges only the members of the patch.
+		patch["legacyGrantsEndAt"] = *update.LegacyGrantsEndAt
+	}
 	encoded, err := json.Marshal(patch)
 	if err != nil {
 		return Snapshot{}, err

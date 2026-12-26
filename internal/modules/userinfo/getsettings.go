@@ -1,10 +1,12 @@
 package userinfo
 
 import (
+	"context"
 	"strings"
 
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/connections"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 
@@ -43,6 +45,9 @@ func loadCurrentUserData(
 		emailVerifiedOverride = &fallback
 	}
 	ud := userDataBuilder.BuildFromDBUserWithEmailVerified(user, emailVerifiedOverride)
+	if err := addConnections(ctx, apiHelper, userID, &ud); err != nil {
+		return nil, harukiAPIHelper.InternalError(c, err, "failed to query user settings")
+	}
 	// The flag describes the session's address, which is not the stored one
 	// while a change waits for its confirmation.
 	if email := userCoreModule.CurrentUserSessionEmail(c); email != "" {
@@ -55,6 +60,30 @@ func loadCurrentUserData(
 		}
 	}
 	return &ud, nil
+}
+
+// addConnections fills in what depends on the user's connections. A user who has
+// verified a QQ number there has it as their social account.
+func addConnections(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, userID string, ud *harukiAPIHelper.HarukiToolboxUserData) error {
+	policy, err := connections.LoadPolicy(ctx, apiHelper)
+	if err != nil {
+		return err
+	}
+	db := apiHelper.DBManager.DB
+	features, err := connections.QQFeatures(ctx, db, policy, userID)
+	if err != nil {
+		return err
+	}
+	enabled := policy.EnabledFor(userID)
+	ud.ConnectionsEnabled, ud.QQFeaturesEnabled = &enabled, &features
+	if !enabled || ud.SocialPlatformInfo != nil && ud.SocialPlatformInfo.Verified {
+		return nil
+	}
+	own, err := connections.VerifiedIdentity(ctx, db, userID)
+	if err == nil && own != (connections.Identity{}) {
+		ud.SocialPlatformInfo = &harukiAPIHelper.SocialPlatformInfo{Platform: own.Platform, UserID: own.PlatformUserID, Verified: true}
+	}
+	return err
 }
 
 func handleGetMe(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, userDataBuilder harukiAPIHelper.UserDataBuilder) fiber.Handler {

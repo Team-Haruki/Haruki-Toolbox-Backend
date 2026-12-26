@@ -45,6 +45,8 @@ func (User) Edges() []ent.Edge {
 			Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("authorized_social_platforms", AuthorizeSocialPlatformInfo.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("connections", Connection.Type).
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("game_account_bindings", GameAccountBinding.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("game_account_data_grants_owned", GameAccountDataGrant.Type).

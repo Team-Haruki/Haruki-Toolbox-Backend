@@ -3,9 +3,11 @@ package adminusers
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/connections"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 
@@ -59,6 +61,14 @@ func handleUpsertUserAuthorizedSocialPlatform(apiHelper *harukiAPIHelper.HarukiT
 		if len(c.Request().Body()) > 8<<10 || (c.Get("Content-Encoding") != "" && !strings.EqualFold(c.Get("Content-Encoding"), "identity")) {
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid authorization request body")
 		}
+		policy, err := connections.LoadPolicy(c.Context(), apiHelper)
+		if err != nil {
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to read the settings of connections")
+		}
+		if policy.EnabledFor(targetUser.ID) {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata("connections_enabled", nil))
+			return respondManagesConnections(c)
+		}
 		payload, err := parseAdminManagedAuthorizedSocialPayload(c)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonInvalidRequestPayload, nil))
@@ -79,13 +89,15 @@ func handleUpsertUserAuthorizedSocialPlatform(apiHelper *harukiAPIHelper.HarukiT
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query authorized social platform")
 		}
 
-		created := false
+		created, ended := false, 0
 		if existing != nil {
-			if _, err := existing.Update().
-				SetPlatform(payload.Platform).
-				SetPlatformUserID(payload.UserID).
-				SetComment(payload.Comment).
-				Save(c.Context()); err != nil {
+			if ended, err = connections.ChangeLegacy(c.Context(), apiHelper.DBManager.DB, targetUser.ID, connections.RevokedByAdmin, time.Now(), func(db *postgresql.Client) error {
+				return db.AuthorizeSocialPlatformInfo.UpdateOne(existing).
+					SetPlatform(payload.Platform).
+					SetPlatformUserID(payload.UserID).
+					SetComment(payload.Comment).
+					Exec(c.Context())
+			}); err != nil {
 				adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUpdateAuthorizedSocialPlatformFailed, nil))
 				return harukiAPIHelper.ErrorInternal(c, err, "failed to update authorized social platform")
 			}
@@ -119,8 +131,9 @@ func handleUpsertUserAuthorizedSocialPlatform(apiHelper *harukiAPIHelper.HarukiT
 			},
 		}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
-			"platformID": platformID,
-			"created":    created,
+			"platformID":       platformID,
+			"created":          created,
+			"endedConnections": ended,
 		})
 		return harukiAPIHelper.Responses.SuccessResponse(c, "authorized social platform upserted", &resp)
 	})
@@ -141,12 +154,16 @@ func handleDeleteUserAuthorizedSocialPlatform(apiHelper *harukiAPIHelper.HarukiT
 			return harukiAPIHelper.ErrorBadRequest(c, "platform_id must be positive integer")
 		}
 
-		affected, err := apiHelper.DBManager.DB.AuthorizeSocialPlatformInfo.Delete().
-			Where(
-				authorizesocialplatforminfo.UserIDEQ(targetUser.ID),
-				authorizesocialplatforminfo.PlatformIDEQ(platformID),
-			).
-			Exec(c.Context())
+		affected := 0
+		ended, err := connections.ChangeLegacy(c.Context(), apiHelper.DBManager.DB, targetUser.ID, connections.RevokedByAdmin, time.Now(), func(db *postgresql.Client) (err error) {
+			affected, err = db.AuthorizeSocialPlatformInfo.Delete().
+				Where(
+					authorizesocialplatforminfo.UserIDEQ(targetUser.ID),
+					authorizesocialplatforminfo.PlatformIDEQ(platformID),
+				).
+				Exec(c.Context())
+			return err
+		})
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDeleteAuthorizedSocialPlatformFailed, nil))
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete authorized social platform")
@@ -157,7 +174,8 @@ func handleDeleteUserAuthorizedSocialPlatform(apiHelper *harukiAPIHelper.HarukiT
 		}
 
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
-			"platformID": platformID,
+			"platformID":       platformID,
+			"endedConnections": ended,
 		})
 		return harukiAPIHelper.Responses.SuccessResponse[string](c, "authorized social platform deleted", nil)
 	})

@@ -17,6 +17,8 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/botsecurityalert"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/connection"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/connectionaccount"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/friendlink"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountdatagrant"
@@ -53,6 +55,10 @@ type Client struct {
 	AuthorizeSocialPlatformInfo *AuthorizeSocialPlatformInfoClient
 	// BotSecurityAlert is the client for interacting with the BotSecurityAlert builders.
 	BotSecurityAlert *BotSecurityAlertClient
+	// Connection is the client for interacting with the Connection builders.
+	Connection *ConnectionClient
+	// ConnectionAccount is the client for interacting with the ConnectionAccount builders.
+	ConnectionAccount *ConnectionAccountClient
 	// FriendLink is the client for interacting with the FriendLink builders.
 	FriendLink *FriendLinkClient
 	// GameAccountBinding is the client for interacting with the GameAccountBinding builders.
@@ -116,6 +122,8 @@ func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
 	c.AuthorizeSocialPlatformInfo = NewAuthorizeSocialPlatformInfoClient(c.config)
 	c.BotSecurityAlert = NewBotSecurityAlertClient(c.config)
+	c.Connection = NewConnectionClient(c.config)
+	c.ConnectionAccount = NewConnectionAccountClient(c.config)
 	c.FriendLink = NewFriendLinkClient(c.config)
 	c.GameAccountBinding = NewGameAccountBindingClient(c.config)
 	c.GameAccountDataGrant = NewGameAccountDataGrantClient(c.config)
@@ -235,6 +243,8 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		config:                      cfg,
 		AuthorizeSocialPlatformInfo: NewAuthorizeSocialPlatformInfoClient(cfg),
 		BotSecurityAlert:            NewBotSecurityAlertClient(cfg),
+		Connection:                  NewConnectionClient(cfg),
+		ConnectionAccount:           NewConnectionAccountClient(cfg),
 		FriendLink:                  NewFriendLinkClient(cfg),
 		GameAccountBinding:          NewGameAccountBindingClient(cfg),
 		GameAccountDataGrant:        NewGameAccountDataGrantClient(cfg),
@@ -281,6 +291,8 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		config:                      cfg,
 		AuthorizeSocialPlatformInfo: NewAuthorizeSocialPlatformInfoClient(cfg),
 		BotSecurityAlert:            NewBotSecurityAlertClient(cfg),
+		Connection:                  NewConnectionClient(cfg),
+		ConnectionAccount:           NewConnectionAccountClient(cfg),
 		FriendLink:                  NewFriendLinkClient(cfg),
 		GameAccountBinding:          NewGameAccountBindingClient(cfg),
 		GameAccountDataGrant:        NewGameAccountDataGrantClient(cfg),
@@ -335,14 +347,14 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.AuthorizeSocialPlatformInfo, c.BotSecurityAlert, c.FriendLink,
-		c.GameAccountBinding, c.GameAccountDataGrant, c.Group, c.GroupList,
-		c.IOSScriptCode, c.InheritVaultEntry, c.InheritVaultKey,
-		c.InheritVaultTombstone, c.OAuth2ClientWebhookEndpoint, c.Playlist,
-		c.PlaylistItem, c.RiskEvent, c.RiskRule, c.RuntimeConfiguration,
-		c.SocialPlatformInfo, c.Sponsor, c.SponsorAfdianOrder, c.SponsorManualDuration,
-		c.StoryTranslation, c.SystemLog, c.Ticket, c.TicketMessage, c.UploadLog,
-		c.User,
+		c.AuthorizeSocialPlatformInfo, c.BotSecurityAlert, c.Connection,
+		c.ConnectionAccount, c.FriendLink, c.GameAccountBinding,
+		c.GameAccountDataGrant, c.Group, c.GroupList, c.IOSScriptCode,
+		c.InheritVaultEntry, c.InheritVaultKey, c.InheritVaultTombstone,
+		c.OAuth2ClientWebhookEndpoint, c.Playlist, c.PlaylistItem, c.RiskEvent,
+		c.RiskRule, c.RuntimeConfiguration, c.SocialPlatformInfo, c.Sponsor,
+		c.SponsorAfdianOrder, c.SponsorManualDuration, c.StoryTranslation, c.SystemLog,
+		c.Ticket, c.TicketMessage, c.UploadLog, c.User,
 	} {
 		n.Use(hooks...)
 	}
@@ -352,14 +364,14 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.AuthorizeSocialPlatformInfo, c.BotSecurityAlert, c.FriendLink,
-		c.GameAccountBinding, c.GameAccountDataGrant, c.Group, c.GroupList,
-		c.IOSScriptCode, c.InheritVaultEntry, c.InheritVaultKey,
-		c.InheritVaultTombstone, c.OAuth2ClientWebhookEndpoint, c.Playlist,
-		c.PlaylistItem, c.RiskEvent, c.RiskRule, c.RuntimeConfiguration,
-		c.SocialPlatformInfo, c.Sponsor, c.SponsorAfdianOrder, c.SponsorManualDuration,
-		c.StoryTranslation, c.SystemLog, c.Ticket, c.TicketMessage, c.UploadLog,
-		c.User,
+		c.AuthorizeSocialPlatformInfo, c.BotSecurityAlert, c.Connection,
+		c.ConnectionAccount, c.FriendLink, c.GameAccountBinding,
+		c.GameAccountDataGrant, c.Group, c.GroupList, c.IOSScriptCode,
+		c.InheritVaultEntry, c.InheritVaultKey, c.InheritVaultTombstone,
+		c.OAuth2ClientWebhookEndpoint, c.Playlist, c.PlaylistItem, c.RiskEvent,
+		c.RiskRule, c.RuntimeConfiguration, c.SocialPlatformInfo, c.Sponsor,
+		c.SponsorAfdianOrder, c.SponsorManualDuration, c.StoryTranslation, c.SystemLog,
+		c.Ticket, c.TicketMessage, c.UploadLog, c.User,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -372,6 +384,10 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.AuthorizeSocialPlatformInfo.mutate(ctx, m)
 	case *BotSecurityAlertMutation:
 		return c.BotSecurityAlert.mutate(ctx, m)
+	case *ConnectionMutation:
+		return c.Connection.mutate(ctx, m)
+	case *ConnectionAccountMutation:
+		return c.ConnectionAccount.mutate(ctx, m)
 	case *FriendLinkMutation:
 		return c.FriendLink.mutate(ctx, m)
 	case *GameAccountBindingMutation:
@@ -709,6 +725,336 @@ func (c *BotSecurityAlertClient) mutate(ctx context.Context, m *BotSecurityAlert
 	}
 }
 
+// ConnectionClient is a client for the Connection schema.
+type ConnectionClient struct {
+	config
+}
+
+// NewConnectionClient returns a client for the Connection from the given config.
+func NewConnectionClient(c config) *ConnectionClient {
+	return &ConnectionClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `connection.Hooks(f(g(h())))`.
+func (c *ConnectionClient) Use(hooks ...Hook) {
+	c.hooks.Connection = append(c.hooks.Connection, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `connection.Intercept(f(g(h())))`.
+func (c *ConnectionClient) Intercept(interceptors ...Interceptor) {
+	c.inters.Connection = append(c.inters.Connection, interceptors...)
+}
+
+// Create returns a builder for creating a Connection entity.
+func (c *ConnectionClient) Create() *ConnectionCreate {
+	mutation := newConnectionMutation(c.config, OpCreate)
+	return &ConnectionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of Connection entities.
+func (c *ConnectionClient) CreateBulk(builders ...*ConnectionCreate) *ConnectionCreateBulk {
+	return &ConnectionCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ConnectionClient) MapCreateBulk(slice any, setFunc func(*ConnectionCreate, int)) *ConnectionCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ConnectionCreateBulk{err: fmt.Errorf("calling to ConnectionClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ConnectionCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ConnectionCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for Connection.
+func (c *ConnectionClient) Update() *ConnectionUpdate {
+	mutation := newConnectionMutation(c.config, OpUpdate)
+	return &ConnectionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ConnectionClient) UpdateOne(_m *Connection) *ConnectionUpdateOne {
+	mutation := newConnectionMutation(c.config, OpUpdateOne, withConnection(_m))
+	return &ConnectionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ConnectionClient) UpdateOneID(id int) *ConnectionUpdateOne {
+	mutation := newConnectionMutation(c.config, OpUpdateOne, withConnectionID(id))
+	return &ConnectionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for Connection.
+func (c *ConnectionClient) Delete() *ConnectionDelete {
+	mutation := newConnectionMutation(c.config, OpDelete)
+	return &ConnectionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ConnectionClient) DeleteOne(_m *Connection) *ConnectionDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ConnectionClient) DeleteOneID(id int) *ConnectionDeleteOne {
+	builder := c.Delete().Where(connection.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ConnectionDeleteOne{builder}
+}
+
+// Query returns a query builder for Connection.
+func (c *ConnectionClient) Query() *ConnectionQuery {
+	return &ConnectionQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeConnection},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a Connection entity by its id.
+func (c *ConnectionClient) Get(ctx context.Context, id int) (*Connection, error) {
+	return c.Query().Where(connection.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ConnectionClient) GetX(ctx context.Context, id int) *Connection {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryUser queries the user edge of a Connection.
+func (c *ConnectionClient) QueryUser(_m *Connection) *UserQuery {
+	query := (&UserClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(connection.Table, connection.FieldID, id),
+			sqlgraph.To(user.Table, user.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, connection.UserTable, connection.UserColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryAccounts queries the accounts edge of a Connection.
+func (c *ConnectionClient) QueryAccounts(_m *Connection) *ConnectionAccountQuery {
+	query := (&ConnectionAccountClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(connection.Table, connection.FieldID, id),
+			sqlgraph.To(connectionaccount.Table, connectionaccount.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, connection.AccountsTable, connection.AccountsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *ConnectionClient) Hooks() []Hook {
+	return c.hooks.Connection
+}
+
+// Interceptors returns the client interceptors.
+func (c *ConnectionClient) Interceptors() []Interceptor {
+	return c.inters.Connection
+}
+
+func (c *ConnectionClient) mutate(ctx context.Context, m *ConnectionMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ConnectionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ConnectionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ConnectionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ConnectionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("postgresql: unknown Connection mutation op: %q", m.Op())
+	}
+}
+
+// ConnectionAccountClient is a client for the ConnectionAccount schema.
+type ConnectionAccountClient struct {
+	config
+}
+
+// NewConnectionAccountClient returns a client for the ConnectionAccount from the given config.
+func NewConnectionAccountClient(c config) *ConnectionAccountClient {
+	return &ConnectionAccountClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `connectionaccount.Hooks(f(g(h())))`.
+func (c *ConnectionAccountClient) Use(hooks ...Hook) {
+	c.hooks.ConnectionAccount = append(c.hooks.ConnectionAccount, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `connectionaccount.Intercept(f(g(h())))`.
+func (c *ConnectionAccountClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ConnectionAccount = append(c.inters.ConnectionAccount, interceptors...)
+}
+
+// Create returns a builder for creating a ConnectionAccount entity.
+func (c *ConnectionAccountClient) Create() *ConnectionAccountCreate {
+	mutation := newConnectionAccountMutation(c.config, OpCreate)
+	return &ConnectionAccountCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ConnectionAccount entities.
+func (c *ConnectionAccountClient) CreateBulk(builders ...*ConnectionAccountCreate) *ConnectionAccountCreateBulk {
+	return &ConnectionAccountCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ConnectionAccountClient) MapCreateBulk(slice any, setFunc func(*ConnectionAccountCreate, int)) *ConnectionAccountCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ConnectionAccountCreateBulk{err: fmt.Errorf("calling to ConnectionAccountClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ConnectionAccountCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ConnectionAccountCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ConnectionAccount.
+func (c *ConnectionAccountClient) Update() *ConnectionAccountUpdate {
+	mutation := newConnectionAccountMutation(c.config, OpUpdate)
+	return &ConnectionAccountUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ConnectionAccountClient) UpdateOne(_m *ConnectionAccount) *ConnectionAccountUpdateOne {
+	mutation := newConnectionAccountMutation(c.config, OpUpdateOne, withConnectionAccount(_m))
+	return &ConnectionAccountUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ConnectionAccountClient) UpdateOneID(id int) *ConnectionAccountUpdateOne {
+	mutation := newConnectionAccountMutation(c.config, OpUpdateOne, withConnectionAccountID(id))
+	return &ConnectionAccountUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ConnectionAccount.
+func (c *ConnectionAccountClient) Delete() *ConnectionAccountDelete {
+	mutation := newConnectionAccountMutation(c.config, OpDelete)
+	return &ConnectionAccountDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ConnectionAccountClient) DeleteOne(_m *ConnectionAccount) *ConnectionAccountDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ConnectionAccountClient) DeleteOneID(id int) *ConnectionAccountDeleteOne {
+	builder := c.Delete().Where(connectionaccount.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ConnectionAccountDeleteOne{builder}
+}
+
+// Query returns a query builder for ConnectionAccount.
+func (c *ConnectionAccountClient) Query() *ConnectionAccountQuery {
+	return &ConnectionAccountQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeConnectionAccount},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ConnectionAccount entity by its id.
+func (c *ConnectionAccountClient) Get(ctx context.Context, id int) (*ConnectionAccount, error) {
+	return c.Query().Where(connectionaccount.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ConnectionAccountClient) GetX(ctx context.Context, id int) *ConnectionAccount {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryConnection queries the connection edge of a ConnectionAccount.
+func (c *ConnectionAccountClient) QueryConnection(_m *ConnectionAccount) *ConnectionQuery {
+	query := (&ConnectionClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(connectionaccount.Table, connectionaccount.FieldID, id),
+			sqlgraph.To(connection.Table, connection.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, connectionaccount.ConnectionTable, connectionaccount.ConnectionColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryGameAccountBinding queries the game_account_binding edge of a ConnectionAccount.
+func (c *ConnectionAccountClient) QueryGameAccountBinding(_m *ConnectionAccount) *GameAccountBindingQuery {
+	query := (&GameAccountBindingClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(connectionaccount.Table, connectionaccount.FieldID, id),
+			sqlgraph.To(gameaccountbinding.Table, gameaccountbinding.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, connectionaccount.GameAccountBindingTable, connectionaccount.GameAccountBindingColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *ConnectionAccountClient) Hooks() []Hook {
+	return c.hooks.ConnectionAccount
+}
+
+// Interceptors returns the client interceptors.
+func (c *ConnectionAccountClient) Interceptors() []Interceptor {
+	return c.inters.ConnectionAccount
+}
+
+func (c *ConnectionAccountClient) mutate(ctx context.Context, m *ConnectionAccountMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ConnectionAccountCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ConnectionAccountUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ConnectionAccountUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ConnectionAccountDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("postgresql: unknown ConnectionAccount mutation op: %q", m.Op())
+	}
+}
+
 // FriendLinkClient is a client for the FriendLink schema.
 type FriendLinkClient struct {
 	config
@@ -959,6 +1305,22 @@ func (c *GameAccountBindingClient) QueryUser(_m *GameAccountBinding) *UserQuery 
 			sqlgraph.From(gameaccountbinding.Table, gameaccountbinding.FieldID, id),
 			sqlgraph.To(user.Table, user.FieldID),
 			sqlgraph.Edge(sqlgraph.M2O, true, gameaccountbinding.UserTable, gameaccountbinding.UserColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryConnectionAccounts queries the connection_accounts edge of a GameAccountBinding.
+func (c *GameAccountBindingClient) QueryConnectionAccounts(_m *GameAccountBinding) *ConnectionAccountQuery {
+	query := (&ConnectionAccountClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(gameaccountbinding.Table, gameaccountbinding.FieldID, id),
+			sqlgraph.To(connectionaccount.Table, connectionaccount.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, gameaccountbinding.ConnectionAccountsTable, gameaccountbinding.ConnectionAccountsColumn),
 		)
 		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
 		return fromV, nil
@@ -4265,6 +4627,22 @@ func (c *UserClient) QueryAuthorizedSocialPlatforms(_m *User) *AuthorizeSocialPl
 	return query
 }
 
+// QueryConnections queries the connections edge of a User.
+func (c *UserClient) QueryConnections(_m *User) *ConnectionQuery {
+	query := (&ConnectionClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, id),
+			sqlgraph.To(connection.Table, connection.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.ConnectionsTable, user.ConnectionsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // QueryGameAccountBindings queries the game_account_bindings edge of a User.
 func (c *UserClient) QueryGameAccountBindings(_m *User) *GameAccountBindingQuery {
 	query := (&GameAccountBindingClient{config: c.config}).Query()
@@ -4405,19 +4783,21 @@ func (c *UserClient) mutate(ctx context.Context, m *UserMutation) (Value, error)
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		AuthorizeSocialPlatformInfo, BotSecurityAlert, FriendLink, GameAccountBinding,
-		GameAccountDataGrant, Group, GroupList, IOSScriptCode, InheritVaultEntry,
-		InheritVaultKey, InheritVaultTombstone, OAuth2ClientWebhookEndpoint, Playlist,
-		PlaylistItem, RiskEvent, RiskRule, RuntimeConfiguration, SocialPlatformInfo,
-		Sponsor, SponsorAfdianOrder, SponsorManualDuration, StoryTranslation,
-		SystemLog, Ticket, TicketMessage, UploadLog, User []ent.Hook
+		AuthorizeSocialPlatformInfo, BotSecurityAlert, Connection, ConnectionAccount,
+		FriendLink, GameAccountBinding, GameAccountDataGrant, Group, GroupList,
+		IOSScriptCode, InheritVaultEntry, InheritVaultKey, InheritVaultTombstone,
+		OAuth2ClientWebhookEndpoint, Playlist, PlaylistItem, RiskEvent, RiskRule,
+		RuntimeConfiguration, SocialPlatformInfo, Sponsor, SponsorAfdianOrder,
+		SponsorManualDuration, StoryTranslation, SystemLog, Ticket, TicketMessage,
+		UploadLog, User []ent.Hook
 	}
 	inters struct {
-		AuthorizeSocialPlatformInfo, BotSecurityAlert, FriendLink, GameAccountBinding,
-		GameAccountDataGrant, Group, GroupList, IOSScriptCode, InheritVaultEntry,
-		InheritVaultKey, InheritVaultTombstone, OAuth2ClientWebhookEndpoint, Playlist,
-		PlaylistItem, RiskEvent, RiskRule, RuntimeConfiguration, SocialPlatformInfo,
-		Sponsor, SponsorAfdianOrder, SponsorManualDuration, StoryTranslation,
-		SystemLog, Ticket, TicketMessage, UploadLog, User []ent.Interceptor
+		AuthorizeSocialPlatformInfo, BotSecurityAlert, Connection, ConnectionAccount,
+		FriendLink, GameAccountBinding, GameAccountDataGrant, Group, GroupList,
+		IOSScriptCode, InheritVaultEntry, InheritVaultKey, InheritVaultTombstone,
+		OAuth2ClientWebhookEndpoint, Playlist, PlaylistItem, RiskEvent, RiskRule,
+		RuntimeConfiguration, SocialPlatformInfo, Sponsor, SponsorAfdianOrder,
+		SponsorManualDuration, StoryTranslation, SystemLog, Ticket, TicketMessage,
+		UploadLog, User []ent.Interceptor
 	}
 )

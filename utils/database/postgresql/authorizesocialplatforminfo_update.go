@@ -10,6 +10,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/predicate"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
@@ -125,6 +126,18 @@ func (_u *AuthorizeSocialPlatformInfoUpdate) SetNillableAllowFastVerification(v 
 	return _u
 }
 
+// SetConfirmation sets the "confirmation" field.
+func (_u *AuthorizeSocialPlatformInfoUpdate) SetConfirmation(v *schema.GrantConfirmation) *AuthorizeSocialPlatformInfoUpdate {
+	_u.mutation.SetConfirmation(v)
+	return _u
+}
+
+// ClearConfirmation clears the value of the "confirmation" field.
+func (_u *AuthorizeSocialPlatformInfoUpdate) ClearConfirmation() *AuthorizeSocialPlatformInfoUpdate {
+	_u.mutation.ClearConfirmation()
+	return _u
+}
+
 // SetUser sets the "user" edge to the User entity.
 func (_u *AuthorizeSocialPlatformInfoUpdate) SetUser(v *User) *AuthorizeSocialPlatformInfoUpdate {
 	return _u.SetUserID(v.ID)
@@ -208,6 +221,12 @@ func (_u *AuthorizeSocialPlatformInfoUpdate) sqlSave(ctx context.Context) (_node
 	}
 	if value, ok := _u.mutation.AllowFastVerification(); ok {
 		_spec.SetField(authorizesocialplatforminfo.FieldAllowFastVerification, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.Confirmation(); ok {
+		_spec.SetField(authorizesocialplatforminfo.FieldConfirmation, field.TypeJSON, value)
+	}
+	if _u.mutation.ConfirmationCleared() {
+		_spec.ClearField(authorizesocialplatforminfo.FieldConfirmation, field.TypeJSON)
 	}
 	if _u.mutation.UserCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -355,6 +374,18 @@ func (_u *AuthorizeSocialPlatformInfoUpdateOne) SetNillableAllowFastVerification
 	return _u
 }
 
+// SetConfirmation sets the "confirmation" field.
+func (_u *AuthorizeSocialPlatformInfoUpdateOne) SetConfirmation(v *schema.GrantConfirmation) *AuthorizeSocialPlatformInfoUpdateOne {
+	_u.mutation.SetConfirmation(v)
+	return _u
+}
+
+// ClearConfirmation clears the value of the "confirmation" field.
+func (_u *AuthorizeSocialPlatformInfoUpdateOne) ClearConfirmation() *AuthorizeSocialPlatformInfoUpdateOne {
+	_u.mutation.ClearConfirmation()
+	return _u
+}
+
 // SetUser sets the "user" edge to the User entity.
 func (_u *AuthorizeSocialPlatformInfoUpdateOne) SetUser(v *User) *AuthorizeSocialPlatformInfoUpdateOne {
 	return _u.SetUserID(v.ID)
@@ -468,6 +499,12 @@ func (_u *AuthorizeSocialPlatformInfoUpdateOne) sqlSave(ctx context.Context) (_n
 	}
 	if value, ok := _u.mutation.AllowFastVerification(); ok {
 		_spec.SetField(authorizesocialplatforminfo.FieldAllowFastVerification, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.Confirmation(); ok {
+		_spec.SetField(authorizesocialplatforminfo.FieldConfirmation, field.TypeJSON, value)
+	}
+	if _u.mutation.ConfirmationCleared() {
+		_spec.ClearField(authorizesocialplatforminfo.FieldConfirmation, field.TypeJSON)
 	}
 	if _u.mutation.UserCleared() {
 		edge := &sqlgraph.EdgeSpec{

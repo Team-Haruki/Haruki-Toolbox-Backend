@@ -52,6 +52,8 @@ const (
 	EdgeSocialPlatformInfo = "social_platform_info"
 	// EdgeAuthorizedSocialPlatforms holds the string denoting the authorized_social_platforms edge name in mutations.
 	EdgeAuthorizedSocialPlatforms = "authorized_social_platforms"
+	// EdgeConnections holds the string denoting the connections edge name in mutations.
+	EdgeConnections = "connections"
 	// EdgeGameAccountBindings holds the string denoting the game_account_bindings edge name in mutations.
 	EdgeGameAccountBindings = "game_account_bindings"
 	// EdgeGameAccountDataGrantsOwned holds the string denoting the game_account_data_grants_owned edge name in mutations.
@@ -82,6 +84,13 @@ const (
 	AuthorizedSocialPlatformsInverseTable = "authorize_social_platform_infos"
 	// AuthorizedSocialPlatformsColumn is the table column denoting the authorized_social_platforms relation/edge.
 	AuthorizedSocialPlatformsColumn = "user_id"
+	// ConnectionsTable is the table that holds the connections relation/edge.
+	ConnectionsTable = "connections"
+	// ConnectionsInverseTable is the table name for the Connection entity.
+	// It exists in this package in order to avoid circular dependency with the "connection" package.
+	ConnectionsInverseTable = "connections"
+	// ConnectionsColumn is the table column denoting the connections relation/edge.
+	ConnectionsColumn = "user_id"
 	// GameAccountBindingsTable is the table that holds the game_account_bindings relation/edge.
 	GameAccountBindingsTable = "game_account_bindings"
 	// GameAccountBindingsInverseTable is the table name for the GameAccountBinding entity.
@@ -367,6 +376,20 @@ func ByAuthorizedSocialPlatforms(term sql.OrderTerm, terms ...sql.OrderTerm) Ord
 	}
 }
 
+// ByConnectionsCount orders the results by connections count.
+func ByConnectionsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newConnectionsStep(), opts...)
+	}
+}
+
+// ByConnections orders the results by connections terms.
+func ByConnections(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newConnectionsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
 // ByGameAccountBindingsCount orders the results by game_account_bindings count.
 func ByGameAccountBindingsCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -462,6 +485,13 @@ func newAuthorizedSocialPlatformsStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(AuthorizedSocialPlatformsInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, AuthorizedSocialPlatformsTable, AuthorizedSocialPlatformsColumn),
+	)
+}
+func newConnectionsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(ConnectionsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, ConnectionsTable, ConnectionsColumn),
 	)
 }
 func newGameAccountBindingsStep() *sqlgraph.Step {

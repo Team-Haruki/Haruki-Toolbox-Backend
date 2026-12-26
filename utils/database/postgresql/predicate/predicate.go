@@ -12,6 +12,12 @@ type AuthorizeSocialPlatformInfo func(*sql.Selector)
 // BotSecurityAlert is the predicate function for botsecurityalert builders.
 type BotSecurityAlert func(*sql.Selector)
 
+// Connection is the predicate function for connection builders.
+type Connection func(*sql.Selector)
+
+// ConnectionAccount is the predicate function for connectionaccount builders.
+type ConnectionAccount func(*sql.Selector)
+
 // FriendLink is the predicate function for friendlink builders.
 type FriendLink func(*sql.Selector)
 

@@ -17,6 +17,7 @@ var (
 		{Name: "platform_id", Type: field.TypeInt},
 		{Name: "comment", Type: field.TypeString, Nullable: true},
 		{Name: "allow_fast_verification", Type: field.TypeBool, Default: false},
+		{Name: "confirmation", Type: field.TypeJSON, Nullable: true},
 		{Name: "user_id", Type: field.TypeString},
 	}
 	// AuthorizeSocialPlatformInfosTable holds the schema information for the "authorize_social_platform_infos" table.
@@ -27,7 +28,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "authorize_social_platform_infos_users_authorized_social_platforms",
-				Columns:    []*schema.Column{AuthorizeSocialPlatformInfosColumns[6]},
+				Columns:    []*schema.Column{AuthorizeSocialPlatformInfosColumns[7]},
 				RefColumns: []*schema.Column{UsersColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -36,7 +37,7 @@ var (
 			{
 				Name:    "authorizesocialplatforminfo_user_id_platform_id",
 				Unique:  true,
-				Columns: []*schema.Column{AuthorizeSocialPlatformInfosColumns[6], AuthorizeSocialPlatformInfosColumns[3]},
+				Columns: []*schema.Column{AuthorizeSocialPlatformInfosColumns[7], AuthorizeSocialPlatformInfosColumns[3]},
 			},
 		},
 	}
@@ -92,6 +93,122 @@ var (
 				Name:    "botsecurityalert_kind_subject_node_alert_time",
 				Unique:  true,
 				Columns: []*schema.Column{BotSecurityAlertsColumns[1], BotSecurityAlertsColumns[3], BotSecurityAlertsColumns[12], BotSecurityAlertsColumns[13]},
+			},
+		},
+	}
+	// ConnectionsColumns holds the columns for the "connections" table.
+	ConnectionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "app", Type: field.TypeString, Size: 64},
+		{Name: "platform", Type: field.TypeString, Size: 16},
+		{Name: "platform_user_id", Type: field.TypeString, Size: 128},
+		{Name: "bot_id", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "display_name", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "identity_group", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "note", Type: field.TypeString, Size: 1024, Default: ""},
+		{Name: "account_scope", Type: field.TypeString, Size: 16},
+		{Name: "data_types", Type: field.TypeJSON},
+		{Name: "allow_list_accounts", Type: field.TypeBool, Default: false},
+		{Name: "source", Type: field.TypeString, Size: 16},
+		{Name: "verified", Type: field.TypeBool, Default: false},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "confirmed_at", Type: field.TypeTime},
+		{Name: "last_used_at", Type: field.TypeTime, Nullable: true},
+		{Name: "revoked_at", Type: field.TypeTime, Nullable: true},
+		{Name: "revoked_reason", Type: field.TypeString, Size: 32, Default: ""},
+		{Name: "user_id", Type: field.TypeString},
+	}
+	// ConnectionsTable holds the schema information for the "connections" table.
+	ConnectionsTable = &schema.Table{
+		Name:       "connections",
+		Columns:    ConnectionsColumns,
+		PrimaryKey: []*schema.Column{ConnectionsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "connections_users_connections",
+				Columns:    []*schema.Column{ConnectionsColumns[18]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "connection_owner_identity",
+				Unique:  true,
+				Columns: []*schema.Column{ConnectionsColumns[18], ConnectionsColumns[1], ConnectionsColumns[2], ConnectionsColumns[3]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "revoked_at IS NULL",
+				},
+			},
+			{
+				Name:    "connection_identity",
+				Unique:  false,
+				Columns: []*schema.Column{ConnectionsColumns[1], ConnectionsColumns[2], ConnectionsColumns[3]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "revoked_at IS NULL",
+				},
+			},
+			{
+				Name:    "connection_verified_qq",
+				Unique:  true,
+				Columns: []*schema.Column{ConnectionsColumns[1], ConnectionsColumns[2], ConnectionsColumns[3]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(revoked_at IS NULL) AND verified",
+				},
+			},
+			{
+				Name:    "connection_group",
+				Unique:  false,
+				Columns: []*schema.Column{ConnectionsColumns[6]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "revoked_at IS NULL",
+				},
+			},
+			{
+				Name:    "connection_revoked",
+				Unique:  false,
+				Columns: []*schema.Column{ConnectionsColumns[16]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "revoked_at IS NOT NULL",
+				},
+			},
+		},
+	}
+	// ConnectionAccountsColumns holds the columns for the "connection_accounts" table.
+	ConnectionAccountsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "connection_id", Type: field.TypeInt},
+		{Name: "game_account_binding_id", Type: field.TypeInt},
+	}
+	// ConnectionAccountsTable holds the schema information for the "connection_accounts" table.
+	ConnectionAccountsTable = &schema.Table{
+		Name:       "connection_accounts",
+		Columns:    ConnectionAccountsColumns,
+		PrimaryKey: []*schema.Column{ConnectionAccountsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "connection_accounts_connections_accounts",
+				Columns:    []*schema.Column{ConnectionAccountsColumns[1]},
+				RefColumns: []*schema.Column{ConnectionsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+			{
+				Symbol:     "connection_accounts_game_account_bindings_connection_accounts",
+				Columns:    []*schema.Column{ConnectionAccountsColumns[2]},
+				RefColumns: []*schema.Column{GameAccountBindingsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "connectionaccount_connection_id_game_account_binding_id",
+				Unique:  true,
+				Columns: []*schema.Column{ConnectionAccountsColumns[1], ConnectionAccountsColumns[2]},
+			},
+			{
+				Name:    "connectionaccount_game_account_binding_id",
+				Unique:  false,
+				Columns: []*schema.Column{ConnectionAccountsColumns[2]},
 			},
 		},
 	}
@@ -1001,6 +1118,8 @@ var (
 	Tables = []*schema.Table{
 		AuthorizeSocialPlatformInfosTable,
 		BotSecurityAlertsTable,
+		ConnectionsTable,
+		ConnectionAccountsTable,
 		FriendLinksTable,
 		GameAccountBindingsTable,
 		GameAccountDataGrantsTable,
@@ -1033,6 +1152,15 @@ func init() {
 	AuthorizeSocialPlatformInfosTable.ForeignKeys[0].RefTable = UsersTable
 	BotSecurityAlertsTable.Annotation = &entsql.Annotation{
 		Table: "bot_security_alerts",
+	}
+	ConnectionsTable.ForeignKeys[0].RefTable = UsersTable
+	ConnectionsTable.Annotation = &entsql.Annotation{
+		Table: "connections",
+	}
+	ConnectionAccountsTable.ForeignKeys[0].RefTable = ConnectionsTable
+	ConnectionAccountsTable.ForeignKeys[1].RefTable = GameAccountBindingsTable
+	ConnectionAccountsTable.Annotation = &entsql.Annotation{
+		Table: "connection_accounts",
 	}
 	GameAccountBindingsTable.ForeignKeys[0].RefTable = UsersTable
 	GameAccountBindingsTable.Annotation = &entsql.Annotation{

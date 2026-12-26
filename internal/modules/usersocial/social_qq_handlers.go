@@ -9,6 +9,7 @@ import (
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	userEmailModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/useremail"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/connections"
 	harukiCloudflare "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
@@ -49,7 +50,6 @@ func handleSendQQMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, tur
 
 func handleVerifyQQMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
 	return func(c fiber.Ctx) error {
-		ctx := c.Context()
 		userID, err := userCoreModule.CurrentUserID(c)
 		if err != nil {
 			return harukiAPIHelper.ErrorUnauthorized(c, "user not authenticated")
@@ -79,7 +79,7 @@ func handleVerifyQQMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) f
 				reason = "get_account_email_failed"
 				return harukiAPIHelper.ErrorInternal(c, err, "failed to read the account email")
 			}
-			err = verifyOwnedQQBinding(ctx, apiHelper.DBManager.DB, userID, req.QQ)
+			err = verifyOwnQQ(c, apiHelper, userID, req.QQ)
 		} else {
 			req.QQ = strings.TrimSpace(req.QQ)
 			if !validQQMailID(req.QQ) {
@@ -87,7 +87,7 @@ func handleVerifyQQMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) f
 				return harukiAPIHelper.ErrorBadRequest(c, "invalid QQ number")
 			}
 			err = userEmailModule.VerifyEmailHandler(c, userID, req.QQ+"@qq.com", req.OneTimePassword, apiHelper, func() error {
-				return verifyOwnedQQBinding(ctx, apiHelper.DBManager.DB, userID, req.QQ)
+				return verifyOwnQQ(c, apiHelper, userID, req.QQ)
 			})
 		}
 		if errors.Is(err, errQQOwnedByAnotherUser) {
@@ -148,14 +148,58 @@ func qqOfMailbox(email string) (string, bool) {
 	return qq, ok && len(qq) >= 5 && len(qq) <= 10 && validQQMailID(qq)
 }
 
+// verifyOwnQQ stores that the user can read the mailbox of qq. For a user of
+// connections that is a connection: the link beside it would open every account,
+// whatever they have chosen for the number.
+func verifyOwnQQ(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, userID, qq string) error {
+	policy, err := connections.LoadPolicy(c.Context(), apiHelper)
+	if err != nil {
+		return err
+	}
+	if !policy.EnabledFor(userID) {
+		return verifyOwnedQQBinding(c.Context(), apiHelper.DBManager.DB, userID, qq)
+	}
+	identity, ok := qqIdentity(qq)
+	if !ok {
+		return fiber.NewError(fiber.StatusBadRequest, errInvalidQQ.Error())
+	}
+	// The page behind this endpoint knows one number, and shows the older link.
+	other, err := apiHelper.DBManager.DB.SocialPlatformInfo.Query().Where(
+		socialplatforminfo.UserSocialPlatformInfoEQ(userID),
+		socialplatforminfo.VerifiedEQ(true),
+		socialplatforminfo.Or(socialplatforminfo.PlatformNEQ(identity.Platform), socialplatforminfo.PlatformUserIDNEQ(qq)),
+	).Exist(c.Context())
+	if err != nil {
+		return err
+	}
+	if other {
+		return errQQReplacement
+	}
+	_, err = (&connectionHandlers{api: apiHelper}).connectVerifiedQQ(c, policy, userID, identity)
+	switch {
+	case errors.Is(err, connections.ErrVerifiedByOther):
+		return errQQOwnedByAnotherUser
+	case errors.Is(err, connections.ErrTooMany):
+		return fiber.NewError(fiber.StatusConflict, err.Error())
+	default:
+		return err
+	}
+}
+
 func verifyOwnedQQBinding(ctx context.Context, db *postgresql.Client, userID, qq string) error {
-	release, err := userCoreModule.LockUser(ctx, db, userID)
+	const platform = string(harukiAPIHelper.SocialPlatformQQ)
+	release, err := userCoreModule.LockUserAndIdentity(ctx, db, userID, platform, qq)
 	if err != nil {
 		return err
 	}
 	defer release()
-
-	const platform = string(harukiAPIHelper.SocialPlatformQQ)
+	taken, err := connections.VerifiedByOther(ctx, db, userID, connections.Identity{Platform: platform, PlatformUserID: qq})
+	if err != nil {
+		return err
+	}
+	if taken {
+		return errQQOwnedByAnotherUser
+	}
 	query := db.SocialPlatformInfo.Query().Where(socialplatforminfo.PlatformEQ(platform), socialplatforminfo.PlatformUserIDEQ(qq))
 	row, err := query.Clone().Only(ctx)
 	if postgresql.IsNotFound(err) {

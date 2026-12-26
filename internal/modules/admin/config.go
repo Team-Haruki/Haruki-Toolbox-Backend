@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
@@ -29,6 +30,7 @@ type runtimeConfigPayload struct {
 	OAuth2DeviceFlowEnabled *bool `json:"oauth2DeviceFlowEnabled,omitzero"`
 	// DiagnosticsEnabled opens or closes the diagnostics listener; omitted keeps it.
 	DiagnosticsEnabled *bool `json:"diagnosticsEnabled,omitzero"`
+	connectionsPayload
 }
 
 type runtimeConfigResponse struct {
@@ -41,6 +43,10 @@ type runtimeConfigResponse struct {
 	OAuth2DeviceFlowEnabled bool `json:"oauth2DeviceFlowEnabled"`
 	// DiagnosticsEnabled is the switch as well, not whether the listener is open.
 	DiagnosticsEnabled bool `json:"diagnosticsEnabled"`
+	// ConnectionsMode is off, trial or on; a missing or unknown value is off.
+	ConnectionsMode         string     `json:"connectionsMode"`
+	ConnectionsTrialUserIDs []string   `json:"connectionsTrialUserIds"`
+	LegacyGrantsEndAt       *time.Time `json:"legacyGrantsEndAt"`
 }
 
 func sanitizePublicAPIAllowedKeys(keys []string) ([]string, error) {
@@ -82,7 +88,12 @@ func buildRuntimeConfigResponse(ctx context.Context, apiHelper *harukiAPIHelper.
 	// On an error this is the last known snapshot, as for the values above.
 	snapshot, _ := apiHelper.CurrentRuntimeConfig(ctx)
 
+	connections := snapshot.ConnectionSettings()
 	return runtimeConfigResponse{
+		ConnectionsMode:         connections.Mode,
+		ConnectionsTrialUserIDs: append([]string{}, connections.TrialUserIDs...),
+		LegacyGrantsEndAt:       connections.LegacyGrantsEndAt,
+
 		AllowedKeys: append([]string(nil), apiHelper.GetAllowedKeys()...),
 
 		PrivateAPITokenConfigured: strings.TrimSpace(privateAPIToken) != "",
@@ -206,6 +217,18 @@ func handleUpdateRuntimeConfig(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 			update.OAuth2DeviceFlowEnabled = payload.OAuth2DeviceFlowEnabled
 		}
 		update.DiagnosticsEnabled = payload.DiagnosticsEnabled
+		if err := payload.connectionsPayload.apply(&update); err != nil {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionConfigRuntimeUpdate, adminAuditTargetTypeConfig, "runtime", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonInvalidRequestPayload, nil))
+			return respondFiberOrBadRequest(c, err, "invalid connections settings")
+		}
+		if dormant, err := dormantGrants(c.Context(), apiHelper, update); err != nil {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionConfigRuntimeUpdate, adminAuditTargetTypeConfig, "runtime", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata("count_dormant_grants_failed", nil))
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to check the earlier grants")
+		} else if dormant > 0 {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionConfigRuntimeUpdate, adminAuditTargetTypeConfig, "runtime", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata("dormant_grants", map[string]any{"count": dormant}))
+			return harukiAPIHelper.Responses.UpdatedDataResponse(c, fiber.StatusConflict, "earlier grants that open nothing now would work again; delete them first",
+				&dormantGrantsRefusal{Code: "dormant_grants", Count: dormant})
+		}
 
 		if update.AllowedKeys != nil {
 			if err := clearPublicAccessCache(apiHelper, c); err != nil {
@@ -230,6 +253,15 @@ func handleUpdateRuntimeConfig(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 		}
 		if payload.DiagnosticsEnabled != nil {
 			auditMetadata["diagnosticsEnabled"] = *payload.DiagnosticsEnabled
+		}
+		if update.ConnectionsMode != nil {
+			auditMetadata["connectionsMode"] = *update.ConnectionsMode
+		}
+		if update.ConnectionsTrialUserIDs != nil {
+			auditMetadata["connectionsTrialUsers"] = len(*update.ConnectionsTrialUserIDs)
+		}
+		if update.LegacyGrantsEndAt != nil {
+			auditMetadata["legacyGrantsEndAt"] = *update.LegacyGrantsEndAt
 		}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionConfigRuntimeUpdate, adminAuditTargetTypeConfig, "runtime", harukiAPIHelper.SystemLogResultSuccess, auditMetadata)
 		return harukiAPIHelper.Responses.SuccessResponse(c, "runtime config updated", &resp)

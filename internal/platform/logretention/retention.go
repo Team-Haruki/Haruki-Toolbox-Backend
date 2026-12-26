@@ -19,6 +19,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgadvisory"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/botsecurityalert"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/connection"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/riskevent"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/uploadlog"
@@ -43,6 +44,10 @@ const (
 	// with a cold cache. The shutdown does not wait for the deadline.
 	statementTimeout = 30 * time.Second
 
+	// endedConnectionDays keeps what somebody could see after they no longer can.
+	// No setting changes it.
+	endedConnectionDays = 90
+
 	// uploadActionPrefix marks the system_logs rows that are written for uploads.
 	uploadActionPrefix = "user.upload."
 
@@ -53,6 +58,7 @@ const (
 	expiredUploadLogsSQL        = `SELECT id, upload_time FROM upload_logs WHERE upload_time >= $1 AND upload_time < $2 ORDER BY upload_time LIMIT $3`
 	expiredRiskEventsSQL        = `SELECT id, event_time FROM risk_events WHERE event_time >= $1 AND event_time < $2 ORDER BY event_time LIMIT $3`
 	expiredBotSecurityAlertsSQL = `SELECT id, alert_time FROM bot_security_alerts WHERE alert_time >= $1 AND alert_time < $2 ORDER BY alert_time LIMIT $3`
+	endedConnectionsSQL         = `SELECT id, revoked_at FROM connections WHERE revoked_at >= $1 AND revoked_at < $2 ORDER BY revoked_at LIMIT $3`
 	// The bounds are pairs to bind PostgreSQL to the index on both columns. With
 	// action = $1 it may take the index on event_time for a frequent action, and
 	// then reads all older rows of the other actions before it finds one.
@@ -91,12 +97,8 @@ func newJob(db *postgresql.Client, days harukiConfig.LogRetentionConfig, logger 
 }
 
 func (j *job) start(ctx context.Context, delay, interval time.Duration) func() {
-	if j.days == (harukiConfig.LogRetentionConfig{}) {
-		j.logger.Infof("log retention is switched off, all log rows are kept")
-		return func() {}
-	}
-	j.logger.Infof("log retention enabled, first run in %s, days kept (0 = forever): upload_logs=%d system_logs_upload=%d system_logs=%d risk_events=%d bot_security_alerts=%d",
-		delay, j.days.UploadLogsDays, j.days.SystemLogsUploadDays, j.days.SystemLogsDays, j.days.RiskEventsDays, j.days.BotSecurityAlertsDays)
+	j.logger.Infof("log retention enabled, first run in %s, days kept (0 = forever): upload_logs=%d system_logs_upload=%d system_logs=%d risk_events=%d bot_security_alerts=%d connections=%d",
+		delay, j.days.UploadLogsDays, j.days.SystemLogsUploadDays, j.days.SystemLogsDays, j.days.RiskEventsDays, j.days.BotSecurityAlertsDays, endedConnectionDays)
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		timer := time.NewTimer(delay)
@@ -115,7 +117,7 @@ func (j *job) start(ctx context.Context, delay, interval time.Duration) func() {
 }
 
 // deletedRows counts what one run deleted.
-type deletedRows struct{ uploadLogs, systemLogsUpload, systemLogs, riskEvents, botSecurityAlerts int64 }
+type deletedRows struct{ uploadLogs, systemLogsUpload, systemLogs, riskEvents, botSecurityAlerts, connections int64 }
 
 // run makes one pass and logs one line about it.
 func (j *job) run(ctx context.Context, now time.Time) {
@@ -125,8 +127,8 @@ func (j *job) run(ctx context.Context, now time.Time) {
 		j.logger.Infof("log retention skipped: another instance is running it")
 		return
 	}
-	summary := fmt.Sprintf("deleted upload_logs=%d system_logs_upload=%d system_logs=%d risk_events=%d bot_security_alerts=%d duration=%s",
-		deleted.uploadLogs, deleted.systemLogsUpload, deleted.systemLogs, deleted.riskEvents, deleted.botSecurityAlerts, time.Since(started).Round(time.Millisecond))
+	summary := fmt.Sprintf("deleted upload_logs=%d system_logs_upload=%d system_logs=%d risk_events=%d bot_security_alerts=%d connections=%d duration=%s",
+		deleted.uploadLogs, deleted.systemLogsUpload, deleted.systemLogs, deleted.riskEvents, deleted.botSecurityAlerts, deleted.connections, time.Since(started).Round(time.Millisecond))
 	switch {
 	case err == nil:
 		j.logger.Infof("log retention completed: %s", summary)
@@ -158,6 +160,7 @@ func (j *job) sweep(ctx context.Context, now time.Time) (deletedRows, error) {
 		{table: uploadlog.Table, query: expiredUploadLogsSQL, days: j.days.UploadLogsDays, deleted: &deleted.uploadLogs},
 		{table: riskevent.Table, query: expiredRiskEventsSQL, days: j.days.RiskEventsDays, deleted: &deleted.riskEvents},
 		{table: botsecurityalert.Table, query: expiredBotSecurityAlertsSQL, days: j.days.BotSecurityAlertsDays, deleted: &deleted.botSecurityAlerts},
+		{table: connection.Table, query: endedConnectionsSQL, days: endedConnectionDays, deleted: &deleted.connections},
 	}
 	if j.days.SystemLogsDays > 0 || j.days.SystemLogsUploadDays > 0 {
 		actions, err := j.systemLogActions(ctx, conn)
