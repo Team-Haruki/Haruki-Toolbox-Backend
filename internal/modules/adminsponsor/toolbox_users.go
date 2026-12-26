@@ -140,7 +140,7 @@ func handleAdminUpdateToolboxSponsor(helper *api.HarukiToolboxRouterHelpers) fib
 		}
 		db := helper.DBManager.DB
 		u, err := db.User.Get(c.Context(), id)
-		if postgresql.IsNotFound(err) {
+		if postgresql.IsNotFound(err) || err == nil && u.Role == user.RoleSuperAdmin && !admincore.CanManageAdmins(role) {
 			fail("user_not_found")
 			return api.ErrorNotFound(c, "user not found")
 		}

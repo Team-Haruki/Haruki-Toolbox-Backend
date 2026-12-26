@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -396,6 +397,54 @@ func TestAdminWebhookOriginChangeNeedsTheBearer(t *testing.T) {
 		}
 		if tc.status == 400 && (!strings.Contains(string(raw), "bearer must be entered again when the callback origin changes") || row.CallbackURL != "https://93.184.216.34/callback") {
 			t.Errorf("%s: %s, callback %s", tc.body, raw, row.CallbackURL)
+		}
+	}
+}
+
+// A subscription names a game account. A plain admin sees all of them but those
+// of super admins.
+func TestAdminWebhookSubscribersForAPlainAdmin(t *testing.T) {
+	helper := newAdminWebhookTestHelper(t)
+	db := helper.DBManager.DB
+	db.WebhookEndpoint.Create().SetID("1").SetCallbackURL("https://hooks.example.test/a").SetCredential("credential").ExecX(t.Context())
+	for owner, role := range map[string]userSchema.Role{"u-1": userSchema.RoleUser, "s-1": userSchema.RoleSuperAdmin} {
+		db.User.Create().SetID(owner).SetName(owner).SetEmail(owner + "@example.test").SetRole(role).ExecX(t.Context())
+	}
+	bind := func(owner, server, gameUserID string) {
+		db.GameAccountBinding.Create().SetServer(server).SetGameUserID(gameUserID).SetVerified(true).SetUserID(owner).ExecX(t.Context())
+	}
+	bind("u-1", "jp", "101")
+	bind("s-1", "jp", "102")
+	bind("s-1", "en", "103") // the same number on another server is another account
+	for _, gameUserID := range []string{"101", "102", "103", "104"} {
+		if err := db.AddWebhookPushUser(t.Context(), gameUserID, "jp", "suite", "1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for role, want := range map[string][]string{"admin": {"101", "103", "104"}, "super_admin": {"101", "102", "103", "104"}} {
+		app := fiber.New()
+		app.Use(func(c fiber.Ctx) error {
+			c.Locals("userID", "actor")
+			c.Locals("userRole", role)
+			return c.Next()
+		})
+		app.Get("/webhooks/:webhook_id/subscribers", handleListAdminWebhookSubscribers(helper))
+		resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/webhooks/1/subscribers", nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var page struct {
+			Data adminWebhookSubscribersResponse `json:"updatedData"`
+		}
+		err = json.UnmarshalRead(resp.Body, &page)
+		_ = resp.Body.Close()
+		var got []string
+		for _, item := range page.Data.Items {
+			got = append(got, item.UserID)
+		}
+		slices.Sort(got)
+		if err != nil || !slices.Equal(got, want) || page.Data.Total != len(want) {
+			t.Errorf("%s sees %v of %d, %v; want %v", role, got, page.Data.Total, err, want)
 		}
 	}
 }

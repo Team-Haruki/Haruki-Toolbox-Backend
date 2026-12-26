@@ -5,6 +5,7 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/pagination"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/webhookendpoint"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/webhooksubscription"
@@ -49,12 +50,15 @@ func handleListAdminWebhookSubscribers(apiHelper *harukiAPIHelper.HarukiToolboxR
 		role, _ := c.Locals("userRole").(string)
 		if role != adminCoreModule.RoleSuperAdmin {
 			query.Where(func(s *sql.Selector) {
-				users := sql.Table(userSchema.Table)
-				s.Where(sql.Exists(sql.Select(users.C(userSchema.FieldID)).From(users).
+				// A subscription names a game account; its owner is behind the binding.
+				bindings, users := sql.Table(gameaccountbinding.Table), sql.Table(userSchema.Table)
+				s.Where(sql.Not(sql.Exists(sql.Select(users.C(userSchema.FieldID)).From(users).
+					Join(bindings).On(bindings.C(gameaccountbinding.UserColumn), users.C(userSchema.FieldID)).
 					Where(sql.And(
-						sql.ColumnsEQ(users.C(userSchema.FieldID), s.C(webhooksubscription.FieldUserID)),
-						sql.NEQ(users.C(userSchema.FieldRole), userSchema.RoleSuperAdmin),
-					))))
+						sql.ColumnsEQ(bindings.C(gameaccountbinding.FieldServer), s.C(webhooksubscription.FieldServer)),
+						sql.ColumnsEQ(bindings.C(gameaccountbinding.FieldGameUserID), s.C(webhooksubscription.FieldUserID)),
+						sql.EQ(users.C(userSchema.FieldRole), userSchema.RoleSuperAdmin),
+					)))))
 			})
 		}
 		total, err := query.Clone().Count(c.Context())
