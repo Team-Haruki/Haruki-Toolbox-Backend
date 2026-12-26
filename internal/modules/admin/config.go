@@ -221,6 +221,14 @@ func handleUpdateRuntimeConfig(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionConfigRuntimeUpdate, adminAuditTargetTypeConfig, "runtime", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonInvalidRequestPayload, nil))
 			return respondFiberOrBadRequest(c, err, "invalid connections settings")
 		}
+		if dormant, err := dormantGrants(c.Context(), apiHelper, update); err != nil {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionConfigRuntimeUpdate, adminAuditTargetTypeConfig, "runtime", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata("count_dormant_grants_failed", nil))
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to check the earlier grants")
+		} else if dormant > 0 {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionConfigRuntimeUpdate, adminAuditTargetTypeConfig, "runtime", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata("dormant_grants", map[string]any{"count": dormant}))
+			return harukiAPIHelper.Responses.UpdatedDataResponse(c, fiber.StatusConflict, "earlier grants that open nothing now would work again; delete them first",
+				&dormantGrantsRefusal{Code: "dormant_grants", Count: dormant})
+		}
 
 		if update.AllowedKeys != nil {
 			if err := clearPublicAccessCache(apiHelper, c); err != nil {

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/runtimeconfig"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
@@ -15,6 +16,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/predicate"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 
 	"entgo.io/ent/dialect/sql"
 )
@@ -157,6 +159,29 @@ func legacyGrants(db *postgresql.Client, enabled bool, identity Identity) *postg
 		postgresql.ActiveSocialGrants(q)
 	}
 	return q
+}
+
+// DormantGrants counts the earlier grants that open nothing now, because their
+// owner has no verified QQ account of their own, and would open accounts as soon
+// as the settings change from before to next. Nobody expects that of them, so
+// they have to be deleted first. Owners who have had a connection are left out:
+// for them the rules of connections have been in use already.
+func DormantGrants(ctx context.Context, db *postgresql.Client, before, next Policy) (int, error) {
+	if next.Off() || before.settings.Mode == runtimeconfig.ConnectionsOn {
+		return 0, nil
+	}
+	q := db.AuthorizeSocialPlatformInfo.Query().Where(authorizesocialplatforminfo.HasUserWith(
+		user.Not(user.HasSocialPlatformInfoWith(socialplatforminfo.VerifiedEQ(true))),
+		user.Not(user.HasConnections()),
+	))
+	postgresql.BoundSocialGrants(q)
+	if next.settings.Mode == runtimeconfig.ConnectionsTrial {
+		q.Where(authorizesocialplatforminfo.UserIDIn(next.settings.TrialUserIDs...))
+	}
+	if before.settings.Mode == runtimeconfig.ConnectionsTrial {
+		q.Where(authorizesocialplatforminfo.UserIDNotIn(before.settings.TrialUserIDs...))
+	}
+	return q.Count(ctx)
 }
 
 // ListedAccount is a game account that an identity can find without knowing its

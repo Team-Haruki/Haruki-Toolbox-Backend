@@ -1,11 +1,14 @@
 package admin
 
 import (
+	"context"
 	json "encoding/json/v2"
 	"slices"
 	"strings"
 	"time"
 
+	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/connections"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/runtimeconfig"
 
 	"github.com/gofiber/fiber/v3"
@@ -62,4 +65,32 @@ func (p connectionsPayload) apply(update *runtimeconfig.Update) error {
 		update.LegacyGrantsEndAt = &p.LegacyGrantsEndAt.at
 	}
 	return nil
+}
+
+type dormantGrantsRefusal struct {
+	Code  string `json:"code"`
+	Count int    `json:"count"`
+}
+
+// dormantGrants counts the grants that would start to work again with update. It
+// reads nothing to switch connections off, which must always be possible.
+func dormantGrants(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, update runtimeconfig.Update) (int, error) {
+	if update.ConnectionsMode == nil && update.ConnectionsTrialUserIDs == nil ||
+		update.ConnectionsMode != nil && *update.ConnectionsMode == runtimeconfig.ConnectionsOff {
+		return 0, nil
+	}
+	snapshot, err := apiHelper.CurrentRuntimeConfig(ctx)
+	if err != nil {
+		return 0, err
+	}
+	before := snapshot.ConnectionSettings()
+	next := before
+	if update.ConnectionsMode != nil {
+		next.Mode = *update.ConnectionsMode
+	}
+	if update.ConnectionsTrialUserIDs != nil {
+		next.TrialUserIDs = *update.ConnectionsTrialUserIDs
+	}
+	now := time.Now()
+	return connections.DormantGrants(ctx, apiHelper.DBManager.DB, connections.PolicyAt(before, now), connections.PolicyAt(next, now))
 }

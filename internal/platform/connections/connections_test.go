@@ -934,3 +934,42 @@ func TestListsShowTheLatestConfirmationFirst(t *testing.T) {
 		}
 	})
 }
+
+// Grants of users without a QQ account of their own open nothing, until the
+// switch removes that condition.
+func TestDormantGrantsAreCounted(t *testing.T) {
+	settings := func(mode string, trial ...string) Policy {
+		return PolicyAt(runtimeconfig.Connections{Mode: mode, TrialUserIDs: trial}, now)
+	}
+	off, on := settings(runtimeconfig.ConnectionsOff, alice, bob), settings(runtimeconfig.ConnectionsOn, alice)
+	trial := func(ids ...string) Policy { return settings(runtimeconfig.ConnectionsTrial, ids...) }
+	onEachDatabase(t, func(t *testing.T, w *world) {
+		check := func(what string, before, next Policy, want int) {
+			t.Helper()
+			if got, err := DormantGrants(t.Context(), w.db, before, next); err != nil || got != want {
+				t.Errorf("%s: %d (%v), want %d", what, got, err, want)
+			}
+		}
+		w.grant(alice, 1, bot, false)
+		w.grant(bob, 1, bot, false)
+		w.grant(bob, 2, Identity{PlatformQQ, "55555"}, false)
+		if w.read(off, bot, "2001", suite).Allowed || !w.read(on, bot, "2001", suite).Allowed {
+			t.Fatal("the grants are not dormant")
+		}
+		check("on", off, on, 3)
+		check("on after a trial", trial(alice), on, 2)
+		check("trial of alice", off, trial(alice), 1)
+		check("bob added", trial(alice), trial(alice, bob), 2)
+		check("nobody added", trial(alice, bob), trial(alice), 0)
+		check("trial without users", off, trial(), 0)
+		check("off", on, off, 0)
+		check("from on to a trial", on, trial(alice, bob), 0)
+
+		link := w.db.SocialPlatformInfo.Create().SetPlatform("qq").SetPlatformUserID("100001").SetVerified(false).SetUserSocialPlatformInfo(alice).SaveX(t.Context())
+		check("alice has an unverified QQ", off, on, 3)
+		link.Update().SetVerified(true).ExecX(t.Context())
+		check("alice has a QQ", off, on, 2)
+		w.connect(bob, Subject{Identity: qq, Source: SourceQQMail}, Everything(true, ""))
+		check("bob has had connections", off, on, 0)
+	})
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	json "encoding/json/v2"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/runtimeconfig"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 
 	"github.com/alicebob/miniredis/v2"
@@ -437,6 +439,41 @@ func TestSwitchingConnectionsOffNeedsNoRead(t *testing.T) {
 		store.update.ConnectionsTrialUserIDs != nil || store.update.LegacyGrantsEndAt != nil {
 		t.Errorf("%d, written: %+v", resp.StatusCode, store.update)
 	}
+}
+
+// Switching connections on would revive grants that open nothing now.
+func TestConnectionsAreNotSwitchedOnWithDormantGrants(t *testing.T) {
+	db := enttest.Open(t, "sqlite3", "file:"+t.Name()+"?mode=memory&cache=shared&_fk=1")
+	t.Cleanup(func() { _ = db.Close() })
+	db.User.Create().SetID("alice").SetName("alice").SetEmail("alice@example.com").ExecX(t.Context())
+	db.AuthorizeSocialPlatformInfo.Create().SetUserID("alice").SetPlatform("qq").SetPlatformUserID("55555").SetPlatformID(1).ExecX(t.Context())
+	helper := &harukiAPIHelper.HarukiToolboxRouterHelpers{
+		RuntimeConfig: runtimeconfig.New(runtimeconfig.Snapshot{}, nil),
+		DBManager:     &database.HarukiToolboxDBManager{DB: db},
+	}
+	app := fiber.New()
+	app.Put("/", handleUpdateRuntimeConfig(helper))
+	put := func(payload string, wantStatus int, wantBody string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if body, _ := io.ReadAll(resp.Body); resp.StatusCode != wantStatus || !strings.Contains(string(body), wantBody) {
+			t.Errorf("%s: %d %s", payload, resp.StatusCode, body)
+		}
+	}
+	const refused = `"updatedData":{"code":"dormant_grants","count":1}`
+	put(`{"connectionsMode":"on"}`, http.StatusConflict, refused)
+	put(`{"connectionsMode":"trial","connectionsTrialUserIds":["alice"]}`, http.StatusConflict, refused)
+	put(`{"connectionsMode":"trial","connectionsTrialUserIds":["bob"]}`, http.StatusOK, `"connectionsMode":"trial"`)
+	put(`{"connectionsTrialUserIds":["alice","bob"]}`, http.StatusConflict, refused)
+	put(`{"webhookEnabled":true}`, http.StatusOK, `"connectionsTrialUserIds":["bob"]`)
+	db.AuthorizeSocialPlatformInfo.Delete().ExecX(t.Context())
+	put(`{"connectionsMode":"on"}`, http.StatusOK, `"connectionsMode":"on"`)
 }
 
 type writeOnlyStore struct{ update runtimeconfig.Update }
