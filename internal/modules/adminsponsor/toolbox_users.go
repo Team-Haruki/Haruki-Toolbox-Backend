@@ -23,6 +23,8 @@ type toolboxSponsorItem struct {
 	Name   string `json:"name"`
 	Email  string `json:"email"`
 	Banned bool   `json:"banned"`
+	// Role tells the page whose sponsorship a plain admin can only look at.
+	Role string `json:"role"`
 	sponsor.ToolboxAccess
 	Note      string     `json:"note"`
 	UpdatedBy string     `json:"updatedBy"`
@@ -37,7 +39,7 @@ type toolboxSponsorList struct {
 }
 
 func toolboxSponsorView(u *postgresql.User, access sponsor.ToolboxAccess) toolboxSponsorItem {
-	return toolboxSponsorItem{UserID: u.ID, Name: u.Name, Email: u.Email, Banned: u.Banned, ToolboxAccess: access,
+	return toolboxSponsorItem{UserID: u.ID, Name: u.Name, Email: u.Email, Banned: u.Banned, Role: string(u.Role), ToolboxAccess: access,
 		Note: stringPtrValue(u.SponsorAccessNote), UpdatedBy: stringPtrValue(u.SponsorAccessUpdatedBy), UpdatedAt: u.SponsorAccessUpdatedAt}
 }
 

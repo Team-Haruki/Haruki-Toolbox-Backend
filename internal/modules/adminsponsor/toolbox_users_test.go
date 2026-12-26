@@ -70,7 +70,7 @@ func TestAdminToolboxSponsorsPermissionsSearchAndPagination(t *testing.T) {
 		expectStatus(t, e.do(t, "PUT", toolboxUsersPath+"/user-1", actor, `{"access":"granted","note":"x"}`), want)
 	}
 	list := decode[toolboxSponsorList](t, e.do(t, "GET", toolboxUsersPath, "admin-1", ""))
-	if list.Total != 1 || list.Items[0].UserID != "user-1" {
+	if list.Total != 1 || list.Items[0].UserID != "user-1" || list.Items[0].Role != "user" {
 		t.Fatalf("privileged/self user leaked: %+v", list)
 	}
 	list = decode[toolboxSponsorList](t, e.do(t, "GET", toolboxUsersPath+"?scope=all&q=super", "admin-1", ""))
