@@ -112,7 +112,7 @@ func TestServerKeyAloneCannotDecrypt(t *testing.T) {
 	master := testMaster(t, 1)
 	k, _ := GenerateKey(master, "u1", 1, []byte("owner secret"))
 	priv, _ := UnwrapPrivateKey(master, k, []byte("owner secret"))
-	inner, err := openGCM(master.aead, k.WrappedPrivate, keyMasterAD("u1", 1, 1))
+	inner, err := master.openOuter(k)
 	if err != nil {
 		t.Fatal(err)
 	}
