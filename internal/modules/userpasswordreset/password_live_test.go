@@ -6,7 +6,9 @@ import (
 	json "encoding/json/v2"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 
@@ -169,4 +171,83 @@ func TestSetPasswordLive(t *testing.T) {
 		}
 		set(account, longest, livePassword, longest[:71])
 	})
+}
+
+type patchCounter struct{ patches atomic.Int32 }
+
+func (c *patchCounter) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodPatch {
+		c.patches.Add(1)
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// Somebody who knows the password keeps changing it while an administrator sets
+// another one, or another address. What the administrator has set lasts, or the
+// administrator learns that it may not: Kratos can keep the former address.
+func TestAdminChangesLastLive(t *testing.T) {
+	live := newRecoveryLive(t)
+	sessions := live.backend.service.api.SessionHandler
+	const chosen, address = "set-by-an-administrator-1", "live-admin-choice@example.com"
+	for name, set := range map[string]func(account liveAccount) (harukiAPIHelper.KratosChange, error){
+		"password": func(account liveAccount) (harukiAPIHelper.KratosChange, error) {
+			return sessions.UpdateKratosPasswordByIdentityID(t.Context(), account.id, chosen)
+		},
+		"address": func(account liveAccount) (harukiAPIHelper.KratosChange, error) {
+			return sessions.UpdateKratosEmailByIdentityID(t.Context(), account.id, address)
+		},
+	} {
+		live.run(name, func(l *recoveryLive) {
+			account := l.account(true)
+			counter := &patchCounter{}
+			sessions.KratosHTTPClient = &http.Client{Transport: counter, Timeout: 10 * time.Second}
+			defer func() { sessions.KratosHTTPClient = nil }()
+			stop, stopped := make(chan struct{}), make(chan int)
+			for range 6 {
+				go func() { stopped <- l.keepChanging(account, stop) }()
+			}
+			time.Sleep(3 * time.Second)
+			change, err := set(account)
+			if err == nil {
+				err = sessions.RevokeKratosSessionsAfterChange(l.Context(), account.id)
+			}
+			if err == nil {
+				err = change.Keep(l.Context(), harukiAPIHelper.KratosSettleTime, true)
+			}
+			time.Sleep(time.Second)
+			close(stop)
+			changes := 0
+			for range 6 {
+				changes += <-stopped
+			}
+			l.Logf("%d changes, written %d times: %v", changes, counter.patches.Load(), err)
+			if changes == 0 {
+				l.Fatal("nobody changed anything")
+			}
+			if name == "address" && harukiAPIHelper.IsKratosIdentityConflictError(err) {
+				return
+			}
+			if err != nil {
+				l.Fatal(err)
+			}
+			if active := l.sessions(account); active != 0 {
+				l.Errorf("%d sessions are left", active)
+			}
+			if name == "address" {
+				found, err := sessions.FindKratosIdentityIDByEmail(l.Context(), address)
+				if _, formerErr := sessions.FindKratosIdentityIDByEmail(l.Context(), account.email); err != nil || found != account.id || !harukiAPIHelper.IsKratosIdentityUnmappedError(formerErr) {
+					l.Fatalf("the new address belongs to %q, %v; the former one: %v", found, err, formerErr)
+				}
+				return
+			}
+			for _, password := range []string{livePassword, "the-other-ones-passphrase-8", "the-other-ones-passphrase-9"} {
+				if l.browser().withPassword(account, password) {
+					l.Errorf("%q still signs in", password)
+				}
+			}
+			if !l.browser().withPassword(account, chosen) {
+				l.Error("the administrator's password does not sign in")
+			}
+		})
+	}
 }

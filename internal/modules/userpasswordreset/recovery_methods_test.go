@@ -241,6 +241,27 @@ func TestRunningChangeDoesNotBringTheMethodsBack(t *testing.T) {
 		}
 		test.removalNotice("owner@example.com")
 	})
+	t.Run("a sign-in", func(t *testing.T) {
+		test := newRecoveryTest(t)
+		test.set(owner, before)
+		ends := 0
+		test.kratos.refuse = func(method, _ string) bool {
+			if method == http.MethodDelete {
+				ends++
+			}
+			if ends == 1 && method == http.MethodGet { // the sessions were ended once
+				test.kratos.identities[owner].sessions = 1
+			}
+			return false
+		}
+		if status, answer := test.recover(owner); status != fiber.StatusNoContent {
+			t.Fatalf("hook = %d %s", status, answer)
+		}
+		if after := test.identity(owner); ends < 2 || after.sessions != 0 {
+			t.Fatalf("sessions ended %d times, after the recovery: %+v", ends, after)
+		}
+		test.removalNotice("owner@example.com")
+	})
 	t.Run("again and again", func(t *testing.T) {
 		test := newRecoveryTest(t)
 		test.set(owner, before)

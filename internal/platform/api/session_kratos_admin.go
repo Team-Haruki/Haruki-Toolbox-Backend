@@ -71,8 +71,10 @@ func (s *SessionHandler) UpdateKratosEmailByIdentityID(ctx context.Context, iden
 	change := KratosChange{
 		sessions:   s,
 		identityID: identityID,
-		write:      func(ctx context.Context) error { return s.updateKratosEmail(ctx, identityID, email) },
-		holds:      func(ctx context.Context) (bool, error) { return s.kratosEmailIs(ctx, identityID, email) },
+		write: func(ctx context.Context) error {
+			return retryKratosCollision(ctx, func() error { return s.updateKratosEmail(ctx, identityID, email) })
+		},
+		holds: func(ctx context.Context) (bool, error) { return s.kratosEmailIs(ctx, identityID, email) },
 	}
 	return change, change.write(ctx)
 }

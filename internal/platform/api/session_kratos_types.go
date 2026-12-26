@@ -78,6 +78,11 @@ type kratosIdentityRecord struct {
 	ID                  string                   `json:"id"`
 	Traits              map[string]any           `json:"traits"`
 	VerifiableAddresses []kratosVerifiableRecord `json:"verifiable_addresses"`
+	Credentials         struct {
+		Password struct {
+			Names []string `json:"identifiers"`
+		} `json:"password"`
+	} `json:"credentials"`
 }
 
 type kratosVerifiableRecord struct {

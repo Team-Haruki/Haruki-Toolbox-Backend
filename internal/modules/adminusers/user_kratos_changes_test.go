@@ -25,6 +25,7 @@ type fakeIdentity struct {
 	mu          sync.Mutex
 	id          string
 	email, hash string
+	signedIn    bool
 	sessions    int // times that they were ended
 	reads       int
 	// asked is called with the lock and before the answer. A status that is not
@@ -47,6 +48,7 @@ func (f *fakeIdentity) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/admin/identities/"+f.id+"/sessions" && r.Method == http.MethodDelete:
 		f.sessions++
+		f.signedIn = false
 		w.WriteHeader(http.StatusNoContent)
 		return
 	case r.URL.Path != "/admin/identities/"+f.id:
@@ -127,13 +129,10 @@ func TestAdminChangesOutlastARunningOne(t *testing.T) {
 			}
 			return f.hash != oldHash && f.hash != ""
 		}
-		wantSessions := func(t *testing.T, f *fakeIdentity, want int) {
+		wantSessions := func(t *testing.T, f *fakeIdentity) {
 			t.Helper()
-			if !tc.endsSessions {
-				want = 0
-			}
-			if f.sessions != want {
-				t.Fatalf("the sessions were ended %d times, want %d", f.sessions, want)
+			if ended := f.sessions > 0; ended != tc.endsSessions {
+				t.Fatalf("sessions ended: %t, want %t", ended, tc.endsSessions)
 			}
 		}
 
@@ -143,7 +142,19 @@ func TestAdminChangesOutlastARunningOne(t *testing.T) {
 			if strings.Contains(body, "changeUnconfirmed") || logged != systemlog.ResultSuccess || !holds(f) || f.reads < 2 {
 				t.Fatalf("%s, logged as %s after %d looks", body, logged, f.reads)
 			}
-			wantSessions(t, f, 1)
+			wantSessions(t, f)
+		})
+		t.Run(name+"/a sign-in was running", func(t *testing.T) {
+			f := &fakeIdentity{id: "identity-target", email: oldEmail, hash: oldHash}
+			f.asked = func(r *http.Request) int {
+				if r.Method == http.MethodGet && f.reads == 2 {
+					f.signedIn = true
+				}
+				return 0
+			}
+			if body, _, _ := send(t, f); f.reads < 2 || f.signedIn == tc.endsSessions {
+				t.Fatalf("%s after %d looks, signed in: %t", body, f.reads, f.signedIn)
+			}
 		})
 		t.Run(name+"/undone twice", func(t *testing.T) {
 			f := &fakeIdentity{id: "identity-target", email: oldEmail, hash: oldHash}
@@ -160,7 +171,7 @@ func TestAdminChangesOutlastARunningOne(t *testing.T) {
 			if f.reads < 3 {
 				t.Fatal("nobody looked after the last undoing")
 			}
-			wantSessions(t, f, 3)
+			wantSessions(t, f)
 		})
 		t.Run(name+"/no answer afterwards", func(t *testing.T) {
 			f := &fakeIdentity{id: "identity-target", email: oldEmail, hash: oldHash}

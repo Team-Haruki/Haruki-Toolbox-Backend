@@ -52,6 +52,39 @@ func AwaitKratosQuiet(ctx context.Context, settle time.Duration, look func(conte
 	}
 }
 
+const (
+	kratosCollisionTries = 5
+	kratosCollisionPause = 100 * time.Millisecond
+)
+
+// retryKratosCollision tries a change of an identity again after a conflict.
+// Kratos writes the names that an identity signs in with anew in every change,
+// so of two changes at the same time one gets 409 and stores nothing. An address
+// that another identity has is answered in the same way, and still is after the
+// last try.
+func retryKratosCollision(ctx context.Context, change func() error) error {
+	for try := 1; ; try++ {
+		err := change()
+		if try == kratosCollisionTries || !errors.Is(err, errKratosIdentityConflict) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(kratosCollisionPause):
+		}
+	}
+}
+
+// patchKratosIdentity sends the operations of a JSON patch. Kratos stores all of
+// them or none.
+func (s *SessionHandler) patchKratosIdentity(ctx context.Context, identityID string, operations any) error {
+	return retryKratosCollision(ctx, func() error {
+		_, err := s.requestKratosAdmin(ctx, http.MethodPatch, "/admin/identities/"+url.PathEscape(identityID), http.StatusOK, operations)
+		return err
+	})
+}
+
 // KratosChange is something that the backend has written into an identity.
 type KratosChange struct {
 	sessions   *SessionHandler
@@ -62,24 +95,22 @@ type KratosChange struct {
 
 // Keep returns when the change has lasted for the time settle, see
 // KratosSettleTime. Until then it writes the change again when another one has
-// undone it, and also ends the sessions again if endSessions is set. With an
-// error it is not known whether the change lasts. The change is stored by now,
-// so Keep does not end with the request.
+// undone it. If endSessions is set, it ends the sessions again and again: a
+// sign-in that was running when the change was stored opens one afterwards. With
+// an error it is not known whether the change lasts. The change is stored by
+// now, so Keep does not end with the request.
 func (c KratosChange) Keep(ctx context.Context, settle time.Duration, endSessions bool) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), kratosKeepLimit)
 	defer cancel()
 	err := AwaitKratosQuiet(ctx, settle, func(ctx context.Context) (bool, error) {
 		holds, err := c.holds(ctx)
-		if err != nil || holds {
-			return false, err
+		if err == nil && !holds {
+			err = c.write(ctx)
 		}
-		if err := c.write(ctx); err != nil {
-			return true, err
+		if err == nil && endSessions {
+			err = c.sessions.RevokeKratosSessionsByIdentityID(ctx, c.identityID)
 		}
-		if endSessions {
-			return true, c.sessions.RevokeKratosSessionsByIdentityID(ctx, c.identityID)
-		}
-		return true, nil
+		return !holds, err
 	})
 	if err != nil {
 		return fmt.Errorf("keep a change of an identity: %w", err)
@@ -103,6 +134,18 @@ func (s *sameText) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+// kratosNamesLeft refuses names that an identity signs in with besides the one
+// it should have; want is empty where only their number counts. When a new
+// address and another change are stored at the same time, Kratos can keep the
+// former name in a second password entry. No request to Kratos takes it away, so
+// writing the change again does not help.
+func kratosNamesLeft(names []string, want string) error {
+	if len(names) > 1 || len(names) == 1 && want != "" && platformIdentity.NormalizeEmail(names[0]) != want {
+		return fmt.Errorf("%w: the identity also signs in with another name", errKratosIdentityConflict)
+	}
+	return nil
+}
+
 // kratosPasswordHashIs reports whether hash is what the identity signs in with.
 func (s *SessionHandler) kratosPasswordHashIs(ctx context.Context, identityID, hash string) (bool, error) {
 	answer, err := s.requestKratosAdmin(ctx, http.MethodGet, "/admin/identities/"+url.PathEscape(identityID)+"?include_credential=password", http.StatusOK, nil)
@@ -113,6 +156,7 @@ func (s *SessionHandler) kratosPasswordHashIs(ctx context.Context, identityID, h
 		ID          string `json:"id"`
 		Credentials struct {
 			Password struct {
+				Names  []string `json:"identifiers"`
 				Config struct {
 					Hash sameText `json:"hashed_password"`
 				} `json:"config"`
@@ -124,7 +168,10 @@ func (s *SessionHandler) kratosPasswordHashIs(ctx context.Context, identityID, h
 	if json.Unmarshal(answer, &identity) != nil || !strings.EqualFold(identity.ID, identityID) {
 		return false, fmt.Errorf("%w: the password entry cannot be read", errIdentityProviderUnavailable)
 	}
-	return identity.Credentials.Password.Config.Hash.same, nil
+	if !identity.Credentials.Password.Config.Hash.same {
+		return false, nil
+	}
+	return true, kratosNamesLeft(identity.Credentials.Password.Names, "")
 }
 
 // kratosEmailIs reports whether email is the address of the identity.
@@ -133,5 +180,8 @@ func (s *SessionHandler) kratosEmailIs(ctx context.Context, identityID, email st
 	if err != nil {
 		return false, err
 	}
-	return platformIdentity.NormalizeEmail(extractKratosIdentityEmail(*identity)) == email, nil
+	if platformIdentity.NormalizeEmail(extractKratosIdentityEmail(*identity)) != email {
+		return false, nil
+	}
+	return true, kratosNamesLeft(identity.Credentials.Password.Names, email)
 }

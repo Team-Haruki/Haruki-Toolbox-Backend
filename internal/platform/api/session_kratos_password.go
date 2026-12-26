@@ -3,8 +3,6 @@ package api
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -43,7 +41,7 @@ func (s *SessionHandler) UpdateKratosPasswordByIdentityID(ctx context.Context, i
 	}
 	change := KratosChange{sessions: s, identityID: identityID}
 	change.write = func(ctx context.Context) error {
-		_, err := s.requestKratosAdmin(ctx, http.MethodPatch, "/admin/identities/"+url.PathEscape(identityID), http.StatusOK, []map[string]any{
+		err := s.patchKratosIdentity(ctx, identityID, []map[string]any{
 			{"op": "replace", "path": "/credentials/password/config", "value": map[string]string{"hashed_password": string(hash)}},
 		})
 		if err != nil {

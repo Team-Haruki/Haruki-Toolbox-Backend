@@ -81,13 +81,13 @@ func TestSigningAUserOutDependsOnKratosOnly(t *testing.T) {
 		},
 		{
 			"password reset", http.MethodPost, "/target/reset-password", `{}`, adminAuditActionUserResetPass,
-			map[int]string{ended: `"clearedSessions":true`, none: `"clearedSessions":true`, down: `"clearedSessions":false`},
-			map[int]string{ended: "success", none: "success", down: "success"},
+			map[int]string{ended: `"clearedSessions":true`, none: `"clearedSessions":true`, down: `"clearedSessions":false,"changeUnconfirmed":true`},
+			map[int]string{ended: "success", none: "success", down: "failure"},
 		},
 		{
 			"email change", http.MethodPut, "/target/email", `{"email":"new@example.test"}`, adminAuditActionUserEmailUpdate,
-			map[int]string{ended: `"message":"user email updated"`, none: `"message":"user email updated"`, down: `"message":"user email updated, but failed to clear user sessions"`},
-			map[int]string{ended: "success", none: "success", down: "success"},
+			map[int]string{ended: `"message":"user email updated"`, none: `"message":"user email updated"`, down: `the new address lasts, and some sessions were not cleared"`},
+			map[int]string{ended: "success", none: "success", down: "failure"},
 		},
 	} {
 		for revokeStatus, want := range tc.answer {
@@ -112,7 +112,7 @@ func TestSigningAUserOutDependsOnKratosOnly(t *testing.T) {
 				}
 				defer func() { _ = resp.Body.Close() }()
 				body, _ := io.ReadAll(resp.Body)
-				if !strings.Contains(string(body), want) || revocations.Load() != 1 {
+				if !strings.Contains(string(body), want) || revocations.Load() == 0 {
 					t.Fatalf("status %d after %d revocations: %s, want %s", resp.StatusCode, revocations.Load(), body, want)
 				}
 				if logged := string(onlySystemLog(t, helper, tc.action).Result); logged != tc.logged[revokeStatus] {

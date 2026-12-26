@@ -141,7 +141,7 @@ func (s *SessionHandler) SetKratosVerification(ctx context.Context, account Krat
 		Path  string `json:"path"`
 		Value any    `json:"value"`
 	}
-	_, err := s.requestKratosAdmin(ctx, http.MethodPatch, "/admin/identities/"+url.PathEscape(account.IdentityID), http.StatusOK, []operation{
+	err := s.patchKratosIdentity(ctx, account.IdentityID, []operation{
 		{"replace", address + "value", account.Email},
 		{"replace", address + "verified", verified},
 		{"replace", address + "status", status},
@@ -224,6 +224,8 @@ func (s *SessionHandler) requestKratosAdmin(ctx context.Context, method, path st
 		return body, nil
 	case resp.StatusCode == http.StatusNotFound:
 		return nil, fmt.Errorf("%w: status 404", errKratosIdentityUnmapped)
+	case resp.StatusCode == http.StatusConflict:
+		return nil, fmt.Errorf("%w: status 409", errKratosIdentityConflict)
 	case resp.StatusCode >= http.StatusInternalServerError:
 		return nil, fmt.Errorf("%w: status %d", errIdentityProviderUnavailable, resp.StatusCode)
 	default:

@@ -83,7 +83,7 @@ func (s *SessionHandler) RemoveKratosSignInMethods(ctx context.Context, identity
 	for _, kind := range kinds {
 		operations = append(operations, map[string]string{"op": "remove", "path": "/credentials/" + kind})
 	}
-	if _, err := s.requestKratosAdmin(ctx, http.MethodPatch, "/admin/identities/"+url.PathEscape(identityID), http.StatusOK, operations); err != nil {
+	if err := s.patchKratosIdentity(ctx, identityID, operations); err != nil {
 		return fmt.Errorf("remove sign-in methods: %w", err)
 	}
 	return nil

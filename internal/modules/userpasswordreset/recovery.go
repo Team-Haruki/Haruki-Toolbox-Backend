@@ -247,7 +247,7 @@ func (s *recoveryService) confirm(ctx context.Context, identityID, email string)
 // done when nothing has come back for a while: a change in the settings that
 // was already running writes the old methods back when it ends.
 func (s *recoveryService) removeSignInMethods(ctx context.Context, identityID string) (removed []string, err error) {
-	sessions, first := s.api.SessionHandler, true
+	sessions := s.api.SessionHandler
 	err = harukiAPIHelper.AwaitKratosQuiet(ctx, s.settle, func(ctx context.Context) (acted bool, err error) {
 		kinds, err := sessions.KratosSignInMethods(ctx, identityID)
 		if err != nil {
@@ -258,11 +258,9 @@ func (s *recoveryService) removeSignInMethods(ctx context.Context, identityID st
 				return false, err
 			}
 			removed = slices.Compact(slices.Sorted(slices.Values(append(removed, kinds...))))
-		} else if !first {
-			return false, nil
 		}
-		first = false
-		return true, sessions.RevokeKratosSessionsByIdentityID(ctx, identityID)
+		// Each time, because a sign-in that was running opens a session later.
+		return len(kinds) > 0, sessions.RevokeKratosSessionsByIdentityID(ctx, identityID)
 	})
 	return removed, err
 }
