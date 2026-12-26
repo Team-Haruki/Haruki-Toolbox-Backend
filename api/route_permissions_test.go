@@ -51,6 +51,7 @@ var adminRoutesWithReauth = []string{
 	"PUT /api/admin/oauth-clients/:client_id/webhooks/:webhook_id",
 	"DELETE /api/admin/users/:target_user_id",
 	"DELETE /api/admin/users/:target_user_id/authorized-social-platforms/:platform_id",
+	"DELETE /api/admin/users/:target_user_id/connections/:connection_id",
 	"PUT /api/admin/users/:target_user_id/authorized-social-platforms/:platform_id",
 	"PUT /api/admin/users/:target_user_id/email",
 	"DELETE /api/admin/users/:target_user_id/game-account-bindings/:server/:game_user_id",

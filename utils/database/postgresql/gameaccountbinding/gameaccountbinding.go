@@ -28,6 +28,8 @@ const (
 	FieldMysekai = "mysekai"
 	// EdgeUser holds the string denoting the user edge name in mutations.
 	EdgeUser = "user"
+	// EdgeConnectionAccounts holds the string denoting the connection_accounts edge name in mutations.
+	EdgeConnectionAccounts = "connection_accounts"
 	// Table holds the table name of the gameaccountbinding in the database.
 	Table = "game_account_bindings"
 	// UserTable is the table that holds the user relation/edge.
@@ -37,6 +39,13 @@ const (
 	UserInverseTable = "users"
 	// UserColumn is the table column denoting the user relation/edge.
 	UserColumn = "user_game_account_bindings"
+	// ConnectionAccountsTable is the table that holds the connection_accounts relation/edge.
+	ConnectionAccountsTable = "connection_accounts"
+	// ConnectionAccountsInverseTable is the table name for the ConnectionAccount entity.
+	// It exists in this package in order to avoid circular dependency with the "connectionaccount" package.
+	ConnectionAccountsInverseTable = "connection_accounts"
+	// ConnectionAccountsColumn is the table column denoting the connection_accounts relation/edge.
+	ConnectionAccountsColumn = "game_account_binding_id"
 )
 
 // Columns holds all SQL columns for gameaccountbinding fields.
@@ -120,10 +129,31 @@ func ByUserField(field string, opts ...sql.OrderTermOption) OrderOption {
 		sqlgraph.OrderByNeighborTerms(s, newUserStep(), sql.OrderByField(field, opts...))
 	}
 }
+
+// ByConnectionAccountsCount orders the results by connection_accounts count.
+func ByConnectionAccountsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newConnectionAccountsStep(), opts...)
+	}
+}
+
+// ByConnectionAccounts orders the results by connection_accounts terms.
+func ByConnectionAccounts(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newConnectionAccountsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
 func newUserStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(UserInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.M2O, true, UserTable, UserColumn),
+	)
+}
+func newConnectionAccountsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(ConnectionAccountsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, ConnectionAccountsTable, ConnectionAccountsColumn),
 	)
 }

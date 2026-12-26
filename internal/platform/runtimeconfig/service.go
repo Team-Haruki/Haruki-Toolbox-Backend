@@ -3,6 +3,7 @@ package runtimeconfig
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 )
@@ -12,6 +13,10 @@ const maxConcurrentRefreshes = 16
 
 // ErrRefreshBusy reports that Current returned its last published snapshot.
 var ErrRefreshBusy = errors.New("runtime configuration refresh is busy")
+
+// ErrNeverLoaded is part of an error of Current when its snapshot is the one
+// from the start of the process, because the store has not given one yet.
+var ErrNeverLoaded = errors.New("runtime configuration was never loaded")
 var errRuntimeConfigVersionRegressed = errors.New("runtime configuration version regressed")
 
 // Update describes a partial runtime configuration update. Nil fields retain
@@ -24,7 +29,31 @@ type Update struct {
 	// OAuth2DeviceFlowEnabled is the runtime switch of the device flow.
 	OAuth2DeviceFlowEnabled *bool
 	// DiagnosticsEnabled opens and closes the diagnostics listener.
-	DiagnosticsEnabled *bool
+	DiagnosticsEnabled      *bool
+	ConnectionsMode         *string
+	ConnectionsTrialUserIDs *[]string
+	// LegacyGrantsEndAt points to nil to remove the date.
+	LegacyGrantsEndAt **time.Time
+}
+
+// Modes of Connections. Every other value counts as ConnectionsOff.
+const (
+	ConnectionsOff   = "off"
+	ConnectionsTrial = "trial"
+	ConnectionsOn    = "on"
+)
+
+// Connections decides for whom the connections (internal/platform/connections)
+// replace the grants to social accounts. A missing Mode is off, like that of a
+// newer version of the backend. Each setting is a member of the stored snapshot
+// of its own, so that a change of one cannot undo a change of another.
+type Connections struct {
+	Mode string `json:"connectionsMode,omitzero"`
+	// TrialUserIDs are the users that ConnectionsTrial is on for.
+	TrialUserIDs []string `json:"connectionsTrialUserIds,omitzero"`
+	// LegacyGrantsEndAt is when grants to bot users stop working unless the bot
+	// user has confirmed them; nil means never.
+	LegacyGrantsEndAt *time.Time `json:"legacyGrantsEndAt,omitzero"`
 }
 
 // Snapshot is the persisted runtime configuration contract. Its JSON field
@@ -43,6 +72,7 @@ type Snapshot struct {
 	OAuth2DeviceFlowEnabled *bool `json:"oauth2DeviceFlowEnabled,omitzero"`
 	// DiagnosticsEnabled nil means OFF as well.
 	DiagnosticsEnabled *bool `json:"diagnosticsEnabled,omitzero"`
+	Connections
 }
 
 // Store distributes mutable settings between backend instances.
@@ -60,6 +90,7 @@ type Service struct {
 	writeMu sync.Mutex
 	mu      sync.RWMutex
 	current Snapshot
+	loaded  bool // current came from the store
 	store   Store
 	timeout time.Duration
 	readers chan struct{}
@@ -75,7 +106,8 @@ func New(initial Snapshot, store Store) *Service {
 }
 
 // Current returns the latest distributed snapshot. A store failure leaves the
-// last usable in-process snapshot intact and is returned to the caller.
+// last usable in-process snapshot intact and is returned to the caller, with
+// ErrNeverLoaded if that snapshot is not one of the store.
 func (s *Service) Current(ctx context.Context) (Snapshot, error) {
 	return s.readCurrent(ctx, false)
 }
@@ -100,7 +132,7 @@ func (s *Service) readCurrent(ctx context.Context, waitForSlot bool) (Snapshot, 
 	wait, cancel := s.storeContext(ctx)
 	defer cancel()
 	if err := wait.Err(); err != nil {
-		return s.localSnapshot(), err
+		return s.lastKnown(err)
 	}
 	if waitForSlot {
 		select {
@@ -112,19 +144,19 @@ func (s *Service) readCurrent(ctx context.Context, waitForSlot bool) (Snapshot, 
 		select {
 		case s.readers <- struct{}{}:
 		default:
-			return s.localSnapshot(), ErrRefreshBusy
+			return s.lastKnown(ErrRefreshBusy)
 		}
 	}
 	defer func() { <-s.readers }()
 	if err := wait.Err(); err != nil {
-		return s.localSnapshot(), err
+		return s.lastKnown(err)
 	}
 	// Start a fresh store read for the request so an earlier lookup cannot
 	// authorize a request that began after a rotation on another replica.
 	knownVersion := s.localVersion()
 	latest, found, err := s.store.Load(wait)
 	if err != nil {
-		return s.localSnapshot(), err
+		return s.lastKnown(err)
 	}
 	if !found {
 		if waitForSlot && (knownVersion > 0 || latest.Version > 0) {
@@ -136,6 +168,15 @@ func (s *Service) readCurrent(ctx context.Context, waitForSlot bool) (Snapshot, 
 		return Snapshot{}, errRuntimeConfigVersionRegressed
 	}
 	return s.publish(latest), nil
+}
+
+func (s *Service) lastKnown(err error) (Snapshot, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.loaded {
+		err = errors.Join(ErrNeverLoaded, err)
+	}
+	return cloneSnapshot(s.current), err
 }
 
 // Update applies and persists a partial update before publishing it locally.
@@ -167,6 +208,7 @@ func (s *Service) Update(ctx context.Context, update Update) error {
 func (s *Service) publish(snapshot Snapshot) Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.loaded = true
 	if snapshot.Version >= s.current.Version {
 		s.current = cloneSnapshot(snapshot)
 	}
@@ -217,6 +259,15 @@ func applyUpdate(snapshot *Snapshot, update Update) {
 	if update.DiagnosticsEnabled != nil {
 		snapshot.DiagnosticsEnabled = new(*update.DiagnosticsEnabled)
 	}
+	if update.ConnectionsMode != nil {
+		snapshot.Connections.Mode = *update.ConnectionsMode
+	}
+	if update.ConnectionsTrialUserIDs != nil {
+		snapshot.Connections.TrialUserIDs = slices.Clone(*update.ConnectionsTrialUserIDs)
+	}
+	if update.LegacyGrantsEndAt != nil {
+		snapshot.Connections.LegacyGrantsEndAt = clonePointer(*update.LegacyGrantsEndAt)
+	}
 }
 
 // OAuth2DeviceFlowSwitchOn reports the runtime device-flow switch; a missing
@@ -229,6 +280,29 @@ func (s Snapshot) OAuth2DeviceFlowSwitchOn() bool {
 // field is off.
 func (s Snapshot) DiagnosticsSwitchOn() bool {
 	return s.DiagnosticsEnabled != nil && *s.DiagnosticsEnabled
+}
+
+// ConnectionSettings returns the settings of the connections with one of the
+// three modes.
+func (s Snapshot) ConnectionSettings() Connections {
+	settings := s.Connections.clone()
+	if settings.Mode != ConnectionsTrial && settings.Mode != ConnectionsOn {
+		settings.Mode = ConnectionsOff
+	}
+	return settings
+}
+
+func (c Connections) clone() Connections {
+	c.TrialUserIDs = slices.Clone(c.TrialUserIDs)
+	c.LegacyGrantsEndAt = clonePointer(c.LegacyGrantsEndAt)
+	return c
+}
+
+func clonePointer[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	return new(*p)
 }
 
 func cloneSnapshot(snapshot Snapshot) Snapshot {
@@ -244,5 +318,6 @@ func cloneSnapshot(snapshot Snapshot) Snapshot {
 	if snapshot.DiagnosticsEnabled != nil {
 		snapshot.DiagnosticsEnabled = new(*snapshot.DiagnosticsEnabled)
 	}
+	snapshot.Connections = snapshot.Connections.clone()
 	return snapshot
 }

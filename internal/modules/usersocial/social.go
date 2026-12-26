@@ -20,5 +20,7 @@ func RegisterUserSocialRoutes(
 	social.Get("/verification-status/:status_token", handleVerificationStatus(apiHelper))
 	social.Delete("/clear", handleClearSocialPlatform(apiHelper))
 
+	registerConnectionRoutes(apiHelper, turnstileVerifier)
+
 	apiHelper.Router.Post("/api/verify-social-platform", handleVerifySocialPlatform(apiHelper, botVerifyConfig))
 }

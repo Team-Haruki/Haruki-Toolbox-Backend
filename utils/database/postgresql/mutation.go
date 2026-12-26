@@ -14,6 +14,8 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/botsecurityalert"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/connection"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/connectionaccount"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/friendlink"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountdatagrant"
@@ -53,6 +55,8 @@ const (
 	// Node types.
 	TypeAuthorizeSocialPlatformInfo = "AuthorizeSocialPlatformInfo"
 	TypeBotSecurityAlert            = "BotSecurityAlert"
+	TypeConnection                  = "Connection"
+	TypeConnectionAccount           = "ConnectionAccount"
 	TypeFriendLink                  = "FriendLink"
 	TypeGameAccountBinding          = "GameAccountBinding"
 	TypeGameAccountDataGrant        = "GameAccountDataGrant"
@@ -92,6 +96,7 @@ type AuthorizeSocialPlatformInfoMutation struct {
 	addplatform_id          *int
 	comment                 *string
 	allow_fast_verification *bool
+	confirmation            **schema.GrantConfirmation
 	clearedFields           map[string]struct{}
 	user                    *string
 	cleareduser             bool
@@ -447,6 +452,55 @@ func (m *AuthorizeSocialPlatformInfoMutation) ResetAllowFastVerification() {
 	m.allow_fast_verification = nil
 }
 
+// SetConfirmation sets the "confirmation" field.
+func (m *AuthorizeSocialPlatformInfoMutation) SetConfirmation(sc *schema.GrantConfirmation) {
+	m.confirmation = &sc
+}
+
+// Confirmation returns the value of the "confirmation" field in the mutation.
+func (m *AuthorizeSocialPlatformInfoMutation) Confirmation() (r *schema.GrantConfirmation, exists bool) {
+	v := m.confirmation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConfirmation returns the old "confirmation" field's value of the AuthorizeSocialPlatformInfo entity.
+// If the AuthorizeSocialPlatformInfo object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AuthorizeSocialPlatformInfoMutation) OldConfirmation(ctx context.Context) (v *schema.GrantConfirmation, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConfirmation is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConfirmation requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConfirmation: %w", err)
+	}
+	return oldValue.Confirmation, nil
+}
+
+// ClearConfirmation clears the value of the "confirmation" field.
+func (m *AuthorizeSocialPlatformInfoMutation) ClearConfirmation() {
+	m.confirmation = nil
+	m.clearedFields[authorizesocialplatforminfo.FieldConfirmation] = struct{}{}
+}
+
+// ConfirmationCleared returns if the "confirmation" field was cleared in this mutation.
+func (m *AuthorizeSocialPlatformInfoMutation) ConfirmationCleared() bool {
+	_, ok := m.clearedFields[authorizesocialplatforminfo.FieldConfirmation]
+	return ok
+}
+
+// ResetConfirmation resets all changes to the "confirmation" field.
+func (m *AuthorizeSocialPlatformInfoMutation) ResetConfirmation() {
+	m.confirmation = nil
+	delete(m.clearedFields, authorizesocialplatforminfo.FieldConfirmation)
+}
+
 // ClearUser clears the "user" edge to the User entity.
 func (m *AuthorizeSocialPlatformInfoMutation) ClearUser() {
 	m.cleareduser = true
@@ -508,7 +562,7 @@ func (m *AuthorizeSocialPlatformInfoMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AuthorizeSocialPlatformInfoMutation) Fields() []string {
-	fields := make([]string, 0, 6)
+	fields := make([]string, 0, 7)
 	if m.user != nil {
 		fields = append(fields, authorizesocialplatforminfo.FieldUserID)
 	}
@@ -526,6 +580,9 @@ func (m *AuthorizeSocialPlatformInfoMutation) Fields() []string {
 	}
 	if m.allow_fast_verification != nil {
 		fields = append(fields, authorizesocialplatforminfo.FieldAllowFastVerification)
+	}
+	if m.confirmation != nil {
+		fields = append(fields, authorizesocialplatforminfo.FieldConfirmation)
 	}
 	return fields
 }
@@ -547,6 +604,8 @@ func (m *AuthorizeSocialPlatformInfoMutation) Field(name string) (ent.Value, boo
 		return m.Comment()
 	case authorizesocialplatforminfo.FieldAllowFastVerification:
 		return m.AllowFastVerification()
+	case authorizesocialplatforminfo.FieldConfirmation:
+		return m.Confirmation()
 	}
 	return nil, false
 }
@@ -568,6 +627,8 @@ func (m *AuthorizeSocialPlatformInfoMutation) OldField(ctx context.Context, name
 		return m.OldComment(ctx)
 	case authorizesocialplatforminfo.FieldAllowFastVerification:
 		return m.OldAllowFastVerification(ctx)
+	case authorizesocialplatforminfo.FieldConfirmation:
+		return m.OldConfirmation(ctx)
 	}
 	return nil, fmt.Errorf("unknown AuthorizeSocialPlatformInfo field %s", name)
 }
@@ -619,6 +680,13 @@ func (m *AuthorizeSocialPlatformInfoMutation) SetField(name string, value ent.Va
 		}
 		m.SetAllowFastVerification(v)
 		return nil
+	case authorizesocialplatforminfo.FieldConfirmation:
+		v, ok := value.(*schema.GrantConfirmation)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConfirmation(v)
+		return nil
 	}
 	return fmt.Errorf("unknown AuthorizeSocialPlatformInfo field %s", name)
 }
@@ -667,6 +735,9 @@ func (m *AuthorizeSocialPlatformInfoMutation) ClearedFields() []string {
 	if m.FieldCleared(authorizesocialplatforminfo.FieldComment) {
 		fields = append(fields, authorizesocialplatforminfo.FieldComment)
 	}
+	if m.FieldCleared(authorizesocialplatforminfo.FieldConfirmation) {
+		fields = append(fields, authorizesocialplatforminfo.FieldConfirmation)
+	}
 	return fields
 }
 
@@ -683,6 +754,9 @@ func (m *AuthorizeSocialPlatformInfoMutation) ClearField(name string) error {
 	switch name {
 	case authorizesocialplatforminfo.FieldComment:
 		m.ClearComment()
+		return nil
+	case authorizesocialplatforminfo.FieldConfirmation:
+		m.ClearConfirmation()
 		return nil
 	}
 	return fmt.Errorf("unknown AuthorizeSocialPlatformInfo nullable field %s", name)
@@ -709,6 +783,9 @@ func (m *AuthorizeSocialPlatformInfoMutation) ResetField(name string) error {
 		return nil
 	case authorizesocialplatforminfo.FieldAllowFastVerification:
 		m.ResetAllowFastVerification()
+		return nil
+	case authorizesocialplatforminfo.FieldConfirmation:
+		m.ResetConfirmation()
 		return nil
 	}
 	return fmt.Errorf("unknown AuthorizeSocialPlatformInfo field %s", name)
@@ -2194,6 +2271,1929 @@ func (m *BotSecurityAlertMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown BotSecurityAlert edge %s", name)
 }
 
+// ConnectionMutation represents an operation that mutates the Connection nodes in the graph.
+type ConnectionMutation struct {
+	config
+	op                  Op
+	typ                 string
+	id                  *int
+	app                 *string
+	platform            *string
+	platform_user_id    *string
+	bot_id              *string
+	display_name        *string
+	identity_group      *string
+	note                *string
+	account_scope       *string
+	data_types          *[]string
+	appenddata_types    []string
+	allow_list_accounts *bool
+	source              *string
+	verified            *bool
+	created_at          *time.Time
+	confirmed_at        *time.Time
+	last_used_at        *time.Time
+	revoked_at          *time.Time
+	revoked_reason      *string
+	clearedFields       map[string]struct{}
+	user                *string
+	cleareduser         bool
+	accounts            map[int]struct{}
+	removedaccounts     map[int]struct{}
+	clearedaccounts     bool
+	done                bool
+	oldValue            func(context.Context) (*Connection, error)
+	predicates          []predicate.Connection
+}
+
+var _ ent.Mutation = (*ConnectionMutation)(nil)
+
+// connectionOption allows management of the mutation configuration using functional options.
+type connectionOption func(*ConnectionMutation)
+
+// newConnectionMutation creates new mutation for the Connection entity.
+func newConnectionMutation(c config, op Op, opts ...connectionOption) *ConnectionMutation {
+	m := &ConnectionMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeConnection,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withConnectionID sets the ID field of the mutation.
+func withConnectionID(id int) connectionOption {
+	return func(m *ConnectionMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *Connection
+		)
+		m.oldValue = func(ctx context.Context) (*Connection, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().Connection.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withConnection sets the old Connection of the mutation.
+func withConnection(node *Connection) connectionOption {
+	return func(m *ConnectionMutation) {
+		m.oldValue = func(context.Context) (*Connection, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ConnectionMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ConnectionMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("postgresql: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ConnectionMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ConnectionMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().Connection.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetUserID sets the "user_id" field.
+func (m *ConnectionMutation) SetUserID(s string) {
+	m.user = &s
+}
+
+// UserID returns the value of the "user_id" field in the mutation.
+func (m *ConnectionMutation) UserID() (r string, exists bool) {
+	v := m.user
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUserID returns the old "user_id" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldUserID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUserID: %w", err)
+	}
+	return oldValue.UserID, nil
+}
+
+// ResetUserID resets all changes to the "user_id" field.
+func (m *ConnectionMutation) ResetUserID() {
+	m.user = nil
+}
+
+// SetApp sets the "app" field.
+func (m *ConnectionMutation) SetApp(s string) {
+	m.app = &s
+}
+
+// App returns the value of the "app" field in the mutation.
+func (m *ConnectionMutation) App() (r string, exists bool) {
+	v := m.app
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldApp returns the old "app" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldApp(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldApp is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldApp requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldApp: %w", err)
+	}
+	return oldValue.App, nil
+}
+
+// ResetApp resets all changes to the "app" field.
+func (m *ConnectionMutation) ResetApp() {
+	m.app = nil
+}
+
+// SetPlatform sets the "platform" field.
+func (m *ConnectionMutation) SetPlatform(s string) {
+	m.platform = &s
+}
+
+// Platform returns the value of the "platform" field in the mutation.
+func (m *ConnectionMutation) Platform() (r string, exists bool) {
+	v := m.platform
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPlatform returns the old "platform" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldPlatform(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPlatform is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPlatform requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPlatform: %w", err)
+	}
+	return oldValue.Platform, nil
+}
+
+// ResetPlatform resets all changes to the "platform" field.
+func (m *ConnectionMutation) ResetPlatform() {
+	m.platform = nil
+}
+
+// SetPlatformUserID sets the "platform_user_id" field.
+func (m *ConnectionMutation) SetPlatformUserID(s string) {
+	m.platform_user_id = &s
+}
+
+// PlatformUserID returns the value of the "platform_user_id" field in the mutation.
+func (m *ConnectionMutation) PlatformUserID() (r string, exists bool) {
+	v := m.platform_user_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPlatformUserID returns the old "platform_user_id" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldPlatformUserID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPlatformUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPlatformUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPlatformUserID: %w", err)
+	}
+	return oldValue.PlatformUserID, nil
+}
+
+// ResetPlatformUserID resets all changes to the "platform_user_id" field.
+func (m *ConnectionMutation) ResetPlatformUserID() {
+	m.platform_user_id = nil
+}
+
+// SetBotID sets the "bot_id" field.
+func (m *ConnectionMutation) SetBotID(s string) {
+	m.bot_id = &s
+}
+
+// BotID returns the value of the "bot_id" field in the mutation.
+func (m *ConnectionMutation) BotID() (r string, exists bool) {
+	v := m.bot_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBotID returns the old "bot_id" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldBotID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBotID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBotID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBotID: %w", err)
+	}
+	return oldValue.BotID, nil
+}
+
+// ResetBotID resets all changes to the "bot_id" field.
+func (m *ConnectionMutation) ResetBotID() {
+	m.bot_id = nil
+}
+
+// SetDisplayName sets the "display_name" field.
+func (m *ConnectionMutation) SetDisplayName(s string) {
+	m.display_name = &s
+}
+
+// DisplayName returns the value of the "display_name" field in the mutation.
+func (m *ConnectionMutation) DisplayName() (r string, exists bool) {
+	v := m.display_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDisplayName returns the old "display_name" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldDisplayName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDisplayName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDisplayName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDisplayName: %w", err)
+	}
+	return oldValue.DisplayName, nil
+}
+
+// ResetDisplayName resets all changes to the "display_name" field.
+func (m *ConnectionMutation) ResetDisplayName() {
+	m.display_name = nil
+}
+
+// SetIdentityGroup sets the "identity_group" field.
+func (m *ConnectionMutation) SetIdentityGroup(s string) {
+	m.identity_group = &s
+}
+
+// IdentityGroup returns the value of the "identity_group" field in the mutation.
+func (m *ConnectionMutation) IdentityGroup() (r string, exists bool) {
+	v := m.identity_group
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIdentityGroup returns the old "identity_group" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldIdentityGroup(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIdentityGroup is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIdentityGroup requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIdentityGroup: %w", err)
+	}
+	return oldValue.IdentityGroup, nil
+}
+
+// ResetIdentityGroup resets all changes to the "identity_group" field.
+func (m *ConnectionMutation) ResetIdentityGroup() {
+	m.identity_group = nil
+}
+
+// SetNote sets the "note" field.
+func (m *ConnectionMutation) SetNote(s string) {
+	m.note = &s
+}
+
+// Note returns the value of the "note" field in the mutation.
+func (m *ConnectionMutation) Note() (r string, exists bool) {
+	v := m.note
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNote returns the old "note" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldNote(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNote is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNote requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNote: %w", err)
+	}
+	return oldValue.Note, nil
+}
+
+// ResetNote resets all changes to the "note" field.
+func (m *ConnectionMutation) ResetNote() {
+	m.note = nil
+}
+
+// SetAccountScope sets the "account_scope" field.
+func (m *ConnectionMutation) SetAccountScope(s string) {
+	m.account_scope = &s
+}
+
+// AccountScope returns the value of the "account_scope" field in the mutation.
+func (m *ConnectionMutation) AccountScope() (r string, exists bool) {
+	v := m.account_scope
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccountScope returns the old "account_scope" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldAccountScope(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccountScope is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccountScope requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccountScope: %w", err)
+	}
+	return oldValue.AccountScope, nil
+}
+
+// ResetAccountScope resets all changes to the "account_scope" field.
+func (m *ConnectionMutation) ResetAccountScope() {
+	m.account_scope = nil
+}
+
+// SetDataTypes sets the "data_types" field.
+func (m *ConnectionMutation) SetDataTypes(s []string) {
+	m.data_types = &s
+	m.appenddata_types = nil
+}
+
+// DataTypes returns the value of the "data_types" field in the mutation.
+func (m *ConnectionMutation) DataTypes() (r []string, exists bool) {
+	v := m.data_types
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDataTypes returns the old "data_types" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldDataTypes(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDataTypes is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDataTypes requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDataTypes: %w", err)
+	}
+	return oldValue.DataTypes, nil
+}
+
+// AppendDataTypes adds s to the "data_types" field.
+func (m *ConnectionMutation) AppendDataTypes(s []string) {
+	m.appenddata_types = append(m.appenddata_types, s...)
+}
+
+// AppendedDataTypes returns the list of values that were appended to the "data_types" field in this mutation.
+func (m *ConnectionMutation) AppendedDataTypes() ([]string, bool) {
+	if len(m.appenddata_types) == 0 {
+		return nil, false
+	}
+	return m.appenddata_types, true
+}
+
+// ResetDataTypes resets all changes to the "data_types" field.
+func (m *ConnectionMutation) ResetDataTypes() {
+	m.data_types = nil
+	m.appenddata_types = nil
+}
+
+// SetAllowListAccounts sets the "allow_list_accounts" field.
+func (m *ConnectionMutation) SetAllowListAccounts(b bool) {
+	m.allow_list_accounts = &b
+}
+
+// AllowListAccounts returns the value of the "allow_list_accounts" field in the mutation.
+func (m *ConnectionMutation) AllowListAccounts() (r bool, exists bool) {
+	v := m.allow_list_accounts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAllowListAccounts returns the old "allow_list_accounts" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldAllowListAccounts(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAllowListAccounts is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAllowListAccounts requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAllowListAccounts: %w", err)
+	}
+	return oldValue.AllowListAccounts, nil
+}
+
+// ResetAllowListAccounts resets all changes to the "allow_list_accounts" field.
+func (m *ConnectionMutation) ResetAllowListAccounts() {
+	m.allow_list_accounts = nil
+}
+
+// SetSource sets the "source" field.
+func (m *ConnectionMutation) SetSource(s string) {
+	m.source = &s
+}
+
+// Source returns the value of the "source" field in the mutation.
+func (m *ConnectionMutation) Source() (r string, exists bool) {
+	v := m.source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSource returns the old "source" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldSource(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSource: %w", err)
+	}
+	return oldValue.Source, nil
+}
+
+// ResetSource resets all changes to the "source" field.
+func (m *ConnectionMutation) ResetSource() {
+	m.source = nil
+}
+
+// SetVerified sets the "verified" field.
+func (m *ConnectionMutation) SetVerified(b bool) {
+	m.verified = &b
+}
+
+// Verified returns the value of the "verified" field in the mutation.
+func (m *ConnectionMutation) Verified() (r bool, exists bool) {
+	v := m.verified
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVerified returns the old "verified" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldVerified(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVerified is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVerified requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVerified: %w", err)
+	}
+	return oldValue.Verified, nil
+}
+
+// ResetVerified resets all changes to the "verified" field.
+func (m *ConnectionMutation) ResetVerified() {
+	m.verified = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *ConnectionMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *ConnectionMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *ConnectionMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetConfirmedAt sets the "confirmed_at" field.
+func (m *ConnectionMutation) SetConfirmedAt(t time.Time) {
+	m.confirmed_at = &t
+}
+
+// ConfirmedAt returns the value of the "confirmed_at" field in the mutation.
+func (m *ConnectionMutation) ConfirmedAt() (r time.Time, exists bool) {
+	v := m.confirmed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConfirmedAt returns the old "confirmed_at" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldConfirmedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConfirmedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConfirmedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConfirmedAt: %w", err)
+	}
+	return oldValue.ConfirmedAt, nil
+}
+
+// ResetConfirmedAt resets all changes to the "confirmed_at" field.
+func (m *ConnectionMutation) ResetConfirmedAt() {
+	m.confirmed_at = nil
+}
+
+// SetLastUsedAt sets the "last_used_at" field.
+func (m *ConnectionMutation) SetLastUsedAt(t time.Time) {
+	m.last_used_at = &t
+}
+
+// LastUsedAt returns the value of the "last_used_at" field in the mutation.
+func (m *ConnectionMutation) LastUsedAt() (r time.Time, exists bool) {
+	v := m.last_used_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastUsedAt returns the old "last_used_at" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldLastUsedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastUsedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastUsedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastUsedAt: %w", err)
+	}
+	return oldValue.LastUsedAt, nil
+}
+
+// ClearLastUsedAt clears the value of the "last_used_at" field.
+func (m *ConnectionMutation) ClearLastUsedAt() {
+	m.last_used_at = nil
+	m.clearedFields[connection.FieldLastUsedAt] = struct{}{}
+}
+
+// LastUsedAtCleared returns if the "last_used_at" field was cleared in this mutation.
+func (m *ConnectionMutation) LastUsedAtCleared() bool {
+	_, ok := m.clearedFields[connection.FieldLastUsedAt]
+	return ok
+}
+
+// ResetLastUsedAt resets all changes to the "last_used_at" field.
+func (m *ConnectionMutation) ResetLastUsedAt() {
+	m.last_used_at = nil
+	delete(m.clearedFields, connection.FieldLastUsedAt)
+}
+
+// SetRevokedAt sets the "revoked_at" field.
+func (m *ConnectionMutation) SetRevokedAt(t time.Time) {
+	m.revoked_at = &t
+}
+
+// RevokedAt returns the value of the "revoked_at" field in the mutation.
+func (m *ConnectionMutation) RevokedAt() (r time.Time, exists bool) {
+	v := m.revoked_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevokedAt returns the old "revoked_at" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldRevokedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevokedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevokedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevokedAt: %w", err)
+	}
+	return oldValue.RevokedAt, nil
+}
+
+// ClearRevokedAt clears the value of the "revoked_at" field.
+func (m *ConnectionMutation) ClearRevokedAt() {
+	m.revoked_at = nil
+	m.clearedFields[connection.FieldRevokedAt] = struct{}{}
+}
+
+// RevokedAtCleared returns if the "revoked_at" field was cleared in this mutation.
+func (m *ConnectionMutation) RevokedAtCleared() bool {
+	_, ok := m.clearedFields[connection.FieldRevokedAt]
+	return ok
+}
+
+// ResetRevokedAt resets all changes to the "revoked_at" field.
+func (m *ConnectionMutation) ResetRevokedAt() {
+	m.revoked_at = nil
+	delete(m.clearedFields, connection.FieldRevokedAt)
+}
+
+// SetRevokedReason sets the "revoked_reason" field.
+func (m *ConnectionMutation) SetRevokedReason(s string) {
+	m.revoked_reason = &s
+}
+
+// RevokedReason returns the value of the "revoked_reason" field in the mutation.
+func (m *ConnectionMutation) RevokedReason() (r string, exists bool) {
+	v := m.revoked_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevokedReason returns the old "revoked_reason" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldRevokedReason(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevokedReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevokedReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevokedReason: %w", err)
+	}
+	return oldValue.RevokedReason, nil
+}
+
+// ResetRevokedReason resets all changes to the "revoked_reason" field.
+func (m *ConnectionMutation) ResetRevokedReason() {
+	m.revoked_reason = nil
+}
+
+// ClearUser clears the "user" edge to the User entity.
+func (m *ConnectionMutation) ClearUser() {
+	m.cleareduser = true
+	m.clearedFields[connection.FieldUserID] = struct{}{}
+}
+
+// UserCleared reports if the "user" edge to the User entity was cleared.
+func (m *ConnectionMutation) UserCleared() bool {
+	return m.cleareduser
+}
+
+// UserIDs returns the "user" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// UserID instead. It exists only for internal usage by the builders.
+func (m *ConnectionMutation) UserIDs() (ids []string) {
+	if id := m.user; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetUser resets all changes to the "user" edge.
+func (m *ConnectionMutation) ResetUser() {
+	m.user = nil
+	m.cleareduser = false
+}
+
+// AddAccountIDs adds the "accounts" edge to the ConnectionAccount entity by ids.
+func (m *ConnectionMutation) AddAccountIDs(ids ...int) {
+	if m.accounts == nil {
+		m.accounts = make(map[int]struct{})
+	}
+	for i := range ids {
+		m.accounts[ids[i]] = struct{}{}
+	}
+}
+
+// ClearAccounts clears the "accounts" edge to the ConnectionAccount entity.
+func (m *ConnectionMutation) ClearAccounts() {
+	m.clearedaccounts = true
+}
+
+// AccountsCleared reports if the "accounts" edge to the ConnectionAccount entity was cleared.
+func (m *ConnectionMutation) AccountsCleared() bool {
+	return m.clearedaccounts
+}
+
+// RemoveAccountIDs removes the "accounts" edge to the ConnectionAccount entity by IDs.
+func (m *ConnectionMutation) RemoveAccountIDs(ids ...int) {
+	if m.removedaccounts == nil {
+		m.removedaccounts = make(map[int]struct{})
+	}
+	for i := range ids {
+		delete(m.accounts, ids[i])
+		m.removedaccounts[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedAccounts returns the removed IDs of the "accounts" edge to the ConnectionAccount entity.
+func (m *ConnectionMutation) RemovedAccountsIDs() (ids []int) {
+	for id := range m.removedaccounts {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// AccountsIDs returns the "accounts" edge IDs in the mutation.
+func (m *ConnectionMutation) AccountsIDs() (ids []int) {
+	for id := range m.accounts {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetAccounts resets all changes to the "accounts" edge.
+func (m *ConnectionMutation) ResetAccounts() {
+	m.accounts = nil
+	m.clearedaccounts = false
+	m.removedaccounts = nil
+}
+
+// Where appends a list predicates to the ConnectionMutation builder.
+func (m *ConnectionMutation) Where(ps ...predicate.Connection) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ConnectionMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ConnectionMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.Connection, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ConnectionMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ConnectionMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (Connection).
+func (m *ConnectionMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ConnectionMutation) Fields() []string {
+	fields := make([]string, 0, 18)
+	if m.user != nil {
+		fields = append(fields, connection.FieldUserID)
+	}
+	if m.app != nil {
+		fields = append(fields, connection.FieldApp)
+	}
+	if m.platform != nil {
+		fields = append(fields, connection.FieldPlatform)
+	}
+	if m.platform_user_id != nil {
+		fields = append(fields, connection.FieldPlatformUserID)
+	}
+	if m.bot_id != nil {
+		fields = append(fields, connection.FieldBotID)
+	}
+	if m.display_name != nil {
+		fields = append(fields, connection.FieldDisplayName)
+	}
+	if m.identity_group != nil {
+		fields = append(fields, connection.FieldIdentityGroup)
+	}
+	if m.note != nil {
+		fields = append(fields, connection.FieldNote)
+	}
+	if m.account_scope != nil {
+		fields = append(fields, connection.FieldAccountScope)
+	}
+	if m.data_types != nil {
+		fields = append(fields, connection.FieldDataTypes)
+	}
+	if m.allow_list_accounts != nil {
+		fields = append(fields, connection.FieldAllowListAccounts)
+	}
+	if m.source != nil {
+		fields = append(fields, connection.FieldSource)
+	}
+	if m.verified != nil {
+		fields = append(fields, connection.FieldVerified)
+	}
+	if m.created_at != nil {
+		fields = append(fields, connection.FieldCreatedAt)
+	}
+	if m.confirmed_at != nil {
+		fields = append(fields, connection.FieldConfirmedAt)
+	}
+	if m.last_used_at != nil {
+		fields = append(fields, connection.FieldLastUsedAt)
+	}
+	if m.revoked_at != nil {
+		fields = append(fields, connection.FieldRevokedAt)
+	}
+	if m.revoked_reason != nil {
+		fields = append(fields, connection.FieldRevokedReason)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ConnectionMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case connection.FieldUserID:
+		return m.UserID()
+	case connection.FieldApp:
+		return m.App()
+	case connection.FieldPlatform:
+		return m.Platform()
+	case connection.FieldPlatformUserID:
+		return m.PlatformUserID()
+	case connection.FieldBotID:
+		return m.BotID()
+	case connection.FieldDisplayName:
+		return m.DisplayName()
+	case connection.FieldIdentityGroup:
+		return m.IdentityGroup()
+	case connection.FieldNote:
+		return m.Note()
+	case connection.FieldAccountScope:
+		return m.AccountScope()
+	case connection.FieldDataTypes:
+		return m.DataTypes()
+	case connection.FieldAllowListAccounts:
+		return m.AllowListAccounts()
+	case connection.FieldSource:
+		return m.Source()
+	case connection.FieldVerified:
+		return m.Verified()
+	case connection.FieldCreatedAt:
+		return m.CreatedAt()
+	case connection.FieldConfirmedAt:
+		return m.ConfirmedAt()
+	case connection.FieldLastUsedAt:
+		return m.LastUsedAt()
+	case connection.FieldRevokedAt:
+		return m.RevokedAt()
+	case connection.FieldRevokedReason:
+		return m.RevokedReason()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ConnectionMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case connection.FieldUserID:
+		return m.OldUserID(ctx)
+	case connection.FieldApp:
+		return m.OldApp(ctx)
+	case connection.FieldPlatform:
+		return m.OldPlatform(ctx)
+	case connection.FieldPlatformUserID:
+		return m.OldPlatformUserID(ctx)
+	case connection.FieldBotID:
+		return m.OldBotID(ctx)
+	case connection.FieldDisplayName:
+		return m.OldDisplayName(ctx)
+	case connection.FieldIdentityGroup:
+		return m.OldIdentityGroup(ctx)
+	case connection.FieldNote:
+		return m.OldNote(ctx)
+	case connection.FieldAccountScope:
+		return m.OldAccountScope(ctx)
+	case connection.FieldDataTypes:
+		return m.OldDataTypes(ctx)
+	case connection.FieldAllowListAccounts:
+		return m.OldAllowListAccounts(ctx)
+	case connection.FieldSource:
+		return m.OldSource(ctx)
+	case connection.FieldVerified:
+		return m.OldVerified(ctx)
+	case connection.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case connection.FieldConfirmedAt:
+		return m.OldConfirmedAt(ctx)
+	case connection.FieldLastUsedAt:
+		return m.OldLastUsedAt(ctx)
+	case connection.FieldRevokedAt:
+		return m.OldRevokedAt(ctx)
+	case connection.FieldRevokedReason:
+		return m.OldRevokedReason(ctx)
+	}
+	return nil, fmt.Errorf("unknown Connection field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ConnectionMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case connection.FieldUserID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUserID(v)
+		return nil
+	case connection.FieldApp:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetApp(v)
+		return nil
+	case connection.FieldPlatform:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPlatform(v)
+		return nil
+	case connection.FieldPlatformUserID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPlatformUserID(v)
+		return nil
+	case connection.FieldBotID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBotID(v)
+		return nil
+	case connection.FieldDisplayName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDisplayName(v)
+		return nil
+	case connection.FieldIdentityGroup:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIdentityGroup(v)
+		return nil
+	case connection.FieldNote:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNote(v)
+		return nil
+	case connection.FieldAccountScope:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccountScope(v)
+		return nil
+	case connection.FieldDataTypes:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDataTypes(v)
+		return nil
+	case connection.FieldAllowListAccounts:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAllowListAccounts(v)
+		return nil
+	case connection.FieldSource:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSource(v)
+		return nil
+	case connection.FieldVerified:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVerified(v)
+		return nil
+	case connection.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case connection.FieldConfirmedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConfirmedAt(v)
+		return nil
+	case connection.FieldLastUsedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastUsedAt(v)
+		return nil
+	case connection.FieldRevokedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevokedAt(v)
+		return nil
+	case connection.FieldRevokedReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevokedReason(v)
+		return nil
+	}
+	return fmt.Errorf("unknown Connection field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ConnectionMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ConnectionMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ConnectionMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown Connection numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ConnectionMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(connection.FieldLastUsedAt) {
+		fields = append(fields, connection.FieldLastUsedAt)
+	}
+	if m.FieldCleared(connection.FieldRevokedAt) {
+		fields = append(fields, connection.FieldRevokedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ConnectionMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ConnectionMutation) ClearField(name string) error {
+	switch name {
+	case connection.FieldLastUsedAt:
+		m.ClearLastUsedAt()
+		return nil
+	case connection.FieldRevokedAt:
+		m.ClearRevokedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown Connection nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ConnectionMutation) ResetField(name string) error {
+	switch name {
+	case connection.FieldUserID:
+		m.ResetUserID()
+		return nil
+	case connection.FieldApp:
+		m.ResetApp()
+		return nil
+	case connection.FieldPlatform:
+		m.ResetPlatform()
+		return nil
+	case connection.FieldPlatformUserID:
+		m.ResetPlatformUserID()
+		return nil
+	case connection.FieldBotID:
+		m.ResetBotID()
+		return nil
+	case connection.FieldDisplayName:
+		m.ResetDisplayName()
+		return nil
+	case connection.FieldIdentityGroup:
+		m.ResetIdentityGroup()
+		return nil
+	case connection.FieldNote:
+		m.ResetNote()
+		return nil
+	case connection.FieldAccountScope:
+		m.ResetAccountScope()
+		return nil
+	case connection.FieldDataTypes:
+		m.ResetDataTypes()
+		return nil
+	case connection.FieldAllowListAccounts:
+		m.ResetAllowListAccounts()
+		return nil
+	case connection.FieldSource:
+		m.ResetSource()
+		return nil
+	case connection.FieldVerified:
+		m.ResetVerified()
+		return nil
+	case connection.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case connection.FieldConfirmedAt:
+		m.ResetConfirmedAt()
+		return nil
+	case connection.FieldLastUsedAt:
+		m.ResetLastUsedAt()
+		return nil
+	case connection.FieldRevokedAt:
+		m.ResetRevokedAt()
+		return nil
+	case connection.FieldRevokedReason:
+		m.ResetRevokedReason()
+		return nil
+	}
+	return fmt.Errorf("unknown Connection field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ConnectionMutation) AddedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.user != nil {
+		edges = append(edges, connection.EdgeUser)
+	}
+	if m.accounts != nil {
+		edges = append(edges, connection.EdgeAccounts)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ConnectionMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case connection.EdgeUser:
+		if id := m.user; id != nil {
+			return []ent.Value{*id}
+		}
+	case connection.EdgeAccounts:
+		ids := make([]ent.Value, 0, len(m.accounts))
+		for id := range m.accounts {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ConnectionMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.removedaccounts != nil {
+		edges = append(edges, connection.EdgeAccounts)
+	}
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ConnectionMutation) RemovedIDs(name string) []ent.Value {
+	switch name {
+	case connection.EdgeAccounts:
+		ids := make([]ent.Value, 0, len(m.removedaccounts))
+		for id := range m.removedaccounts {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ConnectionMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.cleareduser {
+		edges = append(edges, connection.EdgeUser)
+	}
+	if m.clearedaccounts {
+		edges = append(edges, connection.EdgeAccounts)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ConnectionMutation) EdgeCleared(name string) bool {
+	switch name {
+	case connection.EdgeUser:
+		return m.cleareduser
+	case connection.EdgeAccounts:
+		return m.clearedaccounts
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ConnectionMutation) ClearEdge(name string) error {
+	switch name {
+	case connection.EdgeUser:
+		m.ClearUser()
+		return nil
+	}
+	return fmt.Errorf("unknown Connection unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ConnectionMutation) ResetEdge(name string) error {
+	switch name {
+	case connection.EdgeUser:
+		m.ResetUser()
+		return nil
+	case connection.EdgeAccounts:
+		m.ResetAccounts()
+		return nil
+	}
+	return fmt.Errorf("unknown Connection edge %s", name)
+}
+
+// ConnectionAccountMutation represents an operation that mutates the ConnectionAccount nodes in the graph.
+type ConnectionAccountMutation struct {
+	config
+	op                          Op
+	typ                         string
+	id                          *int
+	clearedFields               map[string]struct{}
+	connection                  *int
+	clearedconnection           bool
+	game_account_binding        *int
+	clearedgame_account_binding bool
+	done                        bool
+	oldValue                    func(context.Context) (*ConnectionAccount, error)
+	predicates                  []predicate.ConnectionAccount
+}
+
+var _ ent.Mutation = (*ConnectionAccountMutation)(nil)
+
+// connectionaccountOption allows management of the mutation configuration using functional options.
+type connectionaccountOption func(*ConnectionAccountMutation)
+
+// newConnectionAccountMutation creates new mutation for the ConnectionAccount entity.
+func newConnectionAccountMutation(c config, op Op, opts ...connectionaccountOption) *ConnectionAccountMutation {
+	m := &ConnectionAccountMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeConnectionAccount,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withConnectionAccountID sets the ID field of the mutation.
+func withConnectionAccountID(id int) connectionaccountOption {
+	return func(m *ConnectionAccountMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *ConnectionAccount
+		)
+		m.oldValue = func(ctx context.Context) (*ConnectionAccount, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().ConnectionAccount.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withConnectionAccount sets the old ConnectionAccount of the mutation.
+func withConnectionAccount(node *ConnectionAccount) connectionaccountOption {
+	return func(m *ConnectionAccountMutation) {
+		m.oldValue = func(context.Context) (*ConnectionAccount, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ConnectionAccountMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ConnectionAccountMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("postgresql: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ConnectionAccountMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ConnectionAccountMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().ConnectionAccount.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (m *ConnectionAccountMutation) SetConnectionID(i int) {
+	m.connection = &i
+}
+
+// ConnectionID returns the value of the "connection_id" field in the mutation.
+func (m *ConnectionAccountMutation) ConnectionID() (r int, exists bool) {
+	v := m.connection
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConnectionID returns the old "connection_id" field's value of the ConnectionAccount entity.
+// If the ConnectionAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionAccountMutation) OldConnectionID(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConnectionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConnectionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConnectionID: %w", err)
+	}
+	return oldValue.ConnectionID, nil
+}
+
+// ResetConnectionID resets all changes to the "connection_id" field.
+func (m *ConnectionAccountMutation) ResetConnectionID() {
+	m.connection = nil
+}
+
+// SetGameAccountBindingID sets the "game_account_binding_id" field.
+func (m *ConnectionAccountMutation) SetGameAccountBindingID(i int) {
+	m.game_account_binding = &i
+}
+
+// GameAccountBindingID returns the value of the "game_account_binding_id" field in the mutation.
+func (m *ConnectionAccountMutation) GameAccountBindingID() (r int, exists bool) {
+	v := m.game_account_binding
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGameAccountBindingID returns the old "game_account_binding_id" field's value of the ConnectionAccount entity.
+// If the ConnectionAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionAccountMutation) OldGameAccountBindingID(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGameAccountBindingID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGameAccountBindingID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGameAccountBindingID: %w", err)
+	}
+	return oldValue.GameAccountBindingID, nil
+}
+
+// ResetGameAccountBindingID resets all changes to the "game_account_binding_id" field.
+func (m *ConnectionAccountMutation) ResetGameAccountBindingID() {
+	m.game_account_binding = nil
+}
+
+// ClearConnection clears the "connection" edge to the Connection entity.
+func (m *ConnectionAccountMutation) ClearConnection() {
+	m.clearedconnection = true
+	m.clearedFields[connectionaccount.FieldConnectionID] = struct{}{}
+}
+
+// ConnectionCleared reports if the "connection" edge to the Connection entity was cleared.
+func (m *ConnectionAccountMutation) ConnectionCleared() bool {
+	return m.clearedconnection
+}
+
+// ConnectionIDs returns the "connection" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// ConnectionID instead. It exists only for internal usage by the builders.
+func (m *ConnectionAccountMutation) ConnectionIDs() (ids []int) {
+	if id := m.connection; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetConnection resets all changes to the "connection" edge.
+func (m *ConnectionAccountMutation) ResetConnection() {
+	m.connection = nil
+	m.clearedconnection = false
+}
+
+// ClearGameAccountBinding clears the "game_account_binding" edge to the GameAccountBinding entity.
+func (m *ConnectionAccountMutation) ClearGameAccountBinding() {
+	m.clearedgame_account_binding = true
+	m.clearedFields[connectionaccount.FieldGameAccountBindingID] = struct{}{}
+}
+
+// GameAccountBindingCleared reports if the "game_account_binding" edge to the GameAccountBinding entity was cleared.
+func (m *ConnectionAccountMutation) GameAccountBindingCleared() bool {
+	return m.clearedgame_account_binding
+}
+
+// GameAccountBindingIDs returns the "game_account_binding" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// GameAccountBindingID instead. It exists only for internal usage by the builders.
+func (m *ConnectionAccountMutation) GameAccountBindingIDs() (ids []int) {
+	if id := m.game_account_binding; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetGameAccountBinding resets all changes to the "game_account_binding" edge.
+func (m *ConnectionAccountMutation) ResetGameAccountBinding() {
+	m.game_account_binding = nil
+	m.clearedgame_account_binding = false
+}
+
+// Where appends a list predicates to the ConnectionAccountMutation builder.
+func (m *ConnectionAccountMutation) Where(ps ...predicate.ConnectionAccount) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ConnectionAccountMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ConnectionAccountMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.ConnectionAccount, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ConnectionAccountMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ConnectionAccountMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (ConnectionAccount).
+func (m *ConnectionAccountMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ConnectionAccountMutation) Fields() []string {
+	fields := make([]string, 0, 2)
+	if m.connection != nil {
+		fields = append(fields, connectionaccount.FieldConnectionID)
+	}
+	if m.game_account_binding != nil {
+		fields = append(fields, connectionaccount.FieldGameAccountBindingID)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ConnectionAccountMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case connectionaccount.FieldConnectionID:
+		return m.ConnectionID()
+	case connectionaccount.FieldGameAccountBindingID:
+		return m.GameAccountBindingID()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ConnectionAccountMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case connectionaccount.FieldConnectionID:
+		return m.OldConnectionID(ctx)
+	case connectionaccount.FieldGameAccountBindingID:
+		return m.OldGameAccountBindingID(ctx)
+	}
+	return nil, fmt.Errorf("unknown ConnectionAccount field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ConnectionAccountMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case connectionaccount.FieldConnectionID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConnectionID(v)
+		return nil
+	case connectionaccount.FieldGameAccountBindingID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGameAccountBindingID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ConnectionAccount field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ConnectionAccountMutation) AddedFields() []string {
+	var fields []string
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ConnectionAccountMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ConnectionAccountMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown ConnectionAccount numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ConnectionAccountMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ConnectionAccountMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ConnectionAccountMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown ConnectionAccount nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ConnectionAccountMutation) ResetField(name string) error {
+	switch name {
+	case connectionaccount.FieldConnectionID:
+		m.ResetConnectionID()
+		return nil
+	case connectionaccount.FieldGameAccountBindingID:
+		m.ResetGameAccountBindingID()
+		return nil
+	}
+	return fmt.Errorf("unknown ConnectionAccount field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ConnectionAccountMutation) AddedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.connection != nil {
+		edges = append(edges, connectionaccount.EdgeConnection)
+	}
+	if m.game_account_binding != nil {
+		edges = append(edges, connectionaccount.EdgeGameAccountBinding)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ConnectionAccountMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case connectionaccount.EdgeConnection:
+		if id := m.connection; id != nil {
+			return []ent.Value{*id}
+		}
+	case connectionaccount.EdgeGameAccountBinding:
+		if id := m.game_account_binding; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ConnectionAccountMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 2)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ConnectionAccountMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ConnectionAccountMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.clearedconnection {
+		edges = append(edges, connectionaccount.EdgeConnection)
+	}
+	if m.clearedgame_account_binding {
+		edges = append(edges, connectionaccount.EdgeGameAccountBinding)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ConnectionAccountMutation) EdgeCleared(name string) bool {
+	switch name {
+	case connectionaccount.EdgeConnection:
+		return m.clearedconnection
+	case connectionaccount.EdgeGameAccountBinding:
+		return m.clearedgame_account_binding
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ConnectionAccountMutation) ClearEdge(name string) error {
+	switch name {
+	case connectionaccount.EdgeConnection:
+		m.ClearConnection()
+		return nil
+	case connectionaccount.EdgeGameAccountBinding:
+		m.ClearGameAccountBinding()
+		return nil
+	}
+	return fmt.Errorf("unknown ConnectionAccount unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ConnectionAccountMutation) ResetEdge(name string) error {
+	switch name {
+	case connectionaccount.EdgeConnection:
+		m.ResetConnection()
+		return nil
+	case connectionaccount.EdgeGameAccountBinding:
+		m.ResetGameAccountBinding()
+		return nil
+	}
+	return fmt.Errorf("unknown ConnectionAccount edge %s", name)
+}
+
 // FriendLinkMutation represents an operation that mutates the FriendLink nodes in the graph.
 type FriendLinkMutation struct {
 	config
@@ -2874,22 +4874,25 @@ func (m *FriendLinkMutation) ResetEdge(name string) error {
 // GameAccountBindingMutation represents an operation that mutates the GameAccountBinding nodes in the graph.
 type GameAccountBindingMutation struct {
 	config
-	op               Op
-	typ              string
-	id               *int
-	server           *string
-	game_user_id     *string
-	verified         *bool
-	sponsor_frame_id *string
-	is_default       *bool
-	suite            **schema.SuiteDataPrivacySettings
-	mysekai          **schema.MysekaiDataPrivacySettings
-	clearedFields    map[string]struct{}
-	user             *string
-	cleareduser      bool
-	done             bool
-	oldValue         func(context.Context) (*GameAccountBinding, error)
-	predicates       []predicate.GameAccountBinding
+	op                         Op
+	typ                        string
+	id                         *int
+	server                     *string
+	game_user_id               *string
+	verified                   *bool
+	sponsor_frame_id           *string
+	is_default                 *bool
+	suite                      **schema.SuiteDataPrivacySettings
+	mysekai                    **schema.MysekaiDataPrivacySettings
+	clearedFields              map[string]struct{}
+	user                       *string
+	cleareduser                bool
+	connection_accounts        map[int]struct{}
+	removedconnection_accounts map[int]struct{}
+	clearedconnection_accounts bool
+	done                       bool
+	oldValue                   func(context.Context) (*GameAccountBinding, error)
+	predicates                 []predicate.GameAccountBinding
 }
 
 var _ ent.Mutation = (*GameAccountBindingMutation)(nil)
@@ -3320,6 +5323,60 @@ func (m *GameAccountBindingMutation) ResetUser() {
 	m.cleareduser = false
 }
 
+// AddConnectionAccountIDs adds the "connection_accounts" edge to the ConnectionAccount entity by ids.
+func (m *GameAccountBindingMutation) AddConnectionAccountIDs(ids ...int) {
+	if m.connection_accounts == nil {
+		m.connection_accounts = make(map[int]struct{})
+	}
+	for i := range ids {
+		m.connection_accounts[ids[i]] = struct{}{}
+	}
+}
+
+// ClearConnectionAccounts clears the "connection_accounts" edge to the ConnectionAccount entity.
+func (m *GameAccountBindingMutation) ClearConnectionAccounts() {
+	m.clearedconnection_accounts = true
+}
+
+// ConnectionAccountsCleared reports if the "connection_accounts" edge to the ConnectionAccount entity was cleared.
+func (m *GameAccountBindingMutation) ConnectionAccountsCleared() bool {
+	return m.clearedconnection_accounts
+}
+
+// RemoveConnectionAccountIDs removes the "connection_accounts" edge to the ConnectionAccount entity by IDs.
+func (m *GameAccountBindingMutation) RemoveConnectionAccountIDs(ids ...int) {
+	if m.removedconnection_accounts == nil {
+		m.removedconnection_accounts = make(map[int]struct{})
+	}
+	for i := range ids {
+		delete(m.connection_accounts, ids[i])
+		m.removedconnection_accounts[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedConnectionAccounts returns the removed IDs of the "connection_accounts" edge to the ConnectionAccount entity.
+func (m *GameAccountBindingMutation) RemovedConnectionAccountsIDs() (ids []int) {
+	for id := range m.removedconnection_accounts {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ConnectionAccountsIDs returns the "connection_accounts" edge IDs in the mutation.
+func (m *GameAccountBindingMutation) ConnectionAccountsIDs() (ids []int) {
+	for id := range m.connection_accounts {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetConnectionAccounts resets all changes to the "connection_accounts" edge.
+func (m *GameAccountBindingMutation) ResetConnectionAccounts() {
+	m.connection_accounts = nil
+	m.clearedconnection_accounts = false
+	m.removedconnection_accounts = nil
+}
+
 // Where appends a list predicates to the GameAccountBindingMutation builder.
 func (m *GameAccountBindingMutation) Where(ps ...predicate.GameAccountBinding) {
 	m.predicates = append(m.predicates, ps...)
@@ -3576,9 +5633,12 @@ func (m *GameAccountBindingMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *GameAccountBindingMutation) AddedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 2)
 	if m.user != nil {
 		edges = append(edges, gameaccountbinding.EdgeUser)
+	}
+	if m.connection_accounts != nil {
+		edges = append(edges, gameaccountbinding.EdgeConnectionAccounts)
 	}
 	return edges
 }
@@ -3591,27 +5651,47 @@ func (m *GameAccountBindingMutation) AddedIDs(name string) []ent.Value {
 		if id := m.user; id != nil {
 			return []ent.Value{*id}
 		}
+	case gameaccountbinding.EdgeConnectionAccounts:
+		ids := make([]ent.Value, 0, len(m.connection_accounts))
+		for id := range m.connection_accounts {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *GameAccountBindingMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 2)
+	if m.removedconnection_accounts != nil {
+		edges = append(edges, gameaccountbinding.EdgeConnectionAccounts)
+	}
 	return edges
 }
 
 // RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
 // the given name in this mutation.
 func (m *GameAccountBindingMutation) RemovedIDs(name string) []ent.Value {
+	switch name {
+	case gameaccountbinding.EdgeConnectionAccounts:
+		ids := make([]ent.Value, 0, len(m.removedconnection_accounts))
+		for id := range m.removedconnection_accounts {
+			ids = append(ids, id)
+		}
+		return ids
+	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *GameAccountBindingMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 2)
 	if m.cleareduser {
 		edges = append(edges, gameaccountbinding.EdgeUser)
+	}
+	if m.clearedconnection_accounts {
+		edges = append(edges, gameaccountbinding.EdgeConnectionAccounts)
 	}
 	return edges
 }
@@ -3622,6 +5702,8 @@ func (m *GameAccountBindingMutation) EdgeCleared(name string) bool {
 	switch name {
 	case gameaccountbinding.EdgeUser:
 		return m.cleareduser
+	case gameaccountbinding.EdgeConnectionAccounts:
+		return m.clearedconnection_accounts
 	}
 	return false
 }
@@ -3643,6 +5725,9 @@ func (m *GameAccountBindingMutation) ResetEdge(name string) error {
 	switch name {
 	case gameaccountbinding.EdgeUser:
 		m.ResetUser()
+		return nil
+	case gameaccountbinding.EdgeConnectionAccounts:
+		m.ResetConnectionAccounts()
 		return nil
 	}
 	return fmt.Errorf("unknown GameAccountBinding edge %s", name)
@@ -24669,6 +26754,9 @@ type UserMutation struct {
 	authorized_social_platforms              map[int]struct{}
 	removedauthorized_social_platforms       map[int]struct{}
 	clearedauthorized_social_platforms       bool
+	connections                              map[int]struct{}
+	removedconnections                       map[int]struct{}
+	clearedconnections                       bool
 	game_account_bindings                    map[int]struct{}
 	removedgame_account_bindings             map[int]struct{}
 	clearedgame_account_bindings             bool
@@ -25645,6 +27733,60 @@ func (m *UserMutation) ResetAuthorizedSocialPlatforms() {
 	m.removedauthorized_social_platforms = nil
 }
 
+// AddConnectionIDs adds the "connections" edge to the Connection entity by ids.
+func (m *UserMutation) AddConnectionIDs(ids ...int) {
+	if m.connections == nil {
+		m.connections = make(map[int]struct{})
+	}
+	for i := range ids {
+		m.connections[ids[i]] = struct{}{}
+	}
+}
+
+// ClearConnections clears the "connections" edge to the Connection entity.
+func (m *UserMutation) ClearConnections() {
+	m.clearedconnections = true
+}
+
+// ConnectionsCleared reports if the "connections" edge to the Connection entity was cleared.
+func (m *UserMutation) ConnectionsCleared() bool {
+	return m.clearedconnections
+}
+
+// RemoveConnectionIDs removes the "connections" edge to the Connection entity by IDs.
+func (m *UserMutation) RemoveConnectionIDs(ids ...int) {
+	if m.removedconnections == nil {
+		m.removedconnections = make(map[int]struct{})
+	}
+	for i := range ids {
+		delete(m.connections, ids[i])
+		m.removedconnections[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedConnections returns the removed IDs of the "connections" edge to the Connection entity.
+func (m *UserMutation) RemovedConnectionsIDs() (ids []int) {
+	for id := range m.removedconnections {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ConnectionsIDs returns the "connections" edge IDs in the mutation.
+func (m *UserMutation) ConnectionsIDs() (ids []int) {
+	for id := range m.connections {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetConnections resets all changes to the "connections" edge.
+func (m *UserMutation) ResetConnections() {
+	m.connections = nil
+	m.clearedconnections = false
+	m.removedconnections = nil
+}
+
 // AddGameAccountBindingIDs adds the "game_account_bindings" edge to the GameAccountBinding entity by ids.
 func (m *UserMutation) AddGameAccountBindingIDs(ids ...int) {
 	if m.game_account_bindings == nil {
@@ -26467,12 +28609,15 @@ func (m *UserMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *UserMutation) AddedEdges() []string {
-	edges := make([]string, 0, 9)
+	edges := make([]string, 0, 10)
 	if m.social_platform_info != nil {
 		edges = append(edges, user.EdgeSocialPlatformInfo)
 	}
 	if m.authorized_social_platforms != nil {
 		edges = append(edges, user.EdgeAuthorizedSocialPlatforms)
+	}
+	if m.connections != nil {
+		edges = append(edges, user.EdgeConnections)
 	}
 	if m.game_account_bindings != nil {
 		edges = append(edges, user.EdgeGameAccountBindings)
@@ -26509,6 +28654,12 @@ func (m *UserMutation) AddedIDs(name string) []ent.Value {
 	case user.EdgeAuthorizedSocialPlatforms:
 		ids := make([]ent.Value, 0, len(m.authorized_social_platforms))
 		for id := range m.authorized_social_platforms {
+			ids = append(ids, id)
+		}
+		return ids
+	case user.EdgeConnections:
+		ids := make([]ent.Value, 0, len(m.connections))
+		for id := range m.connections {
 			ids = append(ids, id)
 		}
 		return ids
@@ -26556,9 +28707,12 @@ func (m *UserMutation) AddedIDs(name string) []ent.Value {
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *UserMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 9)
+	edges := make([]string, 0, 10)
 	if m.removedauthorized_social_platforms != nil {
 		edges = append(edges, user.EdgeAuthorizedSocialPlatforms)
+	}
+	if m.removedconnections != nil {
+		edges = append(edges, user.EdgeConnections)
 	}
 	if m.removedgame_account_bindings != nil {
 		edges = append(edges, user.EdgeGameAccountBindings)
@@ -26585,6 +28739,12 @@ func (m *UserMutation) RemovedIDs(name string) []ent.Value {
 	case user.EdgeAuthorizedSocialPlatforms:
 		ids := make([]ent.Value, 0, len(m.removedauthorized_social_platforms))
 		for id := range m.removedauthorized_social_platforms {
+			ids = append(ids, id)
+		}
+		return ids
+	case user.EdgeConnections:
+		ids := make([]ent.Value, 0, len(m.removedconnections))
+		for id := range m.removedconnections {
 			ids = append(ids, id)
 		}
 		return ids
@@ -26624,12 +28784,15 @@ func (m *UserMutation) RemovedIDs(name string) []ent.Value {
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *UserMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 9)
+	edges := make([]string, 0, 10)
 	if m.clearedsocial_platform_info {
 		edges = append(edges, user.EdgeSocialPlatformInfo)
 	}
 	if m.clearedauthorized_social_platforms {
 		edges = append(edges, user.EdgeAuthorizedSocialPlatforms)
+	}
+	if m.clearedconnections {
+		edges = append(edges, user.EdgeConnections)
 	}
 	if m.clearedgame_account_bindings {
 		edges = append(edges, user.EdgeGameAccountBindings)
@@ -26663,6 +28826,8 @@ func (m *UserMutation) EdgeCleared(name string) bool {
 		return m.clearedsocial_platform_info
 	case user.EdgeAuthorizedSocialPlatforms:
 		return m.clearedauthorized_social_platforms
+	case user.EdgeConnections:
+		return m.clearedconnections
 	case user.EdgeGameAccountBindings:
 		return m.clearedgame_account_bindings
 	case user.EdgeGameAccountDataGrantsOwned:
@@ -26707,6 +28872,9 @@ func (m *UserMutation) ResetEdge(name string) error {
 		return nil
 	case user.EdgeAuthorizedSocialPlatforms:
 		m.ResetAuthorizedSocialPlatforms()
+		return nil
+	case user.EdgeConnections:
+		m.ResetConnections()
 		return nil
 	case user.EdgeGameAccountBindings:
 		m.ResetGameAccountBindings()

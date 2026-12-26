@@ -1,13 +1,19 @@
 package runtimeconfig
 
 import (
+	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"reflect"
 	"regexp"
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgtest"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	_ "github.com/lib/pq"
 )
 
 func TestDurableRuntimeSettingsSurviveCacheLossAndRestart(t *testing.T) {
@@ -160,4 +166,41 @@ func (m *runtimePatchMatch) Match(value driver.Value) bool {
 	var patch Snapshot
 	return unmarshalSnapshot([]byte(raw), &patch) == nil && patch.OAuth2DeviceFlowSwitchOn() && patch.DiagnosticsSwitchOn() &&
 		slices.Equal(patch.AllowedKeys, []string{m.wantKeys})
+}
+
+// The database merges only what is in the patch, so a change needs no read
+// before it, and null is what removes the date.
+func TestPostgresStorePatchesEachConnectionSetting(t *testing.T) {
+	db, err := sql.Open("postgres", pgtest.Schema(t, "HARUKI_TEST_CONNECTIONS_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(t.Context(), `CREATE TABLE runtime_configurations (id int PRIMARY KEY, snapshot jsonb NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewPostgresStore(t.Context(), db, nil, Snapshot{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC)
+	trial, off, users, date := ConnectionsTrial, ConnectionsOff, []string{"a", "b"}, &end
+	var none *time.Time
+	for i, step := range []struct {
+		update Update
+		want   Connections
+	}{
+		{Update{ConnectionsMode: &trial, ConnectionsTrialUserIDs: &users, LegacyGrantsEndAt: &date}, Connections{trial, users, &end}},
+		{Update{ConnectionsMode: &off}, Connections{off, users, &end}},
+		{Update{LegacyGrantsEndAt: &none}, Connections{off, users, nil}},
+	} {
+		// Each instance starts without having read the settings.
+		if _, err := store.Apply(t.Context(), step.update, Snapshot{}); err != nil {
+			t.Fatal(err)
+		}
+		got, found, err := store.Load(t.Context())
+		if err != nil || !found || !reflect.DeepEqual(got.Connections, step.want) {
+			t.Errorf("step %d: %+v %v, want %+v", i, got.Connections, err, step.want)
+		}
+	}
 }

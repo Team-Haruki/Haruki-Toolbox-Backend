@@ -30,6 +30,8 @@ const (
 	KeyActionUserID      = "user-id"
 	KeyActionBinding     = "binding"
 
+	KeyModuleConnection = "connection"
+
 	KeyModuleConfig  = "config"
 	KeyActionRuntime = "runtime"
 
@@ -255,6 +257,21 @@ func (b KeyBuilder) BuildSocialVerificationChallengeAttemptKey(generation string
 
 func (b KeyBuilder) SocialVerificationCodeDigest(generation, code string) string {
 	return b.hashExactIdentifier("social-challenge-code", generation+"\x00"+code)
+}
+
+// BuildConnectionRequestKey names the one request of a user to connect an
+// identity, and BuildConnectionCodeKey finds it by the code that was shown.
+func (b KeyBuilder) BuildConnectionRequestKey(userID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleConnection, "request", b.hashExactIdentifier("connection-request-user", userID))
+}
+
+func (b KeyBuilder) BuildConnectionCodeKey(code string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleConnection, "code", b.hashExactIdentifier("connection-code", code))
+}
+
+// BuildConnectionRateLimitKey counts what one user, identity or bot does.
+func (b KeyBuilder) BuildConnectionRateLimitKey(kind, who string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleRateLimit, KeyModuleConnection, kind, b.hashExactIdentifier("connection-"+kind, who))
 }
 
 func BuildSocialPlatformVerifyKey(platform, platformUserID string) string {

@@ -9,6 +9,7 @@ import (
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 )
@@ -69,6 +70,12 @@ func (_c *AuthorizeSocialPlatformInfoCreate) SetNillableAllowFastVerification(v 
 	if v != nil {
 		_c.SetAllowFastVerification(*v)
 	}
+	return _c
+}
+
+// SetConfirmation sets the "confirmation" field.
+func (_c *AuthorizeSocialPlatformInfoCreate) SetConfirmation(v *schema.GrantConfirmation) *AuthorizeSocialPlatformInfoCreate {
+	_c.mutation.SetConfirmation(v)
 	return _c
 }
 
@@ -183,6 +190,10 @@ func (_c *AuthorizeSocialPlatformInfoCreate) createSpec() (*AuthorizeSocialPlatf
 	if value, ok := _c.mutation.AllowFastVerification(); ok {
 		_spec.SetField(authorizesocialplatforminfo.FieldAllowFastVerification, field.TypeBool, value)
 		_node.AllowFastVerification = value
+	}
+	if value, ok := _c.mutation.Confirmation(); ok {
+		_spec.SetField(authorizesocialplatforminfo.FieldConfirmation, field.TypeJSON, value)
+		_node.Confirmation = value
 	}
 	if nodes := _c.mutation.UserIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

@@ -14,8 +14,8 @@ import (
 
 	usercore "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/connections"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 	harukiSekai "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
@@ -343,12 +343,11 @@ func (s *inheritService) releaseActive(userID, jobID string) {
 }
 
 func (s *inheritService) queryVerifiedQQ(ctx context.Context, userID string) (bool, error) {
-	return s.api.DBManager.DB.SocialPlatformInfo.Query().
-		Where(
-			socialplatforminfo.UserSocialPlatformInfoEQ(userID),
-			socialplatforminfo.PlatformEQ(string(harukiAPIHelper.SocialPlatformQQ)),
-			socialplatforminfo.Verified(true),
-		).Exist(ctx)
+	policy, err := connections.LoadPolicy(ctx, s.api)
+	if err != nil {
+		return false, err
+	}
+	return connections.QQFeatures(ctx, s.api.DBManager.DB, policy, userID)
 }
 
 func (s *inheritService) handleGetJob(c fiber.Ctx) error {

@@ -66,6 +66,8 @@ type UserEdges struct {
 	SocialPlatformInfo *SocialPlatformInfo `json:"social_platform_info,omitzero"`
 	// AuthorizedSocialPlatforms holds the value of the authorized_social_platforms edge.
 	AuthorizedSocialPlatforms []*AuthorizeSocialPlatformInfo `json:"authorized_social_platforms,omitempty"`
+	// Connections holds the value of the connections edge.
+	Connections []*Connection `json:"connections,omitempty"`
 	// GameAccountBindings holds the value of the game_account_bindings edge.
 	GameAccountBindings []*GameAccountBinding `json:"game_account_bindings,omitempty"`
 	// GameAccountDataGrantsOwned holds the value of the game_account_data_grants_owned edge.
@@ -82,7 +84,7 @@ type UserEdges struct {
 	Playlists []*Playlist `json:"playlists,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [9]bool
+	loadedTypes [10]bool
 }
 
 // SocialPlatformInfoOrErr returns the SocialPlatformInfo value or an error if the edge
@@ -105,10 +107,19 @@ func (e UserEdges) AuthorizedSocialPlatformsOrErr() ([]*AuthorizeSocialPlatformI
 	return nil, &NotLoadedError{edge: "authorized_social_platforms"}
 }
 
+// ConnectionsOrErr returns the Connections value or an error if the edge
+// was not loaded in eager-loading.
+func (e UserEdges) ConnectionsOrErr() ([]*Connection, error) {
+	if e.loadedTypes[2] {
+		return e.Connections, nil
+	}
+	return nil, &NotLoadedError{edge: "connections"}
+}
+
 // GameAccountBindingsOrErr returns the GameAccountBindings value or an error if the edge
 // was not loaded in eager-loading.
 func (e UserEdges) GameAccountBindingsOrErr() ([]*GameAccountBinding, error) {
-	if e.loadedTypes[2] {
+	if e.loadedTypes[3] {
 		return e.GameAccountBindings, nil
 	}
 	return nil, &NotLoadedError{edge: "game_account_bindings"}
@@ -117,7 +128,7 @@ func (e UserEdges) GameAccountBindingsOrErr() ([]*GameAccountBinding, error) {
 // GameAccountDataGrantsOwnedOrErr returns the GameAccountDataGrantsOwned value or an error if the edge
 // was not loaded in eager-loading.
 func (e UserEdges) GameAccountDataGrantsOwnedOrErr() ([]*GameAccountDataGrant, error) {
-	if e.loadedTypes[3] {
+	if e.loadedTypes[4] {
 		return e.GameAccountDataGrantsOwned, nil
 	}
 	return nil, &NotLoadedError{edge: "game_account_data_grants_owned"}
@@ -126,7 +137,7 @@ func (e UserEdges) GameAccountDataGrantsOwnedOrErr() ([]*GameAccountDataGrant, e
 // GameAccountDataGrantsReceivedOrErr returns the GameAccountDataGrantsReceived value or an error if the edge
 // was not loaded in eager-loading.
 func (e UserEdges) GameAccountDataGrantsReceivedOrErr() ([]*GameAccountDataGrant, error) {
-	if e.loadedTypes[4] {
+	if e.loadedTypes[5] {
 		return e.GameAccountDataGrantsReceived, nil
 	}
 	return nil, &NotLoadedError{edge: "game_account_data_grants_received"}
@@ -137,7 +148,7 @@ func (e UserEdges) GameAccountDataGrantsReceivedOrErr() ([]*GameAccountDataGrant
 func (e UserEdges) IosScriptCodeOrErr() (*IOSScriptCode, error) {
 	if e.IosScriptCode != nil {
 		return e.IosScriptCode, nil
-	} else if e.loadedTypes[5] {
+	} else if e.loadedTypes[6] {
 		return nil, &NotFoundError{label: iosscriptcode.Label}
 	}
 	return nil, &NotLoadedError{edge: "ios_script_code"}
@@ -148,7 +159,7 @@ func (e UserEdges) IosScriptCodeOrErr() (*IOSScriptCode, error) {
 func (e UserEdges) InheritVaultKeyOrErr() (*InheritVaultKey, error) {
 	if e.InheritVaultKey != nil {
 		return e.InheritVaultKey, nil
-	} else if e.loadedTypes[6] {
+	} else if e.loadedTypes[7] {
 		return nil, &NotFoundError{label: inheritvaultkey.Label}
 	}
 	return nil, &NotLoadedError{edge: "inherit_vault_key"}
@@ -157,7 +168,7 @@ func (e UserEdges) InheritVaultKeyOrErr() (*InheritVaultKey, error) {
 // InheritVaultEntriesOrErr returns the InheritVaultEntries value or an error if the edge
 // was not loaded in eager-loading.
 func (e UserEdges) InheritVaultEntriesOrErr() ([]*InheritVaultEntry, error) {
-	if e.loadedTypes[7] {
+	if e.loadedTypes[8] {
 		return e.InheritVaultEntries, nil
 	}
 	return nil, &NotLoadedError{edge: "inherit_vault_entries"}
@@ -166,7 +177,7 @@ func (e UserEdges) InheritVaultEntriesOrErr() ([]*InheritVaultEntry, error) {
 // PlaylistsOrErr returns the Playlists value or an error if the edge
 // was not loaded in eager-loading.
 func (e UserEdges) PlaylistsOrErr() ([]*Playlist, error) {
-	if e.loadedTypes[8] {
+	if e.loadedTypes[9] {
 		return e.Playlists, nil
 	}
 	return nil, &NotLoadedError{edge: "playlists"}
@@ -338,6 +349,11 @@ func (_m *User) QuerySocialPlatformInfo() *SocialPlatformInfoQuery {
 // QueryAuthorizedSocialPlatforms queries the "authorized_social_platforms" edge of the User entity.
 func (_m *User) QueryAuthorizedSocialPlatforms() *AuthorizeSocialPlatformInfoQuery {
 	return NewUserClient(_m.config).QueryAuthorizedSocialPlatforms(_m)
+}
+
+// QueryConnections queries the "connections" edge of the User entity.
+func (_m *User) QueryConnections() *ConnectionQuery {
+	return NewUserClient(_m.config).QueryConnections(_m)
 }
 
 // QueryGameAccountBindings queries the "game_account_bindings" edge of the User entity.

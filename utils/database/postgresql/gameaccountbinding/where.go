@@ -346,6 +346,29 @@ func HasUserWith(preds ...predicate.User) predicate.GameAccountBinding {
 	})
 }
 
+// HasConnectionAccounts applies the HasEdge predicate on the "connection_accounts" edge.
+func HasConnectionAccounts() predicate.GameAccountBinding {
+	return predicate.GameAccountBinding(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, ConnectionAccountsTable, ConnectionAccountsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasConnectionAccountsWith applies the HasEdge predicate on the "connection_accounts" edge with a given conditions (other predicates).
+func HasConnectionAccountsWith(preds ...predicate.ConnectionAccount) predicate.GameAccountBinding {
+	return predicate.GameAccountBinding(func(s *sql.Selector) {
+		step := newConnectionAccountsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // And groups predicates with the AND operator between them.
 func And(predicates ...predicate.GameAccountBinding) predicate.GameAccountBinding {
 	return predicate.GameAccountBinding(sql.AndPredicates(predicates...))

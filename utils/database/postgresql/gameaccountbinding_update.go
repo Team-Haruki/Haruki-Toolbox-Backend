@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/connectionaccount"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/predicate"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
@@ -148,6 +149,21 @@ func (_u *GameAccountBindingUpdate) SetUser(v *User) *GameAccountBindingUpdate {
 	return _u.SetUserID(v.ID)
 }
 
+// AddConnectionAccountIDs adds the "connection_accounts" edge to the ConnectionAccount entity by IDs.
+func (_u *GameAccountBindingUpdate) AddConnectionAccountIDs(ids ...int) *GameAccountBindingUpdate {
+	_u.mutation.AddConnectionAccountIDs(ids...)
+	return _u
+}
+
+// AddConnectionAccounts adds the "connection_accounts" edges to the ConnectionAccount entity.
+func (_u *GameAccountBindingUpdate) AddConnectionAccounts(v ...*ConnectionAccount) *GameAccountBindingUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddConnectionAccountIDs(ids...)
+}
+
 // Mutation returns the GameAccountBindingMutation object of the builder.
 func (_u *GameAccountBindingUpdate) Mutation() *GameAccountBindingMutation {
 	return _u.mutation
@@ -157,6 +173,27 @@ func (_u *GameAccountBindingUpdate) Mutation() *GameAccountBindingMutation {
 func (_u *GameAccountBindingUpdate) ClearUser() *GameAccountBindingUpdate {
 	_u.mutation.ClearUser()
 	return _u
+}
+
+// ClearConnectionAccounts clears all "connection_accounts" edges to the ConnectionAccount entity.
+func (_u *GameAccountBindingUpdate) ClearConnectionAccounts() *GameAccountBindingUpdate {
+	_u.mutation.ClearConnectionAccounts()
+	return _u
+}
+
+// RemoveConnectionAccountIDs removes the "connection_accounts" edge to ConnectionAccount entities by IDs.
+func (_u *GameAccountBindingUpdate) RemoveConnectionAccountIDs(ids ...int) *GameAccountBindingUpdate {
+	_u.mutation.RemoveConnectionAccountIDs(ids...)
+	return _u
+}
+
+// RemoveConnectionAccounts removes "connection_accounts" edges to ConnectionAccount entities.
+func (_u *GameAccountBindingUpdate) RemoveConnectionAccounts(v ...*ConnectionAccount) *GameAccountBindingUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveConnectionAccountIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -260,6 +297,51 @@ func (_u *GameAccountBindingUpdate) sqlSave(ctx context.Context) (_node int, err
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(user.FieldID, field.TypeString),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.ConnectionAccountsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   gameaccountbinding.ConnectionAccountsTable,
+			Columns: []string{gameaccountbinding.ConnectionAccountsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(connectionaccount.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedConnectionAccountsIDs(); len(nodes) > 0 && !_u.mutation.ConnectionAccountsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   gameaccountbinding.ConnectionAccountsTable,
+			Columns: []string{gameaccountbinding.ConnectionAccountsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(connectionaccount.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.ConnectionAccountsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   gameaccountbinding.ConnectionAccountsTable,
+			Columns: []string{gameaccountbinding.ConnectionAccountsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(connectionaccount.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {
@@ -406,6 +488,21 @@ func (_u *GameAccountBindingUpdateOne) SetUser(v *User) *GameAccountBindingUpdat
 	return _u.SetUserID(v.ID)
 }
 
+// AddConnectionAccountIDs adds the "connection_accounts" edge to the ConnectionAccount entity by IDs.
+func (_u *GameAccountBindingUpdateOne) AddConnectionAccountIDs(ids ...int) *GameAccountBindingUpdateOne {
+	_u.mutation.AddConnectionAccountIDs(ids...)
+	return _u
+}
+
+// AddConnectionAccounts adds the "connection_accounts" edges to the ConnectionAccount entity.
+func (_u *GameAccountBindingUpdateOne) AddConnectionAccounts(v ...*ConnectionAccount) *GameAccountBindingUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddConnectionAccountIDs(ids...)
+}
+
 // Mutation returns the GameAccountBindingMutation object of the builder.
 func (_u *GameAccountBindingUpdateOne) Mutation() *GameAccountBindingMutation {
 	return _u.mutation
@@ -415,6 +512,27 @@ func (_u *GameAccountBindingUpdateOne) Mutation() *GameAccountBindingMutation {
 func (_u *GameAccountBindingUpdateOne) ClearUser() *GameAccountBindingUpdateOne {
 	_u.mutation.ClearUser()
 	return _u
+}
+
+// ClearConnectionAccounts clears all "connection_accounts" edges to the ConnectionAccount entity.
+func (_u *GameAccountBindingUpdateOne) ClearConnectionAccounts() *GameAccountBindingUpdateOne {
+	_u.mutation.ClearConnectionAccounts()
+	return _u
+}
+
+// RemoveConnectionAccountIDs removes the "connection_accounts" edge to ConnectionAccount entities by IDs.
+func (_u *GameAccountBindingUpdateOne) RemoveConnectionAccountIDs(ids ...int) *GameAccountBindingUpdateOne {
+	_u.mutation.RemoveConnectionAccountIDs(ids...)
+	return _u
+}
+
+// RemoveConnectionAccounts removes "connection_accounts" edges to ConnectionAccount entities.
+func (_u *GameAccountBindingUpdateOne) RemoveConnectionAccounts(v ...*ConnectionAccount) *GameAccountBindingUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveConnectionAccountIDs(ids...)
 }
 
 // Where appends a list predicates to the GameAccountBindingUpdate builder.
@@ -548,6 +666,51 @@ func (_u *GameAccountBindingUpdateOne) sqlSave(ctx context.Context) (_node *Game
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(user.FieldID, field.TypeString),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.ConnectionAccountsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   gameaccountbinding.ConnectionAccountsTable,
+			Columns: []string{gameaccountbinding.ConnectionAccountsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(connectionaccount.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedConnectionAccountsIDs(); len(nodes) > 0 && !_u.mutation.ConnectionAccountsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   gameaccountbinding.ConnectionAccountsTable,
+			Columns: []string{gameaccountbinding.ConnectionAccountsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(connectionaccount.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.ConnectionAccountsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   gameaccountbinding.ConnectionAccountsTable,
+			Columns: []string{gameaccountbinding.ConnectionAccountsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(connectionaccount.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

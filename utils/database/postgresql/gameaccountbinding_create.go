@@ -10,6 +10,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/connectionaccount"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 )
@@ -104,6 +105,21 @@ func (_c *GameAccountBindingCreate) SetNillableUserID(id *string) *GameAccountBi
 // SetUser sets the "user" edge to the User entity.
 func (_c *GameAccountBindingCreate) SetUser(v *User) *GameAccountBindingCreate {
 	return _c.SetUserID(v.ID)
+}
+
+// AddConnectionAccountIDs adds the "connection_accounts" edge to the ConnectionAccount entity by IDs.
+func (_c *GameAccountBindingCreate) AddConnectionAccountIDs(ids ...int) *GameAccountBindingCreate {
+	_c.mutation.AddConnectionAccountIDs(ids...)
+	return _c
+}
+
+// AddConnectionAccounts adds the "connection_accounts" edges to the ConnectionAccount entity.
+func (_c *GameAccountBindingCreate) AddConnectionAccounts(v ...*ConnectionAccount) *GameAccountBindingCreate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddConnectionAccountIDs(ids...)
 }
 
 // Mutation returns the GameAccountBindingMutation object of the builder.
@@ -239,6 +255,22 @@ func (_c *GameAccountBindingCreate) createSpec() (*GameAccountBinding, *sqlgraph
 			edge.Target.Nodes = append(edge.Target.Nodes, k)
 		}
 		_node.user_game_account_bindings = &nodes[0]
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.ConnectionAccountsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   gameaccountbinding.ConnectionAccountsTable,
+			Columns: []string{gameaccountbinding.ConnectionAccountsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(connectionaccount.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
 		_spec.Edges = append(_spec.Edges, edge)
 	}
 	return _node, _spec

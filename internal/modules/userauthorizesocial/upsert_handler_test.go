@@ -9,10 +9,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/connection"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 
@@ -20,6 +22,9 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/connections"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/runtimeconfig"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/runtimeconfig/runtimeconfigtest"
 )
 
 func newAuthorizeSocialTestHelper(t *testing.T) *harukiAPIHelper.HarukiToolboxRouterHelpers {
@@ -312,6 +317,100 @@ func TestStoredGrantChangesSucceedWithoutTheList(t *testing.T) {
 		entry := db.SystemLog.Query().Order(postgresql.Desc(systemlog.FieldID)).FirstX(t.Context())
 		if entry.Action != "user.authorized_social_platform."+tc.action || entry.Result != systemlog.ResultSuccess {
 			t.Fatalf("%s %s: log entry %s %s %v", tc.method, tc.path, entry.Action, entry.Result, entry.Metadata)
+		}
+	}
+}
+
+// Users of connections add nothing here any more, and can still remove.
+func TestConnectionsReplaceNewGrants(t *testing.T) {
+	helper := newAuthorizeSocialTestHelper(t)
+	db := helper.DBManager.DB
+	db.SocialPlatformInfo.Create().SetUserID("u1").SetPlatform("qq").SetPlatformUserID("123456").SetVerified(true).ExecX(t.Context())
+	app := fiber.New()
+	app.Post("/:toolbox_user_id", verifyUserHasVerifiedSocialPlatform(helper), handleCreateAuthorizeSocialPlatform(helper))
+	app.Delete("/:toolbox_user_id/:id", handleDeleteAuthorizeSocialPlatform(helper))
+	call := func(method, path string, want int) {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(`{"platform":"qq","userId":"55555"}`))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("%s %s: %d, want %d", method, path, resp.StatusCode, want)
+		}
+	}
+	settings := runtimeconfig.Connections{Mode: runtimeconfig.ConnectionsTrial, TrialUserIDs: []string{"u2"}}
+	helper.RuntimeConfig = runtimeconfig.New(runtimeconfig.Snapshot{Connections: settings}, nil)
+	call(http.MethodPost, "/u1", http.StatusOK)
+	settings.TrialUserIDs = []string{"u1"}
+	helper.RuntimeConfig = runtimeconfig.New(runtimeconfig.Snapshot{Connections: settings}, nil)
+	call(http.MethodPost, "/u1", http.StatusConflict)
+	call(http.MethodDelete, "/u1/1", http.StatusOK)
+}
+
+func TestGrantsDuringAnOutageOfTheSettings(t *testing.T) {
+	helper := newAuthorizeSocialTestHelper(t)
+	helper.DBManager.DB.SocialPlatformInfo.Create().SetUserID("u1").SetPlatform("qq").SetPlatformUserID("123456").SetVerified(true).ExecX(t.Context())
+	app := fiber.New()
+	app.Post("/:toolbox_user_id", verifyUserHasVerifiedSocialPlatform(helper), handleCreateAuthorizeSocialPlatform(helper))
+	for name, settings := range runtimeconfigtest.DuringOutage(t, runtimeconfig.Snapshot{}) {
+		helper.RuntimeConfig = settings
+		req := httptest.NewRequest(http.MethodPost, "/u1", strings.NewReader(`{"platform":"qq","userId":"55555"}`))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("%s: %d", name, resp.StatusCode)
+		}
+	}
+}
+
+// A connection from the time when connections were in use must not come back with
+// them after the user has taken the access back here.
+func TestTakingAGrantBackEndsTheConnectionNotInUse(t *testing.T) {
+	helper := newAuthorizeSocialTestHelper(t)
+	db := helper.DBManager.DB
+	app := fiber.New()
+	app.Put("/:toolbox_user_id/:id", handleUpdateAuthorizeSocialPlatform(helper))
+	app.Delete("/:toolbox_user_id/:id", handleDeleteAuthorizeSocialPlatform(helper))
+	policy := connections.PolicyAt(runtimeconfig.Connections{Mode: runtimeconfig.ConnectionsOn}, time.Now())
+	for _, step := range []struct {
+		method, path, body string
+		grants, connected  int
+	}{
+		{http.MethodDelete, "/u1/1", "", 1, 1},
+		{http.MethodDelete, "/u1/2", "", 0, 0},
+		{http.MethodPut, "/u1/1", `{"platform":"qq","userId":"66666"}`, 2, 1},
+		{http.MethodPut, "/u1/2", `{"platform":"qq","userId":"55555","comment":"x"}`, 2, 1},
+		{http.MethodPut, "/u1/2", `{"platform":"qq","userId":"66666"}`, 2, 0},
+	} {
+		if db.Connection.Query().Where(connection.RevokedAtIsNil()).CountX(t.Context()) == 0 {
+			db.AuthorizeSocialPlatformInfo.Delete().ExecX(t.Context())
+			subject := connections.Subject{Identity: connections.Identity{Platform: "qq", PlatformUserID: "55555"}, Source: connections.SourceQQInput}
+			if _, err := connections.Connect(t.Context(), db, policy, "u1", subject, connections.Everything(false, "")); err != nil {
+				t.Fatal(err)
+			}
+			for slot := range 2 {
+				db.AuthorizeSocialPlatformInfo.Create().SetUserID("u1").SetPlatform("qq").SetPlatformUserID("55555").SetPlatformID(slot + 1).ExecX(t.Context())
+			}
+		}
+		req := httptest.NewRequest(step.method, step.path, strings.NewReader(step.body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		grants := db.AuthorizeSocialPlatformInfo.Query().CountX(t.Context())
+		connected := db.Connection.Query().Where(connection.RevokedAtIsNil()).CountX(t.Context())
+		if resp.StatusCode != http.StatusOK || grants != step.grants || connected != step.connected {
+			t.Errorf("%s %s %s: %d, %d grants and %d connections, want %d and %d", step.method, step.path, step.body, resp.StatusCode, grants, connected, step.grants, step.connected)
 		}
 	}
 }

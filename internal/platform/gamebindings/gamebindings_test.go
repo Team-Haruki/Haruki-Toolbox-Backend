@@ -264,3 +264,30 @@ func TestEveryChangeClearsThePublicAnswers(t *testing.T) {
 		}
 	}
 }
+
+// The row of a binding stays when the account changes hands, so nothing else
+// takes it out of the connections of the previous owner.
+func TestChangeOfOwnerTakesTheAccountOutOfConnections(t *testing.T) {
+	f := newFixture(t)
+	f.bind("1", "a")
+	f.bind("2", "a")
+	connection := f.db.Connection.Create().SetUserID("a").SetApp("app").SetPlatform("qq").SetPlatformUserID("1").
+		SetAccountScope("selected").SetDataTypes([]string{"suite"}).SetSource("qq_input").SaveX(f.Context())
+	for _, id := range f.db.GameAccountBinding.Query().IDsX(f.Context()) {
+		f.db.ConnectionAccount.Create().SetConnectionID(connection.ID).SetGameAccountBindingID(id).ExecX(f.Context())
+	}
+	count := func() int { return f.db.ConnectionAccount.Query().CountX(f.Context()) }
+	f.bind("1", "a") // the same owner once more
+	f.choose("2", true)
+	if got := count(); got != 2 {
+		t.Fatalf("%d accounts, want both", got)
+	}
+	f.transfer("1", "b")
+	if got := count(); got != 1 {
+		t.Fatalf("%d accounts after a transfer, want the other one", got)
+	}
+	f.unbind("2")
+	if got := count(); got != 0 {
+		t.Fatalf("%d accounts after unbinding, want none", got)
+	}
+}

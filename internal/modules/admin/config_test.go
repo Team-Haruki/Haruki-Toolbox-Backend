@@ -2,6 +2,7 @@ package admin
 
 import (
 	"bytes"
+	"context"
 	json "encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/runtimeconfig"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 
@@ -365,4 +367,85 @@ func TestHandleUpdateRuntimeConfigPropagatesAcrossHelpers(t *testing.T) {
 	if len(keys) != 1 || keys[0] != "shared-key" {
 		t.Fatalf("helper2 public api keys = %#v, want [shared-key]", keys)
 	}
+}
+
+func TestConnectionsSettings(t *testing.T) {
+	end := "2027-04-01T00:00:00Z"
+	service := runtimeconfig.New(runtimeconfig.Snapshot{}, nil)
+	for _, step := range []struct {
+		payload string
+		mode    string
+		users   string
+		end     string
+	}{
+		{`{"webhookEnabled":true}`, "off", "", ""},
+		{`{"connectionsTrialUserIds":["b"," a ","b"]}`, "off", "a,b", ""},
+		{`{"connectionsMode":"trial","legacyGrantsEndAt":"` + end + `"}`, "trial", "a,b", end},
+		{`{"connectionsMode":"on","legacyGrantsEndAt":null}`, "on", "a,b", end},
+		{`{"connectionsTrialUserIds":[],"legacyGrantsEndAt":""}`, "on", "", ""},
+	} {
+		var payload runtimeConfigPayload
+		if err := json.Unmarshal([]byte(step.payload), &payload); err != nil {
+			t.Fatalf("%s: %v", step.payload, err)
+		}
+		var update runtimeconfig.Update
+		if err := payload.connectionsPayload.apply(&update); err != nil {
+			t.Fatalf("%s: %v", step.payload, err)
+		}
+		if err := service.Update(t.Context(), update); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, _ := service.Current(t.Context())
+		settings := snapshot.ConnectionSettings()
+		at := ""
+		if settings.LegacyGrantsEndAt != nil {
+			at = settings.LegacyGrantsEndAt.Format(time.RFC3339)
+		}
+		if settings.Mode != step.mode || strings.Join(settings.TrialUserIDs, ",") != step.users || at != step.end {
+			t.Errorf("%s: %+v", step.payload, settings)
+		}
+	}
+	for _, wrong := range []string{`{"connectionsMode":"ON"}`, `{"connectionsMode":""}`, `{"connectionsTrialUserIds":[""]}`} {
+		var payload runtimeConfigPayload
+		if err := json.Unmarshal([]byte(wrong), &payload); err != nil {
+			t.Fatal(err)
+		}
+		if err := payload.connectionsPayload.apply(new(runtimeconfig.Update)); err == nil {
+			t.Errorf("%s was accepted", wrong)
+		}
+	}
+	if err := json.Unmarshal([]byte(`{"legacyGrantsEndAt":"tomorrow"}`), new(runtimeConfigPayload)); err == nil {
+		t.Error("a date that is none was accepted")
+	}
+}
+
+// Under load the settings can be written although reading them takes too long.
+// Switching connections off must work then.
+func TestSwitchingConnectionsOffNeedsNoRead(t *testing.T) {
+	store := &writeOnlyStore{}
+	helper := &harukiAPIHelper.HarukiToolboxRouterHelpers{RuntimeConfig: runtimeconfig.New(runtimeconfig.Snapshot{}, store)}
+	app := fiber.New()
+	app.Put("/", handleUpdateRuntimeConfig(helper))
+	req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"connectionsMode":"off"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || store.update.ConnectionsMode == nil || *store.update.ConnectionsMode != "off" ||
+		store.update.ConnectionsTrialUserIDs != nil || store.update.LegacyGrantsEndAt != nil {
+		t.Errorf("%d, written: %+v", resp.StatusCode, store.update)
+	}
+}
+
+type writeOnlyStore struct{ update runtimeconfig.Update }
+
+func (s *writeOnlyStore) Load(context.Context) (runtimeconfig.Snapshot, bool, error) {
+	return runtimeconfig.Snapshot{}, false, context.DeadlineExceeded
+}
+
+func (s *writeOnlyStore) Apply(_ context.Context, update runtimeconfig.Update, _ runtimeconfig.Snapshot) (runtimeconfig.Snapshot, error) {
+	s.update = update
+	return runtimeconfig.Snapshot{}, nil
 }

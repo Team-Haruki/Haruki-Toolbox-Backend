@@ -2,9 +2,11 @@ package userauthorizesocial
 
 import (
 	"strconv"
+	"time"
 
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/connections"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 
@@ -50,12 +52,14 @@ func handleUpdateAuthorizeSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query social platform")
 		}
 
-		_, err = client.UpdateOne(existing).
-			SetPlatform(payload.Platform).
-			SetPlatformUserID(payload.UserID).
-			SetComment(payload.Comment).
-			SetAllowFastVerification(payload.AllowFastVerification).
-			Save(ctx)
+		err = connections.ChangeLegacy(ctx, apiHelper.DBManager.DB, toolboxUserID, connections.RevokedByUser, time.Now(), func(db *postgresql.Client) error {
+			return db.AuthorizeSocialPlatformInfo.UpdateOne(existing).
+				SetPlatform(payload.Platform).
+				SetPlatformUserID(payload.UserID).
+				SetComment(payload.Comment).
+				SetAllowFastVerification(payload.AllowFastVerification).
+				Exec(ctx)
+		})
 		if err != nil {
 			if postgresql.IsConstraintError(err) {
 				reason = "authorized_social_platform_conflict"
@@ -215,12 +219,22 @@ func handleDeleteAuthorizeSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 		authorizeSocialPlatformAccountID := int(authorizeSocialPlatformAccountID64)
 		ctx := c.Context()
 		client := apiHelper.DBManager.DB.AuthorizeSocialPlatformInfo
-		affected, err := client.Delete().
-			Where(
-				authorizesocialplatforminfo.UserID(toolboxUserID),
-				authorizesocialplatforminfo.PlatformIDEQ(authorizeSocialPlatformAccountID),
-			).
-			Exec(ctx)
+		unlock, err := apiHelper.DBManager.DB.LockUserMutations(ctx, toolboxUserID)
+		if err != nil {
+			reason = "delete_authorized_social_platform_failed"
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete authorized social platform")
+		}
+		defer unlock()
+		affected := 0
+		err = connections.ChangeLegacy(ctx, apiHelper.DBManager.DB, toolboxUserID, connections.RevokedByUser, time.Now(), func(db *postgresql.Client) (err error) {
+			affected, err = db.AuthorizeSocialPlatformInfo.Delete().
+				Where(
+					authorizesocialplatforminfo.UserID(toolboxUserID),
+					authorizesocialplatforminfo.PlatformIDEQ(authorizeSocialPlatformAccountID),
+				).
+				Exec(ctx)
+			return err
+		})
 		if err != nil {
 			reason = "delete_authorized_social_platform_failed"
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete authorized social platform")

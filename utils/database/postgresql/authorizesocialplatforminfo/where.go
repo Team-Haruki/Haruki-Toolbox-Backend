@@ -403,6 +403,16 @@ func AllowFastVerificationNEQ(v bool) predicate.AuthorizeSocialPlatformInfo {
 	return predicate.AuthorizeSocialPlatformInfo(sql.FieldNEQ(FieldAllowFastVerification, v))
 }
 
+// ConfirmationIsNil applies the IsNil predicate on the "confirmation" field.
+func ConfirmationIsNil() predicate.AuthorizeSocialPlatformInfo {
+	return predicate.AuthorizeSocialPlatformInfo(sql.FieldIsNull(FieldConfirmation))
+}
+
+// ConfirmationNotNil applies the NotNil predicate on the "confirmation" field.
+func ConfirmationNotNil() predicate.AuthorizeSocialPlatformInfo {
+	return predicate.AuthorizeSocialPlatformInfo(sql.FieldNotNull(FieldConfirmation))
+}
+
 // HasUser applies the HasEdge predicate on the "user" edge.
 func HasUser() predicate.AuthorizeSocialPlatformInfo {
 	return predicate.AuthorizeSocialPlatformInfo(func(s *sql.Selector) {

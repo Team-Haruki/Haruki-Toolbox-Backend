@@ -10,9 +10,11 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api/data"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/connections"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	harukiDatabase "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata"
@@ -347,7 +349,7 @@ func TestUnlinkedSocialAccountCannotDelegatePrivateAccess(t *testing.T) {
 	if count := active.Clone().CountX(ctx); count != 1 {
 		t.Fatalf("active grants before unlink = %d, want 1", count)
 	}
-	if _, _, err := db.ClearSocialLinkAndGrants(ctx, link.UserSocialPlatformInfo); err != nil {
+	if _, err := connections.RevokeAll(ctx, db, link.UserSocialPlatformInfo, connections.RevokedByUser, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if count := active.Clone().CountX(ctx); count != 0 {
