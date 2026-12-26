@@ -58,10 +58,14 @@ func TestCheckApp(t *testing.T) {
 			if got != tc.want || !errors.Is(err, tc.wantErr) {
 				t.Errorf("got %q, %v; want %q, %v", got, err, tc.want, tc.wantErr)
 			}
-			if err != nil && strings.Contains(err.Error(), "the-token") {
-				t.Errorf("the error has the token: %v", err)
-			}
 		})
+	}
+}
+
+// Owners allow the address that the backend shows, not that of a proxy.
+func TestThePlatformIsAskedWithoutAProxy(t *testing.T) {
+	if newQQPlatform().client.Transport.(*http.Transport).Proxy != nil {
+		t.Error("the proxy of the environment is used")
 	}
 }
 

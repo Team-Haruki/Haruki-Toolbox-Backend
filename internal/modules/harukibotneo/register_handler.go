@@ -62,6 +62,10 @@ func registerHandler(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, send
 		if err := takeCode(c, apiHelper, actorID, payload); err != nil {
 			return respondCodeError(c, apiHelper, err)
 		}
+		if err := rememberProof(ctx, apiHelper.DBManager.Redis, actorID, qqStr, time.Now()); err != nil {
+			// Registering an app then asks for another code.
+			harukiLogger.Warnf("Bot apps: failed to remember that a QQ number is verified: %v", err)
+		}
 
 		// Generate new credential
 		credentialRaw := make([]byte, credentialBytes)

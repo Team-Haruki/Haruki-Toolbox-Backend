@@ -1,6 +1,7 @@
 package harukibotneo
 
 import (
+	"bytes"
 	"context"
 	json "encoding/json/v2"
 	"errors"
@@ -20,6 +21,8 @@ import (
 	toolboxtest "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
+	harukiSMTP "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/smtp"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
@@ -36,10 +39,15 @@ type fakePlatform struct {
 	name  string
 	err   error
 	calls int
+	// during happens while the platform is asked.
+	during func()
 }
 
 func (p *fakePlatform) CheckApp(_ context.Context, _, secret string) (string, error) {
 	p.calls++
+	if p.during != nil {
+		p.during()
+	}
 	if p.err == nil && secret != appSecret {
 		return "", errAppCredentials
 	}
@@ -49,6 +57,7 @@ func (p *fakePlatform) CheckApp(_ context.Context, _, secret string) (string, er
 type appEnv struct {
 	t        *testing.T
 	app      *fiber.App
+	handlers *appHandlers
 	bots     *neopg.Client
 	db       *postgresql.Client
 	redis    *miniredis.Miniredis
@@ -69,15 +78,15 @@ func newAppEnv(t *testing.T) *appEnv {
 	t.Cleanup(func() { _ = e.db.Close() })
 	e.manager = &harukiRedis.HarukiRedisManager{Redis: client}
 	e.helper = &api.HarukiToolboxRouterHelpers{
-		DBManager:              &database.HarukiToolboxDBManager{DB: e.db, BotDB: e.bots, Redis: e.manager},
-		BotRegistrationEnabled: true,
+		DBManager: &database.HarukiToolboxDBManager{DB: e.db, BotDB: e.bots, Redis: e.manager},
 	}
 	for _, name := range []string{"alice", "bob"} {
 		e.db.User.Create().SetID(name).SetName(name).SetEmail(name + "@example.com").ExecX(t.Context())
 	}
 	e.bots.User.Create().SetBotID(aliceBot).SetOwnerUserID(aliceQQ).SetCredential("x").ExecX(t.Context())
 	e.bots.User.Create().SetBotID(bobBot).SetOwnerUserID(bobQQ).SetCredential("x").ExecX(t.Context())
-	h := &appHandlers{api: e.helper, platform: e.platform, egressIP: "192.0.2.1"}
+	h := &appHandlers{api: e.helper, platform: e.platform, settings: Apps{Enabled: true, EgressIP: "192.0.2.1"}}
+	e.handlers = h
 	e.app.Use(func(c fiber.Ctx) error {
 		if e.user != "" {
 			c.Locals("userID", e.user)
@@ -133,11 +142,17 @@ func (e *appEnv) want(what string, got appAnswer, status int, code string) appAn
 // prove enters the code from the mailbox of qq.
 func (e *appEnv) prove(qq int64) appAnswer {
 	e.t.Helper()
+	return e.enterCode(qq, "123456")
+}
+
+// enterCode enters code while 123456 is the one in the mailbox of qq.
+func (e *appEnv) enterCode(qq int64, code string) appAnswer {
+	e.t.Helper()
 	key := e.manager.KeyBuilder().BuildBotVerifyCodeKey(e.user, fmt.Sprint(qq))
 	if err := e.manager.SetCache(e.t.Context(), key, "challenge.123456", verifyCodeTTL); err != nil {
 		e.t.Fatal(err)
 	}
-	return e.call("POST", "/verify", fmt.Sprintf(`{"qq_number":%d,"verification_code":"123456"}`, qq))
+	return e.call("POST", "/verify", fmt.Sprintf(`{"qq_number":%d,"verification_code":"%s"}`, qq, code))
 }
 
 func (e *appEnv) audits() []string {
@@ -157,9 +172,9 @@ func TestAppsAreForTheOwnerOfTheBot(t *testing.T) {
 	if got := e.call("GET", "/apps", ""); got.status != fiber.StatusOK || !strings.Contains(got.body, `"bots":[]`) || got.data["egress_ip"] != "192.0.2.1" {
 		t.Errorf("list: %d %s", got.status, got.body)
 	}
-	if got := e.call("POST", "/verify", `{"qq_number":100001,"verification_code":"000000"}`); got.status != fiber.StatusBadRequest {
-		t.Errorf("no code was sent: %d %s", got.status, got.body)
-	}
+	e.want("no number", e.call("POST", "/verify", `{"verification_code":"123456"}`), fiber.StatusBadRequest, "invalid_request")
+	e.want("no code was sent", e.call("POST", "/verify", `{"qq_number":100001,"verification_code":"123456"}`), fiber.StatusBadRequest, "mail_code_invalid")
+	e.want("a wrong code", e.enterCode(aliceQQ, "654321"), fiber.StatusBadRequest, "mail_code_invalid")
 	e.want("nothing proven by that", e.register(aliceBot, "102000001"), fiber.StatusForbidden, "bot_not_owned")
 	e.want("prove", e.prove(aliceQQ), fiber.StatusOK, "")
 	e.want("the bot of somebody else", e.register(bobBot, "102000001"), fiber.StatusForbidden, "bot_not_owned")
@@ -170,8 +185,9 @@ func TestAppsAreForTheOwnerOfTheBot(t *testing.T) {
 	if added.data["app_id"] != "102000001" || added.data["display_name"] != "Bot" || added.data["enabled"] != true {
 		t.Errorf("registered: %s", added.body)
 	}
+	e.platform.name = "New"
 	e.want("again", e.register(aliceBot, "102000001"), fiber.StatusOK, "")
-	if got := e.call("GET", "/apps", ""); !strings.Contains(got.body, `"bot_id":"10000001","qq_number":100001,"apps":[{"app_id":"102000001","display_name":"Bot","enabled":true`) {
+	if got := e.call("GET", "/apps", ""); !strings.Contains(got.body, `"bot_id":"10000001","qq_number":100001,"apps":[{"app_id":"102000001","display_name":"New","enabled":true`) {
 		t.Errorf("list: %s", got.body)
 	}
 	if got := strings.Join(e.audits(), ", "); strings.Count(got, "success ok") != 2 || strings.Count(got, "failure bot_not_owned") != 3 {
@@ -244,19 +260,166 @@ func TestAnAppStaysWithItsOwner(t *testing.T) {
 	}
 }
 
-func TestAnAppIsNotTakenWhileItIsRead(t *testing.T) {
+// What allowed the request may end while the platform is asked.
+func TestAnAppIsStoredOnlyIfTheUserMayStill(t *testing.T) {
 	e := newAppEnv(t)
-	owned := map[int]int64{aliceBot: aliceQQ}
-	row := e.bots.BotApp.Create().SetBotID(aliceBot).SetPlatform(appPlatform).SetAppID("102000001").SaveX(t.Context())
-	e.bots.BotApp.Intercept(neopg.InterceptFunc(func(next neopg.Querier) neopg.Querier {
-		return neopg.QuerierFunc(func(ctx context.Context, query neopg.Query) (neopg.Value, error) {
-			value, err := next.Query(ctx, query)
-			row.Update().SetBotID(bobBot).ExecX(ctx) // an administrator, at this moment
-			return value, err
+	link := e.db.SocialPlatformInfo.Create().SetUserID("alice").SetPlatform("qq").SetPlatformUserID("100001").SetVerified(true).SaveX(t.Context())
+	e.platform.during = func() { link.Update().SetVerified(false).ExecX(t.Context()) }
+	e.want("the QQ is gone", e.register(aliceBot, "102000001"), fiber.StatusForbidden, "bot_not_owned")
+	link.Update().SetVerified(true).ExecX(t.Context())
+	e.platform.during = func() { e.db.User.UpdateOneID("alice").SetBanned(true).ExecX(t.Context()) }
+	e.want("banned", e.register(aliceBot, "102000001"), fiber.StatusForbidden, "")
+	if e.platform.calls != 2 || e.bots.BotApp.Query().CountX(t.Context()) != 0 {
+		t.Errorf("%d checks; the app was stored", e.platform.calls)
+	}
+	if got := strings.Join(e.audits(), ", "); got != "failure bot_not_owned, failure user_banned" {
+		t.Errorf("system log: %s", got)
+	}
+}
+
+// Other requests change the app right after it was read.
+func TestAnAppChangesWhileItIsRead(t *testing.T) {
+	type client = *neopg.Client
+	add := func(ctx context.Context, db client, bot int) {
+		db.BotApp.Create().SetBotID(bot).SetPlatform(appPlatform).SetAppID("102000001").ExecX(ctx)
+	}
+	change := func(ctx context.Context, db client) *neopg.BotAppUpdate { return db.BotApp.Update() }
+	for name, tc := range map[string]struct {
+		before func(context.Context, client)
+		then   func(context.Context, client)
+		want   error
+	}{
+		"moved to another owner": {
+			func(ctx context.Context, db client) { add(ctx, db, aliceBot) },
+			func(ctx context.Context, db client) { change(ctx, db).SetBotID(bobBot).ExecX(ctx) }, errAppOfOther},
+		"disabled": {
+			func(ctx context.Context, db client) { add(ctx, db, aliceBot) },
+			func(ctx context.Context, db client) { change(ctx, db).SetEnabled(false).ExecX(ctx) }, errAppDisabled},
+		"moved by the same person": {
+			func(ctx context.Context, db client) { add(ctx, db, 10000003) },
+			func(ctx context.Context, db client) { change(ctx, db).SetBotID(aliceBot).ExecX(ctx) }, nil},
+		"registered by the same person": {
+			func(context.Context, client) {},
+			func(ctx context.Context, db client) { add(ctx, db, aliceBot) }, nil},
+		"registered by another owner": {
+			func(context.Context, client) {},
+			func(ctx context.Context, db client) { add(ctx, db, bobBot) }, errAppOfOther},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newAppEnv(t)
+			e.bots.User.Create().SetBotID(10000003).SetOwnerUserID(300003).SetCredential("x").ExecX(t.Context())
+			tc.before(t.Context(), e.bots)
+			reads := 0
+			e.bots.BotApp.Intercept(neopg.InterceptFunc(func(next neopg.Querier) neopg.Querier {
+				return neopg.QuerierFunc(func(ctx context.Context, query neopg.Query) (neopg.Value, error) {
+					value, err := next.Query(ctx, query)
+					if reads++; reads == 1 {
+						tc.then(ctx, e.bots)
+					}
+					return value, err
+				})
+			}))
+			owned := map[int]int64{aliceBot: aliceQQ, 10000003: 300003}
+			row, created, err := storeApp(t.Context(), e.bots, owned, aliceBot, "102000001", "x")
+			if !errors.Is(err, tc.want) || created || tc.want == nil && (row.BotID != aliceBot || row.DisplayName != "x") {
+				t.Errorf("got %v, created %v, %v; want %v", row, created, err, tc.want)
+			}
+			if stored := e.bots.BotApp.Query().OnlyX(t.Context()); tc.want != nil && stored.DisplayName == "x" {
+				t.Errorf("stored although refused: %v", stored)
+			}
 		})
+	}
+}
+
+// Without the proof the code would be lost and the next page show no bot.
+func TestVerifyFailsIfTheProofIsNotKept(t *testing.T) {
+	e := newAppEnv(t)
+	// Another kind of value: only the write of the proof fails.
+	if err := e.redis.Set(e.manager.KeyBuilder().BuildBotOwnerProofKey("alice"), "x"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.prove(aliceQQ); got.status != fiber.StatusInternalServerError {
+		t.Errorf("%d %s", got.status, got.body)
+	}
+}
+
+// Whatever the platform answers, the secret and the token stay out of the log,
+// the answers and the system log.
+func TestSecretsOfAppsAreNotWritten(t *testing.T) {
+	const token = "a-token-that-must-not-stay"
+	var answers struct{ token, me string }
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		answer := answers.me
+		if r.Method == http.MethodPost {
+			answer = answers.token
+		}
+		_, _ = io.WriteString(w, strings.NewReplacer("BODY", string(body), "AUTH", r.Header.Get("Authorization")).Replace(answer))
 	}))
-	if _, _, err := storeApp(t.Context(), e.bots, owned, aliceBot, "102000001", "x"); !errors.Is(err, errAppOfOther) {
-		t.Errorf("got %v", err)
+	defer server.Close()
+	var log bytes.Buffer
+	previous := harukiLogger.DefaultLogger
+	harukiLogger.SetDefaultLogger(harukiLogger.NewLogger("test", "DEBUG", &log))
+	t.Cleanup(func() { harukiLogger.SetDefaultLogger(previous) })
+	const good = `{"access_token":"` + token + `"}`
+	for name, tc := range map[string]struct {
+		token, me string
+		status    int
+		logged    bool
+	}{
+		"good":             {good, `{"username":"Bot"}`, fiber.StatusCreated, false},
+		"token unreadable": {`{"access_token":"` + token + `" BODY`, "", fiber.StatusServiceUnavailable, true},
+		"refused":          {`{"code":1,"message":"` + token + `","asked":BODY}`, "", fiber.StatusBadRequest, false},
+		"wrong":            {`{"code":100016,"asked":BODY}`, "", fiber.StatusBadRequest, false},
+		"name unreadable":  {good, `AUTH`, fiber.StatusCreated, true},
+		"name refused":     {good, `{"err_code":1,"message":"AUTH"}`, fiber.StatusCreated, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newAppEnv(t)
+			platform := newQQPlatform()
+			platform.url, e.handlers.platform = server.URL, platform
+			answers.token, answers.me = tc.token, tc.me
+			e.prove(aliceQQ)
+			log.Reset()
+			got := e.register(aliceBot, "102000001")
+			if got.status != tc.status || strings.Contains(got.body, token) {
+				t.Errorf("%d %s, want %d", got.status, got.body, tc.status)
+			}
+			if text := log.String(); strings.Contains(text, token) || strings.Contains(text, appSecret) || strings.Contains(text, "Bot apps:") != tc.logged {
+				t.Errorf("log: %s", text)
+			}
+			for _, entry := range e.db.SystemLog.Query().AllX(t.Context()) {
+				if text := fmt.Sprint(entry); strings.Contains(text, token) || strings.Contains(text, appSecret) {
+					t.Errorf("system log: %s", text)
+				}
+			}
+		})
+	}
+}
+
+// The code mail serves both switches, registering a bot only its own.
+func TestSwitchesOfBotsAndApps(t *testing.T) {
+	e := newAppEnv(t)
+	apps := false
+	e.app.Get("/status", func(c fiber.Ctx) error { return handleGetStatus(e.helper, apps)(c) })
+	e.app.Post("/mail", func(c fiber.Ctx) error {
+		return sendMailHandler(e.helper, apps, func([]string, harukiSMTP.Message, string) error { return nil })(c)
+	})
+	e.app.Post("/register", handleRegister(e.helper))
+	for _, tc := range []struct {
+		bots, apps bool
+		mail       int
+	}{{false, false, 403}, {true, false, 200}, {false, true, 200}} {
+		e.helper.BotRegistrationEnabled, apps = tc.bots, tc.apps
+		if got := e.call("GET", "/status", ""); got.data["enabled"] != tc.bots || got.data["apps_enabled"] != tc.apps {
+			t.Errorf("%+v: status %s", tc, got.body)
+		}
+		if got := e.call("POST", "/mail", `{"qq_number":100001}`); got.status != tc.mail {
+			t.Errorf("%+v: mail %d %s", tc, got.status, got.body)
+		}
+		if got := e.call("POST", "/register", `{}`); (got.status == fiber.StatusForbidden) == tc.bots {
+			t.Errorf("%+v: register %d %s", tc, got.status, got.body)
+		}
 	}
 }
 
@@ -264,7 +427,8 @@ func TestRefusedApps(t *testing.T) {
 	e := newAppEnv(t)
 	e.prove(aliceQQ)
 	for _, body := range []string{`{`, `{"bot_id":"10000001","app_id":"102000001"}`, `{"bot_id":"10000001","app_id":"x1","app_secret":"y"}`,
-		`{"bot_id":"","app_id":"1","app_secret":"y"}`, `{"bot_id":"10000001","app_id":"1","app_secret":"` + strings.Repeat("y", 129) + `"}`} {
+		`{"bot_id":"","app_id":"1","app_secret":"y"}`, `{"bot_id":"010000001","app_id":"1","app_secret":"y"}`,
+		`{"bot_id":"10000001","app_id":"01","app_secret":"y"}`, `{"bot_id":"10000001","app_id":"1","app_secret":"` + strings.Repeat("y", 129) + `"}`} {
 		e.want("invalid", e.call("POST", "/apps", body), fiber.StatusBadRequest, "invalid_request")
 	}
 	e.want("wrong secret", e.call("POST", "/apps", `{"bot_id":"10000001","app_id":"102000001","app_secret":"other"}`), fiber.StatusBadRequest, "app_credentials_invalid")
@@ -284,7 +448,8 @@ func TestRefusedApps(t *testing.T) {
 		t.Errorf("%d checks, want %d", e.platform.calls, appActorLimit)
 	}
 	e.audits()
-	e.helper.BotRegistrationEnabled = false
+	e.handlers.settings.Enabled = false
+	e.helper.BotRegistrationEnabled = true // is about new bots
 	for _, got := range []appAnswer{e.register(aliceBot, "102000001"), e.call("GET", "/apps", ""), e.prove(aliceQQ)} {
 		if got.status != fiber.StatusForbidden {
 			t.Errorf("switched off: %d %s", got.status, got.body)

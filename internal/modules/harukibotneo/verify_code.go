@@ -12,7 +12,6 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailcode"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
-	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -20,6 +19,7 @@ import (
 // codeRefusal is why a submitted code does not count. fullKey is the counter
 // that is full, if that is the reason, and window how long it lasts.
 type codeRefusal struct {
+	code    string
 	message string
 	fullKey string
 	window  time.Duration
@@ -35,18 +35,21 @@ func respondCodeError(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRoute
 	case refusal.fullKey != "":
 		return respondRateLimited(c, refusal.fullKey, refusal.message, apiHelper, refusal.window)
 	default:
-		return refuse(c, fiber.StatusBadRequest, "mail_code_invalid", refusal.message)
+		return refuse(c, fiber.StatusBadRequest, refusal.code, refusal.message)
 	}
 }
 
-// takeCode checks the code that was mailed to a QQ number, uses it up, and
-// remembers that the user can read that mailbox.
+func wrongCode(message string) error {
+	return codeRefusal{code: "mail_code_invalid", message: message}
+}
+
+// takeCode checks the code that was mailed to a QQ number and uses it up.
 func takeCode(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, actorID string, payload registerPayload) error {
 	if payload.QQNumber <= 0 {
-		return codeRefusal{message: "missing qq_number"}
+		return codeRefusal{code: "invalid_request", message: "missing qq_number"}
 	}
 	if strings.TrimSpace(payload.VerificationCode) == "" {
-		return codeRefusal{message: "missing verification_code"}
+		return codeRefusal{code: "invalid_request", message: "missing verification_code"}
 	}
 	ctx, redis := c.Context(), apiHelper.DBManager.Redis
 	keys, qq := redis.KeyBuilder(), strconv.FormatInt(payload.QQNumber, 10)
@@ -57,10 +60,10 @@ func takeCode(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		return fmt.Errorf("check register rate limit: %w", err)
 	}
 	if count > int64(registerActorLimit) {
-		return codeRefusal{"too many registration attempts", limitKey, registerRateLimitWindow}
+		return codeRefusal{message: "too many registration attempts", fullKey: limitKey, window: registerRateLimitWindow}
 	}
 
-	expired := codeRefusal{message: "verification code not found or expired"}
+	expired := wrongCode("verification code not found or expired")
 	codeKey := keys.BuildBotVerifyCodeKey(actorID, qq)
 	var stored string
 	found, err := redis.GetCache(ctx, codeKey, &stored)
@@ -77,7 +80,7 @@ func takeCode(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		return err
 	}
 	if full != "" {
-		return codeRefusal{"too many verification attempts", full, mailcode.MissWindow}
+		return codeRefusal{message: "too many verification attempts", fullKey: full, window: mailcode.MissWindow}
 	}
 	attemptKey := keys.BuildBotVerifyAttemptKey(challengeID)
 	if !right {
@@ -86,19 +89,15 @@ func takeCode(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			return fmt.Errorf("track verification attempts: %w", err)
 		}
 		if limited {
-			return codeRefusal{message: "too many verification attempts, please request a new code"}
+			return wrongCode("too many verification attempts, please request a new code")
 		}
-		return codeRefusal{message: "verification code is invalid"}
+		return wrongCode("verification code is invalid")
 	}
 	consumed, err := redis.DeleteCacheIfValueMatches(ctx, codeKey, stored)
 	if err != nil || !consumed {
 		return expired
 	}
 	_ = redis.DeleteCache(ctx, attemptKey)
-	if err := rememberProof(ctx, redis, actorID, qq, time.Now()); err != nil {
-		// The code has served; without this the next page asks for another one.
-		harukiLogger.Warnf("Bot apps: failed to remember that a QQ number is verified: %v", err)
-	}
 	return nil
 }
 

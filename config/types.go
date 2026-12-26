@@ -194,9 +194,12 @@ type SMTPConfig struct {
 }
 
 type HarukiBotConfig struct {
-	DBURL               string `yaml:"db_url"`
-	EnableRegistration  bool   `yaml:"enable_registration"`
-	CredentialSignToken string `yaml:"credential_sign_token"`
+	DBURL              string `yaml:"db_url"`
+	EnableRegistration bool   `yaml:"enable_registration"`
+	// EnableAppRegistration lets owners register the AppID of official QQ bots,
+	// also while EnableRegistration is off.
+	EnableAppRegistration bool   `yaml:"enable_app_registration"`
+	CredentialSignToken   string `yaml:"credential_sign_token"`
 	// EgressIP is the public IPv4 address from which the backend asks the QQ
 	// platform. Owners who restrict their app to some addresses must add it.
 	EgressIP string `yaml:"egress_ip"`
