@@ -25,6 +25,7 @@ type fakeIdentity struct {
 	mu          sync.Mutex
 	id          string
 	email, hash string
+	kinds       []string // sign-in methods besides the password
 	signedIn    bool
 	sessions    int // times that they were ended
 	reads       int
@@ -72,12 +73,14 @@ func (f *fakeIdentity) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	credentials := map[string]any{"password": map[string]any{"config": map[string]string{"hashed_password": f.hash}}}
+	for _, kind := range f.kinds {
+		credentials[kind] = map[string]any{}
+	}
 	_ = json.MarshalWrite(w, map[string]any{
-		"id":     f.id,
-		"traits": map[string]string{"email": f.email},
-		"credentials": map[string]any{
-			"password": map[string]any{"config": map[string]string{"hashed_password": f.hash}},
-		},
+		"id":          f.id,
+		"traits":      map[string]string{"email": f.email},
+		"credentials": credentials,
 	})
 }
 
@@ -197,4 +200,31 @@ func TestAdminChangesOutlastARunningOne(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAddressChangeNamesTheRemainingSignInMethods(t *testing.T) {
+	helper := newAdminUserTicketNotificationTestHelper(t)
+	app := newAdminUserRoutesTestApp(t, helper, func(c fiber.Ctx) error { return c.Next() })
+	f := &fakeIdentity{id: "identity-target", email: "target@example.test", hash: "h", kinds: []string{"oidc", "passkey"}}
+	f.serve(t, helper)
+	if status, body := sendAdminJSON(t, app, http.MethodPut, "/users-test/users/target/email", `{"email":"new@example.test"}`); status != http.StatusOK ||
+		!strings.Contains(body, `"remainingSignInMethods":["oidc","passkey","password"]`) {
+		t.Fatalf("status %d: %s", status, body)
+	}
+}
+
+func sendAdminJSON(t *testing.T, app *fiber.App, method, path, body string) (int, string) {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	answer, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, string(answer)
 }

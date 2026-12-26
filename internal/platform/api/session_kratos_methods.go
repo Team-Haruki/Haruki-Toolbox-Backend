@@ -71,6 +71,18 @@ func (s *SessionHandler) KratosSignInMethods(ctx context.Context, identityID str
 	return kinds, nil
 }
 
+// KratosIdentityHasSecondFactor reports whether the identity can reach the second
+// level of authentication, which the admin pages ask for.
+func (s *SessionHandler) KratosIdentityHasSecondFactor(ctx context.Context, identityID string) (bool, error) {
+	kinds, err := s.KratosSignInMethods(ctx, identityID)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(kinds, func(kind string) bool {
+		return kind == "totp" || kind == "webauthn" || kind == "lookup_secret"
+	}), nil
+}
+
 // RemoveKratosSignInMethods takes these kinds of sign-in methods away from the
 // identity, all of them or, with an error, none. Sessions stay. Kratos deletes
 // not every kind on its own, and never the last one, but a patch can.

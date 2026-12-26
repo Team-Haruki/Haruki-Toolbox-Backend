@@ -54,12 +54,14 @@ const (
 
 func newHydraLoginLive(t *testing.T, remember bool) *hydraLoginLive {
 	t.Helper()
+	withdrawals, _ := testRedisServer(t)
 	env := func(name, fallback string) string { return cmp.Or(strings.TrimSpace(os.Getenv(name)), fallback) }
 	issuer := env("HYDRA_IT_ISSUER_URL", "https://toolbox-api.haruki-it.test")
 	public := env("HYDRA_IT_PUBLIC_URL", "http://127.0.0.1:14444")
 	live := &hydraLoginLive{t: t, issuer: issuer, subject: "kratos-1"}
 	live.config = harukiOAuth2.NewHydraConfig(harukiOAuth2.HydraConfigOptions{
 		Provider: "hydra", AdminURL: env("HYDRA_IT_ADMIN_URL", "http://127.0.0.1:14445"), PublicURL: public, RequestTimeout: 10 * time.Second,
+		Withdrawals: withdrawals,
 	})
 	issuerURL, err := url.Parse(issuer)
 	if err != nil {
@@ -259,4 +261,91 @@ func TestHydraLoginLive(t *testing.T) {
 			t.Error("Hydra records a posted prompt now; the limit in docs/oidc-provider.zh-CN.md can go")
 		}
 	})
+}
+
+// consentTo signs in, consents, and returns the last step of the authorization,
+// which the browser carries back to Hydra.
+func (live *hydraLoginLive) consentTo() (lastStep, consentRequestID string) {
+	live.t.Helper()
+	challenge, _ := live.start(live.authorizeURL(""))
+	consentChallenge := live.follow(live.accept(challenge)).Query().Get("consent_challenge")
+	request, err := getHydraConsentRequest(live.t.Context(), live.config, consentChallenge)
+	if err != nil {
+		live.t.Fatal(err)
+	}
+	redirect, err := sendHydraAdminJSON(live.t.Context(), live.config, http.MethodPut, "/admin/oauth2/auth/requests/consent/accept",
+		url.Values{"consent_challenge": {consentChallenge}}, buildHydraConsentAcceptBody(hydraConsentAcceptBodyInput{
+			GrantScope: []string{"openid"}, UserID: "u-1", ConsentRequestID: request.ConsentRequestID, GrantedAt: time.Now(),
+		}))
+	if err != nil {
+		live.t.Fatal(err)
+	}
+	if request.ConsentRequestID == "" {
+		live.t.Fatal("Hydra does not name the consent request")
+	}
+	return redirect.RedirectTo, request.ConsentRequestID
+}
+
+// exchange sends a code through the token endpoint of the backend.
+func (live *hydraLoginLive) exchange(code string) (status int, answer map[string]any) {
+	live.t.Helper()
+	status, body := postTestForm(live.t, live.app, "/token", url.Values{
+		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {liveLoginRedirect},
+		"client_id": {live.clientID}, "client_secret": {"live-secret-not-for-production"},
+	})
+	if err := json.Unmarshal([]byte(body), &answer); err != nil {
+		live.t.Fatal(err)
+	}
+	return status, answer
+}
+
+// The last step of an authorization travels through the browser, which can
+// repeat it. Hydra refuses that only while it remembers the first use, and a
+// withdrawal deletes this memory.
+func TestHydraWithdrawnConsentLive(t *testing.T) {
+	for name, withdraw := range map[string]func(live *hydraLoginLive, consentRequestID string) error{
+		"one application": func(live *hydraLoginLive, _ string) error {
+			return RevokeHydraConsentSessions(t.Context(), live.config, live.subject, live.clientID)
+		},
+		"all applications": func(live *hydraLoginLive, _ string) error {
+			return RevokeHydraConsentSessions(t.Context(), live.config, live.subject, "")
+		},
+		"one authorization": func(live *hydraLoginLive, consentRequestID string) error {
+			return RevokeHydraConsentSessionByID(t.Context(), live.config, consentRequestID)
+		},
+		"everybody's, by an admin": func(live *hydraLoginLive, _ string) error {
+			_, _, err := RevokeHydraClientConsentSessions(t.Context(), live.config, live.clientID, []string{live.subject})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			live := newHydraLoginLive(t, true)
+			live.app.Post("/token", handleHydraTokenEndpoint(nil, live.config, DeviceFlowConfig{}, nil))
+			lastStep, consentRequestID := live.consentTo()
+			if status, answer := live.exchange(live.follow(lastStep).Query().Get("code")); status != http.StatusOK || answer["access_token"] == nil {
+				t.Fatalf("before the withdrawal: status %d, %v", status, answer)
+			}
+			if again := live.follow(lastStep).Query(); again.Get("code") != "" {
+				t.Fatal("Hydra took the same step twice without a withdrawal")
+			}
+			if err := withdraw(live, consentRequestID); err != nil {
+				t.Fatal(err)
+			}
+			code := live.follow(lastStep).Query().Get("code")
+			if code == "" {
+				t.Fatal("Hydra remembers the use after the withdrawal now; the check in exchangeHydraCode may not be needed any more")
+			}
+			if status, answer := live.exchange(code); status != http.StatusBadRequest || answer["error"] != oauthErrorInvalidGrant || answer["access_token"] != nil {
+				t.Errorf("after the withdrawal: status %d, error %v", status, answer["error"])
+			}
+			if sessions, err := ListHydraConsentSessions(t.Context(), live.config, live.subject); err != nil || len(sessions) != 0 {
+				t.Errorf("%d authorizations are listed after the refusal, %v", len(sessions), err)
+			}
+			// The owner can consent again at once.
+			lastStep, _ = live.consentTo()
+			if status, answer := live.exchange(live.follow(lastStep).Query().Get("code")); status != http.StatusOK || answer["access_token"] == nil {
+				t.Errorf("a new consent: status %d, error %v", status, answer["error"])
+			}
+		})
+	}
 }

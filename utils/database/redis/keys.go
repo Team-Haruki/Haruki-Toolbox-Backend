@@ -52,6 +52,8 @@ const (
 
 	// KeyModuleOAuth2Login holds the first sight of Hydra login requests.
 	KeyModuleOAuth2Login = "oauth2-login"
+	// KeyModuleOAuth2Consent holds when consents were withdrawn.
+	KeyModuleOAuth2Consent = "oauth2-consent"
 	// KeyModuleOAuth2Device holds RFC 8628 device flows; KeyActionOAuth2Device is
 	// the device-flow namespace under KeyModuleRateLimit.
 	KeyModuleOAuth2Device = "oauth2-device"

@@ -70,11 +70,10 @@ var (
 )
 
 // newKeyWrapScheme is the scheme of keys that are created from now on; a key in
-// an older one moves to it when it is next opened. It stays at version 1 in
-// release 9.10, because the release before it opens nothing else and a rollback
-// must not lock anybody out. The release after 9.10 can set it to version 2.
+// an older one moves to it when it is next opened. Release 9.10 is the first that
+// opens version 2, so it is the oldest that this one can be rolled back to.
 // Tests change it.
-var newKeyWrapScheme = KeyWrapSchemeV1
+var newKeyWrapScheme = KeyWrapSchemeV2
 
 // MasterKey is the server-side key that wraps every user's private key. It
 // is loaded once from a file and never logged.

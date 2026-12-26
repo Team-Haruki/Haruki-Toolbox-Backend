@@ -374,6 +374,7 @@ log_retention:
   system_logs_upload_days: 90 # env LOG_RETENTION_SYSTEM_LOGS_UPLOAD_DAYS; system_logs rows of uploads (action user.upload.*)
   system_logs_days: 365       # env LOG_RETENTION_SYSTEM_LOGS_DAYS; all other system_logs rows
   risk_events_days: 365       # env LOG_RETENTION_RISK_EVENTS_DAYS; open and resolved ones
+  bot_security_alerts_days: 365 # env LOG_RETENTION_BOT_SECURITY_ALERTS_DAYS; open ones too
 
 story:
   enabled: false # env STORY_ENABLED; registers /api/misc/story/*

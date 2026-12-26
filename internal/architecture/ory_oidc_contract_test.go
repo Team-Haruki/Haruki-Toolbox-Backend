@@ -97,6 +97,9 @@ type composeService struct {
 	} `yaml:"depends_on"`
 	Ports   []string `yaml:"ports"`
 	Volumes []string `yaml:"volumes"`
+
+	CapDrop     []string `yaml:"cap_drop"`
+	SecurityOpt []string `yaml:"security_opt"`
 }
 
 func loadComposeServices(t *testing.T, path string) map[string]composeService {
@@ -196,7 +199,7 @@ func assertHydraDeviceJanitor(t *testing.T, services map[string]composeService) 
 	if !ok {
 		t.Fatal("compose has no hydra-device-janitor service")
 	}
-	if janitor.Image != "postgres:18-alpine" || janitor.Restart != "unless-stopped" {
+	if !strings.HasPrefix(janitor.Image, "postgres:18-alpine@sha256:") || janitor.Restart != "unless-stopped" {
 		t.Errorf("janitor image/restart = %q/%q", janitor.Image, janitor.Restart)
 	}
 	if !slices.Equal(janitor.Networks, []string{"haruki-net"}) {

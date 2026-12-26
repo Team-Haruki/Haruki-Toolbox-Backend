@@ -503,6 +503,8 @@ type LogRetentionConfig struct {
 	// SystemLogsDays is for all other system_logs rows.
 	SystemLogsDays int `yaml:"system_logs_days"`
 	RiskEventsDays int `yaml:"risk_events_days"`
+	// BotSecurityAlertsDays is for alerts of every status, open ones included.
+	BotSecurityAlertsDays int `yaml:"bot_security_alerts_days"`
 }
 
 // UploadLimitsConfig bounds what one uploaded game document may cost. Uploads

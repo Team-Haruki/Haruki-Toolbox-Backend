@@ -35,7 +35,7 @@ func TestSendMailClassifiesDataAcceptance(t *testing.T) {
 		{name: "sender refused", rejectCommand: "MAIL FROM:", failureStage: "mail from", definiteRejection: true},
 		{name: "recipient refused", rejectCommand: "RCPT TO:", failureStage: "recipient", definiteRejection: true},
 		{name: "data command refused", rejectCommand: "DATA", failureStage: "get data writer", definiteRejection: true},
-		{name: "data rejected", dataReply: "550 rejected", failureStage: "close data writer", definiteRejection: true},
+		{name: "data rejected", dataReply: "550 rejected for recipient@example.test", failureStage: "close data writer", definiteRejection: true},
 		{name: "reply lost after data", failureStage: "close data writer"},
 		{name: "quit failed after accepted data", dataReply: "250 queued", quitReply: "421 closing"},
 		{name: "accepted", dataReply: "250 queued", quitReply: "221 closing"},
@@ -66,6 +66,8 @@ func TestSendMailClassifiesDataAcceptance(t *testing.T) {
 				}
 			} else if err == nil || !strings.Contains(err.Error(), tc.failureStage) || errors.Is(err, ErrMessageNotAccepted) != tc.definiteRejection {
 				t.Fatalf("unexpected classification: %v", err)
+			} else if strings.Contains(strings.ToLower(err.Error()), "recipient@") {
+				t.Fatalf("the error names the recipient: %v", err)
 			}
 			if err := <-serverResult; err != nil {
 				t.Fatal(err)
@@ -91,6 +93,9 @@ func simulateSMTPAcceptance(server *textproto.Conn, rejectCommand, dataReply, qu
 			return fmt.Errorf("waiting for %s: unexpected command or read error %v", exchange.command, err)
 		}
 		if exchange.command == rejectCommand {
+			if rejectCommand == "RCPT TO:" { // servers like to repeat the address
+				return server.PrintfLine("550 <Recipient@example.test> refused")
+			}
 			return server.PrintfLine("550 refused")
 		}
 		if err := server.PrintfLine("%s", exchange.reply); err != nil {

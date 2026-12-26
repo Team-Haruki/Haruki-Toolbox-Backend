@@ -67,6 +67,7 @@ func TestVerifiedPublicKeyNeedsTheMasterKeysWord(t *testing.T) {
 	if _, _, err := env.store.VerifiedPublicKey(ctx, "u1"); !errors.Is(err, ErrNoKey) {
 		t.Fatalf("without a key: %v", err)
 	}
+	writeKeyWrapScheme(t, KeyWrapSchemeV1)
 	newUser(t, env, "u1", "pw-123456").Close()
 	if _, _, err := env.store.VerifiedPublicKey(ctx, "u1"); !errors.Is(err, ErrPublicKey) {
 		t.Fatalf("wrap scheme 1: %v", err)
@@ -90,28 +91,6 @@ func TestVerifiedPublicKeyNeedsTheMasterKeysWord(t *testing.T) {
 	}
 }
 
-// A rollback must find keys it can open, so this release still writes scheme 1.
-func TestKeysStayReadableForTheReleaseBefore(t *testing.T) {
-	env := newStoreEnv(t)
-	ctx := t.Context()
-	newUser(t, env, "u1", "pw-123456").Close()
-	for _, open := range []func() (*Unlocked, error){
-		func() (*Unlocked, error) { return env.store.Unlock(ctx, "u1", []byte("pw-123456")) },
-		func() (*Unlocked, error) {
-			return env.store.Rewrap(ctx, "u1", []byte("pw-123456"), []byte("pw-654321"))
-		},
-	} {
-		u, err := open()
-		if err != nil {
-			t.Fatal(err)
-		}
-		u.Close()
-		if row := env.store.db.InheritVaultKey.Query().OnlyX(ctx); row.WrapScheme != KeyWrapSchemeV1 {
-			t.Fatalf("wrap scheme = %s", row.WrapScheme)
-		}
-	}
-}
-
 func TestKeysMoveToTheNewWrapSchemeWhenOpened(t *testing.T) {
 	env := newStoreEnv(t)
 	ctx := t.Context()
@@ -121,6 +100,7 @@ func TestKeysMoveToTheNewWrapSchemeWhenOpened(t *testing.T) {
 			return env.store.Rewrap(ctx, id, []byte("pw-123456"), []byte("pw-123456"))
 		},
 	}
+	writeKeyWrapScheme(t, KeyWrapSchemeV1)
 	for id := range open {
 		u := newUser(t, env, id, "pw-123456")
 		putCredential(t, env.store, u, "entry-"+id, "cred")
@@ -168,6 +148,7 @@ func TestKeysMoveToTheNewWrapSchemeWhenOpened(t *testing.T) {
 func TestUpgradeGivesWayToAnotherChange(t *testing.T) {
 	env := newStoreEnv(t)
 	ctx := t.Context()
+	writeKeyWrapScheme(t, KeyWrapSchemeV1)
 	newUser(t, env, "u1", "pw-123456").Close()
 	writeKeyWrapScheme(t, KeyWrapSchemeV2)
 	beforeNextKeyUpdate(env.store.db, func() {

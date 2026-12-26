@@ -852,7 +852,7 @@ curl -X POST 'https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/token' \
 | 错误 | 通常原因 |
 | --- | --- |
 | `invalid_client` | `client_id` / `client_secret` 不匹配 |
-| `invalid_grant` | `code` 已使用、已过期，或 `redirect_uri` 不匹配；刷新时：refresh token 已被使用过（重用会作废整条链）、已撤销或已过期 |
+| `invalid_grant` | `code` 已使用、已过期，或 `redirect_uri` 不匹配；用户在换取令牌之前撤销了授权；刷新时：refresh token 已被使用过（重用会作废整条链）、已撤销或已过期 |
 
 设备授权轮询的错误码（`authorization_pending`、`slow_down`、`access_denied`、`expired_token` 等）见 §4A.4。
 

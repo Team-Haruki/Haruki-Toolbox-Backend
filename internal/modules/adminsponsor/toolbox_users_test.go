@@ -70,14 +70,14 @@ func TestAdminToolboxSponsorsPermissionsSearchAndPagination(t *testing.T) {
 		expectStatus(t, e.do(t, "PUT", toolboxUsersPath+"/user-1", actor, `{"access":"granted","note":"x"}`), want)
 	}
 	list := decode[toolboxSponsorList](t, e.do(t, "GET", toolboxUsersPath, "admin-1", ""))
-	if list.Total != 1 || list.Items[0].UserID != "user-1" {
+	if list.Total != 1 || list.Items[0].UserID != "user-1" || list.Items[0].Role != "user" {
 		t.Fatalf("privileged/self user leaked: %+v", list)
 	}
 	list = decode[toolboxSponsorList](t, e.do(t, "GET", toolboxUsersPath+"?scope=all&q=super", "admin-1", ""))
 	if list.Total != 0 {
 		t.Fatal("search leaked a super admin")
 	}
-	expectStatus(t, e.do(t, "PUT", toolboxUsersPath+"/super-1", "admin-1", `{"access":"granted","note":"x"}`), 403)
+	expectStatus(t, e.do(t, "PUT", toolboxUsersPath+"/super-1", "admin-1", `{"access":"granted","note":"x"}`), 404)
 	expectStatus(t, e.do(t, "PUT", toolboxUsersPath+"/admin-1", "admin-1", `{"access":"granted","note":"x"}`), 400)
 	expectStatus(t, e.do(t, "PUT", toolboxUsersPath+"/admin-1", "super-1", `{"access":"granted","note":"x"}`), 200)
 	for _, suffix := range []string{"?scope=all", "?scope=unknown", "?page=0", "?page_size=101", "?page=1000001", "?q=" + strings.Repeat("a", 129)} {

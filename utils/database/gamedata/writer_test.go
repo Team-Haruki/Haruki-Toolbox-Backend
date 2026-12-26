@@ -35,6 +35,8 @@ func TestDeniedKeysNeverReachAColumnOrExtra(t *testing.T) {
 		"userRegistration": map[string]any{"age": 24, "signature": "jwt"},
 		"userInherit":      []any{map[string]any{"x": 1}},
 		"userPlatforms":    []any{"iOS"},
+
+		"compactUserRegistration": map[string]any{"signature": []any{"jwt"}},
 	}
 	var stats WriteStats
 	enc, err := encodeAll(s, data, WriteMysekai, &stats)
@@ -55,6 +57,7 @@ func TestDeniedKeysNeverReachAColumnOrExtra(t *testing.T) {
 		}
 	}
 	if stats.DeniedDropped["userRegistration"] != 1 ||
+		stats.DeniedDropped["compactUserRegistration"] != 1 ||
 		stats.DeniedDropped["userInherit"] != 1 ||
 		stats.DeniedDropped["userPlatforms"] != 1 {
 		t.Fatalf("denied drops not counted: %v", stats.DeniedDropped)

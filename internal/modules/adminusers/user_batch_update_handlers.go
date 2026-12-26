@@ -1,6 +1,8 @@
 package adminusers
 
 import (
+	"errors"
+
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
@@ -54,6 +56,15 @@ func handleBatchUpdateUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 			if err != nil {
 				item.Code = adminBatchResultCodeBusy
 				item.Message = "user change in progress"
+				results = append(results, item)
+				continue
+			}
+			if err := ensureSecondFactorForRole(c.Context(), apiHelper, targetUser.Role, payload.Role, targetUser.KratosIdentityID); err != nil {
+				release()
+				item.Code, item.Message = adminBatchResultCodeOperationFailed, "identity provider unavailable"
+				if errors.Is(err, errNoSecondFactor) {
+					item.Code, item.Message = adminFailureReasonNoSecondFactor, noSecondFactorMessage
+				}
 				results = append(results, item)
 				continue
 			}

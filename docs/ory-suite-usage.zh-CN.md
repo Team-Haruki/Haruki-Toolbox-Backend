@@ -188,7 +188,7 @@ Toolbox 和 Event Tracker 的受保护路由使用独立的代理凭据。运维
 
 Kratos 的会话校验要求达到身份已配置的最高认证等级。已启用第二因素的用户需要完成第二因素才能访问浏览器受保护 API。
 
-管理员路由另行要求会话达到 AAL2。管理员须先注册第二因素；Oathkeeper 从已验证会话写入 `X-Auth-Proxy-Session-Aal`，直接 Kratos 模式使用同一会话响应中的认证等级。
+管理员路由另行要求会话达到 AAL2。管理员须先注册第二因素；没有第二因素的账号不能被提升为管理员或超级管理员（409 `target user has no second factor`，批量接口的单项代码为 `no_second_factor`）；Oathkeeper 从已验证会话写入 `X-Auth-Proxy-Session-Aal`，直接 Kratos 模式使用同一会话响应中的认证等级。
 
 #### 模式 B：直接 Kratos 模式
 
@@ -280,7 +280,7 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 除了用 `whoami` 验证会话（§6），主要有：
 
 - 校验密码（`VerifyKratosPasswordByIdentityID`）：管理员二次确认和引继码保险库。后端走一次 native 登录流程，随后撤销这次登录产生的临时会话
-- 管理员重置用户密码、修改用户邮箱。重置后只有新密码能登录，原来没有密码的用户也会得到这个密码；通行密钥、第二因素和已关联的登录方式不变
+- 管理员重置用户密码、修改用户邮箱。重置后只有新密码能登录，原来没有密码的用户也会得到这个密码；通行密钥、第二因素和已关联的登录方式不变；修改邮箱的响应用 `remainingSignInMethods` 列出仍然有效的登录方式（查不到时不返回）。处理被盗账号时先重置密码，再改邮箱：改后的地址未经验证，原主人用它找回账号时，原有登录方式会全部移除
   - Kratos 的设置请求结束时会写回它开始时读到的整个身份。所以后端写完新密码或新邮箱、结束会话之后继续查看，被这样改回去就再写一次，直到连续 3 秒没有变化（`KratosChange.Keep`）。每次查看都再结束一次会话，因为改动之前已经开始的登录会在之后才建立会话。回答因此至少要 3 秒，最多约 10 秒
   - 不能确认改动保持住时，回答仍是 200（临时密码照常返回），带 `changeUnconfirmed: true`，审计日志记为失败，`reason` 是 `change_unconfirmed`。管理员应检查结果，或再做一次
   - 新邮箱与另一次更改恰好同时保存时，Kratos 可能把原邮箱留作第二个登录名，它的接口也去不掉（v25.4.0 和 v26.2.0 都是这样）。后端看到第二个登录名就按不能确认处理。这时再做一次没有用，要在 Kratos 的数据库里删掉多出来的那一条
@@ -580,6 +580,7 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 - 撤销以 8 个并发进行。停用和撤销全程持有该客户端的独占锁，所以整个操作（从拿到锁算起）最多 30 秒；Hydra 连续 8 个请求没有应答时提前结束。授权库没有应答时也按时结束：停用时清刷新授权、查出 subject 两步各最多占时限的三分之一，不影响其余由 Hydra 完成的步骤。没来得及处理的 subject 与撤销失败的一样计入 `failedSubjects`
 - 指定用户撤销按该用户的 subject 直接操作，不先查授权列表：`POST /api/admin/users/:target_user_id/revoke-oauth` 带 `clientId` 时，列表里没有该客户端也照常撤销并返回 200（`revokedAuthorizations` 是撤销前列表里的数量，`revokedAuthorizationsExact` 恒为 false），只有 Hydra 不认识该客户端时才返回 404。
 - 查询串用 `url.Values` 构造，subject 中的 `+` 编码为 `%2B`。未编码的 `+` 会被 Hydra 解成空格，返回 204 但什么都没删
+- 同意的结果由浏览器带回 Hydra，Hydra 只在授权会话还在库里时记得它已经用过。所以每次撤销先在 Redis 里记下“此刻以前的同意作废”（按 subject、客户端或 `consent_request_id`，保留 1 小时），再调用 Hydra。`session.access_token` 带有 `granted_at`（毫秒）和 `consent_request_id`；用授权码换令牌时，后端核对这两项，已作废的回答 `invalid_grant` 并再次撤销，读不到记录时回答 503、不交出令牌。刷新不受影响。`ttl.login_consent_request` 与 `ttl.auth_code` 之和必须小于 1 小时（默认 30 + 10 分钟）
 - 撤销授权会话会级联删除该会话签发的 access token 和 refresh token，这才是真正的撤销。`DELETE /admin/oauth2/tokens?client_id=` 只删 access token，refresh token 仍能换出新的 access token，只作补充清理
 - 停用（`PUT /api/admin/oauth-clients/:client_id/active`，`active=false`）：先改 metadata，再清刷新授权和 access token，最后逐 subject 撤销。metadata 改完后一律返回 200，响应带 `revokedSubjects`（Hydra 接受撤销的 subject 数：从授权库查出时就是实际持有授权的 subject 数；退回到逐个尝试本地用户时，还包含没有任何授权的 subject）、`failedSubjects`（没有确认撤销的 subject：Hydra 拒绝、没有应答或时限内没轮到。只列当前管理员有权管理的用户的 subject 和管理员本人的 subject；没有本地用户的 subject 只列给超级管理员。这几个路由只有超级管理员能访问，所以目前不会过滤掉任何 subject；按角色层级过滤是纵深防御，防止将来放宽路由守卫后普通管理员看到超级管理员的 subject）和 `revocationComplete`（任何一步失败或没做完即为 false，此时 `failedSubjects` 可能为空，例如时限在查出 subject 之前就已用完）。停用之后界面上只剩「启用」，没撤销完的授权用「撤销全部授权」补救（需要已配置授权库）
 - 撤销全部授权（`POST /api/admin/oauth-clients/:client_id/revoke`，不指定用户）同样先清刷新授权和 access token，再逐 subject 撤销。读取本地用户失败，或者没有任何授权能确认撤销时，返回 500 `failed to revoke oauth authorizations`。这时刷新授权已经清掉；access token 只在 `revokeTokens` 为 true 时清理，而且这一步本身也可能失败（审计日志带 `revokeTokensFailed`），所以客户端仍启用时要重试到成功为止。`revokedAuthorizations` 是撤销前从 Hydra 授权列表数出的、已确认撤销的本地用户授权数，尽力而为：列表读取失败或超过总时限的三分之一时为 0，不影响撤销。退回到逐个尝试本地用户时，本地用户不超过 1024 个才数，并先撤销列表里查到的持有者；用户更多时不数（为 0），时间全部留给撤销。`revokedSubjects` 的含义与停用相同。部分撤销成功时返回 200 和上述字段。逐 subject 撤销是幂等操作，可重试失败的请求
@@ -1200,7 +1201,7 @@ GitHub Actions 的 `Identity end to end`（`.github/workflows/identity-e2e.yml`�
 export COMPOSE_FILE=external/hydra/it/docker-compose.device-it.yml
 for v in v25.4.0 v26.2.0; do
   HYDRA_IT_VERSION=$v docker compose up -d --wait
-  HYDRA_IT_VERSION=$v go test -race -tags hydra_live -count=1 -run 'TestHydra(DeviceFlow|Login)Live' -v ./internal/modules/oauth2
+  HYDRA_IT_VERSION=$v go test -race -tags hydra_live -count=1 -run 'TestHydra(DeviceFlow|Login|WithdrawnConsent)Live' -v ./internal/modules/oauth2
   docker compose down -v
 done
 ```

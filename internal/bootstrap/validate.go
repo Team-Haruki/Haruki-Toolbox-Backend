@@ -154,6 +154,7 @@ func validateLogRetentionConfig(cfg harukiConfig.Config) error {
 		{"system_logs_upload_days", cfg.LogRetention.SystemLogsUploadDays},
 		{"system_logs_days", cfg.LogRetention.SystemLogsDays},
 		{"risk_events_days", cfg.LogRetention.RiskEventsDays},
+		{"bot_security_alerts_days", cfg.LogRetention.BotSecurityAlertsDays},
 	} {
 		if period.days < 0 || period.days > maxLogRetentionDays {
 			return fmt.Errorf("log_retention.%s must be between 0 (keep forever) and %d", period.name, maxLogRetentionDays)
@@ -163,8 +164,11 @@ func validateLogRetentionConfig(cfg harukiConfig.Config) error {
 }
 
 func validateBotRegistrationConfig(cfg harukiConfig.Config) error {
-	if cfg.HarukiBot.EnableRegistration && strings.TrimSpace(cfg.HarukiBot.CredentialSignToken) == "" {
-		return fmt.Errorf("haruki_bot.credential_sign_token is required when haruki_bot.enable_registration=true")
+	if !cfg.HarukiBot.EnableRegistration {
+		return nil
+	}
+	if token := strings.TrimSpace(cfg.HarukiBot.CredentialSignToken); token == "" || harukiConfig.IsExampleCredential(token) {
+		return fmt.Errorf("haruki_bot.credential_sign_token is required, and not a placeholder, when haruki_bot.enable_registration=true")
 	}
 	return nil
 }

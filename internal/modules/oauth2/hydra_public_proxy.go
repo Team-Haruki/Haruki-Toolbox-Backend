@@ -33,18 +33,23 @@ func handleHydraPublicProxy(hydraConfig *harukiOAuth2.HydraConfig, endpointPath 
 		if p := validateOAuthFormBody(c); p != nil {
 			return c.Status(p.Code).JSON(fiber.Map{"error": "invalid_request", "error_description": p.Message})
 		}
-		header := http.Header{}
-		for _, name := range []string{"Authorization", "Content-Type", "Accept"} {
-			if value := strings.TrimSpace(c.Get(name)); value != "" {
-				header.Set(name, value)
-			}
-		}
-		resp, failure, err := forwardHydraPublicRequest(c.Context(), hydraConfig, c.Method(), endpointPath, string(c.Request().URI().QueryString()), c.Request().Body(), header)
+		resp, failure, err := proxyHydraPublicRequest(c, hydraConfig, endpointPath)
 		if err != nil {
 			return harukiAPIHelper.ErrorInternal(c, err, failure)
 		}
 		return writeHydraPublicResponse(c, resp)
 	}
+}
+
+// proxyHydraPublicRequest sends the request as it came to a Hydra public endpoint.
+func proxyHydraPublicRequest(c fiber.Ctx, hydraConfig *harukiOAuth2.HydraConfig, endpointPath string) (*hydraPublicResponse, string, error) {
+	header := http.Header{}
+	for _, name := range []string{"Authorization", "Content-Type", "Accept"} {
+		if value := strings.TrimSpace(c.Get(name)); value != "" {
+			header.Set(name, value)
+		}
+	}
+	return forwardHydraPublicRequest(c.Context(), hydraConfig, c.Method(), endpointPath, string(c.Request().URI().QueryString()), c.Request().Body(), header)
 }
 
 func validateOAuthFormBody(c fiber.Ctx) *fiber.Error {

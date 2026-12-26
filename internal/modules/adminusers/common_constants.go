@@ -54,6 +54,7 @@ const (
 	adminFailureReasonMissingUserSession                      = "missing_user_session"
 	adminFailureReasonTargetUserNotFound                      = "target_user_not_found"
 	adminFailureReasonPermissionDenied                        = "permission_denied"
+	adminFailureReasonNoSecondFactor                          = "no_second_factor"
 	adminFailureReasonQueryTargetUserFailed                   = "query_target_user_failed"
 	adminFailureReasonMissingTargetUserID                     = "missing_target_user_id"
 	adminFailureReasonClientNotFound                          = "client_not_found"

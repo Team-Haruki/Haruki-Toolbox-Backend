@@ -41,9 +41,51 @@ func TestAnotherPublicKeyMakesTheVaultUnavailable(t *testing.T) {
 }
 
 // When the owner replaced the key after confirming, the job does not take the
-// new public key from the database on trust: it stops before the code is used.
+// new public key from the database on trust: the master key has to vouch for it,
+// or the job stops before the code is used.
 func TestJobDoesNotSealToAnUnverifiedKey(t *testing.T) {
 	env := newInheritTestEnv(t)
+	id, right := env.confirmThenReplaceKey(t)
+	other, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.vaultClient.InheritVaultKey.Update().SetPublicKey(other.PublicKey().Bytes()).ExecX(t.Context())
+	env.confirmWith(id, right.confirmed)
+	job := env.waitStatus(id, "failed")
+	if env.game.called("execute") || job["code_state"] != "unused" || !strings.Contains(errorMessage(job), codeValidClaim) {
+		t.Fatalf("job = %v, calls = %v", job, env.game.calls)
+	}
+	// The next job works with the new key.
+	env.vaultClient.InheritVaultKey.Update().SetPublicKey(right.current).ExecX(t.Context())
+	env.runToSuccess()
+}
+
+func TestJobSealsToTheKeyThatReplacedTheConfirmedOne(t *testing.T) {
+	env := newInheritTestEnv(t)
+	id, keys := env.confirmThenReplaceKey(t)
+	env.confirmWith(id, keys.confirmed)
+	job := env.waitStatus(id, "succeeded")
+	expectOK(t, "reveal with the new key", env.reveal(job["vault_entry_id"].(string), ownerPW()))
+}
+
+type replacedKey struct {
+	confirmed confirmation
+	current   []byte
+}
+
+func (env *inheritTestEnv) confirmWith(id string, with confirmation) {
+	rt := env.svc.registry.get(id)
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	rt.confirmed = true
+	rt.confirmCh <- with
+}
+
+// confirmThenReplaceKey brings a job to its confirmation and gives the owner
+// another key than the one the confirmation names.
+func (env *inheritTestEnv) confirmThenReplaceKey(t *testing.T) (string, replacedKey) {
+	t.Helper()
 	ctx := t.Context()
 	id := env.createJob(validJobRequest())
 	env.waitStatus(id, "awaiting_confirm")
@@ -59,16 +101,6 @@ func TestJobDoesNotSealToAnUnverifiedKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	current.Close()
-	rt := env.svc.registry.get(id)
-	rt.mu.Lock()
-	rt.confirmed = true
-	rt.confirmCh <- confirmation{publicKey: confirmed.PublicKey, keyVersion: confirmed.KeyVersion}
-	rt.mu.Unlock()
-	job := env.waitStatus(id, "failed")
-	if env.game.called("execute") || job["code_state"] != "unused" || !strings.Contains(errorMessage(job), codeValidClaim) {
-		t.Fatalf("job = %v, calls = %v", job, env.game.calls)
-	}
-	// The next job works with the new key.
-	env.runToSuccess()
+	defer current.Close()
+	return id, replacedKey{confirmation{publicKey: confirmed.PublicKey, keyVersion: confirmed.KeyVersion}, current.PublicKey}
 }

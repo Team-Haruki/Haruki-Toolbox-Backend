@@ -226,6 +226,9 @@ type adminUserEmailResponse struct {
 	Verified bool   `json:"verified"`
 	// ChangeUnconfirmed is as in adminResetPasswordResponse.
 	ChangeUnconfirmed bool `json:"changeUnconfirmed,omitzero"`
+	// RemainingSignInMethods are the kinds of Kratos (oidc, passkey, password,
+	// totp and so on) that still work as before; missing when unknown.
+	RemainingSignInMethods []string `json:"remainingSignInMethods,omitempty"`
 }
 
 type adminUpdateAllowCNMysekaiPayload struct {
