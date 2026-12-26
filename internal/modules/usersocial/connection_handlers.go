@@ -3,6 +3,7 @@ package usersocial
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -38,7 +39,7 @@ func (h *connectionHandlers) startAudit(c fiber.Ctx, action string) (*audit, fun
 func (a *audit) fail(c fiber.Ctx, err error) error {
 	status, code := explain(err)
 	a.reason = cmp.Or(code, map[int]string{
-		fiber.StatusBadRequest: "invalid_code", fiber.StatusForbidden: "user_banned", fiber.StatusServiceUnavailable: "store_failed",
+		fiber.StatusForbidden: "user_banned", fiber.StatusServiceUnavailable: "store_failed",
 	}[status], fmt.Sprint("status_", status))
 	return respondFailure(c, err)
 }
@@ -213,13 +214,22 @@ func (h *connectionHandlers) connectQQ(c fiber.Ctx) error {
 	if !ok {
 		return a.fail(c, errInvalidQQ)
 	}
-	choice, err := req.apply(connections.Choice{})
-	if err != nil {
-		return a.fail(c, err)
-	}
 	userID := c.Params("toolbox_user_id")
 	item, err := h.store(c, userID, identity, func(ctx context.Context) (connections.Result, error) {
-		return connections.Connect(ctx, h.api.DBManager.DB, currentPolicy(c), userID,
+		// The scope and the kinds of data are always for the user to say.
+		var base connections.Choice
+		policy := currentPolicy(c)
+		previous, err := h.find(ctx, policy, userID, withIdentity(identity))
+		if err == nil {
+			base.AllowListAccounts, base.Note = previous.AllowListAccounts, previous.Note
+		} else if err != connections.ErrNotFound {
+			return connections.Result{}, err
+		}
+		choice, err := req.apply(base)
+		if err != nil {
+			return connections.Result{}, err
+		}
+		return connections.Connect(ctx, h.api.DBManager.DB, policy, userID,
 			connections.Subject{Identity: identity, Source: connections.SourceQQInput}, choice)
 	})
 	if err != nil {
@@ -296,6 +306,9 @@ func (h *connectionHandlers) verifyQQ(c fiber.Ctx) error {
 		err = connect()
 	} else {
 		err = useremail.VerifyEmailHandler(c, userID, identity.PlatformUserID+"@qq.com", req.OneTimePassword, h.api, connect)
+		if answer, ok := errors.AsType[*fiber.Error](err); ok && answer.Code == fiber.StatusBadRequest {
+			err = mailCodeError{answer}
+		}
 	}
 	if err != nil {
 		return a.fail(c, err)

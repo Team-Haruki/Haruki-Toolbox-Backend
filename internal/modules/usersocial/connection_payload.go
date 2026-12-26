@@ -32,6 +32,11 @@ type connectionChoicePayload struct {
 	Note              *string                     `json:"note"`
 }
 
+// mailCodeError is a refused code from a mail, wrong or expired.
+type mailCodeError struct{ refusal *fiber.Error }
+
+func (e mailCodeError) Error() string { return e.refusal.Message }
+
 var (
 	errInvalidRequest = errors.New("invalid request")
 	errInvalidQQ      = errors.New("invalid QQ number")
@@ -134,6 +139,8 @@ func explain(err error) (status int, code string) {
 		return fiber.StatusBadRequest, "invalid_request"
 	case errors.Is(err, errInvalidQQ), errors.Is(err, errQQNotFromAccount):
 		return fiber.StatusBadRequest, "invalid_qq"
+	case errors.As(err, new(mailCodeError)):
+		return fiber.StatusBadRequest, "mail_code_invalid"
 	case errors.Is(err, errWrongNumber):
 		return fiber.StatusBadRequest, "confirm_number_wrong"
 	case errors.Is(err, errRequestNotClaimed):

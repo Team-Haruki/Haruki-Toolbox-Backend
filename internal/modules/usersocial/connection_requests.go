@@ -61,15 +61,19 @@ func (h *connectionHandlers) createRequest(c fiber.Ctx) error {
 
 // previousConnectionChoice is what the user has chosen for the same identity before.
 type previousConnectionChoice struct {
+	ID           string                     `json:"id"`
 	AccountScope string                     `json:"accountScope"`
 	Accounts     []connectionAccountPayload `json:"accounts"`
 	DataTypes    []string                   `json:"dataTypes"`
-	Note         string                     `json:"note"`
+	// AllowListAccounts and Note stay when the confirmation leaves them out.
+	AllowListAccounts bool   `json:"allowListAccounts"`
+	Note              string `json:"note"`
 }
 
 type currentLinkRequestResponse struct {
-	Status    string     `json:"status"`
-	ExpiresAt *time.Time `json:"expiresAt,omitzero"`
+	Status       string     `json:"status"`
+	CancelReason string     `json:"cancelReason,omitzero"`
+	ExpiresAt    *time.Time `json:"expiresAt,omitzero"`
 	// These two come with every claimed request, also empty and false.
 	DisplayName *string                   `json:"displayName,omitzero"`
 	InGroup     *bool                     `json:"inGroup,omitzero"`
@@ -86,8 +90,8 @@ func (h *connectionHandlers) currentRequest(c fiber.Ctx) error {
 	if err != nil {
 		return unavailable(c, err)
 	}
-	resp := currentLinkRequestResponse{Status: request.State}
-	if request.State != connections.RequestNone {
+	resp := currentLinkRequestResponse{Status: request.State, CancelReason: request.CancelReason}
+	if !request.ExpiresAt.IsZero() {
 		resp.ExpiresAt = &request.ExpiresAt
 	}
 	if request.State == connections.RequestClaimed {
@@ -95,12 +99,20 @@ func (h *connectionHandlers) currentRequest(c fiber.Ctx) error {
 		previous, err := h.find(c.Context(), currentPolicy(c), userID, withIdentity(request.Subject.Identity))
 		switch {
 		case err == nil:
-			resp.Previous = &previousConnectionChoice{AccountScope: previous.AccountScope, Accounts: buildAccounts(previous.Accounts), DataTypes: previous.DataTypes, Note: previous.Note}
+			resp.Previous = &previousConnectionChoice{ID: previous.ID, AccountScope: previous.AccountScope, Accounts: buildAccounts(previous.Accounts),
+				DataTypes: previous.DataTypes, AllowListAccounts: listsByCode(previous), Note: previous.Note}
 		case err != connections.ErrNotFound:
 			return unavailable(c, err)
 		}
 	}
 	return api.Responses.SuccessResponse(c, "success", &resp)
+}
+
+// listsByCode is whether an identity that is connected again with a code may
+// list the accounts if the user does not say. Codes allow it; what the user has
+// chosen for a connection stays. An older grant says nothing about codes.
+func listsByCode(previous connections.Item) bool {
+	return previous.AllowListAccounts || previous.Source == connections.SourceLegacy
 }
 
 func (h *connectionHandlers) cancelRequest(c fiber.Ctx) error {
@@ -124,7 +136,8 @@ func (h *connectionHandlers) confirmRequest(c fiber.Ctx) error {
 	if err := c.Bind().Body(&req); err != nil {
 		return a.fail(c, errInvalidRequest)
 	}
-	choice, err := req.apply(connections.Choice{AllowListAccounts: true})
+	base := connections.Choice{AllowListAccounts: true}
+	choice, err := req.apply(base)
 	if err == nil {
 		err = connections.CheckChoice(choice)
 	}
@@ -141,7 +154,7 @@ func (h *connectionHandlers) confirmRequest(c fiber.Ctx) error {
 		return a.fail(c, err)
 	}
 	switch claimed.State {
-	case connections.RequestNone:
+	case connections.RequestNone, connections.RequestCancelled:
 		return a.fail(c, errRequestGone)
 	case connections.RequestIssued:
 		return a.fail(c, errRequestNotClaimed)
@@ -165,7 +178,18 @@ func (h *connectionHandlers) confirmRequest(c fiber.Ctx) error {
 			}
 			return connections.Result{}, err
 		}
-		result, err := connections.Connect(ctx, db, currentPolicy(c), userID, current.Subject, choice)
+		policy := currentPolicy(c)
+		previous, err := h.find(ctx, policy, userID, withIdentity(identity))
+		if err == nil {
+			base.AllowListAccounts, base.Note = listsByCode(previous), previous.Note
+		} else if err != connections.ErrNotFound {
+			return connections.Result{}, err
+		}
+		choice, err := req.apply(base)
+		if err != nil {
+			return connections.Result{}, err
+		}
+		result, err := connections.Connect(ctx, db, policy, userID, current.Subject, choice)
 		if err != nil {
 			return connections.Result{}, err
 		}

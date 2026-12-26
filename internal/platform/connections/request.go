@@ -37,6 +37,11 @@ const (
 	RequestNone    = "none"
 	RequestIssued  = "issued"
 	RequestClaimed = "claimed"
+	// RequestCancelled is one that has ended early, for one of the reasons below.
+	RequestCancelled = "cancelled"
+
+	CancelledCodeReused  = "code_reused"  // a second identity has sent the code
+	CancelledWrongNumber = "wrong_number" // the number was wrong too often
 )
 
 var (
@@ -59,6 +64,7 @@ func NewRequests(redis *harukiRedis.HarukiRedisManager) (Requests, error) {
 // Request is the state of one.
 type Request struct {
 	State         string
+	CancelReason  string // of a cancelled one
 	ExpiresAt     time.Time
 	Subject       Subject
 	InGroup       bool
@@ -130,10 +136,8 @@ if state == 'claimed' and redis.call('HGET', request, 'platform') == ARGV[2] and
   return {'ok', redis.call('HGET', request, 'number'), ttl}
 end
 if ARGV[1] ~= '1' then return {'other'} end
-if state ~= 'issued' then
-  redis.call('HSET', request, 'state', 'cancelled')
-  return {'used'}
-end
+if state == 'claimed' then redis.call('HSET', request, 'state', 'cancelled', 'reason', 'code_reused') end
+if state ~= 'issued' then return {'used'} end
 redis.call('HSET', request, 'state', 'claimed', 'platform', ARGV[2], 'platform_user_id', ARGV[3], 'number', ARGV[4],
   'bot_id', ARGV[5], 'display_name', ARGV[6], 'identity_group', ARGV[7], 'in_group', ARGV[8])
 return {'ok', ARGV[4], ttl}
@@ -195,7 +199,14 @@ func (r Requests) Current(ctx context.Context, userID string, now time.Time) (Re
 		return Request{}, err
 	}
 	f := fields.Val()
-	if state := f["state"]; ttl.Val() <= 0 || (state != RequestIssued && state != RequestClaimed) {
+	if ttl.Val() <= 0 {
+		return Request{State: RequestNone}, nil
+	}
+	switch f["state"] {
+	case RequestIssued, RequestClaimed:
+	case RequestCancelled:
+		return Request{State: RequestCancelled, CancelReason: f["reason"], codeKey: f["code_key"]}, nil
+	default:
 		return Request{State: RequestNone}, nil
 	}
 	return Request{
@@ -215,7 +226,7 @@ var wrongNumberScript = goredis.NewScript(`
 if redis.call('HGET', KEYS[1], 'state') ~= 'claimed' then return 0 end
 local left = tonumber(ARGV[1]) - redis.call('HINCRBY', KEYS[1], 'wrong', 1)
 if left <= 0 then
-  redis.call('HSET', KEYS[1], 'state', 'cancelled')
+  redis.call('HSET', KEYS[1], 'state', 'cancelled', 'reason', 'wrong_number')
   return 0
 end
 return left

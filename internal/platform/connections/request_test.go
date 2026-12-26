@@ -87,7 +87,7 @@ func TestRequestIsClaimedByOneIdentity(t *testing.T) {
 			t.Errorf("a second identity: %v", err)
 		}
 	}
-	if got := state(t, r, alice); got.State != RequestNone || got.NumberMatches(number) {
+	if got := state(t, r, alice); got.State != RequestCancelled || got.CancelReason != CancelledCodeReused || got.NumberMatches(number) {
 		t.Errorf("the request goes on: %+v", got)
 	}
 	if _, _, err := r.Claim(ctx, code, linkCode(), false); !errors.Is(err, ErrCodeUsed) {
@@ -112,7 +112,10 @@ func TestRequestEnds(t *testing.T) {
 			t.Errorf("%d tries left (%v), want %d", left, err, want)
 		}
 	}
-	if got := state(t, r, alice); got.State != RequestNone {
+	if _, _, err := r.Claim(ctx, second, linkCode(), false); !errors.Is(err, ErrCodeUsed) {
+		t.Errorf("claimed again after three wrong numbers: %v", err)
+	}
+	if got := state(t, r, alice); got.State != RequestCancelled || got.CancelReason != CancelledWrongNumber {
 		t.Errorf("after three wrong numbers: %+v", got)
 	}
 	if left, _ := r.WrongNumber(ctx, bob); left != 0 || state(t, r, bob).State != RequestIssued {

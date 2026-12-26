@@ -165,7 +165,8 @@ func TestConnectABotUserWithACode(t *testing.T) {
 
 	code, _ = e.call("POST", "/link-requests", "").data["code"].(string)
 	e.claim(code)
-	if previous, _ := e.call("GET", "/link-requests/current", "").data["previous"].(map[string]any); previous["accountScope"] != "selected" {
+	if previous, _ := e.call("GET", "/link-requests/current", "").data["previous"].(map[string]any); previous["accountScope"] != "selected" ||
+		previous["id"] != got.data["id"] || previous["allowListAccounts"] != true {
 		t.Errorf("the choice from before is missing: %v", previous)
 	}
 	for _, left := range []float64{2, 1, 0} {
@@ -174,12 +175,57 @@ func TestConnectABotUserWithACode(t *testing.T) {
 		}
 	}
 	e.want("guessed too often", confirm(number, choice), fiber.StatusNotFound, "link_request_not_found")
+	if got := e.call("GET", "/link-requests/current", ""); got.data["status"] != "cancelled" || got.data["cancelReason"] != "wrong_number" || strings.Contains(got.body, "expiresAt") {
+		t.Errorf("after that: %s", got.body)
+	}
+	code, _ = e.call("POST", "/link-requests", "").data["code"].(string)
+	e.claim(code)
+	normalized, _ := connections.NormalizeCode(code)
+	other := connections.Subject{Identity: connections.Identity{Platform: connections.PlatformQQBot, PlatformUserID: "somebody-else"}}
+	if _, _, err := e.requests.Claim(t.Context(), normalized, other, true); err != connections.ErrCodeUsed {
+		t.Fatal(err)
+	}
+	if got := e.call("GET", "/link-requests/current", ""); got.data["status"] != "cancelled" || got.data["cancelReason"] != "code_reused" {
+		t.Errorf("the code of two people: %s", got.body)
+	}
 
 	for _, entry := range e.db.SystemLog.Query().AllX(t.Context()) {
 		if text := fmt.Sprint(entry.Metadata); strings.Contains(text, botUser) || strings.Contains(text, number) {
 			t.Errorf("the system log says too much: %s", text)
 		}
 	}
+}
+
+// Connecting again must not open what the user has closed.
+func TestConnectingAgainKeepsWhatIsNotSaid(t *testing.T) {
+	e := newEnv(t, runtimeconfig.ConnectionsOn)
+	const choice = `"accountScope":"all","dataTypes":["suite"]`
+	again := func(more string) answer {
+		t.Helper()
+		code, _ := e.call("POST", "/link-requests", "").data["code"].(string)
+		number := e.claim(code)
+		return e.want("connect", e.call("POST", "/link-requests/current/confirm", `{"confirmNumber":"`+number+`",`+choice+more+`}`), fiber.StatusOK, "")
+	}
+	check := func(what string, got answer, listed bool, note string) {
+		t.Helper()
+		if got.data["allowListAccounts"] != listed || got.data["note"] != note {
+			t.Errorf("%s: %s", what, got.body)
+		}
+	}
+	// An older grant says nothing about codes, which may list the accounts.
+	e.db.AuthorizeSocialPlatformInfo.Create().SetUserID(owner).SetPlatform("qqbot").SetPlatformUserID(botUser).SetPlatformID(1).SetComment("old").ExecX(t.Context())
+	check("after an older grant", again(""), true, "old")
+	check("closed", again(`,"allowListAccounts":false,"note":"mine"`), false, "mine")
+	check("not said", again(""), false, "mine")
+	check("said", again(`,"allowListAccounts":true,"note":""`), true, "")
+
+	qq := func(more string) answer {
+		t.Helper()
+		return e.want("QQ", e.call("POST", "/qq", `{"qq":"123456789",`+choice+more+`}`), fiber.StatusOK, "")
+	}
+	check("a new number", qq(""), false, "")
+	check("opened", qq(`,"allowListAccounts":true,"note":"friend"`), true, "friend")
+	check("not said", qq(""), true, "friend")
 }
 
 func TestQQNumbers(t *testing.T) {
@@ -555,7 +601,7 @@ func TestRefusedMailCodesHaveAReason(t *testing.T) {
 	verify := func() answer {
 		return e.call("POST", "/qq/verify", `{"qq":"123456789","oneTimePassword":"000000"}`)
 	}
-	if got := verify(); got.status != fiber.StatusBadRequest {
+	if got := e.want("no code", verify(), fiber.StatusBadRequest, "mail_code_invalid"); !strings.Contains(got.body, "verification code expired or not found") {
 		t.Errorf("no code: %s", got.body)
 	}
 	e.mailCode("123456789", "654321")
@@ -566,7 +612,7 @@ func TestRefusedMailCodesHaveAReason(t *testing.T) {
 	}
 	e.want("too many", got, fiber.StatusTooManyRequests, "rate_limited")
 	reasons := e.audits("user.connection.verify_qq")
-	if len(reasons) < 3 || reasons[0] != "failure rate_limited" || reasons[1] != "failure invalid_code" || reasons[len(reasons)-1] != "failure invalid_code" {
+	if len(reasons) < 3 || reasons[0] != "failure rate_limited" || reasons[1] != "failure mail_code_invalid" || reasons[len(reasons)-1] != "failure mail_code_invalid" {
 		t.Errorf("system log: %v", reasons)
 	}
 }
