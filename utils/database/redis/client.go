@@ -37,6 +37,9 @@ func NewRedisClient(cfg config.RedisConfig, identifierHashSecret string) *Haruki
 		Addr:     fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
 		Password: cfg.Password,
 		DB:       0,
+		// Newer clients open a second pool for pipelines by default. One pool
+		// keeps the number of connections and the pool statistics as they are.
+		PipelinePoolSize: -1,
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), redisPingTimeout)
 	defer cancel()
