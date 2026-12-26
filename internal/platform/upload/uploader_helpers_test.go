@@ -71,13 +71,13 @@ func TestBuildSyncTargetsMysekai(t *testing.T) {
 		CheckEnabledSakura:      true,
 		CheckURLSakura:          "https://sakura/check",
 		RestoreSuiteSakura:      true,
-		EndpointLuna:            "https://luna/upload",
-		SecretLuna:              "secluna",
+		EndpointResona:          "https://resona/upload",
+		SecretResona:            "secresona",
 	}
 	settings := apiHelper.HarukiToolboxGameAccountPrivacySettings{
 		Mysekai: &schema.MysekaiDataPrivacySettings{
-			Allow8823: true,
-			AllowLuna: true,
+			Allow8823:   true,
+			AllowResona: true,
 		},
 	}
 

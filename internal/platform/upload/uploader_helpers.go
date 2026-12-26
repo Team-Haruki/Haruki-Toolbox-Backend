@@ -92,16 +92,6 @@ func buildSyncTargets(
 				restoreSuite:      cfg.RestoreSuiteResona,
 			})
 		}
-		if settings.Suite.AllowLuna {
-			targets = append(targets, syncTarget{
-				url:               cfg.EndpointLuna,
-				secret:            cfg.SecretLuna,
-				sendJSONZstandard: cfg.SendJSONZstandardLuna,
-				checkEnabled:      cfg.CheckEnabledLuna,
-				checkURL:          cfg.CheckURLLuna,
-				restoreSuite:      cfg.RestoreSuiteLuna,
-			})
-		}
 	}
 
 	if (dataType == utils.UploadDataTypeMysekai || dataType == utils.UploadDataTypeMysekaiBirthdayParty) && settings.Mysekai != nil {
@@ -122,15 +112,6 @@ func buildSyncTargets(
 				sendJSONZstandard: cfg.SendJSONZstandardResona,
 				checkEnabled:      cfg.CheckEnabledResona,
 				checkURL:          cfg.CheckURLResona,
-			})
-		}
-		if settings.Mysekai.AllowLuna {
-			targets = append(targets, syncTarget{
-				url:               cfg.EndpointLuna,
-				secret:            cfg.SecretLuna,
-				sendJSONZstandard: cfg.SendJSONZstandardLuna,
-				checkEnabled:      cfg.CheckEnabledLuna,
-				checkURL:          cfg.CheckURLLuna,
 			})
 		}
 	}
