@@ -331,6 +331,67 @@ func TestAnAppChangesWhileItIsRead(t *testing.T) {
 	}
 }
 
+// Without one of the stores nobody can tell whose bot it is, or how often was
+// asked: then no secret goes out and no app is stored.
+func TestNoAppIsRegisteredWithoutTheStores(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fail func(*appEnv)
+		list int
+	}{
+		"no bot database":      {func(e *appEnv) { e.helper.DBManager.BotDB = nil }, 500},
+		"bot database fails":   {func(e *appEnv) { _ = e.bots.Close() }, 500},
+		"main database fails":  {func(e *appEnv) { _ = e.db.Close() }, 500},
+		"Redis fails":          {func(e *appEnv) { e.redis.SetError("down") }, 500},
+		"the counter is wrong": {func(e *appEnv) { _ = e.redis.Set(e.manager.KeyBuilder().BuildBotAppRateLimitUserKey("alice"), "x") }, 200},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newAppEnv(t)
+			e.want("prove", e.prove(aliceQQ), fiber.StatusOK, "")
+			tc.fail(e)
+			if got := e.call("GET", "/apps", ""); got.status != tc.list {
+				t.Errorf("list: %d %s", got.status, got.body)
+			}
+			e.want("register", e.register(aliceBot, "102000001"), fiber.StatusInternalServerError, "")
+			if e.platform.calls != 0 {
+				t.Error("the platform was asked")
+			}
+		})
+	}
+}
+
+// The credential is shown once: a proof that cannot be kept must not cost it.
+func TestABotIsRegisteredAlthoughTheProofIsNotKept(t *testing.T) {
+	e := newAppEnv(t)
+	e.helper.BotRegistrationEnabled, e.helper.BotCredentialSignToken = true, "fixture-signing-token"
+	e.app.Post("/register", handleRegister(e.helper))
+	keys := e.manager.KeyBuilder()
+	if err := e.redis.Set(keys.BuildBotOwnerProofKey("alice"), "x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.manager.SetCache(t.Context(), keys.BuildBotVerifyCodeKey("alice", "300003"), "challenge.123456", verifyCodeTTL); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.call("POST", "/register", `{"qq_number":300003,"verification_code":"123456"}`); got.status != fiber.StatusCreated || got.data["credential"] == nil {
+		t.Errorf("%d %s", got.status, got.body)
+	}
+}
+
+// Only the status is public.
+func TestRoutesOfBotsNeedASession(t *testing.T) {
+	app := fiber.New()
+	RegisterHarukiBotNeoRoutes(&api.HarukiToolboxRouterHelpers{Router: app, SessionHandler: api.NewSessionHandler(nil, "")}, Apps{Enabled: true})
+	e := &appEnv{t: t, app: app}
+	if got := e.call("GET", "/api/haruki-bot-neo/status", ""); got.status != fiber.StatusOK || got.data["apps_enabled"] != true || got.data["enabled"] != false {
+		t.Errorf("status: %d %s", got.status, got.body)
+	}
+	for _, route := range []string{"POST send-mail", "POST register", "POST verify", "GET apps", "POST apps"} {
+		method, path, _ := strings.Cut(route, " ")
+		if got := e.call(method, "/api/haruki-bot-neo/"+path, "{}"); got.status != fiber.StatusUnauthorized {
+			t.Errorf("%s: %d %s", route, got.status, got.body)
+		}
+	}
+}
+
 // Without the proof the code would be lost and the next page show no bot.
 func TestVerifyFailsIfTheProofIsNotKept(t *testing.T) {
 	e := newAppEnv(t)
