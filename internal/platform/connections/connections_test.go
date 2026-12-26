@@ -814,11 +814,13 @@ func TestTakingBackTheLastGrantEndsTheConnection(t *testing.T) {
 		}
 		change := func(what, want string, run func(*postgresql.Client) error) {
 			t.Helper()
-			if err := ChangeLegacy(ctx, w.db, alice, RevokedByUser, now, run); err != nil {
+			before := w.db.Connection.Query().Where(connection.RevokedAtIsNil()).CountX(ctx)
+			ended, err := ChangeLegacy(ctx, w.db, alice, RevokedByUser, now, run)
+			if err != nil {
 				t.Fatalf("%s: %v", what, err)
 			}
-			if got := active(); got != want {
-				t.Errorf("%s: %s, want %s", what, got, want)
+			if got := active(); got != want || ended != before-strings.Count(got, ",")-1 {
+				t.Errorf("%s: %s, want %s; ended %d", what, got, want, ended)
 			}
 		}
 		w.connect(alice, linkCode(), selected("1001"))
@@ -829,11 +831,11 @@ func TestTakingBackTheLastGrantEndsTheConnection(t *testing.T) {
 		w.link(alice, qq)
 
 		failed := errors.New("failed")
-		if err := ChangeLegacy(ctx, w.db, alice, RevokedByUser, now, func(db *postgresql.Client) error {
+		if ended, err := ChangeLegacy(ctx, w.db, alice, RevokedByUser, now, func(db *postgresql.Client) error {
 			db.AuthorizeSocialPlatformInfo.Delete().ExecX(ctx)
 			return failed
-		}); err != failed {
-			t.Errorf("got %v", err)
+		}); err != failed || ended != 0 {
+			t.Errorf("got %d, %v", ended, err)
 		}
 		change("one of two", "alice ababa, alice 55555, alice 12345, bob ababa", func(db *postgresql.Client) error {
 			return db.AuthorizeSocialPlatformInfo.DeleteOne(first).Exec(ctx)

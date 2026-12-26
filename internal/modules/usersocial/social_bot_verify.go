@@ -150,6 +150,17 @@ func handleVerifySocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 			return userCoreModule.RespondFiberOrInternal(c, err, "failed to update social platform info")
 		}
 		defer unlock()
+		policy, err := connections.LoadPolicy(ctx, apiHelper)
+		if err != nil {
+			reason = "read_settings_failed"
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to read the settings of connections")
+		}
+		if policy.EnabledFor(challenge.OwnerID) {
+			// The code is from before that. The link would open every account.
+			restoreChallenge = false
+			reason = "connections_enabled"
+			return harukiAPIHelper.ErrorBadRequest(c, "verification key expired or not found")
+		}
 		taken, err := connections.VerifiedByOther(ctx, apiHelper.DBManager.DB, challenge.OwnerID,
 			connections.Identity{Platform: string(req.Platform), PlatformUserID: req.UserID})
 		if err != nil {

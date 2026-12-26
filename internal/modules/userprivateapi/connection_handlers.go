@@ -263,9 +263,9 @@ func handleDisconnectIdentity(apiHelper *harukiApiHelper.HarukiToolboxRouterHelp
 			return respondStoreFailure(c, err)
 		}
 		var resp response
-		if owner == "" {
-			// The ID may be from before the user changed the connection, which
-			// then goes on under another one.
+		if owner == "" && connections.IsGrantID(req.ID) {
+			// The user may have changed the grant since, which made it a
+			// connection under another ID.
 			left, err := connections.ForIdentity(ctx, db, connectionPolicy(c), identity)
 			if err != nil {
 				return respondStoreFailure(c, err)
@@ -273,7 +273,7 @@ func handleDisconnectIdentity(apiHelper *harukiApiHelper.HarukiToolboxRouterHelp
 			if len(left) > 0 {
 				return respondCode(c, fiber.StatusNotFound, "connection_not_found", connections.ErrNotFound.Error())
 			}
-		} else {
+		} else if owner != "" {
 			ended, err := disconnect(ctx, db, owner, identity)
 			if err != nil {
 				return respondStoreFailure(c, err)

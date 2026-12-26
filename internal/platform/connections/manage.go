@@ -401,19 +401,21 @@ func Revoke(ctx context.Context, db *postgresql.Client, userID string, identity 
 
 // ChangeLegacy runs change, which removes or rewrites rows of userID from before
 // connections. If that takes the last such row for an identity away, it ends the
-// connection with the identity as well: one that was made earlier and is not in
-// use now would open the accounts again as soon as connections are. The caller
-// holds the lock on the user, and change uses the client that it gets.
-func ChangeLegacy(ctx context.Context, db *postgresql.Client, userID, reason string, now time.Time, change func(*postgresql.Client) error) error {
+// connection with the identity as well, and returns how many it ended: whoever
+// withdraws access means all of it, and a connection that is not in use while
+// they are switched off would open the accounts again later. The caller holds
+// the lock on the user, and change uses the client that it gets.
+func ChangeLegacy(ctx context.Context, db *postgresql.Client, userID, reason string, now time.Time, change func(*postgresql.Client) error) (int, error) {
 	connected, err := db.Connection.Query().
 		Where(connection.UserIDEQ(userID), connection.AppEQ(AppBot), connection.RevokedAtIsNil()).All(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if len(connected) == 0 {
-		return change(db)
+		return 0, change(db)
 	}
-	return inTx(ctx, db, func(tx *postgresql.Tx) error {
+	var ended []int
+	err = inTx(ctx, db, func(tx *postgresql.Tx) error {
 		before, err := legacyIdentities(ctx, tx, userID)
 		if err != nil {
 			return err
@@ -425,7 +427,6 @@ func ChangeLegacy(ctx context.Context, db *postgresql.Client, userID, reason str
 		if err != nil {
 			return err
 		}
-		var ended []int
 		for _, c := range connected {
 			if identity := (Identity{c.Platform, c.PlatformUserID}); before[identity] && !after[identity] {
 				ended = append(ended, c.ID)
@@ -436,6 +437,10 @@ func ChangeLegacy(ctx context.Context, db *postgresql.Client, userID, reason str
 		}
 		return tx.Connection.Update().Where(connection.IDIn(ended...)).SetRevokedAt(now).SetRevokedReason(reason).Exec(ctx)
 	})
+	if err != nil {
+		return 0, err
+	}
+	return len(ended), nil
 }
 
 // legacyIdentities are those that a row from before connections names.

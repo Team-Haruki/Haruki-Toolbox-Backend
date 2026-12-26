@@ -17,10 +17,11 @@ func handleUpdateAuthorizeSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 	return func(c fiber.Ctx) error {
 		toolboxUserID := c.Params("toolbox_user_id")
 		result := harukiAPIHelper.SystemLogResultFailure
-		reason := "unknown"
+		reason, ended := "unknown", 0
 		defer func() {
 			userCoreModule.WriteUserAuditLog(c, apiHelper, "user.authorized_social_platform.update", result, toolboxUserID, map[string]any{
-				"reason": reason,
+				"reason":           reason,
+				"endedConnections": ended,
 			})
 		}()
 
@@ -52,7 +53,7 @@ func handleUpdateAuthorizeSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query social platform")
 		}
 
-		err = connections.ChangeLegacy(ctx, apiHelper.DBManager.DB, toolboxUserID, connections.RevokedByUser, time.Now(), func(db *postgresql.Client) error {
+		ended, err = connections.ChangeLegacy(ctx, apiHelper.DBManager.DB, toolboxUserID, connections.RevokedByUser, time.Now(), func(db *postgresql.Client) error {
 			return db.AuthorizeSocialPlatformInfo.UpdateOne(existing).
 				SetPlatform(payload.Platform).
 				SetPlatformUserID(payload.UserID).
@@ -203,10 +204,11 @@ func handleDeleteAuthorizeSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 	return func(c fiber.Ctx) error {
 		toolboxUserID := c.Params("toolbox_user_id")
 		result := harukiAPIHelper.SystemLogResultFailure
-		reason := "unknown"
+		reason, ended := "unknown", 0
 		defer func() {
 			userCoreModule.WriteUserAuditLog(c, apiHelper, "user.authorized_social_platform.delete", result, toolboxUserID, map[string]any{
-				"reason": reason,
+				"reason":           reason,
+				"endedConnections": ended,
 			})
 		}()
 
@@ -226,7 +228,7 @@ func handleDeleteAuthorizeSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 		}
 		defer unlock()
 		affected := 0
-		err = connections.ChangeLegacy(ctx, apiHelper.DBManager.DB, toolboxUserID, connections.RevokedByUser, time.Now(), func(db *postgresql.Client) (err error) {
+		ended, err = connections.ChangeLegacy(ctx, apiHelper.DBManager.DB, toolboxUserID, connections.RevokedByUser, time.Now(), func(db *postgresql.Client) (err error) {
 			affected, err = db.AuthorizeSocialPlatformInfo.Delete().
 				Where(
 					authorizesocialplatforminfo.UserID(toolboxUserID),

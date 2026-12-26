@@ -99,9 +99,9 @@ func handleUpsertUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query social platform info")
 		}
 
-		created := false
+		created, ended := false, 0
 		if existing != nil {
-			if err := connections.ChangeLegacy(c.Context(), apiHelper.DBManager.DB, targetUser.ID, connections.RevokedByAdmin, time.Now(), func(db *postgresql.Client) error {
+			if ended, err = connections.ChangeLegacy(c.Context(), apiHelper.DBManager.DB, targetUser.ID, connections.RevokedByAdmin, time.Now(), func(db *postgresql.Client) error {
 				return db.SocialPlatformInfo.UpdateOne(existing).
 					SetPlatform(payload.Platform).
 					SetPlatformUserID(payload.UserID).
@@ -143,9 +143,10 @@ func handleUpsertUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			},
 		}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
-			"platform": payload.Platform,
-			"created":  created,
-			"verified": *payload.Verified,
+			"platform":         payload.Platform,
+			"created":          created,
+			"verified":         *payload.Verified,
+			"endedConnections": ended,
 		})
 		return harukiAPIHelper.Responses.SuccessResponse(c, "social platform upserted", &resp)
 	})

@@ -163,6 +163,18 @@ func verifyOwnQQ(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 	if !ok {
 		return fiber.NewError(fiber.StatusBadRequest, errInvalidQQ.Error())
 	}
+	// The page behind this endpoint knows one number, and shows the older link.
+	other, err := apiHelper.DBManager.DB.SocialPlatformInfo.Query().Where(
+		socialplatforminfo.UserSocialPlatformInfoEQ(userID),
+		socialplatforminfo.VerifiedEQ(true),
+		socialplatforminfo.Or(socialplatforminfo.PlatformNEQ(identity.Platform), socialplatforminfo.PlatformUserIDNEQ(qq)),
+	).Exist(c.Context())
+	if err != nil {
+		return err
+	}
+	if other {
+		return errQQReplacement
+	}
 	_, err = (&connectionHandlers{api: apiHelper}).connectVerifiedQQ(c, policy, userID, identity)
 	switch {
 	case errors.Is(err, connections.ErrVerifiedByOther):

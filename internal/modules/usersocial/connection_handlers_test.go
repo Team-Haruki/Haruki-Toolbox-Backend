@@ -415,10 +415,28 @@ func TestOldMailVerificationMakesAConnection(t *testing.T) {
 	if status, body := verify("1234"); status != fiber.StatusBadRequest {
 		t.Errorf("no QQ number: %d %s", status, body)
 	}
+	// The profile shows the older link, so the answer must not name another one.
+	e.db.SocialPlatformInfo.Create().SetUserID(owner).SetPlatform("qq").SetPlatformUserID("100000").SetVerified(true).ExecX(t.Context())
+	if status, body := verify("200000"); status != fiber.StatusBadRequest || !strings.Contains(body, errQQReplacement.Error()) {
+		t.Errorf("a second number beside the older link: %d %s", status, body)
+	}
 }
 
 func TestOldBotVerificationKnowsVerifiedConnections(t *testing.T) {
-	e := newEnv(t, runtimeconfig.ConnectionsOff)
+	for mode, want := range map[string]struct {
+		status int
+		text   string
+	}{
+		runtimeconfig.ConnectionsOff: {fiber.StatusConflict, "this social platform account is already bound"},
+		runtimeconfig.ConnectionsOn:  {fiber.StatusBadRequest, "verification key expired or not found"},
+	} {
+		t.Run(mode, func(t *testing.T) { checkOldBotVerification(t, mode, want.status, want.text) })
+	}
+}
+
+func checkOldBotVerification(t *testing.T, mode string, wantStatus int, wantText string) {
+	t.Helper()
+	e := newEnv(t, mode)
 	ctx := t.Context()
 	e.db.User.Create().SetID("other").SetName("other").SetEmail("other@example.com").ExecX(ctx)
 	subject := connections.Subject{Identity: connections.Identity{Platform: "qq", PlatformUserID: "55555"}, Source: connections.SourceQQMail}
@@ -447,11 +465,25 @@ func TestOldBotVerificationKnowsVerifiedConnections(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if resp.StatusCode != fiber.StatusConflict || !strings.Contains(string(body), "this social platform account is already bound") {
+	if resp.StatusCode != wantStatus || !strings.Contains(string(body), wantText) {
 		t.Errorf("%d %s", resp.StatusCode, body)
 	}
 	if n := e.db.SocialPlatformInfo.Query().CountX(ctx); n != 0 {
-		t.Error("one QQ number proves two users")
+		t.Error("the older link was made")
+	}
+	if mode == runtimeconfig.ConnectionsOff {
+		return
+	}
+	e.app.Post("/code", func(c fiber.Ctx) error { c.Locals("userID", owner); return c.Next() }, handleGenerateVerificationCode(e.helper))
+	req = httptest.NewRequest("POST", "/code", strings.NewReader(`{"platform":"qq","userId":"77777"}`))
+	req.Header.Set("Content-Type", "application/json")
+	if resp, err = e.app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != fiber.StatusConflict || !strings.Contains(string(body), `"code":"connections_enabled"`) {
+		t.Errorf("a new code: %d %s", resp.StatusCode, body)
 	}
 }
 

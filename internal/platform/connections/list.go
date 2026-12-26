@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
@@ -51,6 +52,10 @@ func (i Item) Choice() Choice {
 func connectionID(id int) string { return "c" + strconv.Itoa(id) }
 func grantID(id int) string      { return "g" + strconv.Itoa(id) }
 func linkID(id int) string       { return "s" + strconv.Itoa(id) }
+
+// IsGrantID reports whether id is that of a grant from before connections. The
+// ID of a connection stays the same until it ends.
+func IsGrantID(id string) bool { return strings.HasPrefix(id, "g") }
 
 // stillOwnedBy loads the game accounts of a choice that belong to userID now.
 func stillOwnedBy(userID string) func(*postgresql.ConnectionAccountQuery) {

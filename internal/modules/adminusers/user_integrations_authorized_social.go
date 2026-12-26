@@ -89,9 +89,9 @@ func handleUpsertUserAuthorizedSocialPlatform(apiHelper *harukiAPIHelper.HarukiT
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query authorized social platform")
 		}
 
-		created := false
+		created, ended := false, 0
 		if existing != nil {
-			if err := connections.ChangeLegacy(c.Context(), apiHelper.DBManager.DB, targetUser.ID, connections.RevokedByAdmin, time.Now(), func(db *postgresql.Client) error {
+			if ended, err = connections.ChangeLegacy(c.Context(), apiHelper.DBManager.DB, targetUser.ID, connections.RevokedByAdmin, time.Now(), func(db *postgresql.Client) error {
 				return db.AuthorizeSocialPlatformInfo.UpdateOne(existing).
 					SetPlatform(payload.Platform).
 					SetPlatformUserID(payload.UserID).
@@ -131,8 +131,9 @@ func handleUpsertUserAuthorizedSocialPlatform(apiHelper *harukiAPIHelper.HarukiT
 			},
 		}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
-			"platformID": platformID,
-			"created":    created,
+			"platformID":       platformID,
+			"created":          created,
+			"endedConnections": ended,
 		})
 		return harukiAPIHelper.Responses.SuccessResponse(c, "authorized social platform upserted", &resp)
 	})
@@ -154,7 +155,7 @@ func handleDeleteUserAuthorizedSocialPlatform(apiHelper *harukiAPIHelper.HarukiT
 		}
 
 		affected := 0
-		err = connections.ChangeLegacy(c.Context(), apiHelper.DBManager.DB, targetUser.ID, connections.RevokedByAdmin, time.Now(), func(db *postgresql.Client) (err error) {
+		ended, err := connections.ChangeLegacy(c.Context(), apiHelper.DBManager.DB, targetUser.ID, connections.RevokedByAdmin, time.Now(), func(db *postgresql.Client) (err error) {
 			affected, err = db.AuthorizeSocialPlatformInfo.Delete().
 				Where(
 					authorizesocialplatforminfo.UserIDEQ(targetUser.ID),
@@ -173,7 +174,8 @@ func handleDeleteUserAuthorizedSocialPlatform(apiHelper *harukiAPIHelper.HarukiT
 		}
 
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
-			"platformID": platformID,
+			"platformID":       platformID,
+			"endedConnections": ended,
 		})
 		return harukiAPIHelper.Responses.SuccessResponse[string](c, "authorized social platform deleted", nil)
 	})

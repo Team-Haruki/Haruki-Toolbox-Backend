@@ -219,6 +219,11 @@ func TestIdentityListsAndEndsItsConnections(t *testing.T) {
 	if outdated.status != fiber.StatusNotFound || outdated.code() != "connection_not_found" {
 		t.Errorf("an ID from before, still connected: %d %s", outdated.status, outdated.body)
 	}
+	// Repeating what has worked is no error, whoever else is connected.
+	gone := env.call(t, "POST", "/api/private/connections/disconnect", map[string]any{"platform": "qqbot", "platform_user_id": testBotUser, "id": "c12345"})
+	if gone.status != fiber.StatusOK || gone.data["disconnected"] != 0.0 {
+		t.Errorf("a connection that has ended: %d %s", gone.status, gone.body)
+	}
 	for _, want := range []float64{1, 0} {
 		if got := end("qqbot", testBotUser); got.status != fiber.StatusOK || got.data["disconnected"] != want {
 			t.Errorf("end: %d %s, want %v", got.status, got.body, want)
