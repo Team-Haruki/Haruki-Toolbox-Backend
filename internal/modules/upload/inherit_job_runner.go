@@ -8,6 +8,7 @@ import (
 	json "encoding/json/v2"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
+	platform "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	harukiSekai "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
@@ -631,8 +632,11 @@ func (s *inheritService) runTransferPhase(rt *jobRuntime, server harukiUtils.Sup
 	defer cancelUpload()
 	if err := s.upload(uploadCtx, job, gameUserID, suite, mysekai); err != nil {
 		failure := codeUploadFailed
-		if errors.Is(err, errUploadOwnershipMismatch) {
+		switch {
+		case errors.Is(err, errUploadOwnershipMismatch):
 			failure = codeUploadForbidden
+		case errors.Is(err, platform.ErrMysekaiPhotoMissing):
+			failure = codeMysekaiPhotoMissing
 		}
 		return s.failStep(rt, stepUpload, failure)
 	}
