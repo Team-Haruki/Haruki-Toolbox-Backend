@@ -78,7 +78,10 @@ func countRefusal(ctx context.Context, helper *harukiAPIHelper.HarukiToolboxRout
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refusalCountTimeout)
 	defer cancel()
 	key := harukiRedis.BuildUploadRefusalKey(kind, string(uc.UploadMethod), actor, string(uc.Server), uc.expectedGameUserIDString(), string(uc.DataType))
-	count, err := helper.DBManager.Redis.IncrementWithTTL(ctx, key, refusalLogWindow)
+	// The client waits for an answer as long as its own timeout says, whatever
+	// ctx says.
+	counter := &harukiRedis.HarukiRedisManager{Redis: helper.DBManager.Redis.Redis.WithTimeout(refusalCountTimeout)}
+	count, err := counter.IncrementWithTTL(ctx, key, refusalLogWindow)
 	if err != nil {
 		return true, false
 	}

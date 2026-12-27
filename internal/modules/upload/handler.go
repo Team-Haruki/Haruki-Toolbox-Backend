@@ -160,6 +160,7 @@ func HandleUpload(
 			record, last := countRefusal(ctx, helper, uploadCtx, kind)
 			if !record {
 				finishAttempt(uploadCtx, false)
+				attempt.Unrecorded = true
 				auditWritten = true
 				return result, err
 			}

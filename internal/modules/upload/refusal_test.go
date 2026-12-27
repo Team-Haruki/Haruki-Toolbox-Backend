@@ -5,9 +5,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	api "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	platform "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
@@ -185,5 +188,88 @@ func TestProxyNamesTheReasonOfARefusal(t *testing.T) {
 		if resp.StatusCode != 403 || resp.Header.Get(proxyUploadErrorHeader) != "upload_not_allowed" || resp.Header.Get(proxyUploadReasonHeader) != want {
 			t.Errorf("%v: status %d, headers %v, body %s", err, resp.StatusCode, resp.Header, raw)
 		}
+	}
+}
+
+// The line that the internal entrance writes itself follows the same count.
+func TestInternalUploadStopsLoggingARepeatedRefusal(t *testing.T) {
+	p := newRefusalPipeline(t)
+	p.deps.InternalUpload = testInternalUploadConfig(t)
+	var log bytes.Buffer
+	app := fiber.New()
+	app.Post(InternalUploadPath, handleInternalUpload(p.helper, p.deps, time.Now, harukiLogger.NewLogger("RefusalTest", "INFO", &log)))
+	for i := range refusalLogLimit + 3 {
+		req := httptest.NewRequest("POST", "/internal/upload/cn/777/mysekai", strings.NewReader("x"))
+		req.Header.Set("Authorization", "Bearer "+testInternalUploadToken)
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != 403 || !strings.Contains(string(raw), `"error_code":"upload_not_allowed"`) || !strings.Contains(string(raw), `"reason":"cn_mysekai_not_allowed"`) {
+			t.Fatalf("upload %d: %d %s", i+1, resp.StatusCode, raw)
+		}
+	}
+	if lines, rows := strings.Count(log.String(), "event=rejected"), p.db.UploadLog.Query().CountX(t.Context()); lines != refusalLogLimit || rows != refusalLogLimit {
+		t.Fatalf("%d lines and %d rows, want %d of each", lines, rows, refusalLogLimit)
+	}
+}
+
+// A Redis that takes the command and never answers holds the refused sender for
+// refusalCountTimeout only.
+func TestARefusalDoesNotWaitForASilentRedis(t *testing.T) {
+	p := newRefusalPipeline(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	var silent atomic.Bool
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			server, err := net.Dial("tcp", p.redis.Addr())
+			if err != nil {
+				_ = conn.Close()
+				return
+			}
+			go func() { _, _ = io.Copy(server, conn); _ = server.Close() }()
+			go func() {
+				defer func() { _ = conn.Close() }()
+				buf := make([]byte, 4096)
+				for {
+					n, err := server.Read(buf)
+					if err != nil {
+						return
+					}
+					if silent.Load() {
+						continue
+					}
+					if _, err := conn.Write(buf[:n]); err != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+	client := goredis.NewClient(&goredis.Options{Addr: listener.Addr().String()})
+	t.Cleanup(func() { _ = client.Close() })
+	p.helper.DBManager.Redis = &redisManager.HarukiRedisManager{Redis: client}
+	uc := &uploadContext{Server: "cn", DataType: "mysekai", ExpectedGameUserID: 777, UploadMethod: harukiUtils.UploadMethodManual, Attempt: &platform.Attempt{}}
+	countRefusal(t.Context(), p.helper, uc, "cn_mysekai")
+	if n := len(p.redis.Keys()); n != 1 {
+		t.Fatalf("%d counters behind the relay, want 1", n)
+	}
+	silent.Store(true)
+	started := time.Now()
+	if record, _ := countRefusal(t.Context(), p.helper, uc, "cn_mysekai"); !record {
+		t.Fatal("a refusal that nobody counted is left out")
+	}
+	if waited := time.Since(started); waited < refusalCountTimeout/2 || waited > 3*refusalCountTimeout {
+		t.Fatalf("waited %s, want about %s", waited, refusalCountTimeout)
 	}
 }
