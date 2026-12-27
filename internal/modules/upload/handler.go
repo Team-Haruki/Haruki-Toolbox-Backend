@@ -155,9 +155,21 @@ func HandleUpload(
 	fail := func(stage string, result *harukiUtils.HandleDataResult, err error) (*harukiUtils.HandleDataResult, error) {
 		uploadCtx.FailureStage = stage
 		classifyAttemptFailure(attempt, stage, err)
+		note := ""
+		if kind := uploadRefusalKind(err); kind != "" {
+			record, last := countRefusal(ctx, helper, uploadCtx, kind)
+			if !record {
+				finishAttempt(uploadCtx, false)
+				auditWritten = true
+				return result, err
+			}
+			if last {
+				note = fmt.Sprintf(" (more like this one are not recorded for up to %s)", refusalLogWindow)
+			}
+		}
 		if err != nil && handler.Logger != nil {
 			handler.Logger.Warnf(
-				"Upload failed requestId=%s stage=%s method=%s server=%s dataType=%s expectedGameUserId=%s parsedGameUserId=%s parsedGameUserIdType=%s err=%v",
+				"Upload failed requestId=%s stage=%s method=%s server=%s dataType=%s expectedGameUserId=%s parsedGameUserId=%s parsedGameUserIdType=%s err=%v%s",
 				attempt.RequestID,
 				stage,
 				uploadCtx.UploadMethod,
@@ -167,6 +179,7 @@ func HandleUpload(
 				uploadCtx.parsedGameUserIDString(),
 				uploadCtx.ParsedGameUserIDType,
 				err,
+				note,
 			)
 		}
 		writeUploadAudit(false, buildUploadAuditErrorMessage(err, result))
