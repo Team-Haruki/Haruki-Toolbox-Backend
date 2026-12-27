@@ -302,12 +302,15 @@ function notifyResult(subtitle, message) {
 
 function failureMessage(status, data) {
     let reason = "";
+    let detail = "";
     try {
-        reason = JSON.parse(data).message || "";
+        const answer = JSON.parse(data);
+        reason = answer.message || "";
+        detail = (answer.updatedData && answer.updatedData.reason) || "";
     } catch (e) {
-        reason = "";
+        // Not an answer of the toolbox.
     }
-    const known = uploadErrorText(reason);
+    const known = uploadErrorText(detail) || uploadErrorText(reason);
     if (known) {
         return known;
     }
