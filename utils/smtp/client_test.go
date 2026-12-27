@@ -93,7 +93,7 @@ func simulateSMTPAcceptance(server *textproto.Conn, rejectCommand, dataReply, qu
 			return fmt.Errorf("waiting for %s: unexpected command or read error %v", exchange.command, err)
 		}
 		if exchange.command == rejectCommand {
-			if rejectCommand == "RCPT TO:" { // servers like to repeat the address
+			if rejectCommand == "RCPT TO:" || rejectCommand == "DATA" { // servers like to repeat the address
 				return server.PrintfLine("550 <Recipient@example.test> refused")
 			}
 			return server.PrintfLine("550 refused")

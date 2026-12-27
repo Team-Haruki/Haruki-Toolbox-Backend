@@ -71,7 +71,7 @@ func sendMailWithClient(client *smtp.Client, auth smtp.Auth, from string, to []s
 	}
 	wc, err := client.Data()
 	if err != nil {
-		return messageNotAccepted(fmt.Errorf("failed to get data writer: %w", err))
+		return messageNotAccepted(fmt.Errorf("failed to get data writer: %w", withoutAddresses(err, to)))
 	}
 	if _, err := wc.Write(msg); err != nil {
 		return messageNotAccepted(fmt.Errorf("failed to write message: %w", err))
