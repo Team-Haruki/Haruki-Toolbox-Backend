@@ -7,6 +7,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
@@ -19,6 +20,15 @@ import (
 type recordingMailSender struct {
 	calls []recordedMail
 	err   error
+}
+
+// recipients lists who got a mail, one mail after the other.
+func (s *recordingMailSender) recipients() string {
+	var all []string
+	for _, call := range s.calls {
+		all = append(all, strings.Join(call.to, " and "))
+	}
+	return strings.Join(all, ",")
 }
 
 type recordedMail struct {
@@ -98,7 +108,7 @@ func TestNotifyAdminsOfNewTicketSelectsEnabledAdmins(t *testing.T) {
 		MailSender:  sender,
 		DisplayName: "Haruki",
 	})
-	if len(sender.calls) != 1 || strings.Join(sender.calls[0].to, ",") != "admin1@example.com,admin2@example.com" {
+	if sender.recipients() != "admin1@example.com,admin2@example.com" {
 		t.Fatalf("mail calls = %#v", sender.calls)
 	}
 	if !strings.Contains(sender.calls[0].body, "https://haruki.example/tickets/TK-1") {
@@ -134,7 +144,7 @@ func TestNotifyAdminsOfUserReplySelectsEnabledAdmins(t *testing.T) {
 		FrontendURL: "https://haruki.example",
 		MailSender:  sender,
 	})
-	if len(sender.calls) != 1 || strings.Join(sender.calls[0].to, ",") != "assigned@example.com,other@example.com" {
+	if sender.recipients() != "assigned@example.com,other@example.com" {
 		t.Fatalf("mail calls = %#v", sender.calls)
 	}
 }
@@ -182,19 +192,29 @@ func TestNotifyUserOfAdminReplySendsEscapedMailToCreator(t *testing.T) {
 	}
 }
 
-func TestTicketNotificationSendFailureDoesNotPanic(t *testing.T) {
+func TestTicketNotificationSendFailureDoesNotStopTheOthers(t *testing.T) {
 	client := newTicketNotificationTestClient(t)
 	seedTicketNotificationUser(t, client, "creator", "creator@example.com", userSchema.RoleUser, false, false)
 	seedTicketNotificationUser(t, client, "admin-1", "admin@example.com", userSchema.RoleAdmin, true, false)
-	sender := &recordingMailSender{err: errors.New("smtp down")}
+	seedTicketNotificationUser(t, client, "admin-2", "admin2@example.com", userSchema.RoleAdmin, true, false)
+	sender := &recordingMailSender{err: errors.New("mailbox refused")}
 	client.Ticket.Create().SetTicketID("TK-5").SetCreatorUserID("creator").SetSubject("fixture").ExecX(t.Context())
-	NotifyAdminsOfNewTicket(context.Background(), client, Event{
+	event := Event{
 		Ticket:      TicketContext{PublicID: "TK-5", CreatorUserID: "creator", Status: ticket.StatusOpen},
 		ActorUserID: "creator",
 		MailSender:  sender,
-	})
-	if len(sender.calls) != 1 {
-		t.Fatalf("mail calls = %d, want 1", len(sender.calls))
+	}
+	NotifyAdminsOfNewTicket(context.Background(), client, event)
+	if sender.recipients() != "admin@example.com,admin2@example.com" {
+		t.Fatalf("mails to %s", sender.recipients())
+	}
+	// The time of the job is over.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	sender.calls = nil
+	sendTicketMail(ctx, event, []string{"admin@example.com"}, mailtemplate.TicketCreated)
+	if len(sender.calls) != 0 {
+		t.Fatalf("mails after the end: %s", sender.recipients())
 	}
 }
 
