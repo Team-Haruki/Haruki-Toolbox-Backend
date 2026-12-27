@@ -122,6 +122,43 @@ process.stdout.write(posts.join(",") + "|" + delays.join(","));
 	}
 }
 
+// Loon takes the timeout of a request in milliseconds, the others in seconds: a
+// value in the wrong unit ends every upload at once or never.
+func TestUploaderScriptWaitsLongEnoughForEachChunk(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	dir := t.TempDir()
+	scriptPath, harnessPath := filepath.Join(dir, "uploader.js"), filepath.Join(dir, "harness.js")
+	if err := os.WriteFile(scriptPath, []byte(GenerateScript("test-code", 1, "https://toolbox.example", true)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	harness := `
+const vm = require("vm"), fs = require("fs");
+const timeouts = [];
+const sandbox = {
+  console: { log() {} },
+  $request: { url: "https://jp.example.com/api/suite/user/1" },
+  $response: { body: new Uint8Array(1.5 * 1024 * 1024) },
+  $done() {},
+  $httpClient: { post(options, cb) { timeouts.push(options.timeout); cb(null, { status: 200 }, "{}"); } },
+};
+if (process.argv[3]) sandbox[process.argv[3]] = {};
+vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), sandbox);
+process.stdout.write(JSON.stringify(timeouts));
+`
+	if err := os.WriteFile(harnessPath, []byte(harness), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for app, want := range map[string]string{"": "[20,20]", "$rocket": "[20,20]", "$loon": "[20000,20000]"} {
+		out, err := exec.Command(node, harnessPath, scriptPath, app).CombinedOutput()
+		if err != nil || string(out) != want {
+			t.Errorf("timeouts with %q = %s, %v; want %s", app, out, err, want)
+		}
+	}
+}
+
 // ★ A changed script must carry a new version, or no installed module loads it:
 // the modules name a script by a URL ending in v=<version>, and proxy apps
 // cache scripts by URL (see ScriptVersion). The hashes pin each template, with
@@ -131,7 +168,7 @@ func TestScriptVersionsChangeWithTheScripts(t *testing.T) {
 	for _, tc := range []struct {
 		name, version, pinnedVersion, pinnedSHA256, template string
 	}{
-		{"uploader", ScriptVersion, "1.1.4", "7ea13c2618f823359352d8a8891c24819d0bf3b768fb039cda0de0f4be64b08c", HarukiIOSJavaScriptTemplate},
+		{"uploader", ScriptVersion, "1.1.5", "bc064770e5685e7dab6bfeab6e3b93bc81428b36b3c849f9ffbffc2020743969", HarukiIOSJavaScriptTemplate},
 		{"proxy notify", ProxyNotifyScriptVersion, "1.1.1", "d1c5df6b28046c60158deccf86977929b09cd00e414bafff677678b0073b0641", proxyNotifyScriptTemplate},
 	} {
 		sum := sha256.Sum256([]byte(tc.template + notifyArgumentJS + uploadErrorTextJS))
