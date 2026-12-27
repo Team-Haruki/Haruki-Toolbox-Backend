@@ -10,6 +10,8 @@ function HarukiUploadClient() {
     const isJSBox = typeof $app != "undefined" && typeof $http != "undefined"
     const isNode = typeof require == "function" && !isJSBox;
     const NodeSet = 'CookieSet.json'
+    // The whole script has 60 seconds in the modules.
+    const postTimeoutSeconds = 20
     const node = (() => {
         if (isNode) {
             const request = require('request');
@@ -189,6 +191,10 @@ function HarukiUploadClient() {
             }, reason => callback(reason.error, null, null))
         }
         if (isSurge) {
+            // The apps give up after 5 seconds on their own, which is too short
+            // for a chunk from far away. Loon counts in milliseconds; Surge,
+            // Shadowrocket and Stash in seconds.
+            options.timeout = isLoon ? postTimeoutSeconds * 1000 : postTimeoutSeconds
             $httpClient.post(options, (error, response, body) => {
                 callback(error, adapterStatus(response), body)
             })
