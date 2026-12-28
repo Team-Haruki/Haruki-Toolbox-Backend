@@ -134,6 +134,7 @@ func (h *connectionHandlers) confirmRequest(c fiber.Ctx) error {
 	defer write()
 	var req struct {
 		ConfirmNumber string `json:"confirmNumber"`
+		AbroadConsent bool   `json:"abroadConsent"`
 		connectionChoicePayload
 	}
 	if err := c.Bind().Body(&req); err != nil {
@@ -161,6 +162,14 @@ func (h *connectionHandlers) confirmRequest(c fiber.Ctx) error {
 		return a.fail(c, errRequestGone)
 	case connections.RequestIssued:
 		return a.fail(c, errRequestNotClaimed)
+	}
+	if req.AbroadConsent {
+		claimed.Subject.AbroadConsentAt = time.Now()
+		a.metadata["abroadConsent"] = true
+	}
+	// Before the number, so that a page that does not ask uses up no try.
+	if err := connections.CheckConsent(claimed.Subject); err != nil {
+		return a.fail(c, err)
 	}
 	identity := claimed.Subject.Identity
 	left := 0
@@ -192,6 +201,7 @@ func (h *connectionHandlers) confirmRequest(c fiber.Ctx) error {
 		if err != nil {
 			return connections.Result{}, err
 		}
+		current.Subject.AbroadConsentAt = claimed.Subject.AbroadConsentAt
 		result, err := connections.Connect(ctx, db, policy, userID, current.Subject, choice)
 		if err != nil {
 			return connections.Result{}, err

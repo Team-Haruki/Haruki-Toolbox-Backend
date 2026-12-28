@@ -531,7 +531,7 @@ func TestOnlyAConnectionOpensDiscordAndTelegram(t *testing.T) {
 				}
 			}
 
-			subject := Subject{Identity: identity, BotID: "8", DisplayName: "Bot", IdentityGroup: identity.Platform + ":1", Source: SourceLinkCode}
+			subject := Subject{Identity: identity, BotID: "8", DisplayName: "Bot", IdentityGroup: identity.Platform + ":1", Source: SourceLinkCode, AbroadConsentAt: now}
 			if got := w.connect(alice, subject, selected("1001")); got.Item.Source != SourceLinkCode || !got.Widened {
 				t.Errorf("connected: %+v", got)
 			}
@@ -554,10 +554,48 @@ func TestOnlyAConnectionOpensDiscordAndTelegram(t *testing.T) {
 // A user of Telegram and a QQ number can have the same digits.
 func TestTheSameDigitsAreTwoIdentities(t *testing.T) {
 	onEachDatabase(t, func(t *testing.T, w *world) {
-		w.connect(alice, Subject{Identity: tele, BotID: "8", IdentityGroup: "telegram:1", Source: SourceLinkCode}, Everything(true, ""))
+		w.connect(alice, Subject{Identity: tele, BotID: "8", IdentityGroup: "telegram:1", Source: SourceLinkCode, AbroadConsentAt: now}, Everything(true, ""))
 		w.connect(bob, Subject{Identity: qq, Source: SourceQQInput}, Everything(true, ""))
 		w.wantRead("the QQ number", allOn, qq, "1001", suite, CodeConnectionRequired)
 		w.wantRead("the user of Telegram", allOn, tele, "2001", suite, CodeConnectionRequired)
+	})
+}
+
+// The data passes platforms and servers outside China, and the user has to agree
+// to that. What is stored says when they did.
+func TestDiscordAndTelegramNeedConsent(t *testing.T) {
+	onEachDatabase(t, func(t *testing.T, w *world) {
+		ctx := t.Context()
+		subject := Subject{Identity: disc, BotID: "8", IdentityGroup: "discord:1", Source: SourceLinkCode}
+		if _, err := Connect(ctx, w.db, allOn, alice, subject, Everything(true, "")); err != ErrConsentRequired {
+			t.Fatalf("without consent: %v", err)
+		}
+		stored := func() *time.Time { return w.db.Connection.Query().OnlyX(ctx).AbroadConsentAt }
+		subject.AbroadConsentAt = now.Add(-time.Hour)
+		w.connect(alice, subject, Everything(true, ""))
+		if at := stored(); at == nil || !at.Equal(now.Add(-time.Hour)) {
+			t.Errorf("stored: %v", at)
+		}
+		if _, err := Change(ctx, w.db, allOn, alice, disc, selected("1001")); err != nil {
+			t.Fatalf("a change asks again: %v", err)
+		}
+		if at := stored(); at == nil || !at.Equal(now.Add(-time.Hour)) {
+			t.Errorf("after a change: %v", at)
+		}
+		subject.AbroadConsentAt = now
+		w.connect(alice, subject, Everything(true, ""))
+		if at := stored(); at == nil || !at.Equal(now) {
+			t.Errorf("connected again: %v", at)
+		}
+		if _, err := Revoke(ctx, w.db, alice, disc, RevokedByUser, now); err != nil {
+			t.Fatal(err)
+		}
+		own := linkCode()
+		own.AbroadConsentAt = now
+		w.connect(bob, own, Everything(true, ""))
+		if row := w.db.Connection.Query().Where(connection.UserIDEQ(bob)).OnlyX(ctx); row.AbroadConsentAt != nil {
+			t.Error("a consent that QQ does not need was stored")
+		}
 	})
 }
 

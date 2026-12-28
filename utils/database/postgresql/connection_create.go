@@ -176,6 +176,20 @@ func (_c *ConnectionCreate) SetNillableConfirmedAt(v *time.Time) *ConnectionCrea
 	return _c
 }
 
+// SetAbroadConsentAt sets the "abroad_consent_at" field.
+func (_c *ConnectionCreate) SetAbroadConsentAt(v time.Time) *ConnectionCreate {
+	_c.mutation.SetAbroadConsentAt(v)
+	return _c
+}
+
+// SetNillableAbroadConsentAt sets the "abroad_consent_at" field if the given value is not nil.
+func (_c *ConnectionCreate) SetNillableAbroadConsentAt(v *time.Time) *ConnectionCreate {
+	if v != nil {
+		_c.SetAbroadConsentAt(*v)
+	}
+	return _c
+}
+
 // SetLastUsedAt sets the "last_used_at" field.
 func (_c *ConnectionCreate) SetLastUsedAt(v time.Time) *ConnectionCreate {
 	_c.mutation.SetLastUsedAt(v)
@@ -495,6 +509,10 @@ func (_c *ConnectionCreate) createSpec() (*Connection, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ConfirmedAt(); ok {
 		_spec.SetField(connection.FieldConfirmedAt, field.TypeTime, value)
 		_node.ConfirmedAt = value
+	}
+	if value, ok := _c.mutation.AbroadConsentAt(); ok {
+		_spec.SetField(connection.FieldAbroadConsentAt, field.TypeTime, value)
+		_node.AbroadConsentAt = &value
 	}
 	if value, ok := _c.mutation.LastUsedAt(); ok {
 		_spec.SetField(connection.FieldLastUsedAt, field.TypeTime, value)

@@ -22,6 +22,7 @@ var (
 	ErrTooMany         = errors.New("too many connections")
 	ErrVerifiedByOther = errors.New("another user has verified the QQ number")
 	ErrNotFound        = errors.New("no such connection")
+	ErrConsentRequired = errors.New("the user has to agree that the data leaves China")
 )
 
 // Why a connection ended.
@@ -38,6 +39,18 @@ type Subject struct {
 	DisplayName   string
 	IdentityGroup string
 	Source        string
+	// AbroadConsentAt is when the user agreed that the data passes platforms and
+	// servers outside China. Only Discord and Telegram need it.
+	AbroadConsentAt time.Time
+}
+
+// CheckConsent refuses, with ErrConsentRequired, to connect subject without the
+// consent that its platform needs. A change of what is connected needs none.
+func CheckConsent(subject Subject) error {
+	if onlyConnected(subject.Platform) && subject.Source != "" && subject.AbroadConsentAt.IsZero() {
+		return ErrConsentRequired
+	}
+	return nil
 }
 
 // Choice is what a user lets an identity do.
@@ -105,6 +118,13 @@ func Connect(ctx context.Context, db *postgresql.Client, policy Policy, userID s
 	if !choice.valid() {
 		return Result{}, ErrInvalidChoice
 	}
+	if err := CheckConsent(subject); err != nil {
+		return Result{}, err
+	}
+	var consentAt *time.Time
+	if onlyConnected(subject.Platform) && !subject.AbroadConsentAt.IsZero() {
+		consentAt = &subject.AbroadConsentAt
+	}
 	var result Result
 	byCode := subject.Source == SourceLinkCode
 	err := inTx(ctx, db, func(tx *postgresql.Tx) error {
@@ -155,6 +175,9 @@ func Connect(ctx context.Context, db *postgresql.Client, policy Policy, userID s
 			if subject.BotID != "" {
 				update.SetBotID(subject.BotID).SetDisplayName(subject.DisplayName).SetIdentityGroup(subject.IdentityGroup)
 			}
+			if consentAt != nil {
+				update.SetAbroadConsentAt(*consentAt)
+			}
 			if err := update.Exec(ctx); err != nil {
 				return err
 			}
@@ -165,6 +188,7 @@ func Connect(ctx context.Context, db *postgresql.Client, policy Policy, userID s
 				SetPlatform(subject.Platform).SetPlatformUserID(subject.PlatformUserID).
 				SetBotID(subject.BotID).SetDisplayName(subject.DisplayName).SetIdentityGroup(subject.IdentityGroup).
 				SetSource(subject.Source).SetVerified(verified).SetCreatedAt(createdAt).SetConfirmedAt(confirmedAt).
+				SetNillableAbroadConsentAt(consentAt).
 				SetAccountScope(choice.AccountScope).SetDataTypes(choice.DataTypes).
 				SetAllowListAccounts(choice.AllowListAccounts).SetNote(choice.Note).
 				Save(ctx)

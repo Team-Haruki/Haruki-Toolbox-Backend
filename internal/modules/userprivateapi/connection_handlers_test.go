@@ -229,6 +229,7 @@ func TestUsersOfDiscordAndTelegramConnect(t *testing.T) {
 			if err != nil || claimed.Subject.Platform != platform || claimed.Subject.IdentityGroup != platform+":1" {
 				t.Fatalf("claimed: %+v %v", claimed, err)
 			}
+			claimed.Subject.AbroadConsentAt = time.Now()
 			if _, err := connections.Connect(t.Context(), db, connections.PolicyAt(runtimeconfig.Connections{Mode: runtimeconfig.ConnectionsOn}, time.Now()),
 				"owner", claimed.Subject, connections.Everything(true, "")); err != nil {
 				t.Fatal(err)

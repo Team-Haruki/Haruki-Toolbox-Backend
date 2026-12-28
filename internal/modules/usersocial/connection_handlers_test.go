@@ -233,7 +233,18 @@ func TestBotsAtOtherApps(t *testing.T) {
 	if got := e.call("GET", "/link-requests/current", ""); got.data["platform"] != "telegram" {
 		t.Errorf("claimed: %s", got.body)
 	}
-	got := e.want("confirm", e.call("POST", "/link-requests/current/confirm", `{"confirmNumber":"`+number+`","accountScope":"all","dataTypes":["suite","mysekai"]}`), fiber.StatusOK, "")
+	// A page that does not ask for the consent uses up no try, however often.
+	for range 5 {
+		e.want("without consent", e.call("POST", "/link-requests/current/confirm", `{"confirmNumber":"x","accountScope":"all","dataTypes":["suite"]}`), fiber.StatusBadRequest, "abroad_consent_required")
+	}
+	e.want("consent refused", e.call("POST", "/link-requests/current/confirm", `{"confirmNumber":"`+number+`","abroadConsent":false,"accountScope":"all","dataTypes":["suite"]}`), fiber.StatusBadRequest, "abroad_consent_required")
+	got := e.want("confirm", e.call("POST", "/link-requests/current/confirm", `{"confirmNumber":"`+number+`","abroadConsent":true,"accountScope":"all","dataTypes":["suite","mysekai"]}`), fiber.StatusOK, "")
+	if at := e.db.Connection.Query().OnlyX(t.Context()).AbroadConsentAt; at == nil || time.Since(*at) > time.Minute {
+		t.Errorf("consent: %v", at)
+	}
+	if logs := e.db.SystemLog.Query().Where(systemlog.ActionEQ("user.connection.connect"), systemlog.ResultEQ("success")).AllX(t.Context()); len(logs) != 1 || logs[0].Metadata["abroadConsent"] != true {
+		t.Errorf("audit: %v", logs)
+	}
 	if got.data["platform"] != "telegram" || got.data["source"] != "link_code" {
 		t.Errorf("item: %s", got.body)
 	}

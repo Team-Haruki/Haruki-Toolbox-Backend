@@ -125,6 +125,11 @@ func ConfirmedAt(v time.Time) predicate.Connection {
 	return predicate.Connection(sql.FieldEQ(FieldConfirmedAt, v))
 }
 
+// AbroadConsentAt applies equality check predicate on the "abroad_consent_at" field. It's identical to AbroadConsentAtEQ.
+func AbroadConsentAt(v time.Time) predicate.Connection {
+	return predicate.Connection(sql.FieldEQ(FieldAbroadConsentAt, v))
+}
+
 // LastUsedAt applies equality check predicate on the "last_used_at" field. It's identical to LastUsedAtEQ.
 func LastUsedAt(v time.Time) predicate.Connection {
 	return predicate.Connection(sql.FieldEQ(FieldLastUsedAt, v))
@@ -888,6 +893,56 @@ func ConfirmedAtLT(v time.Time) predicate.Connection {
 // ConfirmedAtLTE applies the LTE predicate on the "confirmed_at" field.
 func ConfirmedAtLTE(v time.Time) predicate.Connection {
 	return predicate.Connection(sql.FieldLTE(FieldConfirmedAt, v))
+}
+
+// AbroadConsentAtEQ applies the EQ predicate on the "abroad_consent_at" field.
+func AbroadConsentAtEQ(v time.Time) predicate.Connection {
+	return predicate.Connection(sql.FieldEQ(FieldAbroadConsentAt, v))
+}
+
+// AbroadConsentAtNEQ applies the NEQ predicate on the "abroad_consent_at" field.
+func AbroadConsentAtNEQ(v time.Time) predicate.Connection {
+	return predicate.Connection(sql.FieldNEQ(FieldAbroadConsentAt, v))
+}
+
+// AbroadConsentAtIn applies the In predicate on the "abroad_consent_at" field.
+func AbroadConsentAtIn(vs ...time.Time) predicate.Connection {
+	return predicate.Connection(sql.FieldIn(FieldAbroadConsentAt, vs...))
+}
+
+// AbroadConsentAtNotIn applies the NotIn predicate on the "abroad_consent_at" field.
+func AbroadConsentAtNotIn(vs ...time.Time) predicate.Connection {
+	return predicate.Connection(sql.FieldNotIn(FieldAbroadConsentAt, vs...))
+}
+
+// AbroadConsentAtGT applies the GT predicate on the "abroad_consent_at" field.
+func AbroadConsentAtGT(v time.Time) predicate.Connection {
+	return predicate.Connection(sql.FieldGT(FieldAbroadConsentAt, v))
+}
+
+// AbroadConsentAtGTE applies the GTE predicate on the "abroad_consent_at" field.
+func AbroadConsentAtGTE(v time.Time) predicate.Connection {
+	return predicate.Connection(sql.FieldGTE(FieldAbroadConsentAt, v))
+}
+
+// AbroadConsentAtLT applies the LT predicate on the "abroad_consent_at" field.
+func AbroadConsentAtLT(v time.Time) predicate.Connection {
+	return predicate.Connection(sql.FieldLT(FieldAbroadConsentAt, v))
+}
+
+// AbroadConsentAtLTE applies the LTE predicate on the "abroad_consent_at" field.
+func AbroadConsentAtLTE(v time.Time) predicate.Connection {
+	return predicate.Connection(sql.FieldLTE(FieldAbroadConsentAt, v))
+}
+
+// AbroadConsentAtIsNil applies the IsNil predicate on the "abroad_consent_at" field.
+func AbroadConsentAtIsNil() predicate.Connection {
+	return predicate.Connection(sql.FieldIsNull(FieldAbroadConsentAt))
+}
+
+// AbroadConsentAtNotNil applies the NotNil predicate on the "abroad_consent_at" field.
+func AbroadConsentAtNotNil() predicate.Connection {
+	return predicate.Connection(sql.FieldNotNull(FieldAbroadConsentAt))
 }
 
 // LastUsedAtEQ applies the EQ predicate on the "last_used_at" field.

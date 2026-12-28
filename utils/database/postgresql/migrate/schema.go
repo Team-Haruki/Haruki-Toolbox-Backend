@@ -113,6 +113,7 @@ var (
 		{Name: "verified", Type: field.TypeBool, Default: false},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "confirmed_at", Type: field.TypeTime},
+		{Name: "abroad_consent_at", Type: field.TypeTime, Nullable: true},
 		{Name: "last_used_at", Type: field.TypeTime, Nullable: true},
 		{Name: "revoked_at", Type: field.TypeTime, Nullable: true},
 		{Name: "revoked_reason", Type: field.TypeString, Size: 32, Default: ""},
@@ -126,7 +127,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "connections_users_connections",
-				Columns:    []*schema.Column{ConnectionsColumns[18]},
+				Columns:    []*schema.Column{ConnectionsColumns[19]},
 				RefColumns: []*schema.Column{UsersColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -135,7 +136,7 @@ var (
 			{
 				Name:    "connection_owner_identity",
 				Unique:  true,
-				Columns: []*schema.Column{ConnectionsColumns[18], ConnectionsColumns[1], ConnectionsColumns[2], ConnectionsColumns[3]},
+				Columns: []*schema.Column{ConnectionsColumns[19], ConnectionsColumns[1], ConnectionsColumns[2], ConnectionsColumns[3]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "revoked_at IS NULL",
 				},
@@ -167,7 +168,7 @@ var (
 			{
 				Name:    "connection_revoked",
 				Unique:  false,
-				Columns: []*schema.Column{ConnectionsColumns[16]},
+				Columns: []*schema.Column{ConnectionsColumns[17]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "revoked_at IS NOT NULL",
 				},

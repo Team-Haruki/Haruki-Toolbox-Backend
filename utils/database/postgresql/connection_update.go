@@ -168,6 +168,26 @@ func (_u *ConnectionUpdate) SetNillableConfirmedAt(v *time.Time) *ConnectionUpda
 	return _u
 }
 
+// SetAbroadConsentAt sets the "abroad_consent_at" field.
+func (_u *ConnectionUpdate) SetAbroadConsentAt(v time.Time) *ConnectionUpdate {
+	_u.mutation.SetAbroadConsentAt(v)
+	return _u
+}
+
+// SetNillableAbroadConsentAt sets the "abroad_consent_at" field if the given value is not nil.
+func (_u *ConnectionUpdate) SetNillableAbroadConsentAt(v *time.Time) *ConnectionUpdate {
+	if v != nil {
+		_u.SetAbroadConsentAt(*v)
+	}
+	return _u
+}
+
+// ClearAbroadConsentAt clears the value of the "abroad_consent_at" field.
+func (_u *ConnectionUpdate) ClearAbroadConsentAt() *ConnectionUpdate {
+	_u.mutation.ClearAbroadConsentAt()
+	return _u
+}
+
 // SetLastUsedAt sets the "last_used_at" field.
 func (_u *ConnectionUpdate) SetLastUsedAt(v time.Time) *ConnectionUpdate {
 	_u.mutation.SetLastUsedAt(v)
@@ -379,6 +399,12 @@ func (_u *ConnectionUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	}
 	if value, ok := _u.mutation.ConfirmedAt(); ok {
 		_spec.SetField(connection.FieldConfirmedAt, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.AbroadConsentAt(); ok {
+		_spec.SetField(connection.FieldAbroadConsentAt, field.TypeTime, value)
+	}
+	if _u.mutation.AbroadConsentAtCleared() {
+		_spec.ClearField(connection.FieldAbroadConsentAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.LastUsedAt(); ok {
 		_spec.SetField(connection.FieldLastUsedAt, field.TypeTime, value)
@@ -595,6 +621,26 @@ func (_u *ConnectionUpdateOne) SetNillableConfirmedAt(v *time.Time) *ConnectionU
 	if v != nil {
 		_u.SetConfirmedAt(*v)
 	}
+	return _u
+}
+
+// SetAbroadConsentAt sets the "abroad_consent_at" field.
+func (_u *ConnectionUpdateOne) SetAbroadConsentAt(v time.Time) *ConnectionUpdateOne {
+	_u.mutation.SetAbroadConsentAt(v)
+	return _u
+}
+
+// SetNillableAbroadConsentAt sets the "abroad_consent_at" field if the given value is not nil.
+func (_u *ConnectionUpdateOne) SetNillableAbroadConsentAt(v *time.Time) *ConnectionUpdateOne {
+	if v != nil {
+		_u.SetAbroadConsentAt(*v)
+	}
+	return _u
+}
+
+// ClearAbroadConsentAt clears the value of the "abroad_consent_at" field.
+func (_u *ConnectionUpdateOne) ClearAbroadConsentAt() *ConnectionUpdateOne {
+	_u.mutation.ClearAbroadConsentAt()
 	return _u
 }
 
@@ -839,6 +885,12 @@ func (_u *ConnectionUpdateOne) sqlSave(ctx context.Context) (_node *Connection, 
 	}
 	if value, ok := _u.mutation.ConfirmedAt(); ok {
 		_spec.SetField(connection.FieldConfirmedAt, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.AbroadConsentAt(); ok {
+		_spec.SetField(connection.FieldAbroadConsentAt, field.TypeTime, value)
+	}
+	if _u.mutation.AbroadConsentAtCleared() {
+		_spec.ClearField(connection.FieldAbroadConsentAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.LastUsedAt(); ok {
 		_spec.SetField(connection.FieldLastUsedAt, field.TypeTime, value)
