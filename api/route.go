@@ -88,6 +88,7 @@ type Dependencies struct {
 	OAuth2AvatarBaseURL      string
 	UserProfileConfig        userProfileModule.Config
 	SocialBotVerify          userSocialModule.BotVerifyConfig
+	ConnectionBotLinks       userSocialModule.BotLinks
 	UploadHTTPClient         *harukiHttp.Client
 	UploadLogger             *harukiLogger.Logger
 	BirthdaySubscription     harukiHandler.BirthdaySubscriptionConfig
@@ -205,7 +206,7 @@ func registerUserRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, d
 	userProfileModule.RegisterUserProfileRoutes(apiHelper, dependencies.UserProfileConfig)
 	userOAuthModule.RegisterUserOAuthAuthorizationRoutes(apiHelper, dependencies.HydraConfig)
 	userAuthorizeSocialModule.RegisterUserAuthorizeSocialRoutes(apiHelper)
-	userSocialModule.RegisterUserSocialRoutes(apiHelper, dependencies.TurnstileVerifier, dependencies.SocialBotVerify)
+	userSocialModule.RegisterUserSocialRoutes(apiHelper, dependencies.TurnstileVerifier, dependencies.SocialBotVerify, dependencies.ConnectionBotLinks)
 	userGameBindingsModule.RegisterUserGameAccountBindingRoutes(apiHelper)
 	userActivityModule.RegisterUserActivityLogRoutes(apiHelper)
 	userTicketsModule.RegisterUserTicketRoutes(apiHelper, dependencies.TicketNotifications)

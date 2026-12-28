@@ -124,7 +124,11 @@ func ForUser(ctx context.Context, db *postgresql.Client, policy Policy, userID s
 		identity := Identity{link.Platform, link.PlatformUserID}
 		if _, ok := at[identity]; !ok {
 			at[identity] = len(items)
-			items = append(items, legacyItem(linkID(link.ID), identity, SourceQQMail, StatusActive, Everything(true, "")))
+			status := StatusActive
+			if !countsAsOwn(link) {
+				status = StatusInvalid
+			}
+			items = append(items, legacyItem(linkID(link.ID), identity, SourceQQMail, status, Everything(true, "")))
 		}
 	}
 	grants := db.AuthorizeSocialPlatformInfo.Query().Where(authorizesocialplatforminfo.UserIDEQ(userID)).Order(authorizesocialplatforminfo.ByID())
@@ -196,11 +200,17 @@ func (i Identity) wellFormed() bool {
 }
 
 // ValidQQ reports whether number can be a QQ number.
-func ValidQQ(number string) bool {
-	if len(number) < 5 || len(number) > 11 || number[0] == '0' {
+func ValidQQ(number string) bool { return isNumber(number, 5, 11) }
+
+// ValidAppUserID reports whether id can be the ID of a user of Discord or
+// Telegram. Both are numbers of at most 64 bits.
+func ValidAppUserID(id string) bool { return isNumber(id, 1, 20) }
+
+func isNumber(s string, shortest, longest int) bool {
+	if len(s) < shortest || len(s) > longest || s[0] == '0' {
 		return false
 	}
-	return !slices.ContainsFunc([]byte(number), func(c byte) bool { return c < '0' || c > '9' })
+	return !slices.ContainsFunc([]byte(s), func(c byte) bool { return c < '0' || c > '9' })
 }
 
 // Partner is a user whose data an identity can read.

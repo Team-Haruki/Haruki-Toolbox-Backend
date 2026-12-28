@@ -40,6 +40,8 @@ var (
 	now    = time.Date(2027, 2, 1, 12, 0, 0, 0, time.UTC)
 	qq     = Identity{PlatformQQ, "123456789"}
 	bot    = Identity{PlatformQQBot, strings.Repeat("ab", 32) + "_102000001"}
+	disc   = Identity{PlatformDiscord, "80351110224678912"}
+	tele   = Identity{PlatformTelegram, "123456789"} // the same digits as qq
 	allOn  = PolicyAt(runtimeconfig.Connections{Mode: runtimeconfig.ConnectionsOn}, now)
 	allOff = PolicyAt(runtimeconfig.Connections{}, now)
 	dbSeq  atomic.Int64
@@ -485,6 +487,86 @@ func TestBotUserOpensFeaturesForOneUser(t *testing.T) {
 		}
 		check("the first has gone", false, true)
 	})
+}
+
+// Anybody can look up the ID of a user of Discord or Telegram, and the Toolbox had
+// no bot there before connections. So a row from before opens nothing to them,
+// whether connections are in use or not.
+func TestOnlyAConnectionOpensDiscordAndTelegram(t *testing.T) {
+	for _, identity := range []Identity{disc, tele} {
+		onEachDatabase(t, func(t *testing.T, w *world) {
+			ctx := t.Context()
+			w.link(alice, identity)
+			w.grant(bob, 1, identity, true)
+			w.link(bob, qq) // makes the grants of bob count while connections are off
+			listed := func(policy Policy) int {
+				t.Helper()
+				accounts, err := List(ctx, w.db, policy, identity)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return len(accounts)
+			}
+			for _, account := range []string{"1001", "2001"} {
+				if got := w.read(allOff, identity, account, suite); got.Allowed || got.Code != "" {
+					t.Errorf("switched off, %s: %+v", account, got)
+				}
+				w.wantRead("a row from before, "+account, allOn, identity, account, suite, CodeConnectionRequired)
+			}
+			if off, on := listed(allOff), listed(allOn); off != 0 || on != 0 {
+				t.Errorf("rows from before list %d and %d accounts", off, on)
+			}
+			if partners, err := ForIdentity(ctx, w.db, allOn, identity); err != nil || len(partners) != 0 {
+				t.Errorf("rows from before are shown as connections: %+v %v", partners, err)
+			}
+			for _, user := range []string{alice, bob} {
+				items, err := ForUser(ctx, w.db, allOn, user)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, item := range items {
+					if item.Identity == identity && item.Status != StatusInvalid {
+						t.Errorf("the row of %s is shown as %s", user, item.Status)
+					}
+				}
+			}
+
+			subject := Subject{Identity: identity, BotID: "8", DisplayName: "Bot", IdentityGroup: identity.Platform + ":1", Source: SourceLinkCode}
+			if got := w.connect(alice, subject, selected("1001")); got.Item.Source != SourceLinkCode || !got.Widened {
+				t.Errorf("connected: %+v", got)
+			}
+			w.wantRead("connected", allOn, identity, "1001", suite, "")
+			w.wantRead("another account", allOn, identity, "1002", suite, CodeAccountNotSelected)
+			w.wantRead("other data", allOn, identity, "1001", mysekai, CodeDataNotSelected)
+			if n := listed(allOn); n != 1 {
+				t.Errorf("a connection lists %d accounts", n)
+			}
+			if links, _ := w.legacyRows(alice); links != 0 {
+				t.Error("connecting left the link from before")
+			}
+			if w.features(alice) {
+				t.Error("it counts as a QQ account")
+			}
+		})
+	}
+}
+
+// A user of Telegram and a QQ number can have the same digits.
+func TestTheSameDigitsAreTwoIdentities(t *testing.T) {
+	onEachDatabase(t, func(t *testing.T, w *world) {
+		w.connect(alice, Subject{Identity: tele, BotID: "8", IdentityGroup: "telegram:1", Source: SourceLinkCode}, Everything(true, ""))
+		w.connect(bob, Subject{Identity: qq, Source: SourceQQInput}, Everything(true, ""))
+		w.wantRead("the QQ number", allOn, qq, "1001", suite, CodeConnectionRequired)
+		w.wantRead("the user of Telegram", allOn, tele, "2001", suite, CodeConnectionRequired)
+	})
+}
+
+func TestIDsOfAppUsers(t *testing.T) {
+	for id, valid := range map[string]bool{"1": true, "18446744073709551615": true, "": false, "0": false, "012": false, "-100123": false, " 12": false, "12a": false, "１２": false, "184467440737095516150": false} {
+		if ValidAppUserID(id) != valid {
+			t.Errorf("%q: %v", id, !valid)
+		}
+	}
 }
 
 func TestOneRecordOfUseADay(t *testing.T) {

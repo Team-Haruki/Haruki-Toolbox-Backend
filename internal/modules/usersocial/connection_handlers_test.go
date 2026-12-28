@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -43,6 +44,7 @@ type env struct {
 	db       *postgresql.Client
 	app      *fiber.App
 	helper   *api.HarukiToolboxRouterHelpers
+	handlers *connectionHandlers
 	requests connections.Requests
 	redis    *redis.HarukiRedisManager
 	session  string // the email address of the session
@@ -66,6 +68,7 @@ func newEnv(t *testing.T, mode string) *env {
 		RuntimeConfig: runtimeconfig.New(runtimeconfig.Snapshot{Connections: runtimeconfig.Connections{Mode: mode}}, nil),
 	}
 	h := &connectionHandlers{api: e.helper}
+	e.handlers = h
 	h.register(e.app.Group("/api/user/:toolbox_user_id/connections", func(c fiber.Ctx) error {
 		c.Locals("userID", owner)
 		c.Locals("emailVerified", e.verified)
@@ -197,6 +200,56 @@ func TestConnectABotUserWithACode(t *testing.T) {
 }
 
 // Connecting again must not open what the user has closed.
+func TestBotsAtOtherApps(t *testing.T) {
+	e := newEnv(t, runtimeconfig.ConnectionsOn)
+	if got := e.call("GET", "/", ""); !strings.Contains(got.body, `"bots":{}`) {
+		t.Errorf("without bots: %s", got.body)
+	}
+	if got := e.want("issue", e.call("POST", "/link-requests", ""), fiber.StatusOK, ""); got.data["telegramUrl"] != nil {
+		t.Errorf("a link without a bot: %s", got.body)
+	}
+	bots, err := NewBotLinks("haruki_bot", "https://discord.com/oauth2/authorize?client_id=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.handlers.bots = bots
+	want := map[string]any{"telegram": map[string]any{"url": "https://t.me/haruki_bot"}, "discord": map[string]any{"url": "https://discord.com/oauth2/authorize?client_id=1"}}
+	if got := e.call("GET", "/", "").data["bots"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("bots: %v", got)
+	}
+	issued := e.want("issue", e.call("POST", "/link-requests", ""), fiber.StatusOK, "")
+	code := issued.data["code"].(string)
+	if issued.data["telegramUrl"] != "https://t.me/haruki_bot?start="+code {
+		t.Errorf("link: %s", issued.body)
+	}
+	normalized, _ := connections.NormalizeCode(code)
+	number, _, err := e.requests.Claim(t.Context(), normalized, connections.Subject{
+		Identity: connections.Identity{Platform: connections.PlatformTelegram, PlatformUserID: "42"},
+		BotID:    "8", DisplayName: "Bot", IdentityGroup: "telegram:1", Source: connections.SourceLinkCode,
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.call("GET", "/link-requests/current", ""); got.data["platform"] != "telegram" {
+		t.Errorf("claimed: %s", got.body)
+	}
+	got := e.want("confirm", e.call("POST", "/link-requests/current/confirm", `{"confirmNumber":"`+number+`","accountScope":"all","dataTypes":["suite","mysekai"]}`), fiber.StatusOK, "")
+	if got.data["platform"] != "telegram" || got.data["source"] != "link_code" {
+		t.Errorf("item: %s", got.body)
+	}
+	if got := e.call("GET", "/", ""); got.data["qqFeaturesEnabled"] != false {
+		t.Errorf("a user of Telegram counts as a QQ account: %s", got.body)
+	}
+}
+
+func TestBotLinksAreChecked(t *testing.T) {
+	for _, bad := range [][2]string{{"@haruki", ""}, {"abc", ""}, {"haruki/x", ""}, {"", "http://discord.com/x"}, {"", "https://discord.com.example.com/"}, {"", "https://a@discord.com/"}, {"", "javascript:alert(1)"}} {
+		if links, err := NewBotLinks(bad[0], bad[1]); err == nil || links != (BotLinks{}) {
+			t.Errorf("%q: %+v %v", bad, links, err)
+		}
+	}
+}
+
 func TestConnectingAgainKeepsWhatIsNotSaid(t *testing.T) {
 	e := newEnv(t, runtimeconfig.ConnectionsOn)
 	const choice = `"accountScope":"all","dataTypes":["suite"]`

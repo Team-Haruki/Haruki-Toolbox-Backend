@@ -79,7 +79,7 @@ func Read(ctx context.Context, db *postgresql.Client, policy Policy, binding *po
 			return Access{}, err
 		}
 	}
-	if own := owner.Edges.SocialPlatformInfo; own != nil && own.Verified && own.Platform == identity.Platform && own.PlatformUserID == identity.PlatformUserID {
+	if own := owner.Edges.SocialPlatformInfo; countsAsOwn(own) && own.Platform == identity.Platform && own.PlatformUserID == identity.PlatformUserID {
 		return Access{Allowed: true}, nil
 	}
 	// allow_fast_verification is not asked for on purpose: it lets the identity
@@ -146,6 +146,12 @@ func active(identity Identity) []predicate.Connection {
 	}
 }
 
+// countsAsOwn reports whether link, from before connections, proves that its
+// user has the account at the app.
+func countsAsOwn(link *postgresql.SocialPlatformInfo) bool {
+	return link != nil && link.Verified && !onlyConnected(link.Platform)
+}
+
 // legacyGrants are the grants to identity that count. Users of connections need
 // no QQ account of their own for them.
 func legacyGrants(db *postgresql.Client, enabled bool, identity Identity) *postgresql.AuthorizeSocialPlatformInfoQuery {
@@ -153,6 +159,9 @@ func legacyGrants(db *postgresql.Client, enabled bool, identity Identity) *postg
 		authorizesocialplatforminfo.PlatformEQ(identity.Platform),
 		authorizesocialplatforminfo.PlatformUserIDEQ(identity.PlatformUserID),
 	)
+	if onlyConnected(identity.Platform) {
+		q.Where(func(s *sql.Selector) { s.Where(sql.False()) })
+	}
 	if enabled {
 		postgresql.BoundSocialGrants(q)
 	} else {
@@ -213,6 +222,9 @@ func List(ctx context.Context, db *postgresql.Client, policy Policy, identity Id
 		WithUser(withAccounts).Only(ctx)
 	if err != nil && !postgresql.IsNotFound(err) {
 		return nil, err
+	}
+	if !countsAsOwn(own) {
+		own = nil
 	}
 	grants := legacyGrants(db, !policy.Off(), identity).
 		Where(authorizesocialplatforminfo.AllowFastVerificationEQ(true)).
@@ -391,6 +403,8 @@ func QQFeatures(ctx context.Context, db *postgresql.Client, policy Policy, userI
 	return false, nil
 }
 
+// confirmedByBot leaves out Discord and Telegram: a user of theirs has no QQ
+// account to stand for.
 func confirmedByBot() predicate.Connection {
 	return connection.And(connection.PlatformEQ(PlatformQQBot), connection.SourceIn(SourceLinkCode, SourceMigrated))
 }

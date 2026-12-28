@@ -265,6 +265,8 @@ func applyEnvOverrides(cfg *Config) error {
 		return err
 	}
 	overrideString(&cfg.HarukiBot.CredentialSignToken, "HARUKI_BOT_CREDENTIAL_SIGN_TOKEN")
+	overrideNonEmptyString(&cfg.HarukiBot.TelegramUsername, "HARUKI_BOT_TELEGRAM_USERNAME")
+	overrideNonEmptyString(&cfg.HarukiBot.DiscordURL, "HARUKI_BOT_DISCORD_URL")
 
 	// Checked by startup validation (64 hex characters when non-empty).
 	overrideString(&cfg.BotSecurity.IngestTokenSHA256, "BOT_SECURITY_INGEST_TOKEN_SHA256")

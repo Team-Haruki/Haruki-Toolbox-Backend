@@ -149,7 +149,7 @@ func TestHandleCreateAuthorizeSocialPlatformAtIDReturnsConflictWhenSlotExists(t 
 	app := fiber.New()
 	app.Post("/:toolbox_user_id/:id", handleCreateAuthorizeSocialPlatformAtID(helper))
 
-	req := httptest.NewRequest(http.MethodPost, "/u1/2", strings.NewReader(`{"platform":"discord","userId":"new-user","comment":"new-comment","allowFastVerification":true}`))
+	req := httptest.NewRequest(http.MethodPost, "/u1/2", strings.NewReader(`{"platform":"qqbot","userId":"new-user","comment":"new-comment","allowFastVerification":true}`))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	if err != nil {
@@ -178,7 +178,7 @@ func TestHandleUpdateAuthorizeSocialPlatformUpdatesExistingSlot(t *testing.T) {
 	app := fiber.New()
 	app.Put("/:toolbox_user_id/:id", handleUpdateAuthorizeSocialPlatform(helper))
 
-	req := httptest.NewRequest(http.MethodPut, "/u1/2", strings.NewReader(`{"platform":"discord","userId":"new-user","comment":"new-comment","allowFastVerification":true}`))
+	req := httptest.NewRequest(http.MethodPut, "/u1/2", strings.NewReader(`{"platform":"qqbot","userId":"new-user","comment":"new-comment","allowFastVerification":true}`))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	if err != nil {
@@ -197,8 +197,8 @@ func TestHandleUpdateAuthorizeSocialPlatformUpdatesExistingSlot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query updated row returned error: %v", err)
 	}
-	if row.Platform != "discord" {
-		t.Fatalf("platform = %q, want %q", row.Platform, "discord")
+	if row.Platform != "qqbot" {
+		t.Fatalf("platform = %q, want %q", row.Platform, "qqbot")
 	}
 	if row.PlatformUserID != "new-user" {
 		t.Fatalf("platform_user_id = %q, want %q", row.PlatformUserID, "new-user")
@@ -412,5 +412,30 @@ func TestTakingAGrantBackEndsTheConnectionNotInUse(t *testing.T) {
 		if resp.StatusCode != http.StatusOK || grants != step.grants || connected != step.connected {
 			t.Errorf("%s %s %s: %d, %d grants and %d connections, want %d and %d", step.method, step.path, step.body, resp.StatusCode, grants, connected, step.grants, step.connected)
 		}
+	}
+}
+
+func TestGrantsAreForQQOnly(t *testing.T) {
+	t.Parallel()
+
+	helper := newAuthorizeSocialTestHelper(t)
+	app := fiber.New()
+	app.Post("/:toolbox_user_id/:id", handleCreateAuthorizeSocialPlatformAtID(helper))
+	app.Put("/:toolbox_user_id/:id", handleUpdateAuthorizeSocialPlatform(helper))
+	for _, platform := range []string{"discord", "telegram"} {
+		for _, method := range []string{http.MethodPost, http.MethodPut} {
+			req := httptest.NewRequest(method, "/u1/2", strings.NewReader(`{"platform":"`+platform+`","userId":"42"}`))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != fiber.StatusBadRequest {
+				t.Errorf("%s %s: %d", method, platform, resp.StatusCode)
+			}
+		}
+	}
+	if n := helper.DBManager.DB.AuthorizeSocialPlatformInfo.Query().CountX(t.Context()); n != 0 {
+		t.Errorf("%d grants were stored", n)
 	}
 }

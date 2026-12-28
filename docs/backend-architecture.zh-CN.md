@@ -27,7 +27,7 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | `internal/platform/api` | HTTP 公共响应、会话验证、身份集成、审计及游戏数据访问；`data`、`ios` 为子包 |
 | `internal/platform/upload` | 游戏上传预处理、Suite 复原编排、同步与通知 |
 | `internal/platform/gamebindings` | 游戏账号绑定的规则：绑定、转移、解绑与默认账号，用户端与管理端共用 |
-| `internal/platform/connections` | 聊天身份（QQ 号、官方机器人的用户）能读取哪些游戏账号的唯一判断，以及连接的建立、修改与撤销 |
+| `internal/platform/connections` | 聊天身份（QQ 号，QQ 官方机器人、Discord、Telegram 的用户）能读取哪些游戏账号的唯一判断，以及连接的建立、修改与撤销 |
 | `internal/platform/runtimeconfig` | 可由管理员修改的运行期设置（如 `oauth2DeviceFlowEnabled`、`diagnosticsEnabled`、`connectionsMode`） |
 | `internal/platform/mailnotify` | 有界的通知邮件派发 |
 | `internal/platform/mailcode` | 寄到 QQ 邮箱的 6 位验证码：所有用户合计的错误上限 |

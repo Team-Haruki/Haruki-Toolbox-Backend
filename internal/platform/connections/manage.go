@@ -354,7 +354,7 @@ func deleteLegacy(ctx context.Context, tx *postgresql.Tx, policy Policy, userID 
 		return found, err
 	}
 	if link != nil {
-		found.rows, found.verified, found.listed = 1, link.Verified, link.Verified
+		found.rows, found.verified, found.listed = 1, countsAsOwn(link), countsAsOwn(link)
 		if err := tx.SocialPlatformInfo.DeleteOne(link).Exec(ctx); err != nil {
 			return found, err
 		}

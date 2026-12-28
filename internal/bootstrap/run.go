@@ -74,6 +74,10 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
+	botLinks, err := connectionBotLinks(cfg)
+	if err != nil {
+		return nil, err
+	}
 	if err := validateInheritWAFSolverConfig(cfg); err != nil {
 		return nil, err
 	}
@@ -238,6 +242,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		SocialBotVerify: userSocialModule.NewBotVerifyConfig(userSocialModule.BotVerifyConfigOptions{
 			Token: cfg.UserSystem.SocialPlatformVerifyToken,
 		}),
+		ConnectionBotLinks: botLinks,
 		TicketNotifications: ticketsModule.NotificationConfig{
 			FrontendURL: cfg.UserSystem.FrontendURL,
 			DetailPath:  "/tickets",

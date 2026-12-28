@@ -10,6 +10,7 @@ func RegisterUserSocialRoutes(
 	apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers,
 	turnstileVerifier harukiCloudflare.Verifier,
 	botVerifyConfig BotVerifyConfig,
+	botLinks BotLinks,
 ) {
 	social := apiHelper.Router.Group("/api/user/:toolbox_user_id/social-platform", userCoreModule.RouteHandlers(userCoreModule.RequireAuthenticatedSelf(apiHelper, "toolbox_user_id"))...)
 	requireVerifiedEmail := userCoreModule.RequireVerifiedEmail()
@@ -20,7 +21,7 @@ func RegisterUserSocialRoutes(
 	social.Get("/verification-status/:status_token", handleVerificationStatus(apiHelper))
 	social.Delete("/clear", handleClearSocialPlatform(apiHelper))
 
-	registerConnectionRoutes(apiHelper, turnstileVerifier)
+	registerConnectionRoutes(apiHelper, turnstileVerifier, botLinks)
 
 	apiHelper.Router.Post("/api/verify-social-platform", handleVerifySocialPlatform(apiHelper, botVerifyConfig))
 }

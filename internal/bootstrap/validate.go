@@ -13,6 +13,7 @@ import (
 	botSecurityModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/botsecurity"
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	userPasswordResetModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userpasswordreset"
+	userSocialModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usersocial"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	platformAuthHeader "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/authheader"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
@@ -404,6 +405,12 @@ func validateRecoveryHookConfig(cfg harukiConfig.Config) error {
 func validateBotSecurityConfig(cfg harukiConfig.Config) error {
 	_, err := botSecurityModule.ParseIngestConfig(cfg.BotSecurity.IngestTokenSHA256)
 	return err
+}
+
+// connectionBotLinks parses haruki_bot.telegram_username and
+// haruki_bot.discord_url; an empty one leaves the app out.
+func connectionBotLinks(cfg harukiConfig.Config) (userSocialModule.BotLinks, error) {
+	return userSocialModule.NewBotLinks(cfg.HarukiBot.TelegramUsername, cfg.HarukiBot.DiscordURL)
 }
 
 // eventTrackerBindingCheckToken parses event_tracker.binding_check_token_sha256:

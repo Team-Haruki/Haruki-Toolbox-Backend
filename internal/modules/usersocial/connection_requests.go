@@ -32,6 +32,8 @@ var (
 type linkRequestResponse struct {
 	Code      string    `json:"code"`
 	ExpiresAt time.Time `json:"expiresAt"`
+	// TelegramURL has the code in it and is as secret.
+	TelegramURL string `json:"telegramUrl,omitzero"`
 }
 
 func (h *connectionHandlers) createRequest(c fiber.Ctx) error {
@@ -56,7 +58,7 @@ func (h *connectionHandlers) createRequest(c fiber.Ctx) error {
 	if err != nil {
 		return unavailable(c, err)
 	}
-	return api.Responses.SuccessResponse(c, "code issued", &linkRequestResponse{Code: code, ExpiresAt: expiresAt})
+	return api.Responses.SuccessResponse(c, "code issued", &linkRequestResponse{Code: code, ExpiresAt: expiresAt, TelegramURL: h.bots.telegramStart(code)})
 }
 
 // previousConnectionChoice is what the user has chosen for the same identity before.
@@ -74,7 +76,8 @@ type currentLinkRequestResponse struct {
 	Status       string     `json:"status"`
 	CancelReason string     `json:"cancelReason,omitzero"`
 	ExpiresAt    *time.Time `json:"expiresAt,omitzero"`
-	// These two come with every claimed request, also empty and false.
+	// These three come with every claimed request, also empty and false.
+	Platform    *string                   `json:"platform,omitzero"`
 	DisplayName *string                   `json:"displayName,omitzero"`
 	InGroup     *bool                     `json:"inGroup,omitzero"`
 	Previous    *previousConnectionChoice `json:"previous,omitzero"`
@@ -95,7 +98,7 @@ func (h *connectionHandlers) currentRequest(c fiber.Ctx) error {
 		resp.ExpiresAt = &request.ExpiresAt
 	}
 	if request.State == connections.RequestClaimed {
-		resp.DisplayName, resp.InGroup = &request.Subject.DisplayName, &request.InGroup
+		resp.Platform, resp.DisplayName, resp.InGroup = &request.Subject.Platform, &request.Subject.DisplayName, &request.InGroup
 		previous, err := h.find(c.Context(), currentPolicy(c), userID, withIdentity(request.Subject.Identity))
 		switch {
 		case err == nil:
@@ -226,7 +229,7 @@ func (h *connectionHandlers) tellOwner(c fiber.Ctx, userID string, item connecti
 		return
 	}
 	message, err := mailtemplate.Render(mailtemplate.ConnectionAdded(mailtemplate.ConnectionDetails{
-		QQ: qqOf(item), BotName: item.DisplayName, AllAccounts: item.AccountScope == connections.ScopeAll, Accounts: len(item.Accounts), DataTypes: item.DataTypes,
+		QQ: qqOf(item), App: appNames[item.Identity.Platform], BotName: item.DisplayName, AllAccounts: item.AccountScope == connections.ScopeAll, Accounts: len(item.Accounts), DataTypes: item.DataTypes,
 	}, time.Now(), count == maxMailsPerHour))
 	if err != nil {
 		logger.Warnf("Connections: failed to render the mail to user %s: %v", userID, err)
@@ -240,6 +243,9 @@ func (h *connectionHandlers) tellOwner(c fiber.Ctx, userID string, item connecti
 		}
 	})
 }
+
+// appNames has the apps besides QQ.
+var appNames = map[string]string{connections.PlatformDiscord: "Discord", connections.PlatformTelegram: "Telegram"}
 
 func qqOf(item connections.Item) string {
 	if item.Identity.Platform == connections.PlatformQQ {

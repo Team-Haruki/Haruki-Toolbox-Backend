@@ -45,14 +45,8 @@ func verifyUserHasVerifiedSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 	}
 }
 
+// isSupportedSocialPlatform leaves out Discord and Telegram, whose users can
+// only be connected, see internal/platform/connections.
 func isSupportedSocialPlatform(platform harukiAPIHelper.SocialPlatform) bool {
-	switch platform {
-	case harukiAPIHelper.SocialPlatformQQ,
-		harukiAPIHelper.SocialPlatformQQBot,
-		harukiAPIHelper.SocialPlatformDiscord,
-		harukiAPIHelper.SocialPlatformTelegram:
-		return true
-	default:
-		return false
-	}
+	return platform == harukiAPIHelper.SocialPlatformQQ || platform == harukiAPIHelper.SocialPlatformQQBot
 }

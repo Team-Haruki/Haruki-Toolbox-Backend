@@ -6,7 +6,8 @@
 // data it may read. Before connections there were two other ways, which keep
 // working until their rows have been moved: the user's own verified QQ account
 // (social_platform_infos) and grants to an identity
-// (authorize_social_platform_infos). Both open every account of the user, so:
+// (authorize_social_platform_infos). They are for QQ only, see onlyConnected.
+// Both open every account of the user, so:
 //
 //   - Where a user has a connection with an identity, it alone decides. The older
 //     rows of the same identity are not looked at.
@@ -33,9 +34,19 @@ import (
 const AppBot = "haruki-bot"
 
 const (
-	PlatformQQ    = "qq"
-	PlatformQQBot = "qqbot"
+	PlatformQQ       = "qq"
+	PlatformQQBot    = "qqbot"
+	PlatformDiscord  = "discord"
+	PlatformTelegram = "telegram"
 )
+
+// onlyConnected reports whether nothing but a connection gives an identity of
+// platform access. The Toolbox had no bot there before connections, and anybody
+// can look up the IDs of its users, so a row from before that names one counts
+// for nothing.
+func onlyConnected(platform string) bool {
+	return platform == PlatformDiscord || platform == PlatformTelegram
+}
 
 // How a connection came about. It does not change what the identity may read.
 const (
