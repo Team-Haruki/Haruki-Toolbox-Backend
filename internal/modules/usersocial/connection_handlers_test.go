@@ -242,6 +242,19 @@ func TestBotsAtOtherApps(t *testing.T) {
 	}
 }
 
+// The names of the bots are not public while only some users try connections.
+func TestBotsAreNamedOnlyToThoseWhoCanConnectThem(t *testing.T) {
+	e := newEnv(t, runtimeconfig.ConnectionsTrial)
+	bots, err := NewBotLinks("haruki_bot", "https://discord.com/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.handlers.bots = bots
+	if got := e.call("GET", "/", ""); got.status != fiber.StatusOK || !strings.Contains(got.body, `"bots":{}`) || strings.Contains(got.body, "haruki_bot") {
+		t.Errorf("%d %s", got.status, got.body)
+	}
+}
+
 func TestBotLinksAreChecked(t *testing.T) {
 	for _, bad := range [][2]string{{"@haruki", ""}, {"abc", ""}, {"haruki/x", ""}, {"", "http://discord.com/x"}, {"", "https://discord.com.example.com/"}, {"", "https://a@discord.com/"}, {"", "javascript:alert(1)"}} {
 		if links, err := NewBotLinks(bad[0], bad[1]); err == nil || links != (BotLinks{}) {
