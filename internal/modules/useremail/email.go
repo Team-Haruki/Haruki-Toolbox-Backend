@@ -269,6 +269,8 @@ func SendEmailHandler(c fiber.Ctx, ownerID, email, challengeToken string, helper
 		harukiLogger.Warnf("Failed to reconcile the verification email result: %v", err)
 	}
 	if sendErr != nil {
+		// The answer does not tell why, and the user can only try again.
+		harukiLogger.Warnf("Failed to send a verification email: %v", sendErr)
 		return fiber.NewError(fiber.StatusServiceUnavailable, "failed to send verification email")
 	}
 	return nil

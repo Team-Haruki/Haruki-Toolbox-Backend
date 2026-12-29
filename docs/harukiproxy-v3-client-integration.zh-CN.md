@@ -82,6 +82,12 @@ Content-Type: application/octet-stream
 {"status":403,"message":"upload not allowed","updatedData":{"error_code":"upload_not_allowed","request_id":"<服务端 UUID>","retryable":false}}
 ```
 
+拒绝的原因客户端能处理时，`updatedData` 另带 `reason`，`error_code` 不变。目前只有一种：国服 MySekai 不开放。
+
+```json
+{"status":403,"message":"upload not allowed","updatedData":{"error_code":"upload_not_allowed","request_id":"<服务端 UUID>","retryable":false,"reason":"cn_mysekai_not_allowed"}}
+```
+
 跳过（载荷有效，但没有需要保存的新内容；目前只有没有刷新采集点的 MySekai 生日派对投递）同样返回 200，不是失败，也不会覆盖已保存的数据：
 
 ```json
@@ -97,7 +103,7 @@ Content-Type: application/octet-stream
 | 401 oauth2_required | 请求没有 Bearer token（例如仍在用共享密钥，或把自定义上传端点设成了工具箱）：提示用户在应用中用 OAuth2 连接工具箱；不重试 |
 | 401 invalid_token | 串行刷新一次并重试一次；失败暂停并重新授权 |
 | 403 insufficient_scope | 重新请求用户授权，不自动重试 |
-| 403 upload_not_allowed | 刷新目标列表并提示权限失效，不自动重试 |
+| 403 upload_not_allowed | 刷新目标列表并提示权限失效，不自动重试。`reason` 为 `cn_mysekai_not_allowed` 时提示“国服 MySekai 不开放”，并停止上传该账号的国服 MySekai 数据；不认识的 `reason` 按没有处理 |
 | 400 invalid_client_metadata | 修正 UA |
 | 400 client_channel_disabled / client_version_unsupported | 更新客户端或使用允许渠道；updatedData.client_policy 提供渠道及最低版本 |
 | 400 invalid_upload_payload | 检查目标与载荷，不重试 |

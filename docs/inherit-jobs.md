@@ -359,6 +359,7 @@ The vault is moving from the Toolbox password to a PIN of its own. A request mov
 | `store_unavailable` | The job state could not be saved right before the executing call, so the call was not made | yes |
 | `login_failed` | The credential is in the vault but login failed. Offer re-issue from the vault | no |
 | `fetch_failed`, `mysekai_unavailable` | Data could not be fetched. The new code (if issued) is in the snapshot and the vault | no |
+| `mysekai_photo_missing` | The account has no MySekai photo, and the upload needs one: the photo mission of the MySekai beginner missions is not done. Ask the owner to log in with the new code, finish the mission and start again with a fresh code; another attempt before that fails the same way and uses up another code | no |
 | `upload_failed`, `upload_forbidden` | The data could not be stored (`upload_forbidden`: the account is bound to another Toolbox user) | no |
 | `job_interrupted` | The job was cut off (usually a backend restart) in a state that is known. `code_state: unused`: nothing was executed. `code_state: used`: the account is safe, either `new_code` is present or the `issue_code_failed` warning asks the owner to re-issue from the vault (§7.1) | see `code_state` |
 | `internal_error` | | |

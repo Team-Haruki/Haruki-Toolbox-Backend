@@ -248,14 +248,11 @@ func handleInternalUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers,
 			if a.ErrorCode == "" {
 				classifyAttemptFailure(a, uploadStageBuildContext, err)
 			}
-			logger.Warnf("internal_upload event=rejected server=%s data_type=%s user_id=%d status=%d error_code=%s stage=%s request_id=%s",
-				server, dataType, gameUserID, a.HTTPStatus, a.ErrorCode, a.FailureStage, a.RequestID)
-			message := "failed to process upload"
-			if a.HTTPStatus == fiber.StatusForbidden {
-				message = "upload not allowed"
+			if !a.Unrecorded {
+				logger.Warnf("internal_upload event=rejected server=%s data_type=%s user_id=%d status=%d error_code=%s stage=%s request_id=%s",
+					server, dataType, gameUserID, a.HTTPStatus, a.ErrorCode, a.FailureStage, a.RequestID)
 			}
-			harukiAPIHelper.SetErrorCause(c, err)
-			return proxyResponse(c, a.HTTPStatus, a.ErrorCode, message, a.Retryable, nil)
+			return proxyFailureResponse(c, a, err)
 		}
 		logger.Infof("internal_upload event=accepted server=%s data_type=%s user_id=%d bytes=%d request_id=%s",
 			server, dataType, gameUserID, len(body), a.RequestID)

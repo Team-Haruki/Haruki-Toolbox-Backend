@@ -361,6 +361,12 @@ func BuildUploadIngressRateLimitKey(windowUnix int64, bucket string) string {
 	)
 }
 
+// BuildUploadRefusalKey counts the refused uploads of one kind, by one user (or
+// "" where the entrance knows none) for one game account and data type.
+func BuildUploadRefusalKey(kind, method, actorUserID, server, gameUserID, dataType string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleUpload, "refused", kind, method, actorUserID, server, gameUserID, dataType)
+}
+
 // BuildBotSecurityIngestRateLimitKey counts bot security alerts accepted
 // from one caller address in one fixed window.
 func BuildBotSecurityIngestRateLimitKey(windowUnix int64, clientIP string) string {

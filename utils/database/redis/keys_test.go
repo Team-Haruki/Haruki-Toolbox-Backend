@@ -135,6 +135,11 @@ func TestBuildKeys(t *testing.T) {
 			want: "haruki:rate-limit:upload-ingress:1700000000:127.0.0.1|POST|/api/inherit/:server/:upload_type",
 		},
 		{
+			name: "refused upload",
+			got:  BuildUploadRefusalKey("cn_mysekai", "manual", "1000000001", "cn", "123456", "mysekai"),
+			want: "haruki:upload:refused:cn_mysekai:manual:1000000001:cn:123456:mysekai",
+		},
+		{
 			name: "ios upload chunk meta",
 			got:  BuildIOSUploadChunkMetaKey("toolbox-user|jp|123456|upload-id"),
 			want: "haruki:upload:ios:chunk-meta:toolbox-user|jp|123456|upload-id",
