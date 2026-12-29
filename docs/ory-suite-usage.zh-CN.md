@@ -347,8 +347,9 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 - 写入标记之后再读一次身份，邮箱已经换掉时返回 409，不算成功。更改邮箱总是使标记失效，换回原来的邮箱也要重新验证。
 - 验证码用过之后在有效期内仍可再用：同时进行的设置请求结束时可能把标记写回去，用户用同一个验证码就能再验证一次。
 - Redis 或 Kratos 没有回答时返回 503，不放行。
+- 对方邮箱拒收时返回 422 `this mailbox does not accept our emails`，重试没有用，页面应请用户检查或更换邮箱；其他原因发不出去时返回 503，可以稍后再试。这个接口里两种都计入发送次数。绑定 QQ 邮箱和注册机器人时的验证码邮件用同一个 422。
 - 被封禁的用户不能使用这两个接口。
-- 审计日志为 `user.email_verification.send` 与 `user.email_verification.verify`，`reason` 是 `ok`、`rate_limited`、`mail_failed`、`code_wrong`、`code_expired`、`address_changed` 或 `unavailable`；还没有工具箱账号时记下 `identityId`。
+- 审计日志为 `user.email_verification.send` 与 `user.email_verification.verify`，`reason` 是 `ok`、`rate_limited`、`mailbox_refused`、`mail_failed`、`code_wrong`、`code_expired`、`address_changed` 或 `unavailable`；还没有工具箱账号时记下 `identityId`。
 
 社交登录注册的邮箱同样要用邮件验证：`external/kratos/` 的 Google 和 Apple mapper 不把地址标为已验证。
 
