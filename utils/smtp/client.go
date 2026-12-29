@@ -21,8 +21,26 @@ const defaultSMTPTimeout = 10 * time.Second
 // ErrMessageNotAccepted marks failures known to precede SMTP acceptance.
 var ErrMessageNotAccepted = errors.New("SMTP message was not accepted")
 
+// ErrRecipientRefused marks a message that cannot be delivered to this address: a later
+// try will fail as well, another address may work. It comes with ErrMessageNotAccepted.
+var ErrRecipientRefused = errors.New("mail recipient was refused")
+
+// recipientRefusal finds the reasons that concern the address itself: the enhanced status
+// codes for an unknown, invalid, moved or disabled mailbox, and the codes that Tencent Cloud
+// SES puts into a general 554 reply. A limit or a refused sender or text is not among them.
+var recipientRefusal = regexp.MustCompile(`(?:^|\s)5\.(?:1\.[1236]|2\.1)\s|\b(?:RejectedByRecipients|EmailAddrInBlacklist|ReceiverEmailInvalid)\b`)
+
 func messageNotAccepted(err error) error {
 	return fmt.Errorf("%w: %w", ErrMessageNotAccepted, err)
+}
+
+// messageRefused is messageNotAccepted for a reply that may concern the recipient.
+func messageRefused(err error) error {
+	var reply *textproto.Error
+	if errors.As(err, &reply) && reply.Code >= 500 && reply.Code < 600 && recipientRefusal.MatchString(reply.Msg+" ") {
+		return fmt.Errorf("%w: %w", ErrRecipientRefused, messageNotAccepted(err))
+	}
+	return messageNotAccepted(err)
 }
 
 func normalizeSMTPTimeout(timeout time.Duration) time.Duration {
@@ -66,7 +84,7 @@ func sendMailWithClient(client *smtp.Client, auth smtp.Auth, from string, to []s
 	for i, recipient := range to {
 		if err := client.Rcpt(recipient); err != nil {
 			_, domain, _ := strings.Cut(recipient, "@")
-			return messageNotAccepted(fmt.Errorf("failed to set recipient %d of %d at %s: %w", i+1, len(to), domain, withoutAddresses(err, to)))
+			return messageRefused(fmt.Errorf("failed to set recipient %d of %d at %s: %w", i+1, len(to), domain, withoutAddresses(err, to)))
 		}
 	}
 	wc, err := client.Data()
@@ -79,7 +97,7 @@ func sendMailWithClient(client *smtp.Client, auth smtp.Auth, from string, to []s
 	if err := wc.Close(); err != nil {
 		var reply *textproto.Error
 		if errors.As(err, &reply) && reply.Code >= 400 && reply.Code < 600 {
-			return messageNotAccepted(fmt.Errorf("failed to close data writer: %w", withoutAddresses(err, to)))
+			return messageRefused(fmt.Errorf("failed to close data writer: %w", withoutAddresses(err, to)))
 		}
 		// The server may have accepted the message before the reply was lost.
 		return fmt.Errorf("failed to close data writer: %w", err)

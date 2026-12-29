@@ -269,11 +269,18 @@ func SendEmailHandler(c fiber.Ctx, ownerID, email, challengeToken string, helper
 		harukiLogger.Warnf("Failed to reconcile the verification email result: %v", err)
 	}
 	if sendErr != nil {
-		// The answer does not tell why, and the user can only try again.
 		harukiLogger.Warnf("Failed to send a verification email: %v", sendErr)
-		return fiber.NewError(fiber.StatusServiceUnavailable, "failed to send verification email")
+		return mailFailure(sendErr)
 	}
 	return nil
+}
+
+// mailFailure tells the user only whether another address is needed or a later try helps.
+func mailFailure(err error) *fiber.Error {
+	if errors.Is(err, harukiSMTP.ErrRecipientRefused) {
+		return fiber.NewError(fiber.StatusUnprocessableEntity, harukiAPIHelper.MessageMailboxRefused)
+	}
+	return fiber.NewError(fiber.StatusServiceUnavailable, "failed to send verification email")
 }
 
 // The cleanup scripts are safe to repeat after a missing Redis reply.
