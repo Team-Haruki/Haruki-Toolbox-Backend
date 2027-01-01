@@ -71,6 +71,7 @@ func applyEnvOverrides(cfg *Config) error {
 
 	overrideString(&cfg.SponsorFrames.Directory, "SPONSOR_FRAMES_DIRECTORY")
 	overrideString(&cfg.SponsorFrames.PublicURL, "SPONSOR_FRAMES_PUBLIC_URL")
+	overrideString(&cfg.StaticImages.Directory, "STATIC_IMAGES_DIRECTORY")
 
 	overrideString(&cfg.Afdian.UserID, "AFDIAN_USER_ID")
 	overrideString(&cfg.Afdian.OAuthClientID, "AFDIAN_OAUTH_CLIENT_ID")

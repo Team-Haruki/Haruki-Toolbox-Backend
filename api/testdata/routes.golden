@@ -102,12 +102,15 @@ GET /api/user/:toolbox_user_id/sponsor-frames
 GET /api/user/:toolbox_user_id/tickets/
 GET /api/user/:toolbox_user_id/tickets/:ticket_id
 GET /api/user/me
+GET /avatars/:filename
+GET /friend-links/:filename
 GET /internal/mysekai-birthday-events/:event_id
 GET /ios/module/:upload_code/*
 GET /ios/proxy/:server/suite/user/:user_id
 GET /ios/script/:upload_code/haruki-toolbox.js
 GET /ios/script/proxy-notify.js
 GET /public/:server/:data_type/:user_id
+GET /sekai-toolbox/static_images/*
 PATCH /api/admin/bot-security/alerts/:alert_id
 PATCH /api/user/:toolbox_user_id/game-account/:server/:game_user_id
 PATCH /api/user/:toolbox_user_id/playlists/:pid

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -291,6 +292,15 @@ func cspMiddleware(cfg harukiConfig.Config) fiber.Handler {
 	}
 }
 
+// responseSize does not ask for the body of an answer that is sent from a file:
+// Body() would read all of it into memory first.
+func responseSize(response *fasthttp.Response) int {
+	if response.IsBodyStream() {
+		return max(response.Header.ContentLength(), 0)
+	}
+	return len(response.Body())
+}
+
 // accessLogRequestIDTag is ${requestID} in backend.access_log: the ID the answer
 // carries. ${clientRequestID} is what the client sent, "-" without one.
 const accessLogRequestIDTag = "requestID"
@@ -306,7 +316,7 @@ func configureAccessLog(app *fiber.App, cfg harukiConfig.Config) (func() error, 
 		TimeZone:   "Local",
 		CustomTags: map[string]logger.LogFunc{
 			"bytesSent": func(output logger.Buffer, c fiber.Ctx, data *logger.Data, extra string) (int, error) {
-				return output.WriteString(fmt.Sprintf("%d", len(c.Response().Body())))
+				return output.WriteString(strconv.Itoa(responseSize(c.Response())))
 			},
 			accessLogRequestIDTag: func(output logger.Buffer, c fiber.Ctx, _ *logger.Data, _ string) (int, error) {
 				return output.WriteString(harukiAPIHelper.RequestID(c))
