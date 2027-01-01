@@ -110,7 +110,7 @@ func handleGetOwnedGameAccountData(apiHelper *harukiAPIHelper.HarukiToolboxRoute
 			if ownedGameAccountNotModified(ctx, c, apiHelper, gameUserID, server, harukiUtils.UploadDataTypeMysekai, requestKey, true, allowedKeys) {
 				return c.SendStatus(fiber.StatusNotModified)
 			}
-			resp, err := data.HandleMysekaiRequest(ctx, apiHelper, gameUserID, server, requestKey, allowedKeys)
+			resp, err := data.HandleMysekaiRequest(ctx, apiHelper, gameUserID, server, requestKey, allowedKeys, !access.ViaGrant)
 			if err != nil {
 				return respondVerifiedGameAccountDataError(c, err)
 			}

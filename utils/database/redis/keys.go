@@ -18,12 +18,16 @@ const (
 	KeyDimensionIP   = "ip"
 	KeyDimensionUser = "target"
 
+	KeyActionRecovery = "recovery"
+	// KeyActionAddress is about the address of an account. KeyActionVerify under
+	// KeyModuleEmail is about the QQ mailboxes that somebody links.
+	KeyActionAddress = "address"
+
 	KeyModuleGameAccount = "game-account"
 
 	KeyModuleSocial      = "social"
 	KeyActionStatusToken = "status-token"
 	KeyActionUserID      = "user-id"
-	KeyActionBinding     = "binding"
 
 	KeyModuleConfig  = "config"
 	KeyActionRuntime = "runtime"
@@ -40,6 +44,7 @@ const (
 	KeyActionBotSecurityIngest = "bot-security-ingest"
 	KeyActionInternalUpload    = "internal-upload"
 	KeyActionOAuth2Logout      = "oauth2-logout"
+	KeyActionMailCodeMiss      = "mail-code-miss"
 
 	KeyModulePublicAPI = "public-api"
 	KeyActionCache     = "cache"
@@ -49,6 +54,8 @@ const (
 
 	// KeyModuleOAuth2Login holds the first sight of Hydra login requests.
 	KeyModuleOAuth2Login = "oauth2-login"
+	// KeyModuleOAuth2Consent holds when consents were withdrawn.
+	KeyModuleOAuth2Consent = "oauth2-consent"
 	// KeyModuleOAuth2Device holds RFC 8628 device flows; KeyActionOAuth2Device is
 	// the device-flow namespace under KeyModuleRateLimit.
 	KeyModuleOAuth2Device = "oauth2-device"
@@ -107,6 +114,11 @@ func (b KeyBuilder) BuildBotSendMailRateLimitActorKey(actorID string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleBot, KeyActionSend, "actor", b.hashExactIdentifier("bot-mail-actor", actorID))
 }
 
+// BuildBotSendMailRateLimitPairKey counts the mails of one user to one QQ.
+func (b KeyBuilder) BuildBotSendMailRateLimitPairKey(actorID, qq string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleBot, KeyActionSend, "pair", b.hashExactIdentifier("bot-mail-actor", actorID), b.hashNormalizedIdentifier(qq))
+}
+
 func (b KeyBuilder) BuildBotRegisterRateLimitUserKey(actorID string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleBot, KeyActionRegister, KeyActionAttempt, b.hashExactIdentifier("bot-register-actor", actorID))
 }
@@ -123,6 +135,57 @@ func (b KeyBuilder) BuildOwnedEmailVerifyKey(ownerID, email string) string {
 
 func (b KeyBuilder) BuildOwnedEmailAttemptKey(generation string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionAttempt, b.hashExactIdentifier("email-verify-generation", generation))
+}
+
+// BuildRecoveryKey keeps whose recovery the backend began. The flow ID is a
+// credential and enters the key only as a hash.
+func (b KeyBuilder) BuildRecoveryKey(flowID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionRecovery, "flow", b.hashExactIdentifier("recovery-flow", flowID))
+}
+
+// RecoveryAddressHash stands for the address in what the backend keeps about a
+// recovery.
+func (b KeyBuilder) RecoveryAddressHash(email string) string {
+	return b.hashNormalizedIdentifier(email)
+}
+
+func BuildRecoveryMailRateLimitIPKey(clientIP string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionRecovery, KeyActionSend, KeyDimensionIP, clientIP)
+}
+
+func (b KeyBuilder) BuildRecoveryMailRateLimitTargetKey(email string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionRecovery, KeyActionSend, KeyDimensionUser, b.hashNormalizedIdentifier(email))
+}
+
+// BuildAddressCodesKey keeps the digests of the codes that were mailed to a
+// signed-in identity to verify its address.
+func (b KeyBuilder) BuildAddressCodesKey(identityID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionAddress, "codes", b.hashExactIdentifier("address-codes", identityID))
+}
+
+// AddressCodeDigest stands for a code that is good for this identity with this
+// address, and for nothing else.
+func (b KeyBuilder) AddressCodeDigest(identityID, email, code string) string {
+	return b.hashExactIdentifier("address-code", identityID+"\x00"+strings.ToLower(strings.TrimSpace(email))+"\x00"+code)
+}
+
+// BuildAddressTriesKey counts the codes that were entered for an address.
+func (b KeyBuilder) BuildAddressTriesKey(email string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionAddress, KeyActionAttempt, b.hashNormalizedIdentifier(email))
+}
+
+func BuildAddressMailRateLimitIPKey(clientIP string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionAddress, KeyActionSend, KeyDimensionIP, clientIP)
+}
+
+func (b KeyBuilder) BuildAddressMailRateLimitTargetKey(email string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionAddress, KeyActionSend, KeyDimensionUser, b.hashNormalizedIdentifier(email))
+}
+
+// BuildSettingsMailRateLimitKey counts the mails of one kind about what a person
+// has changed in the settings.
+func (b KeyBuilder) BuildSettingsMailRateLimitKey(kind, identityID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, "settings", KeyActionSend, kind, b.hashExactIdentifier("settings-mail", identityID))
 }
 
 func BuildGameAccountVerifyKey(userID, server, gameUserID string) string {
@@ -149,8 +212,8 @@ func BuildGameAccountProfileCheckTargetKey(server, gameUserID string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleGameAccount, "profile-check-target", server, gameUserID)
 }
 
-func (b KeyBuilder) BuildWebhookSubscriptionWriteKey(endpointID string) string {
-	return buildKey(KeyPrefixHaruki, "rate-limit", "webhook-subscription", b.hashExactIdentifier("webhook-subscription-endpoint", endpointID))
+func BuildGameDataDeletedKey(server string, gameUserID int64) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleGameAccount, "data-deleted", server, strconv.FormatInt(gameUserID, 10))
 }
 
 func (b KeyBuilder) BuildTicketNotificationRateKey(userID string) string {
@@ -167,10 +230,6 @@ func BuildIOSUploadChunkBudgetKey() string {
 
 func BuildIOSUploadChunkBudgetExpiryKey() string {
 	return buildKey(KeyPrefixHaruki, "ios", "chunk-budget-expiry")
-}
-
-func BuildSocialPlatformVerificationIssueKey(userID string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleSocial, KeyActionVerify, "issue", userID)
 }
 
 // BuildSocialVerificationChallengeKey names the challenge that one user asked
@@ -235,12 +294,13 @@ func BuildStatusTokenKey(token string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleSocial, KeyActionStatusToken, token)
 }
 
-func BuildStatusTokenOwnerKey(token string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleSocial, KeyActionStatusToken, token, KeyActionUserID)
+// BuildMailCodeMissKey counts the wrong guesses of all users at mailed codes.
+func (b KeyBuilder) BuildMailCodeMissKey() string {
+	return buildKey(KeyPrefixHaruki, KeyModuleRateLimit, KeyActionMailCodeMiss)
 }
 
-func BuildStatusTokenBindingKey(token string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleSocial, KeyActionStatusToken, token, KeyActionBinding)
+func (b KeyBuilder) BuildMailCodeMissUserKey(userID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleRateLimit, KeyActionMailCodeMiss, b.hashExactIdentifier("mail-code-user", userID))
 }
 
 func BuildOTPVerifyAttemptIPKey(clientIP string) string {
@@ -259,12 +319,23 @@ func (b KeyBuilder) BuildEmailVerifySendRateLimitTargetKey(email string) string 
 	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionVerify, KeyActionSend, KeyDimensionUser, b.hashNormalizedIdentifier(email))
 }
 
+// BuildEmailVerifySendRateLimitPairKey counts the mails of one user to one address.
+func (b KeyBuilder) BuildEmailVerifySendRateLimitPairKey(ownerID, email string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionVerify, KeyActionSend, "pair", b.hashExactIdentifier("email-send-owner", ownerID), b.hashNormalizedIdentifier(email))
+}
+
 func BuildEmailVerifySendReservationKey(id string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleEmail, KeyActionVerify, KeyActionSend, "reservation", id)
 }
 
 func (b KeyBuilder) BuildAdminAccessDeniedAuditKey(userID, reason string) string {
 	return buildKey(KeyPrefixHaruki, "audit", "admin-denied", reason, b.hashExactIdentifier("admin-denied-actor", userID))
+}
+
+// BuildAdminReauthAttemptKey counts the wrong passwords of an administrator who
+// confirms a sensitive operation.
+func (b KeyBuilder) BuildAdminReauthAttemptKey(userID string) string {
+	return buildKey(KeyPrefixHaruki, "admin", "reauth", "attempt", b.hashExactIdentifier("admin-reauth-actor", userID))
 }
 
 func BuildUploadIngressRateLimitKey(windowUnix int64, bucket string) string {
@@ -275,6 +346,12 @@ func BuildUploadIngressRateLimitKey(windowUnix int64, bucket string) string {
 		strconv.FormatInt(windowUnix, 10),
 		bucket,
 	)
+}
+
+// BuildUploadRefusalKey counts the refused uploads of one kind, by one user (or
+// "" where the entrance knows none) for one game account and data type.
+func BuildUploadRefusalKey(kind, method, actorUserID, server, gameUserID, dataType string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleUpload, "refused", kind, method, actorUserID, server, gameUserID, dataType)
 }
 
 // BuildBotSecurityIngestRateLimitKey counts bot security alerts accepted

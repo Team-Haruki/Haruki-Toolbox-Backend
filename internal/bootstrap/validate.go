@@ -12,6 +12,7 @@ import (
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	botSecurityModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/botsecurity"
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
+	userPasswordResetModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userpasswordreset"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	platformAuthHeader "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/authheader"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
@@ -194,6 +195,7 @@ func validateLogRetentionConfig(cfg harukiConfig.Config) error {
 		{"system_logs_upload_days", cfg.LogRetention.SystemLogsUploadDays},
 		{"system_logs_days", cfg.LogRetention.SystemLogsDays},
 		{"risk_events_days", cfg.LogRetention.RiskEventsDays},
+		{"bot_security_alerts_days", cfg.LogRetention.BotSecurityAlertsDays},
 	} {
 		if period.days < 0 || period.days > maxLogRetentionDays {
 			return fmt.Errorf("log_retention.%s must be between 0 (keep forever) and %d", period.name, maxLogRetentionDays)
@@ -203,8 +205,11 @@ func validateLogRetentionConfig(cfg harukiConfig.Config) error {
 }
 
 func validateBotRegistrationConfig(cfg harukiConfig.Config) error {
-	if cfg.HarukiBot.EnableRegistration && strings.TrimSpace(cfg.HarukiBot.CredentialSignToken) == "" {
-		return fmt.Errorf("haruki_bot.credential_sign_token is required when haruki_bot.enable_registration=true")
+	if !cfg.HarukiBot.EnableRegistration {
+		return nil
+	}
+	if token := strings.TrimSpace(cfg.HarukiBot.CredentialSignToken); token == "" || harukiConfig.IsExampleCredential(token) {
+		return fmt.Errorf("haruki_bot.credential_sign_token is required, and not a placeholder, when haruki_bot.enable_registration=true")
 	}
 	return nil
 }
@@ -426,6 +431,13 @@ func internalAPISettings(cfg harukiConfig.Config) oauth2Module.InternalAPISettin
 		ClientID:    internalAPI.ClientID,
 		Audience:    internalAPI.Audience,
 	}
+}
+
+// validateRecoveryHookConfig checks user_system.kratos_recovery_hook_token_sha256:
+// empty leaves the endpoint out; otherwise it must be 64 hex characters.
+func validateRecoveryHookConfig(cfg harukiConfig.Config) error {
+	_, err := userPasswordResetModule.ParseHookConfig(cfg.UserSystem.KratosRecoveryTokenSHA256)
+	return err
 }
 
 // validateBotSecurityConfig checks bot_security.ingest_token_sha256: empty

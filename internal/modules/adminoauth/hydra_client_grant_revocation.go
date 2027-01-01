@@ -185,7 +185,7 @@ func (r hydraClientGrantRevocation) revokedAuthorizations() int {
 // complete() still reports the others. Today only super admins reach the routes that
 // call it (RequireSuperAdmin), and they may manage everyone, so nothing is filtered
 // in production. The filter is defense in depth: admin reads about a target user must
-// pass EnsureAdminCanManageTargetUser, so a plain admin must not see a super admin's
+// pass EnsureAdminCanViewTargetUser, so a plain admin must not see a super admin's
 // subjects if the guard is ever relaxed. The result is never nil, so it encodes as []
 // rather than null.
 func (r hydraClientGrantRevocation) failedSubjectsVisibleTo(actorUserID, actorRole string) []string {
@@ -215,7 +215,7 @@ func (r hydraClientGrantRevocation) failedSubjectsVisibleTo(actorUserID, actorRo
 			}
 			continue
 		}
-		if owner.ID == actorUserID || adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, owner.ID, string(owner.Role)) == nil {
+		if owner.ID == actorUserID || adminCoreModule.EnsureAdminCanViewTargetUser(actorUserID, actorRole, owner.ID, string(owner.Role)) == nil {
 			visible = append(visible, subject)
 		}
 	}

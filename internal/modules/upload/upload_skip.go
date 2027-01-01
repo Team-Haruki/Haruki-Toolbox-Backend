@@ -14,8 +14,14 @@ import (
 // not refresh the harvest points). Every upload endpoint answers it with 200,
 // so clients that predate the skip never count it as a failure, plus
 // X-Haruki-Upload-Result: skipped and X-Haruki-Upload-Reason: <reason>. JSON
-// endpoints also put upload_result and reason in updatedData.
+// endpoints also put upload_result and reason in updatedData. The iOS proxy
+// passes the game server's answer on instead, with the same two headers.
 const proxyUploadReasonHeader = "X-Haruki-Upload-Reason"
+
+// skipReasonGameServerError is the public reason when the game server answered
+// the iOS proxy with an error, so that there was no payload at all. The other
+// upload endpoints get their payload from the sender and never answer with it.
+const skipReasonGameServerError = "game_server_error"
 
 // uploadSkippedError is what HandleUpload returns for a skipped upload. It
 // writes no upload log and leaves the stored data alone, so callers must

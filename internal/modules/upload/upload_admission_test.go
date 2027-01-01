@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	platform "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/uploadlog"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
@@ -27,16 +29,37 @@ import (
 // is called or the test ends.
 func occupyUploadPlaces(t *testing.T) (free func()) {
 	t.Helper()
-	for range cap(uploadSemaphore) {
-		uploadSemaphore <- struct{}{}
-	}
-	free = sync.OnceFunc(func() {
-		for range cap(uploadSemaphore) {
-			<-uploadSemaphore
+	releases := make([]func(), maxRunningUploads)
+	for i := range releases {
+		release, _, ok := uploadPlaces.Acquire(t.Context(), 0, fairslots.Share{Name: fmt.Sprintf("holder %d", i), Running: 1})
+		if !ok {
+			t.Fatal("an upload place is taken already")
 		}
-	})
+		releases[i] = release
+	}
+	free = func() {
+		for _, release := range releases {
+			release()
+		}
+	}
 	t.Cleanup(free)
 	return free
+}
+
+// fillUploadLine puts as many uploads of others in line for a place as may wait.
+func fillUploadLine(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+	t.Cleanup(func() { cancel(); wg.Wait() })
+	for i := range maxUploadWaiters {
+		wg.Go(func() {
+			if release, _, ok := uploadPlaces.Acquire(ctx, time.Hour, fairslots.Share{Name: fmt.Sprintf("waiter %d", i), Running: 1}); ok {
+				release()
+			}
+		})
+	}
+	waitFor(t, func() bool { return uploadPlaces.Waiting() == maxUploadWaiters })
 }
 
 func setUploadPlaceWait(t *testing.T, wait time.Duration) {
@@ -67,7 +90,7 @@ func newUploadRoutes(t *testing.T) (*birthdayPartyPipeline, *fiber.App, []upload
 	t.Cleanup(func() { config.Cfg.SekaiClient, proxyCallAPI = previousConfig, previousCall })
 	config.Cfg.SekaiClient = config.SekaiClientConfig{JPServerAPIHost: "jp.example.test", ENServerAPIHost: "en.example.test", TWServerAPIHost: "tw.example.test", KRServerAPIHost: "kr.example.test", CNServerAPIHost: "cn.example.test"}
 	document := p.pack(t, map[string]any{"userProfile": map[string]any{"userId": birthdayPartyTestGameUserID}})
-	proxyCallAPI = func(context.Context, map[string]string, string, harukiUtils.SupportedDataUploadServer, harukiUtils.UploadDataType, []byte, map[string]string, string, int64, *int64) (*harukiUtils.SekaiDataRetrieverResponse, error) {
+	proxyCallAPI = func(context.Context, map[string]string, string, harukiUtils.SupportedDataUploadServer, harukiUtils.UploadDataType, []byte, map[string]string, string, int64, *int64, int) (*harukiUtils.SekaiDataRetrieverResponse, error) {
 		return &harukiUtils.SekaiDataRetrieverResponse{RawBody: document, StatusCode: http.StatusOK}, nil
 	}
 
@@ -123,18 +146,20 @@ func (route uploadRoute) expectUnavailable(t *testing.T, app *fiber.App, payload
 // client to send it again, except where that would repeat a request to the game.
 func TestUploadsThatFindNoPlaceAreRefused(t *testing.T) {
 	for name, tc := range map[string]struct {
-		wait    time.Duration
-		waiters int32
+		wait     time.Duration
+		fullLine bool
 	}{
 		"after a limited wait":        {wait: 20 * time.Millisecond},
-		"at once when too many do so": {wait: time.Hour, waiters: maxUploadWaiters},
+		"at once when too many do so": {wait: time.Hour, fullLine: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, app, routes := newUploadRoutes(t)
 			occupyUploadPlaces(t)
 			setUploadPlaceWait(t, tc.wait)
-			uploadWaiters.Add(tc.waiters)
-			defer uploadWaiters.Add(-tc.waiters)
+			if tc.fullLine {
+				fillUploadLine(t)
+			}
+			others := uploadPlaces.Waiting()
 			payload := p.pack(t, map[string]any{"userProfile": map[string]any{"userId": birthdayPartyTestGameUserID}})
 			for _, route := range routes {
 				t.Run(route.name, func(t *testing.T) {
@@ -145,8 +170,8 @@ func TestUploadsThatFindNoPlaceAreRefused(t *testing.T) {
 					}
 				})
 			}
-			if got := uploadWaiters.Load(); got != tc.waiters {
-				t.Errorf("%d uploads still count as waiting", got-tc.waiters)
+			if got := uploadPlaces.Waiting(); got != others {
+				t.Errorf("%d uploads still count as waiting", got-others)
 			}
 			if got := p.db.UploadLog.Query().Where(uploadlog.FailureStageEQ(uploadStageAdmission)).CountX(t.Context()); got != len(routes) {
 				t.Errorf("%d of %d refused uploads are in the log", got, len(routes))
@@ -201,8 +226,7 @@ func TestScriptUploadsKeepWaitingForAPlace(t *testing.T) {
 	t.Cleanup(func() { persistUpload = previous })
 	free := occupyUploadPlaces(t)
 	setUploadPlaceWait(t, time.Millisecond)
-	uploadWaiters.Add(maxUploadWaiters)
-	defer uploadWaiters.Add(-maxUploadWaiters)
+	fillUploadLine(t)
 
 	if resp := send(0); resp.StatusCode != http.StatusOK {
 		t.Fatalf("the first chunk is answered with %d", resp.StatusCode)
@@ -229,9 +253,8 @@ func TestFailedScriptUploadsDoNotAskForARetry(t *testing.T) {
 func TestTransferUploadsKeepWaitingForAPlace(t *testing.T) {
 	p := newBirthdayPartyPipeline(t, nil)
 	setUploadPlaceWait(t, time.Millisecond)
-	uploadWaiters.Add(maxUploadWaiters)
-	defer uploadWaiters.Add(-maxUploadWaiters)
 	free := occupyUploadPlaces(t)
+	fillUploadLine(t)
 	attempt := newAttempt(harukiUtils.UploadMethodInherit, 0)
 	done := make(chan struct{})
 	go func() {

@@ -45,19 +45,19 @@ func (c *SekaiCryptor) unpack(content []byte, limits msgpackcodec.Limits, admit 
 		return nil, err
 	}
 	defer releasePooledBytes(pooled)
-	return unpackMsgpack(unpadded, limits, admit)
+	return UnpackMsgpackAdmitted(unpadded, limits, admit)
 }
 
 // UnpackMsgpack decodes already-decrypted bytes that stay within limits. The
 // input must stay unchanged until the call returns. The decoded result owns its
 // binary values.
 func UnpackMsgpack(content []byte, limits msgpackcodec.Limits) (any, error) {
-	return unpackMsgpack(content, limits, nil)
+	return UnpackMsgpackAdmitted(content, limits, nil)
 }
 
-// unpackMsgpack calls admit, when set, with the measured size after the checks
+// UnpackMsgpackAdmitted is UnpackMsgpack that calls admit, when set, with the measured size after the checks
 // and before the decoder allocates anything.
-func unpackMsgpack(content []byte, limits msgpackcodec.Limits, admit func(msgpackcodec.Size) error) (any, error) {
+func UnpackMsgpackAdmitted(content []byte, limits msgpackcodec.Limits, admit func(msgpackcodec.Size) error) (any, error) {
 	size, err := msgpackcodec.ValidateGenericDecode(content, limits)
 	if err != nil {
 		return nil, fmt.Errorf("msgpack validation: %w", err)

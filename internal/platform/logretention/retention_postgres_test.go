@@ -3,10 +3,7 @@ package logretention
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +11,7 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgadvisory"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgtest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 
 	_ "github.com/lib/pq"
@@ -23,31 +21,12 @@ import (
 // so that no other row in the database can be deleted.
 func newPostgres(t *testing.T) *postgresql.Client {
 	t.Helper()
-	dsn, err := url.Parse(os.Getenv("HARUKI_TEST_UPLOAD_ANALYTICS_DSN"))
+	db, err := sql.Open("postgres", pgtest.Schema(t, "HARUKI_TEST_UPLOAD_ANALYTICS_DSN"))
 	if err != nil {
-		t.Fatal("HARUKI_TEST_UPLOAD_ANALYTICS_DSN is not a PostgreSQL URL")
-	}
-	if dsn.Host == "" {
-		t.Skip("set HARUKI_TEST_UPLOAD_ANALYTICS_DSN to the URL of a disposable PostgreSQL database")
-	}
-	name := "haruki_test_" + strings.ToLower(rand.Text())
-	query := dsn.Query()
-	query.Set("search_path", name)
-	dsn.RawQuery = query.Encode()
-	db, err := sql.Open("postgres", dsn.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(t.Context(), "CREATE SCHEMA "+name); err != nil {
 		t.Fatal(err)
 	}
 	client := postgresql.NewClient(postgresql.Driver(entsql.OpenDB("postgres", db)))
-	t.Cleanup(func() {
-		if _, err := db.Exec("DROP SCHEMA " + name + " CASCADE"); err != nil {
-			t.Error(err)
-		}
-		_ = client.Close()
-	})
+	t.Cleanup(func() { _ = client.Close() })
 	if err := client.Schema.Create(t.Context()); err != nil {
 		t.Fatal(err)
 	}

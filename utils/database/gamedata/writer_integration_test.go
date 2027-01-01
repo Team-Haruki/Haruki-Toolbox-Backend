@@ -2,9 +2,11 @@ package gamedata
 
 import (
 	"context"
+	"encoding/base64"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"testing"
 	"time"
@@ -155,6 +157,43 @@ func TestWriteMysekaiRejectsMergedRowAboveBudget(t *testing.T) {
 	if _, err := s.Write(ctx, id, server, second, WriteMysekai, limits); err != nil {
 		t.Fatalf("reducing retained size should allow the update: %v", err)
 	}
+}
+
+// Each upload is far below its own limits, but the row keeps what the later ones
+// do not carry.
+func TestWriteSuiteRejectsRowAboveLimitOnDisk(t *testing.T) {
+	s, ctx := writeTestStore(t, catalog.Suite())
+	const id, server = int64(42), "jp"
+	// PostgreSQL does not compress random text.
+	random := rand.NewChaCha8([32]byte{7})
+	text := func(size int) string {
+		b := make([]byte, size*3/4)
+		_, _ = random.Read(b)
+		return base64.StdEncoding.EncodeToString(b)
+	}
+	first := text(maxStoredSuiteRowBytes * 5 / 8)
+	mustWrite(t, s, ctx, id, server, map[string]any{"userCards": first, "upload_time": int64(1)}, WriteSuite)
+
+	second := map[string]any{"userDecks": text(maxStoredSuiteRowBytes / 2), "upload_time": int64(2)}
+	if _, err := s.Write(ctx, id, server, second, WriteSuite, DefaultLimits()); !errors.Is(err, errStoredSuiteRowTooLarge) {
+		t.Fatalf("partial upload over the limit: %v", err)
+	}
+	if stored, ok := mustValue(t, s, ctx, id, server, "userCards"); !ok || stored != `"`+first+`"` {
+		t.Fatalf("the refused write changed what was stored (%d bytes)", len(stored))
+	}
+	if _, ok := mustValue(t, s, ctx, id, server, "userDecks"); ok {
+		t.Fatal("the refused write stored its new value")
+	}
+	if stamp, found, err := s.UploadTime(ctx, id, server); err != nil || !found || stamp != 1 {
+		t.Fatalf("the refused write changed the upload time: %d %v %v", stamp, found, err)
+	}
+
+	// The size on disk counts: as text this one is larger than the limit.
+	second["userDecks"] = strings.Repeat("a", 2*maxStoredSuiteRowBytes)
+	mustWrite(t, s, ctx, id, server, second, WriteSuite)
+	// A smaller value makes room.
+	second["userCards"], second["userDecks"] = "", text(maxStoredSuiteRowBytes/2)
+	mustWrite(t, s, ctx, id, server, second, WriteSuite)
 }
 
 // Migration replaces the whole row, so a re-run rebuilds it instead of leaving

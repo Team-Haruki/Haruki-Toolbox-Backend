@@ -12,13 +12,15 @@ import (
 )
 
 // sendMailRateLimitKeys names the counters of one code mail, in the order of
-// the rateLimitLimitedBy markers: sender address, recipient, signed-in user.
+// the rateLimitLimitedBy markers: sender address, recipient, signed-in user,
+// that user to that recipient.
 func sendMailRateLimitKeys(helper *harukiAPIHelper.HarukiToolboxRouterHelpers, clientIP, qq, actorID string) []string {
 	keys := helper.DBManager.Redis.KeyBuilder()
 	return []string{
 		harukiRedis.BuildBotSendMailRateLimitIPKey(clientIP),
 		keys.BuildBotSendMailRateLimitTargetKey(qq),
 		keys.BuildBotSendMailRateLimitActorKey(actorID),
+		keys.BuildBotSendMailRateLimitPairKey(actorID, qq),
 	}
 }
 
@@ -30,6 +32,7 @@ func checkSendMailRateLimit(c fiber.Ctx, helper *harukiAPIHelper.HarukiToolboxRo
 		sendMailIPLimit,
 		sendMailTargetLimit,
 		sendMailActorLimit,
+		sendMailPairLimit,
 		sendMailRateLimitWindow.Milliseconds(),
 	).Int64()
 	if err != nil {
@@ -44,6 +47,8 @@ func checkSendMailRateLimit(c fiber.Ctx, helper *harukiAPIHelper.HarukiToolboxRo
 		return true, keys[1], "too many verification emails sent to this QQ", nil
 	case rateLimitLimitedByActor:
 		return true, keys[2], "too many verification emails sent by this user", nil
+	case rateLimitLimitedByPair:
+		return true, keys[3], "too many verification emails sent to this QQ", nil
 	case rateLimitLimitedByNone:
 		return false, "", "", nil
 	default:

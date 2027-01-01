@@ -5,7 +5,6 @@ import (
 	"encoding/json/jsontext"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/gamebindings"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsoncodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 )
@@ -54,7 +53,7 @@ func applySubmittedSwitches(ctx context.Context, apiHelper *harukiAPIHelper.Haru
 	if !req.Suite.Sent && !req.MySekai.Sent {
 		return nil
 	}
-	reservation, err := gamebindings.Reserve(ctx, apiHelper.DBManager, server, gameUserID)
+	reservation, err := reserveOwnChange(ctx, apiHelper, userID, server, gameUserID)
 	if err != nil {
 		return err
 	}

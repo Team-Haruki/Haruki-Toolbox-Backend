@@ -38,7 +38,9 @@ func (l Limits) OrDefault() Limits {
 // Size is what a document would decode into.
 type Size struct {
 	Bytes, Values, Maps int
-	// Memory estimates the live heap bytes of the decoded document. Restored
+	// Memory estimates the live heap bytes of the decoded document, with its text
+	// as long as it becomes when it is stored as JSON: a control character takes
+	// one byte here and six there, and a document may consist of them. Restored
 	// estimates what its arrays take on top if every one of them is a positional
 	// row and becomes a map (package nuverserestore), so it is an upper bound.
 	Memory, Restored int
@@ -73,7 +75,7 @@ func mapHeapBytes(n int) int {
 }
 
 // HeapBytes estimates the live heap bytes of a decoded document, or of a part of
-// one, with the measures of Size.Memory.
+// one, with the measures of Size.Memory, apart from text that grows as JSON.
 func HeapBytes(value any) int {
 	switch value := value.(type) {
 	case map[string]any:

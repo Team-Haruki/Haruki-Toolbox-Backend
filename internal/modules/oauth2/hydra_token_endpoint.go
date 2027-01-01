@@ -3,6 +3,7 @@ package oauth2
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"mime"
 	"net/http"
 	"net/url"
@@ -25,7 +26,10 @@ const (
 	deviceAccessDeniedText       = "the user denied the authorization request"
 	deviceExpiredTokenText       = "the device code has expired"
 	deviceInvalidGrantText       = "the device code is invalid"
+	withdrawnConsentText         = "the authorization has been withdrawn"
 	deviceCodeRequiredText       = "device_code is required"
+
+	withdrawnConsentCleanupTimeout = 10 * time.Second
 )
 
 // deviceSettleRetryBackoff spaces the two retries of a settle that failed after
@@ -34,7 +38,8 @@ var deviceSettleRetryBackoff = []time.Duration{50 * time.Millisecond, 150 * time
 
 // handleHydraTokenEndpoint is POST /api/oauth2/token. Every request that is not
 // a form-encoded device_code grant is forwarded to Hydra byte for byte, exactly
-// as handleHydraPublicProxy does for /revoke. The device branch unwraps the
+// as handleHydraPublicProxy does for /revoke; the tokens for a code are handed
+// out only while its consent stands (exchangeHydraCode). The device branch unwraps the
 // hdc_ code, applies slow_down locally and rewrites Hydra's answer by flow
 // state (ory-suite-usage §10.5.4).
 func handleHydraTokenEndpoint(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, cfg DeviceFlowConfig, store *deviceFlowStore) fiber.Handler {
@@ -84,11 +89,53 @@ func handleHydraTokenEndpoint(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 				}
 			}
 		}
-		if !deviceGrant {
+		switch {
+		case deviceGrant:
+			return shim.handle(c, form)
+		case ok && form.Get("grant_type") == HydraGrantTypeRefreshToken:
 			return proxy(c)
+		default:
+			return exchangeHydraCode(c, hydraConfig)
 		}
-		return shim.handle(c, form)
 	}
+}
+
+// exchangeHydraCode forwards the request like the proxy, but hands the tokens out
+// only when their consent has not been withdrawn since it was given.
+func exchangeHydraCode(c fiber.Ctx, hydraConfig *harukiOAuth2.HydraConfig) error {
+	resp, failure, err := proxyHydraPublicRequest(c, hydraConfig, deviceHydraTokenEndpointPath)
+	if err != nil {
+		return harukiAPIHelper.ErrorInternal(c, err, failure)
+	}
+	if resp.Status != fiber.StatusOK {
+		return writeHydraPublicResponse(c, resp)
+	}
+	var tokens struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.Unmarshal(resp.Body, &tokens); err != nil {
+		return harukiAPIHelper.ErrorInternal(c, err, "failed to read oauth2 provider response")
+	}
+	if tokens.AccessToken == "" {
+		return harukiAPIHelper.ErrorInternal(c, errors.New("the answer has no access token"), "failed to read oauth2 provider response")
+	}
+	consentRequestID, withdrawn, err := hydraConfig.WithdrawnConsent(c.Context(), tokens.AccessToken)
+	if err != nil {
+		harukiLogger.Errorf("Failed to check the consent behind a new token: %v", err)
+		return respondDeviceUnavailable(c)
+	}
+	if !withdrawn {
+		return writeHydraPublicResponse(c, resp)
+	}
+	harukiLogger.Warnf("Refused a code whose consent had been withdrawn: consent=%s", consentRequestID)
+	if consentRequestID != "" {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Context()), withdrawnConsentCleanupTimeout)
+		defer cancel()
+		if err := RevokeHydraConsentSessionByID(ctx, hydraConfig, consentRequestID); err != nil {
+			harukiLogger.Warnf("Failed to delete a withdrawn consent that was used again: consent=%s err=%v", consentRequestID, err)
+		}
+	}
+	return respondDeviceOAuthError(c, fiber.StatusBadRequest, oauthErrorInvalidGrant, withdrawnConsentText)
 }
 
 // Hydra still authenticates the client. The assertion's subject is used only

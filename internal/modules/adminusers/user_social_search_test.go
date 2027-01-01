@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 	"github.com/gofiber/fiber/v3"
 )
 
@@ -55,5 +56,37 @@ func TestListUsersSearchesSocialBindingsWithinActorScope(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestClearingASocialLinkCountsTheGrants(t *testing.T) {
+	helper := newAdminUserTicketNotificationTestHelper(t)
+	db, ctx := helper.DBManager.DB, t.Context()
+	seedAdminUserTicketNotificationTestUser(t, helper, "target", "target", "target@example.test", roleUser, false, false)
+	db.SocialPlatformInfo.Create().SetPlatform("qq").SetPlatformUserID("123456789").SetVerified(true).SetUserID("target").SaveX(ctx)
+	for slot := 1; slot <= 2; slot++ {
+		db.AuthorizeSocialPlatformInfo.Create().SetPlatform("qq").SetPlatformUserID("987654321").SetPlatformID(slot).SetUserID("target").SaveX(ctx)
+	}
+	app := fiber.New()
+	app.Delete("/:target_user_id", func(c fiber.Ctx) error {
+		c.Locals("userID", "actor")
+		c.Locals("userRole", roleAdmin)
+		return c.Next()
+	}, handleClearUserSocialPlatform(helper))
+	response, err := app.Test(httptest.NewRequest(http.MethodDelete, "/target", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	var payload harukiAPIHelper.GenericResponse[adminUserSocialPlatformResponse]
+	if err := json.UnmarshalRead(response.Body, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusOK || payload.UpdatedData == nil || payload.UpdatedData.DeletedGrants != 2 {
+		t.Fatalf("status = %d, answer = %+v", response.StatusCode, payload.UpdatedData)
+	}
+	entry := db.SystemLog.Query().Where(systemlog.ActionEQ(adminAuditActionUserSocialClear)).OnlyX(ctx)
+	if entry.Metadata["deleted"] != true || entry.Metadata["deletedGrants"] != 2.0 {
+		t.Fatalf("log entry metadata = %v", entry.Metadata)
 	}
 }

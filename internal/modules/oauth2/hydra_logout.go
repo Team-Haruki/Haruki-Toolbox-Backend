@@ -11,6 +11,7 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
@@ -47,7 +48,7 @@ func limitLogoutRequests(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) 
 		defer cancel()
 		now := time.Now()
 		slot := now.UnixNano() / int64(logoutRateLimitWindow)
-		count, err := apiHelper.DBManager.Redis.IncrementWithTTL(ctx, harukiRedis.BuildOAuth2LogoutRateLimitKey(slot, c.IP()), 2*logoutRateLimitWindow)
+		count, err := apiHelper.DBManager.Redis.IncrementWithTTL(ctx, harukiRedis.BuildOAuth2LogoutRateLimitKey(slot, fairslots.AddressName(c.IP())), 2*logoutRateLimitWindow)
 		if err != nil {
 			harukiLogger.Warnf("Failed to count OAuth2 logout requests: %v", err)
 			return c.Next()

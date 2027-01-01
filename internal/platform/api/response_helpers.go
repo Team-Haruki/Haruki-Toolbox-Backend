@@ -2,6 +2,10 @@ package api
 
 import "github.com/gofiber/fiber/v3"
 
+// MessageMailboxRefused answers a request for a mail that the mailbox of this address does
+// not take (422). The page asks for another address; trying again does not help.
+const MessageMailboxRefused = "this mailbox does not accept our emails"
+
 // ResponseBuilder owns typed response construction and HTTP serialization.
 // It is stateless and can be shared across requests.
 type ResponseBuilder struct{}

@@ -23,10 +23,16 @@ func ParsePositiveInt(raw string, defaultValue int, fieldName string) (int, erro
 	return v, nil
 }
 
+// maxPage keeps the offset of a page within what a database can count.
+const maxPage = 1_000_000
+
 func ParsePageAndPageSize(c fiber.Ctx, defaultPage, defaultPageSize, maxPageSize int) (int, int, error) {
 	page, err := ParsePositiveInt(c.Query("page"), defaultPage, "page")
 	if err != nil {
 		return 0, 0, err
+	}
+	if page > maxPage {
+		return 0, 0, fiber.NewError(fiber.StatusBadRequest, "page exceeds max allowed page")
 	}
 	pageSize, err := ParsePositiveInt(c.Query("page_size"), defaultPageSize, "page_size")
 	if err != nil {

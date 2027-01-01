@@ -236,7 +236,8 @@ func TestAdminGlobalGameBindingRoutePermissions(t *testing.T) {
 }
 
 func TestManagedBindingReassignmentChecksBothCurrentRoles(t *testing.T) {
-	for _, promoted := range []string{"owner", "destination"} {
+	// A plain admin does not see super admins, so as a destination they do not exist.
+	for promoted, want := range map[string]int{"owner": http.StatusForbidden, "destination": http.StatusNotFound} {
 		t.Run(promoted, func(t *testing.T) {
 			ctx := t.Context()
 			db := enttest.Open(t, "sqlite3", "file:managed-binding-"+promoted+"?mode=memory&cache=shared&_fk=1")
@@ -257,7 +258,7 @@ func TestManagedBindingReassignmentChecksBothCurrentRoles(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer response.Body.Close()
-			if response.StatusCode != http.StatusForbidden || db.GameAccountBinding.GetX(ctx, binding.ID).QueryUser().OnlyIDX(ctx) != "owner" {
+			if response.StatusCode != want || db.GameAccountBinding.GetX(ctx, binding.ID).QueryUser().OnlyIDX(ctx) != "owner" {
 				t.Fatalf("reassignment with protected %s returned %d", promoted, response.StatusCode)
 			}
 		})

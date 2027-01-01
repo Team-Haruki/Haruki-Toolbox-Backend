@@ -122,15 +122,14 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		}
 		harukiLogger.Infof("[GameAccountBinding] existing binding: %v", existing != nil)
 
-		switch classifyExistingBinding(existing, userID) {
-		case existingBindingStateVerifiedBySelf:
+		if classifyExistingBinding(existing, userID) == existingBindingStateVerifiedBySelf {
 			if err := applySubmittedSwitches(ctx, apiHelper, serverStr, gameUserIDStr, userID, req); err != nil {
 				if postgresql.IsNotFound(err) {
 					reason = "binding_owner_changed"
 					return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "binding owner changed", nil)
 				}
-				reason = "update_binding_failed"
-				return harukiAPIHelper.ErrorInternal(c, err, "failed to update binding")
+				reason = userCoreModule.LockFailureReason(err, "update_binding_failed")
+				return userCoreModule.RespondFiberOrInternal(c, err, "failed to update binding")
 			}
 			bindings, err := getUserBindings(ctx, apiHelper, userID)
 			if err != nil {
@@ -144,12 +143,9 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			reason = "already_verified"
 			harukiLogger.Infof("[GameAccountBinding] existing verified binding found, short-circuiting")
 			return harukiAPIHelper.Responses.SuccessResponse(c, "account already verified", &ud)
-		case existingBindingStateOwnedByOther:
-			if bindingOwnerBanned(existing) {
-				reason = "binding_owner_banned"
-				return harukiAPIHelper.ErrorForbidden(c, "this account is bound by a banned user")
-			}
 		}
+		// That a banned user has this account is told below, once the code has
+		// proved that it belongs to the caller.
 		harukiLogger.Infof("[GameAccountBinding] existing binding check passed, proceeding to verification code check")
 
 		code, err := getVerificationCode(ctx, apiHelper, userID, serverStr, gameUserIDStr)
@@ -180,9 +176,10 @@ func handleCreateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		}
 		harukiLogger.Infof("[GameAccountBinding] verifyGameAccountOwnership PASSED, saving binding")
 		ownerID := bindingOwnerID(existing)
-		reservation, err := gamebindings.Reserve(ctx, apiHelper.DBManager, serverStr, gameUserIDStr, userID, ownerID)
+		reservation, err := reserveOwnChange(ctx, apiHelper, userID, serverStr, gameUserIDStr, userID, ownerID)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve binding")
+			reason = userCoreModule.LockFailureReason(err, "reserve_binding_failed")
+			return userCoreModule.RespondFiberOrInternal(c, err, "failed to reserve binding")
 		}
 		defer reservation.Release()
 		existing, err = reservation.Binding(ctx)
@@ -295,9 +292,10 @@ func handleUpdateGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 		if req.IsDefault != nil {
 			affected = append(affected, userID)
 		}
-		reservation, err := gamebindings.Reserve(ctx, apiHelper.DBManager, serverStr, gameUserIDStr, affected...)
+		reservation, err := reserveOwnChange(ctx, apiHelper, userID, serverStr, gameUserIDStr, affected...)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve binding")
+			reason = userCoreModule.LockFailureReason(err, "reserve_binding_failed")
+			return userCoreModule.RespondFiberOrInternal(c, err, "failed to reserve binding")
 		}
 		defer reservation.Release()
 
@@ -371,9 +369,10 @@ func handleDeleteGameAccountBinding(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid game account")
 		}
 		serverStr, gameUserIDStr = string(server), strconv.FormatInt(gameID, 10)
-		reservation, err := gamebindings.Reserve(ctx, apiHelper.DBManager, serverStr, gameUserIDStr)
+		reservation, err := reserveOwnChange(ctx, apiHelper, userID, serverStr, gameUserIDStr)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve binding")
+			reason = userCoreModule.LockFailureReason(err, "reserve_binding_failed")
+			return userCoreModule.RespondFiberOrInternal(c, err, "failed to reserve binding")
 		}
 		defer reservation.Release()
 		existing, err := reservation.Binding(ctx)

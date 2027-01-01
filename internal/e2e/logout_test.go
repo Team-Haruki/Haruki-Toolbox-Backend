@@ -238,7 +238,11 @@ func TestRevokedSessions(t *testing.T) {
 		var answer struct {
 			Cleared bool `json:"clearedSessions"`
 		}
-		if status := admin.call(http.MethodPost, "/api/admin/users/"+user.userID+"/force-logout", nil, &answer); status != http.StatusOK || answer.Cleared != wantCleared {
+		wantStatus := http.StatusServiceUnavailable
+		if wantCleared {
+			wantStatus = http.StatusOK
+		}
+		if status := admin.call(http.MethodPost, "/api/admin/users/"+user.userID+"/force-logout", nil, &answer); status != wantStatus || answer.Cleared != wantCleared {
 			t.Fatalf("force-logout: %d %+v, want cleared %t", status, answer, wantCleared)
 		}
 	}

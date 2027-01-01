@@ -154,7 +154,7 @@ func TestDeletionRechecksTargetRoleAfterInitialLookup(t *testing.T) {
 	helper.DBManager.DB = newAdminUserTicketNotificationTestHelper(t).DBManager.DB
 	db := helper.DBManager.DB
 	db.User.Create().SetID("target").SetName("Target").SetEmail("target@example.test").SetRole(userSchema.RoleSuperAdmin).SaveX(ctx)
-	if _, err := permanentlyDeleteUser(ctx, helper, nil, "actor", roleAdmin, "target", ""); err == nil {
+	if _, err := permanentlyDeleteUser(ctx, helper, nil, "actor", roleAdmin, "target", "", &removedUserData{}); err == nil {
 		t.Fatal("ordinary admin deleted a target promoted to super-admin")
 	}
 	if db.User.GetX(ctx, "target").Banned {
@@ -208,7 +208,7 @@ func TestPermanentlyDeleteUserCleansBindingsAndIdentity(t *testing.T) {
 			t.Cleanup(server.Close)
 			helper.SessionHandler.KratosAdminURL = server.URL
 			hydra := oauth2.NewHydraConfig(oauth2.HydraConfigOptions{Provider: oauth2.ProviderHydra, AdminURL: server.URL, RequestTimeout: time.Second})
-			bindings, err := permanentlyDeleteUser(ctx, helper, hydra, "admin", roleSuperAdmin, "target", "")
+			bindings, err := permanentlyDeleteUser(ctx, helper, hydra, "admin", roleSuperAdmin, "target", "", &removedUserData{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -243,8 +243,8 @@ func TestDeletionEndsTheApplicationsLoginsBeforeTheirGrants(t *testing.T) {
 	var calls []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.URL.Path)
-		if r.URL.Path == "/admin/identities/identity-target/sessions" {
-			w.WriteHeader(http.StatusNotFound) // no session is left, for example at the second attempt
+		if r.URL.Path == "/admin/identities/identity-target/sessions" || r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusNotFound) // the identity went with an attempt that failed afterwards
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -258,16 +258,16 @@ func TestDeletionEndsTheApplicationsLoginsBeforeTheirGrants(t *testing.T) {
 		return failure
 	}
 
-	wantFirst := []string{"/admin/identities/identity-target/sessions", "the logins of identity-target"}
+	wantFirst := []string{"/admin/identities/identity-target/sessions", "/admin/identities/identity-target", "the logins of identity-target"}
 	var refused *fiber.Error
-	if _, err := permanentlyDeleteUser(ctx, helper, hydra, "admin", roleSuperAdmin, "target", ""); !errors.As(err, &refused) || refused.Code != http.StatusServiceUnavailable {
+	if _, err := permanentlyDeleteUser(ctx, helper, hydra, "admin", roleSuperAdmin, "target", "", &removedUserData{}); !errors.As(err, &refused) || refused.Code != http.StatusServiceUnavailable {
 		t.Fatalf("deletion with logins that remain: %v", err)
 	}
 	if !slices.Equal(calls, wantFirst) || db.User.GetX(ctx, "target").Banned {
 		t.Fatalf("a deletion that failed went on or changed the user: %v", calls)
 	}
 	calls, failure = nil, nil
-	if _, err := permanentlyDeleteUser(ctx, helper, hydra, "admin", roleSuperAdmin, "target", ""); err != nil {
+	if _, err := permanentlyDeleteUser(ctx, helper, hydra, "admin", roleSuperAdmin, "target", "", &removedUserData{}); err != nil {
 		t.Fatal(err)
 	}
 	const grants = "/admin/oauth2/auth/sessions/consent"
@@ -319,7 +319,7 @@ func TestDeleteUserFailureKeepsAccountAndBindings(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
 	t.Cleanup(server.Close)
 	helper.SessionHandler.KratosAdminURL = server.URL
-	if _, err := permanentlyDeleteUser(ctx, helper, nil, "admin", roleSuperAdmin, "target", ""); err == nil {
+	if _, err := permanentlyDeleteUser(ctx, helper, nil, "admin", roleSuperAdmin, "target", "", &removedUserData{}); err == nil {
 		t.Fatal("provider failure was ignored")
 	}
 	if db.User.GetX(ctx, "target").Banned || db.SocialPlatformInfo.Query().CountX(ctx) != 1 {
@@ -328,7 +328,7 @@ func TestDeleteUserFailureKeepsAccountAndBindings(t *testing.T) {
 	if err := manager.Redis.Set(ctx, harukiRedis.InheritActiveKeyPrefix+"target", "running-job", time.Minute).Err(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := permanentlyDeleteUser(ctx, helper, nil, "admin", roleSuperAdmin, "target", ""); err == nil {
+	if _, err := permanentlyDeleteUser(ctx, helper, nil, "admin", roleSuperAdmin, "target", "", &removedUserData{}); err == nil {
 		t.Fatal("deleted account during active transfer")
 	}
 	if _, err := db.User.Get(ctx, "target"); postgresql.IsNotFound(err) {
@@ -350,7 +350,7 @@ func TestPermanentDeletionDoesNotCommitWhenAvatarCleanupCannotBeQueued(t *testin
 		t.Fatal(err)
 	}
 	db.User.Create().SetID("target").SetName("Target").SetEmail("target@example.test").SetAvatarPath(filename).ExecX(ctx)
-	if _, err := permanentlyDeleteUser(ctx, helper, nil, "actor", roleSuperAdmin, "target", dir); err == nil {
+	if _, err := permanentlyDeleteUser(ctx, helper, nil, "actor", roleSuperAdmin, "target", dir, &removedUserData{}); err == nil {
 		t.Fatal("account deletion proceeded when cleanup could not be queued")
 	}
 	if db.User.GetX(ctx, "target").Banned {

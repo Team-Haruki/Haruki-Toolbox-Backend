@@ -45,8 +45,7 @@ type RedisConfig struct {
 }
 
 type WebhookConfig struct {
-	JWTSecret string `yaml:"jwt_secret"`
-	Enabled   bool   `yaml:"enabled"`
+	Enabled bool `yaml:"enabled"`
 }
 
 type SponsorFramesConfig struct {
@@ -86,12 +85,6 @@ type ThirdPartyDataProviderConfig struct {
 	CheckEnabledResona      bool   `yaml:"check_enabled_resona"`
 	CheckURLResona          string `yaml:"check_url_resona"`
 	RestoreSuiteResona      bool   `yaml:"restore_suite_resona"`
-	EndpointLuna            string `yaml:"endpoint_luna"`
-	SecretLuna              string `yaml:"secret_luna"`
-	SendJSONZstandardLuna   bool   `yaml:"send_json_zstandard_luna"`
-	CheckEnabledLuna        bool   `yaml:"check_enabled_luna"`
-	CheckURLLuna            string `yaml:"check_url_luna"`
-	RestoreSuiteLuna        bool   `yaml:"restore_suite_luna"`
 }
 
 type UserSystemConfig struct {
@@ -132,6 +125,13 @@ type UserSystemConfig struct {
 	// KratosBrowserURL is where browsers reach Kratos. Only
 	// oauth2.login_transactions needs it.
 	KratosBrowserURL string `yaml:"kratos_browser_url"`
+
+	// KratosRecoveryTokenSHA256 is the hex SHA-256 (64 characters) of the
+	// bearer token with which Kratos asks whether the backend began a recovery
+	// and tells it what somebody changed in the settings; the token itself never
+	// goes into backend config. While it is empty, Kratos gets no answer and
+	// refuses the recovery, and nobody gets a mail about a change.
+	KratosRecoveryTokenSHA256 string `yaml:"kratos_recovery_hook_token_sha256"`
 }
 
 type BackendConfig struct {
@@ -376,9 +376,10 @@ type OAuth2Config struct {
 	// that has no secret does not count, whatever the list says. It needs
 	// LoginTransactions.
 	FirstPartyClients []string `yaml:"first_party_clients"`
-	// LinkedLogout has a logout, every revocation of a user's sessions here and
-	// the deletion of a user end the applications' logins that came from the same
-	// account sessions. It needs LoginTransactions and RememberLoginSession.
+	// LinkedLogout has a logout, every revocation of all sessions of a user here,
+	// but for a ban, and the deletion of a user end the applications' logins that
+	// came from the same account sessions. It needs LoginTransactions and
+	// RememberLoginSession.
 	LinkedLogout bool `yaml:"linked_logout"`
 	// DeviceFlow configures the RFC 8628 device authorization grant.
 	DeviceFlow OAuth2DeviceFlowConfig `yaml:"device_flow"`
@@ -476,6 +477,10 @@ type RestoreMysekaiConfig struct {
 }
 
 type Config struct {
+	// Warnings are for the log at the start: what the configuration says without
+	// any effect. They name settings and never contain a value.
+	Warnings []string `yaml:"-"`
+
 	Crypto         map[string]utils.CryptoMaterial `yaml:"crypto"`
 	MysekaiRestore RestoreMysekaiConfig            `yaml:"restore_mysekai"`
 	Proxy          string                          `yaml:"proxy"`
@@ -524,6 +529,8 @@ type LogRetentionConfig struct {
 	// SystemLogsDays is for all other system_logs rows.
 	SystemLogsDays int `yaml:"system_logs_days"`
 	RiskEventsDays int `yaml:"risk_events_days"`
+	// BotSecurityAlertsDays is for alerts of every status, open ones included.
+	BotSecurityAlertsDays int `yaml:"bot_security_alerts_days"`
 }
 
 // UploadLimitsConfig bounds what one uploaded game document may cost. Uploads
@@ -532,8 +539,9 @@ type LogRetentionConfig struct {
 // is not positive takes its default; the defaults leave a wide margin over real
 // documents, and a refusal logs the counts it saw.
 type UploadLimitsConfig struct {
-	// MaxBodyMiB is the largest upload request. Routes that take no game
-	// document have much smaller limits of their own.
+	// MaxBodyMiB is the largest upload request, and the largest answer of a game
+	// server to the iOS proxy or an inherit. Routes that take no game document have
+	// much smaller limits of their own.
 	MaxBodyMiB int `yaml:"max_body_mib"`
 	// MaxDecodedValues counts everything in the decoded document, map keys,
 	// nil and empty containers included.

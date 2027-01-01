@@ -1,6 +1,7 @@
 package userauthorizesocial
 
 import (
+	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
@@ -13,9 +14,9 @@ func verifyUserHasVerifiedSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 		toolboxUserID := c.Params("toolbox_user_id")
 		ctx := c.Context()
 		db := apiHelper.DBManager.DB
-		unlock, err := db.LockUserMutations(ctx, toolboxUserID)
+		unlock, err := userCoreModule.LockUser(ctx, db, toolboxUserID)
 		if err != nil {
-			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve social authorization")
+			return userCoreModule.RespondFiberOrInternal(c, err, "failed to reserve social authorization")
 		}
 		defer unlock()
 		info, err := db.SocialPlatformInfo.Query().

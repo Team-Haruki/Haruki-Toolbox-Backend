@@ -10,6 +10,7 @@ import (
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
@@ -108,6 +109,12 @@ func iosScriptUploadRateBucket(userID string) string {
 	return "ios-script|" + userID
 }
 
+// userUploadRateBucket counts the whole documents a signed-in user sends, on
+// whichever route.
+func userUploadRateBucket(userID string) string {
+	return "user-upload|" + userID
+}
+
 func (l *openUploadRateLimiter) retryAfter(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, bucket string, now time.Time) int {
 	allowed, retryAfter, err := l.consumeRedis(ctx, apiHelper, bucket, now)
 	if err != nil {
@@ -167,5 +174,5 @@ func buildOpenUploadRateLimitKey(c fiber.Ctx) string {
 			routePath = routePattern
 		}
 	}
-	return c.IP() + "|" + c.Method() + "|" + routePath
+	return fairslots.AddressName(c.IP()) + "|" + c.Method() + "|" + routePath
 }

@@ -46,7 +46,7 @@ func (s *InheritSession) FetchSuite(ctx context.Context) ([]byte, error) {
 	err := s.track(SubStepSuite, func() error {
 		var body []byte
 		err := s.retryOnUpgrade(ctx, true, func() ([]byte, error) {
-			resp, _, err := s.call(ctx, "GET", userPath("/suite/user/%s", s.userID)+s.region.suiteQuery, nil, nil)
+			resp, _, err := s.download(ctx, "GET", userPath("/suite/user/%s", s.userID)+s.region.suiteQuery, nil)
 			body = resp
 			return resp, err
 		})
@@ -136,7 +136,7 @@ func (s *InheritSession) FetchMysekai(ctx context.Context) ([]byte, error) {
 		general, _ := base64.StdEncoding.DecodeString(requestDataGeneral)
 		var body []byte
 		err := s.retryOnUpgrade(ctx, true, func() ([]byte, error) {
-			resp, _, err := s.call(ctx, "POST", userPath("/user/%s/mysekai?isForceAllReloadOnlyMySekai=True", s.userID), general, nil)
+			resp, _, err := s.download(ctx, "POST", userPath("/user/%s/mysekai?isForceAllReloadOnlyMySekai=True", s.userID), general)
 			body = resp
 			return resp, err
 		})

@@ -283,6 +283,7 @@ func TestResolveAdminUserEmailUpdateFinalizeOutcome(t *testing.T) {
 		name               string
 		localMirrorFailed  bool
 		sessionClearFailed bool
+		unconfirmed        bool
 		wantStatus         int
 		wantResult         string
 	}
@@ -300,6 +301,19 @@ func TestResolveAdminUserEmailUpdateFinalizeOutcome(t *testing.T) {
 			localMirrorFailed:  true,
 			sessionClearFailed: false,
 			wantStatus:         fiber.StatusInternalServerError,
+			wantResult:         "failure",
+		},
+		{
+			name:        "not known to last",
+			unconfirmed: true,
+			wantStatus:  fiber.StatusOK,
+			wantResult:  "failure",
+		},
+		{
+			name:               "not known to last and session clear failed",
+			unconfirmed:        true,
+			sessionClearFailed: true,
+			wantStatus:         fiber.StatusOK,
 			wantResult:         "failure",
 		},
 		{
@@ -322,7 +336,7 @@ func TestResolveAdminUserEmailUpdateFinalizeOutcome(t *testing.T) {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			gotStatus, _, gotResult := resolveAdminUserEmailUpdateFinalizeOutcome(tc.localMirrorFailed, tc.sessionClearFailed)
+			gotStatus, _, gotResult := resolveAdminUserEmailUpdateFinalizeOutcome(tc.localMirrorFailed, tc.sessionClearFailed, tc.unconfirmed)
 			if gotStatus != tc.wantStatus {
 				t.Fatalf("status = %d, want %d", gotStatus, tc.wantStatus)
 			}

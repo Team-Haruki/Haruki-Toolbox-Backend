@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/dialect/sql/schema"
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/botsecurityalert"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/migrate"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/riskevent"
@@ -74,6 +75,14 @@ func addRiskEvent(t *testing.T, db *postgresql.Client, status riskevent.Status, 
 	}
 }
 
+func addBotSecurityAlert(t *testing.T, db *postgresql.Client, status botsecurityalert.Status, at time.Time) {
+	t.Helper()
+	if err := db.BotSecurityAlert.Create().SetKind("handshake").SetSubject("global").SetAlertTime(at).
+		SetNode(string(status)).SetStatus(status).SetReason(string(status) + " " + age(at)).Exec(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // age names a row by its age, so that a test can say which rows are left.
 func age(at time.Time) string { return testNow.Sub(at).String() }
 
@@ -91,6 +100,9 @@ func remaining(t *testing.T, db *postgresql.Client) []string {
 	}
 	for _, row := range db.RiskEvent.Query().Order(riskevent.ByID()).AllX(t.Context()) {
 		left = append(left, "risk_events "+*row.Reason)
+	}
+	for _, row := range db.BotSecurityAlert.Query().Order(botsecurityalert.ByID()).AllX(t.Context()) {
+		left = append(left, "bot_security_alerts "+row.Reason)
 	}
 	return left
 }
@@ -140,6 +152,10 @@ func fillLogs(t *testing.T, db *postgresql.Client) {
 		addRiskEvent(t, db, status, daysAgo(365).Add(-second))
 		addRiskEvent(t, db, status, daysAgo(365))
 	}
+	for _, status := range []botsecurityalert.Status{botsecurityalert.StatusOpen, botsecurityalert.StatusResolved} {
+		addBotSecurityAlert(t, db, status, daysAgo(365).Add(-second))
+		addBotSecurityAlert(t, db, status, daysAgo(365))
+	}
 }
 
 func checkDefaultPeriods(t *testing.T, db *postgresql.Client) {
@@ -155,14 +171,14 @@ func checkDefaultPeriods(t *testing.T, db *postgresql.Client) {
 			want = append(want, "system_logs "+action+" "+kept)
 		}
 	}
-	want = append(want, "risk_events open "+day365, "risk_events resolved "+day365)
+	want = append(want, "risk_events open "+day365, "risk_events resolved "+day365, "bot_security_alerts open "+day365, "bot_security_alerts resolved "+day365)
 	wantRemaining(t, db, want...)
-	wantLogLines(t, log, "log retention completed: deleted upload_logs=8 system_logs_upload=12 system_logs=12 risk_events=2 duration=")
+	wantLogLines(t, log, "log retention completed: deleted upload_logs=8 system_logs_upload=12 system_logs=12 risk_events=2 bot_security_alerts=2 duration=")
 
 	// Nothing is left for a second run.
 	runOnceFree(t.Context(), j, log)
 	wantRemaining(t, db, want...)
-	wantLogLines(t, log, "log retention completed: deleted upload_logs=0 system_logs_upload=0 system_logs=0 risk_events=0 duration=")
+	wantLogLines(t, log, "log retention completed: deleted upload_logs=0 system_logs_upload=0 system_logs=0 risk_events=0 bot_security_alerts=0 duration=")
 }
 
 func TestRunDeletesWhatIsOlderThanItsPeriod(t *testing.T) {
@@ -171,16 +187,17 @@ func TestRunDeletesWhatIsOlderThanItsPeriod(t *testing.T) {
 
 func TestEachPeriodCanBeSwitchedOff(t *testing.T) {
 	old := daysAgo(4000)
-	uploads, uploadActions, actions, risks := "upload_logs "+age(old), "system_logs user.upload.manual "+age(old), "system_logs admin.user.ban "+age(old), "risk_events open "+age(old)
+	uploads, uploadActions, actions, risks, alerts := "upload_logs "+age(old), "system_logs user.upload.manual "+age(old), "system_logs admin.user.ban "+age(old), "risk_events open "+age(old), "bot_security_alerts open "+age(old)
 	for _, test := range []struct {
 		days harukiConfig.LogRetentionConfig
 		kept []string
 	}{
-		{harukiConfig.LogRetentionConfig{SystemLogsUploadDays: 1, SystemLogsDays: 1, RiskEventsDays: 1}, []string{uploads}},
-		{harukiConfig.LogRetentionConfig{UploadLogsDays: 1, SystemLogsDays: 1, RiskEventsDays: 1}, []string{uploadActions}},
-		{harukiConfig.LogRetentionConfig{UploadLogsDays: 1, SystemLogsUploadDays: 1, RiskEventsDays: 1}, []string{actions}},
-		{harukiConfig.LogRetentionConfig{UploadLogsDays: 1, SystemLogsUploadDays: 1, SystemLogsDays: 1}, []string{risks}},
-		{harukiConfig.LogRetentionConfig{UploadLogsDays: 1}, []string{uploadActions, actions, risks}},
+		{harukiConfig.LogRetentionConfig{SystemLogsUploadDays: 1, SystemLogsDays: 1, RiskEventsDays: 1, BotSecurityAlertsDays: 1}, []string{uploads}},
+		{harukiConfig.LogRetentionConfig{UploadLogsDays: 1, SystemLogsDays: 1, RiskEventsDays: 1, BotSecurityAlertsDays: 1}, []string{uploadActions}},
+		{harukiConfig.LogRetentionConfig{UploadLogsDays: 1, SystemLogsUploadDays: 1, RiskEventsDays: 1, BotSecurityAlertsDays: 1}, []string{actions}},
+		{harukiConfig.LogRetentionConfig{UploadLogsDays: 1, SystemLogsUploadDays: 1, SystemLogsDays: 1, BotSecurityAlertsDays: 1}, []string{risks}},
+		{harukiConfig.LogRetentionConfig{UploadLogsDays: 1, SystemLogsUploadDays: 1, SystemLogsDays: 1, RiskEventsDays: 1}, []string{alerts}},
+		{harukiConfig.LogRetentionConfig{UploadLogsDays: 1}, []string{uploadActions, actions, risks, alerts}},
 	} {
 		t.Run(fmt.Sprintf("%+v", test.days), func(t *testing.T) {
 			db := newSQLite(t)
@@ -188,6 +205,7 @@ func TestEachPeriodCanBeSwitchedOff(t *testing.T) {
 			addSystemLog(t, db, "user.upload.manual", old)
 			addSystemLog(t, db, "admin.user.ban", old)
 			addRiskEvent(t, db, riskevent.StatusOpen, old)
+			addBotSecurityAlert(t, db, botsecurityalert.StatusOpen, old)
 			j, _ := newTestJob(db, test.days)
 			j.run(t.Context(), testNow)
 			wantRemaining(t, db, test.kept...)
@@ -237,7 +255,7 @@ func TestStartRunsPeriodicallyUntilStopped(t *testing.T) {
 	}
 	cancel()
 	wait()
-	for _, want := range []string{"log retention enabled, first run in 1ms, days kept (0 = forever): upload_logs=180 system_logs_upload=90 system_logs=365 risk_events=365", "deleted upload_logs=1 "} {
+	for _, want := range []string{"log retention enabled, first run in 1ms, days kept (0 = forever): upload_logs=180 system_logs_upload=90 system_logs=365 risk_events=365 bot_security_alerts=365", "deleted upload_logs=1 "} {
 		if !strings.Contains(log.String(), want) {
 			t.Fatalf("log misses %q:\n%s", want, log)
 		}
@@ -258,9 +276,10 @@ func TestStartWithEverythingSwitchedOff(t *testing.T) {
 // The job relies on an index in the order of the time for every query.
 func TestLogTablesKeepTheIndexesOfTheJob(t *testing.T) {
 	for table, want := range map[*schema.Table][]string{
-		migrate.UploadLogsTable: {uploadlog.FieldUploadTime},
-		migrate.SystemLogsTable: {systemlog.FieldAction, systemlog.FieldEventTime},
-		migrate.RiskEventsTable: {riskevent.FieldEventTime},
+		migrate.UploadLogsTable:        {uploadlog.FieldUploadTime},
+		migrate.SystemLogsTable:        {systemlog.FieldAction, systemlog.FieldEventTime},
+		migrate.RiskEventsTable:        {riskevent.FieldEventTime},
+		migrate.BotSecurityAlertsTable: {botsecurityalert.FieldAlertTime},
 	} {
 		if !slices.ContainsFunc(table.Indexes, func(index *schema.Index) bool {
 			return slices.EqualFunc(index.Columns, want, func(column *schema.Column, name string) bool { return column.Name == name })

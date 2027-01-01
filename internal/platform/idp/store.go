@@ -23,6 +23,8 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/logintransaction"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/logoutrequest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/idppg/predicate"
+
+	"entgo.io/ent/dialect/sql/schema"
 )
 
 // ErrUnavailable wraps every failure of the database. A sign-in that cannot be
@@ -113,6 +115,10 @@ type Store struct {
 	migrated    atomic.Bool
 }
 
+// keepUnknownSchema has a migration leave alone what somebody added by hand. By
+// default ent drops the CHECK constraints that it does not know.
+var keepUnknownSchema = schema.WithSkipChanges(schema.DropColumn | schema.DropIndex | schema.DropCheck)
+
 // NewStore returns a store on client. With autoMigrate, Migrate creates and
 // updates the tables; otherwise somebody else has to, and Migrate only checks.
 func NewStore(client *idppg.Client, autoMigrate bool) *Store {
@@ -126,7 +132,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		return nil
 	}
 	if s.autoMigrate {
-		if err := s.client.Schema.Create(ctx); err != nil {
+		if err := s.client.Schema.Create(ctx, keepUnknownSchema); err != nil {
 			return unavailable("migrate", err)
 		}
 	} else if err := s.readTables(ctx); err != nil {

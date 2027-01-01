@@ -37,6 +37,7 @@ up() {
   # On top of .env.example. The .test domains lead nowhere: the test sends requests for them to
   # the ports below.
   gamedata_password=$(secret)
+  recovery_token=$(secret)
   idp_db_url='' login_hook_token='' first_party_clients=''
   if [ "${OAUTH2_LOGIN_TRANSACTIONS:-false}" = true ]; then
     idp_db_url="postgres://idp:$gamedata_password@postgres:5432/idp?sslmode=disable"
@@ -87,11 +88,12 @@ HARUKI_DB_PASSWORD=$gamedata_password
 GAME_DATA_URL=postgres://haruki:$gamedata_password@postgres:5432/gamedata?sslmode=disable
 KRATOS_COOKIE_SECRET=$(secret)
 KRATOS_CIPHER_SECRET=$(secret)
+KRATOS_RECOVERY_HOOK_TOKEN=$recovery_token
+KRATOS_RECOVERY_HOOK_TOKEN_SHA256=$(printf %s "$recovery_token" | shasum -a 256 | cut -d' ' -f1)
 HYDRA_SYSTEM_SECRET=$(secret)
 HYDRA_SUBJECT_SALT=$(secret)
 OATHKEEPER_SHARED_SECRET=$(secret)
 TRACKER_AUTH_PROXY_SECRET=$(secret)
-WEBHOOK_JWT_SECRET=$(secret)
 ENV
   compose down -v
   # The ingress and the services behind it do not depend on each other, so both are named.

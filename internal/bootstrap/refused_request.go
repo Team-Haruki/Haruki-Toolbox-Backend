@@ -27,7 +27,12 @@ const (
 )
 
 // answerRefusedRequests wraps the handler for requests that end before routing
-// (too large, or not received in time).
+// (too large, not received in time, or not a request that can be read).
+//
+// The answer says its status and nothing else. Fiber would write the text of the
+// error into it, and for a request that cannot be read fasthttp quotes the bytes
+// that it has received there: the headers that the proxy in front has added are
+// among them, and they are not for whoever sent the request.
 func answerRefusedRequests(next func(*fasthttp.RequestCtx, error)) func(*fasthttp.RequestCtx, error) {
 	slots := make(chan struct{}, concurrentDiscards)
 	return func(ctx *fasthttp.RequestCtx, err error) {
@@ -48,6 +53,7 @@ func answerRefusedRequests(next func(*fasthttp.RequestCtx, error)) func(*fasthtt
 		// connection. It may be over, and the refusal would never be sent.
 		_ = ctx.Conn().SetWriteDeadline(time.Now().Add(refusalWriteTime))
 		next(ctx, err)
+		ctx.Response.SetBodyString(fasthttp.StatusMessage(ctx.Response.StatusCode()))
 	}
 }
 

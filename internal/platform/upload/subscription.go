@@ -33,10 +33,24 @@ func (h *DataHandler) processBirthdaySubscription(userID int64, server utils.Sup
 		h.Logger.Debugf("birthday subscription skipped: monitor not found server=%s uid=%d", server, userID)
 		return
 	}
-	if monitor.ExpiresAt > 0 && time.Now().Unix() >= monitor.ExpiresAt {
+	if monitor.ExpiresAt > 0 && (time.Now().Unix() >= monitor.ExpiresAt || birthdayMonitorTooLong(monitor.ExpiresAt)) {
 		_ = DeleteBirthdayMonitorMirror(ctx, redisManager, monitor.SubscriptionID, monitor.SubscriptionVersion)
 		h.Logger.Infof("birthday subscription expired and cleaned: server=%s uid=%d subscription=%s version=%s", server, userID, monitor.SubscriptionID, monitor.SubscriptionVersion)
 		return
+	}
+	// A monitor belongs to the binding it was registered for. Without one it is
+	// from an earlier release and soon runs out.
+	if monitor.Binding != nil {
+		binding, banned, err := birthdayMonitorBinding(ctx, h.DBManager, string(server), strconv.FormatInt(userID, 10))
+		if err != nil {
+			h.Logger.Warnf("birthday subscription skipped: game account lookup failed: server=%s uid=%d subscription=%s err=%v", server, userID, monitor.SubscriptionID, err)
+			return
+		}
+		if banned || binding != *monitor.Binding {
+			_ = DeleteBirthdayMonitorMirror(ctx, redisManager, monitor.SubscriptionID, monitor.SubscriptionVersion)
+			h.Logger.Infof("birthday subscription removed, its game account binding has changed: server=%s uid=%d subscription=%s version=%s", server, userID, monitor.SubscriptionID, monitor.SubscriptionVersion)
+			return
+		}
 	}
 
 	h.Logger.Infof("birthday subscription monitor matched: server=%s uid=%d subscription=%s version=%s materials=%v notify_empty=%t", server, userID, monitor.SubscriptionID, monitor.SubscriptionVersion, monitor.MaterialIDs, monitor.NotifyEmpty)

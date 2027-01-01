@@ -134,10 +134,9 @@ func handleUpsertGameAccountDataGrant(apiHelper *harukiAPIHelper.HarukiToolboxRo
 			return harukiAPIHelper.ErrorUnauthorized(c, "invalid user session")
 		case errors.Is(err, postgresql.ErrGameAccountDataGrantOwnerBanned):
 			return harukiAPIHelper.ErrorForbidden(c, "account is banned")
-		case errors.Is(err, postgresql.ErrGameAccountDataGrantGranteeNotFound):
+		case errors.Is(err, postgresql.ErrGameAccountDataGrantGranteeNotFound), errors.Is(err, postgresql.ErrGameAccountDataGrantGranteeBanned):
+			// One answer: a ban is nobody else's business.
 			return harukiAPIHelper.ErrorNotFound(c, "grantee user not found")
-		case errors.Is(err, postgresql.ErrGameAccountDataGrantGranteeBanned):
-			return harukiAPIHelper.ErrorForbidden(c, "grantee user is banned")
 		case errors.Is(err, postgresql.ErrGameAccountDataGrantBindingNotFound):
 			return harukiAPIHelper.ErrorNotFound(c, "binding not found")
 		case errors.Is(err, postgresql.ErrGameAccountDataGrantBindingUnverified):

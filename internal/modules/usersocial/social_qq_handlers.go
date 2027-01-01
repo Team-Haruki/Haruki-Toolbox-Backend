@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	userEmailModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/useremail"
@@ -18,7 +19,12 @@ import (
 var (
 	errQQOwnedByAnotherUser = errors.New("QQ binding already exists")
 	errQQReplacement        = errors.New("unlink the existing social account before binding a different QQ number")
+	errQQNotFromAccount     = errors.New("the account email does not confirm a QQ number, verify with a code")
 )
+
+// accountEmailMaxAge is how long the confirmation of an account's address also
+// proves its QQ number. A number can change hands later, and the mailbox with it.
+const accountEmailMaxAge = 180 * 24 * time.Hour
 
 func handleSendQQMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, turnstileVerifier harukiCloudflare.Verifier) fiber.Handler {
 	return func(c fiber.Ctx) error {
@@ -49,10 +55,11 @@ func handleVerifyQQMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) f
 			return harukiAPIHelper.ErrorUnauthorized(c, "user not authenticated")
 		}
 		result := harukiAPIHelper.SystemLogResultFailure
-		reason := "unknown"
+		reason, method := "unknown", "mail_code"
 		defer func() {
 			userCoreModule.WriteUserAuditLog(c, apiHelper, "user.social_platform.qq.verify", result, userID, map[string]any{
 				"reason": reason,
+				"method": method,
 			})
 		}()
 
@@ -61,14 +68,28 @@ func handleVerifyQQMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) f
 			reason = "invalid_payload"
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid request body")
 		}
-		req.QQ = strings.TrimSpace(req.QQ)
-		if !validQQMailID(req.QQ) {
-			reason = "invalid_payload"
-			return harukiAPIHelper.ErrorBadRequest(c, "invalid QQ number")
+		if req.UseAccountEmail {
+			method = "account_email"
+			req.QQ, err = qqOfAccountEmail(c, apiHelper, time.Now())
+			if errors.Is(err, errQQNotFromAccount) {
+				reason = "account_email_not_usable"
+				return harukiAPIHelper.ErrorBadRequest(c, err.Error())
+			}
+			if err != nil {
+				reason = "get_account_email_failed"
+				return harukiAPIHelper.ErrorInternal(c, err, "failed to read the account email")
+			}
+			err = verifyOwnedQQBinding(ctx, apiHelper.DBManager.DB, userID, req.QQ)
+		} else {
+			req.QQ = strings.TrimSpace(req.QQ)
+			if !validQQMailID(req.QQ) {
+				reason = "invalid_payload"
+				return harukiAPIHelper.ErrorBadRequest(c, "invalid QQ number")
+			}
+			err = userEmailModule.VerifyEmailHandler(c, userID, req.QQ+"@qq.com", req.OneTimePassword, apiHelper, func() error {
+				return verifyOwnedQQBinding(ctx, apiHelper.DBManager.DB, userID, req.QQ)
+			})
 		}
-		err = userEmailModule.VerifyEmailHandler(c, userID, req.QQ+"@qq.com", req.OneTimePassword, apiHelper, func() error {
-			return verifyOwnedQQBinding(ctx, apiHelper.DBManager.DB, userID, req.QQ)
-		})
 		if errors.Is(err, errQQOwnedByAnotherUser) {
 			reason = "social_platform_conflict"
 			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, errQQOwnedByAnotherUser.Error(), nil)
@@ -80,7 +101,7 @@ func handleVerifyQQMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) f
 		if err != nil {
 			var verificationErr *fiber.Error
 			if errors.As(err, &verificationErr) {
-				reason = "verify_email_otp_failed"
+				reason = userCoreModule.LockFailureReason(verificationErr, "verify_email_otp_failed")
 				return respondQQVerificationError(c, err)
 			}
 			reason = "verify_social_platform_failed"
@@ -100,8 +121,35 @@ func handleVerifyQQMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) f
 	}
 }
 
+// qqOfAccountEmail is the QQ number that the address of the signed-in account
+// proves, or errQQNotFromAccount. The identity provider is asked for the address
+// and its confirmation together: users.email can still be the address before.
+func qqOfAccountEmail(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, now time.Time) (string, error) {
+	identityID, err := userCoreModule.CurrentKratosIdentityID(c)
+	if err != nil {
+		return "", err
+	}
+	email, confirmedAt, err := apiHelper.SessionHandler.EmailVerification(c.Context(), identityID)
+	if err != nil {
+		return "", err
+	}
+	qq, ok := qqOfMailbox(email)
+	if !ok || confirmedAt.IsZero() || now.Sub(confirmedAt) > accountEmailMaxAge {
+		return "", errQQNotFromAccount
+	}
+	return qq, nil
+}
+
+// qqOfMailbox is the QQ number whose own mailbox a normalized address is. Other
+// names of a mailbox do not say which number it belongs to, and eleven digits can
+// be a phone number.
+func qqOfMailbox(email string) (string, bool) {
+	qq, ok := strings.CutSuffix(email, "@qq.com")
+	return qq, ok && len(qq) >= 5 && len(qq) <= 10 && validQQMailID(qq)
+}
+
 func verifyOwnedQQBinding(ctx context.Context, db *postgresql.Client, userID, qq string) error {
-	release, err := db.LockUserMutations(ctx, userID)
+	release, err := userCoreModule.LockUser(ctx, db, userID)
 	if err != nil {
 		return err
 	}

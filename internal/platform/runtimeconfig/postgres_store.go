@@ -29,7 +29,6 @@ func NewPostgresStore(ctx context.Context, db *sql.DB, legacy Store, initial Sna
 	// There is no way to establish whether startup credentials were previously
 	// rotated when no legacy snapshot survives. Require an explicit update.
 	initial.PrivateAPIToken = ""
-	initial.WebhookJWTSecret = ""
 	if legacy != nil {
 		snapshot, found, err := legacy.Load(ctx)
 		if err != nil {
@@ -73,7 +72,7 @@ func (s *postgresStore) load(ctx context.Context) (Snapshot, bool, error) {
 func (s *postgresStore) Apply(ctx context.Context, update Update, _ Snapshot) (Snapshot, error) {
 	patch := make(map[string]any)
 	for key, value := range map[string]*string{
-		"privateApiToken": update.PrivateAPIToken, "privateApiUserAgent": update.PrivateAPIUserAgent, "webhookJwtSecret": update.WebhookJWTSecret,
+		"privateApiToken": update.PrivateAPIToken, "privateApiUserAgent": update.PrivateAPIUserAgent,
 	} {
 		if value != nil {
 			patch[key] = *value

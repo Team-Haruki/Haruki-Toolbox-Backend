@@ -13,7 +13,7 @@ import (
 func handleGetUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		const action = adminAuditActionUserSocialGet
-		targetUser, err := resolveManageableTargetUser(c, apiHelper, action)
+		targetUser, err := resolveVisibleTargetUser(c, apiHelper, action)
 		if err != nil {
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to resolve target user")
 		}
@@ -47,7 +47,7 @@ func handleGetUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterH
 }
 
 func handleUpsertUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
-	return withManagedUserMutation(apiHelper, func(c fiber.Ctx) error {
+	return withManagedUserMutation(apiHelper, adminAuditActionUserSocialUpsert, func(c fiber.Ctx) error {
 		const action = adminAuditActionUserSocialUpsert
 		targetUser, err := resolveManageableTargetUser(c, apiHelper, action)
 		if err != nil {
@@ -135,26 +135,28 @@ func handleUpsertUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRout
 }
 
 func handleClearUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
-	return withManagedUserMutation(apiHelper, func(c fiber.Ctx) error {
+	return withManagedUserMutation(apiHelper, adminAuditActionUserSocialClear, func(c fiber.Ctx) error {
 		const action = adminAuditActionUserSocialClear
 		targetUser, err := resolveManageableTargetUser(c, apiHelper, action)
 		if err != nil {
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to resolve target user")
 		}
 
-		affected, err := apiHelper.DBManager.DB.ClearSocialLinkAndGrants(c.Context(), targetUser.ID)
+		links, grants, err := apiHelper.DBManager.DB.ClearSocialLinkAndGrants(c.Context(), targetUser.ID)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonClearSocialPlatformFailed, nil))
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to clear social platform info")
 		}
 
 		resp := adminUserSocialPlatformResponse{
-			GeneratedAt: adminNowUTC(),
-			UserID:      targetUser.ID,
-			Exists:      false,
+			GeneratedAt:   adminNowUTC(),
+			UserID:        targetUser.ID,
+			Exists:        false,
+			DeletedGrants: grants,
 		}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
-			"deleted": affected > 0,
+			"deleted":       links+grants > 0,
+			"deletedGrants": grants,
 		})
 		return harukiAPIHelper.Responses.SuccessResponse(c, "social platform cleared", &resp)
 	})

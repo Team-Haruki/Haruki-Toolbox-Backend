@@ -93,3 +93,33 @@ func TestMysekaiWriteChecksEntireStoredRowBeforeCommit(t *testing.T) {
 		}
 	}
 }
+
+func TestStoredSuiteRowIsMeasuredWhole(t *testing.T) {
+	store := NewStore(nil, catalog.Suite())
+	failure := errors.New("fixture database failure")
+	for _, tc := range []struct {
+		stored     int64
+		fail, want error
+	}{
+		{stored: maxStoredSuiteRowBytes},
+		{stored: maxStoredSuiteRowBytes + 1, want: errStoredSuiteRowTooLarge},
+		{fail: failure, want: failure},
+	} {
+		tx := &measuredMysekaiTx{total: tc.stored, measureErr: tc.fail}
+		if err := store.checkStoredSuiteRow(t.Context(), tx, 42, 1); !errors.Is(err, tc.want) {
+			t.Fatalf("stored size %d produced %v", tc.stored, err)
+		}
+		cols := catalog.Suite().SelectColumns()[1:] // without upload_time
+		if len(cols) < 200 {
+			t.Fatalf("only %d columns", len(cols))
+		}
+		for _, column := range cols {
+			if !strings.Contains(tx.query, "pg_column_size("+column+")") {
+				t.Fatalf("stored measurement omitted %s", column)
+			}
+		}
+		if !reflect.DeepEqual(tx.args, []any{int64(42), int16(1)}) {
+			t.Fatalf("row measurement not scoped to account and server: %v", tx.args)
+		}
+	}
+}

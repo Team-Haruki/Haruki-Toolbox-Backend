@@ -26,6 +26,9 @@ func handleOAuth2Upload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, d
 		if err != nil {
 			return harukiAPIHelper.ErrorUnauthorized(c, "user not authenticated")
 		}
+		if delay := openUploadLimiter.retryAfter(ctx, apiHelper, userUploadRateBucket(authUserID), time.Now().UTC()); delay > 0 {
+			return rejectOpenUpload(c, delay)
+		}
 
 		serverStr := c.Params("server")
 		dataTypeStr := c.Params("data_type")

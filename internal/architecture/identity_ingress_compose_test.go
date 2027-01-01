@@ -44,10 +44,11 @@ func TestIdentityIngressDeploymentContract(t *testing.T) {
 	}
 
 	// The two public ports belong to the ingress alone.
+	const privateAddress = "${TAILSCALE_IP:?Set TAILSCALE_IP to the private address of this host}"
 	for service, want := range map[string][]string{
 		"identity-ingress": {
-			"127.0.0.1:${KRATOS_PUBLIC_PORT}:4433", "${TAILSCALE_IP}:${KRATOS_PUBLIC_PORT}:4433",
-			"127.0.0.1:${OATHKEEPER_PROXY_PORT}:4455", "${TAILSCALE_IP}:${OATHKEEPER_PROXY_PORT}:4455",
+			"127.0.0.1:${KRATOS_PUBLIC_PORT}:4433", privateAddress + ":${KRATOS_PUBLIC_PORT}:4433",
+			"127.0.0.1:${OATHKEEPER_PROXY_PORT}:4455", privateAddress + ":${OATHKEEPER_PROXY_PORT}:4455",
 		},
 		"kratos":     {"127.0.0.1:${KRATOS_ADMIN_PORT}:4434"},
 		"oathkeeper": nil,

@@ -20,7 +20,7 @@ const (
 	adminSponsorActionList          = "admin.sponsor.list"
 	adminSponsorActionDetail        = "admin.sponsor.detail"
 	adminSponsorActionCreate        = "admin.sponsor.create"
-	adminSponsorActionUpdate        = "admin.sponsor.update"
+	adminSponsorActionUpdate        = sharedSponsor.ActionAdminUpdate
 	adminSponsorActionSyncAfdian    = "admin.sponsor.sync_afdian"
 	adminSponsorActionManualCreate  = "admin.sponsor.manual_duration.create"
 	adminSponsorActionManualUpdate  = "admin.sponsor.manual_duration.update"
@@ -213,14 +213,8 @@ func handleAdminUpdateSponsor(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 				updater.SetPlanName(*planName)
 			}
 		}
-		if message, err := trimOptional(payload.Message, 1000, "message"); err != nil {
-			return adminCoreModule.RespondFiberOrBadRequest(c, err, "invalid message")
-		} else if message != nil {
-			if *message == "" {
-				updater.ClearMessage()
-			} else {
-				updater.SetMessage(*message)
-			}
+		if err := setMessages(c.Context(), apiHelper.DBManager.DB, row, updater, payload); err != nil {
+			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to update sponsor")
 		}
 		if source, err := parseSource(payload.Source); err != nil {
 			return adminCoreModule.RespondFiberOrBadRequest(c, err, "invalid source")
@@ -249,7 +243,11 @@ func handleAdminUpdateSponsor(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 		}
 
 		resp := adminSponsorMutationResponse{Sponsor: buildAdminSponsorItem(updated, time.Now().UTC())}
-		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminSponsorActionUpdate, adminSponsorTargetType, sponsorID, harukiAPIHelper.SystemLogResultSuccess, nil)
+		var metadata map[string]any
+		if sharedSponsor.PublicMessage(updated) != sharedSponsor.PublicMessage(row) {
+			metadata = map[string]any{"public_message_changed": true}
+		}
+		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminSponsorActionUpdate, adminSponsorTargetType, sponsorID, harukiAPIHelper.SystemLogResultSuccess, metadata)
 		return harukiAPIHelper.Responses.SuccessResponse(c, "sponsor updated", &resp)
 	}
 }

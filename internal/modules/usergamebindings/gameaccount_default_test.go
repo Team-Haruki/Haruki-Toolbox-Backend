@@ -387,7 +387,7 @@ func TestGrantRouteRejectsUnverifiedAndBannedParticipantsWithoutWriting(t *testi
 		c.Locals("userID", c.Get("Test-Actor"))
 		return c.Next()
 	}, handleUpsertGameAccountDataGrant(helper))
-	request := func(actor, grantee string, want int) {
+	request := func(actor, grantee string, want int, message string) {
 		t.Helper()
 		body := `{"expiresAt":"` + time.Now().UTC().Add(time.Hour).Format(time.RFC3339) + `"}`
 		req := httptest.NewRequest(http.MethodPut, "/jp/42/suite/"+grantee, strings.NewReader(body))
@@ -398,16 +398,24 @@ func TestGrantRouteRejectsUnverifiedAndBannedParticipantsWithoutWriting(t *testi
 			t.Fatal(err)
 		}
 		defer resp.Body.Close()
-		if resp.StatusCode != want || db.GameAccountDataGrant.Query().CountX(ctx) != 0 {
-			t.Fatalf("grant denial returned %d, want %d, or wrote a grant", resp.StatusCode, want)
+		raw, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != want || !strings.Contains(string(raw), message) || db.GameAccountDataGrant.Query().CountX(ctx) != 0 {
+			t.Fatalf("grant denial returned %d %s, want %d %s, or wrote a grant", resp.StatusCode, raw, want, message)
 		}
 	}
-	request("owner", "delegate", http.StatusBadRequest)
-	request("owner", "missing", http.StatusNotFound)
-	request("missing", "delegate", http.StatusUnauthorized)
+	createDefaultBindingTestUser(t, db, ctx, "banned")
+	db.User.UpdateOneID("banned").SetBanned(true).ExecX(ctx)
+	// Without a verified account to share, the answer does not depend on the grantee.
+	for _, grantee := range []string{"delegate", "missing", "banned"} {
+		request("owner", grantee, http.StatusBadRequest, "binding is not verified yet")
+	}
+	for _, grantee := range []string{"owner", "missing", "banned"} {
+		request("delegate", grantee, http.StatusNotFound, "binding not found")
+	}
+	request("missing", "delegate", http.StatusUnauthorized, "invalid user session")
 	db.GameAccountBinding.UpdateOneID(binding.ID).SetVerified(true).ExecX(ctx)
-	db.User.UpdateOneID("delegate").SetBanned(true).ExecX(ctx)
-	request("owner", "delegate", http.StatusForbidden)
+	request("owner", "missing", http.StatusNotFound, "grantee user not found")
+	request("owner", "banned", http.StatusNotFound, "grantee user not found")
 	db.User.UpdateOneID("owner").SetBanned(true).ExecX(ctx)
-	request("owner", "delegate", http.StatusForbidden)
+	request("owner", "delegate", http.StatusForbidden, "account is banned")
 }

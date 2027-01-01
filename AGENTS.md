@@ -73,14 +73,14 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `utils/database/gamedata/` — suite / mysekai 游戏数据的独立 PostgreSQL pool 与读写（含上传字段名校验和大小上限）
 - `utils/database/redis/` — Redis 客户端与 `KeyBuilder`
 - `internal/platform/idp/` — 身份状态（登录事务、Kratos 报告的登录、Hydra 会话与 Kratos 会话的对应）。这部分以后会整体移出后端：不得引用工具箱的表、用户 ID 或概念，工具箱代码也不得直接查它的表
-- `internal/modules/admincore/` — 管理端共享逻辑（含角色层级守卫 `EnsureAdminCanManageTargetUser`、`CurrentAdminActor`）
+- `internal/modules/admincore/` — 管理端共享逻辑（含角色层级守卫 `EnsureAdminCanManageTargetUser`（写）与 `EnsureAdminCanViewTargetUser`（读）、`CurrentAdminActor`）
 - `internal/modules/usercore/` — 用户端共享逻辑
 - `internal/modules/harukibotneo/` — HarukiBot NEO 注册与凭据重置（状态、发信、注册/重置）
 - `internal/modules/botsecurity/` — Haruki Cloud 推送的 bot 安全告警：内部接收（`bot_security.ingest_token_sha256`，未配置不注册路由）与 `/api/admin/bot-security` 管理端；主人 QQ 从 Bot 库按页批量解析，Bot 库不可用时置空
-- `internal/modules/sponsor/` + `adminsponsor/` — 爱发电赞助墙（公开读取 + webhook；爱发电 webhook 无签名，真实性靠 URL secret 和/或经爱发电 API 回查订单）与管理端。赞助时长分两个来源：爱发电时长由 `sponsor_afdian_orders` 中的订单重算，手动时长是管理员录入的 `sponsor_manual_durations` 条目（带备注、录入人），实际到期 = 爱发电时长之后依次接上手动条目。订单分类（`ClassifyAfdianOrder`）、两源合并（`ComputeAfdianPeriod` / `ComputeEffectiveExpiry`）与「当前 / 曾经」分类（`SponsorCategory`，实际到期在未来即当前，其余一律为曾经）只在 `sponsor/duration.go` 与 `helpers.go` 各有一处，公开接口直接下发 `category`，不要在别处（包括前端）另行推导；`sponsors.plan_expires_at`、`is_active`、`has_duration` 等只是重算出的缓存。手动条目、备注与订单金额只出现在管理端接口
+- `internal/modules/sponsor/` + `adminsponsor/` — 爱发电赞助墙（公开读取 + webhook；爱发电 webhook 无签名，真实性靠 URL secret 和/或经爱发电 API 回查订单）与管理端。赞助时长分两个来源：爱发电时长由 `sponsor_afdian_orders` 中的订单重算，手动时长是管理员录入的 `sponsor_manual_durations` 条目（带备注、录入人），实际到期 = 爱发电时长之后依次接上手动条目。订单分类（`ClassifyAfdianOrder`）、两源合并（`ComputeAfdianPeriod` / `ComputeEffectiveExpiry`）与「当前 / 曾经」分类（`SponsorCategory`，实际到期在未来即当前，其余一律为曾经）只在 `sponsor/duration.go` 与 `helpers.go` 各有一处，公开接口直接下发 `category`，不要在别处（包括前端）另行推导；`sponsors.plan_expires_at`、`is_active`、`has_duration` 等只是重算出的缓存。手动条目、备注与订单金额只出现在管理端接口。订单留言也是写给维护者的：`sponsors.message` 存最新的订单留言，赞助墙只显示 `public_message`（管理员写的，或管理员选择公开的文字，见 `sponsor/message.go`），新订单不会改动它
 - `internal/platform/gamebindings/` — 游戏账号绑定规则的唯一实现：绑定、转移、解绑、修改授权开关与选择默认账号都经 `Reserve` 得到的 `Reservation` 执行，它锁住游戏账号，在可能产生新的默认账号时一并锁住相关用户，并统一处理默认标记、赞助框、数据授权与公开缓存。用户端（`usergamebindings`）与管理端（`admingamebindings`、`adminusers`）共用，不要在模块里直接改绑定的属主或 `is_default`
 - `internal/platform/inheritvault/` — 引继码保险库：用户密钥对（私钥先经 Argon2id 由 Toolbox 密码或保险库 PIN 包裹、再经服务端主密钥包裹）、按用户公钥密封的游戏登录凭据与新引继码、PostgreSQL 写入失败时的 Redis 暂存与回填、回收器。引继任务与保险库的接口在 `internal/modules/upload/inherit_*.go`，契约见 `docs/inherit-jobs.md`
-- `internal/platform/logretention/` — `upload_logs`、`system_logs`、`risk_events` 的保留期清理（`log_retention`，按天，0 表示永久保留）。读取这三张表的代码不能把它们当作完整历史；新增会随使用不断增长的日志表时，同时在这里给它保留期
+- `internal/platform/logretention/` — `upload_logs`、`system_logs`、`risk_events`、`bot_security_alerts` 的保留期清理（`log_retention`，按天，0 表示永久保留）。读取这些表的代码不能把它们当作完整历史；新增会随使用不断增长的日志表时，同时在这里给它保留期
 - `utils/game/sekai/` 的 `InheritSession` — 一次引继会话（HTTP client、请求头、会话 token、按步骤调用；JP/EN 的差异只在 `inheritRegions`）。它不写日志，进度经 `Progress` 回调交给任务层
 - `internal/platform/mailtemplate/` — 所有邮件的统一版式：每封邮件是一个 `mailtemplate.Email`（数据，构造函数在 `emails.go`），`Render` 用同一份数据生成 HTML 与纯文本两部分，经 `smtp.HarukiSMTPClient.SendMessage` 以 multipart/alternative 发出。新邮件只加构造函数和测试样例，不要另写 HTML；邮件里不得出现引继码、密码或任何凭据，时间用 `FormatTime`（北京时间）。Kratos 的邮件模板（`external/kratos/courier-templates/`）也由这里生成，改版式或文案后按 `kratos.go` 顶部说明重新生成
 - `utils/codec/msgpackcodec/` — 面向不可信上传数据的有界 MessagePack 解码与 JSON 转换（`ValidateGenericDecode` 在解码前校验深度与规模，限额见 `docs/backend-architecture.zh-CN.md` 的「上传限额」）；`utils/orderedmap/` 是其 OrderedMap 存储
@@ -101,11 +101,14 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 
 - `/api/user/login`
 - `/api/user/register`
-- `/api/user/reset-password/send`
 - `/api/user/reset-password`
 - `/api/user/:toolbox_user_id/change-password`
 
 保留这些入口（`TestFormerLoginRoutesAnswerGone`），不要再把它们改回本地密码体系。启动校验 `validateUserSystemConfig` 拒绝 `kratos` 以外的 `auth_provider` 和缺失的 Kratos 地址，不要放宽。
+
+`POST /api/user/reset-password/send` 是 Ory 驱动的：找回账号一律由后端经 Kratos admin API 发起，Kratos 在签发会话前询问后端，只有后端发起的找回才会完成（`internal/modules/userpasswordreset`，规则见 `docs/ory-suite-usage.zh-CN.md` §8.3）。用户在 Kratos 设置页更改邮箱或登录方式后，Kratos 通知后端，由后端发邮件（§8.5）；Kratos 不等待后端。
+
+`POST /api/user/me/email-verification/{send,verify}` 由后端验证当前身份的邮箱（§8.4）。地址只取自 Kratos 中的当前身份，次数按邮箱计数，标记只存在 Kratos。这时用户通常还没有工具箱账号，所以它们用 `VerifySessionIdentity` 与 `CheckIdentityNotBanned`；其他用户接口不要用这一组。
 
 ### 3. Auth Proxy 约束
 
@@ -115,6 +118,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - 必须保留 `user_system.auth_proxy_session_header`
 - 代理密钥的比较只经 `SessionHandler.AuthProxyTrustedValueMatches`：更换密钥期间它同时接受 `user_system.auth_proxy_previous_trusted_value`，平时该项必须为空（设置时启动会记录警告）
 - 涉及管理员二次确认、敏感操作复用校验等逻辑时，必须使用“代理会话级标识”，不能只用 `user_id` 或 `kratos_identity_id`
+- 管理端每个改状态的路由都要在 `api/route_permissions_test.go` 的两张表之一里：需要管理员近期输入过密码（`RequireRecentAdminReauth`），或明确不需要
 
 当前实现对 `auth_proxy_session_header` 有启动期强校验，不能省略。
 
@@ -161,7 +165,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - 登出结束哪个 Kratos 会话只看浏览器自己的 cookie，或者查询登出请求时记下的会话；不确定就返回 `skip: false`，由页面询问用户。`id_token_hint` 属于同一个用户的另一个会话时一并结束；属于别人时不能凭它结束仍然有效的会话
 - 不是由本次请求的 cookie 证明的会话，先确认已经结束，才结束它的 Hydra 登录。不能确定全部结束时返回 `incomplete: true`；没有查明的事，重复提交后也不能当作完成
 - `whoami` 返回 403 表示会话还在、只差第二因素，登出时不能当作没有登录
-- 撤销一个用户的全部 Kratos 会话一律走 `SessionHandler.RevokeKratosSessionsByIdentityID`，Hydra 会话由它一并结束，没有全部结束时它返回错误。唯一的例外是封禁：它只影响工具箱，走 `RevokeKratosSessionsAfterBan`，不动其他应用的登录。之后还要撤销授权的（删除用户），先调用 `RevokeKratosSessionsByIdentityID`：Hydra 靠授权记录找到要通知的应用
+- 撤销一个用户的全部 Kratos 会话一律走 `SessionHandler.RevokeKratosSessionsByIdentityID`，Hydra 会话由它一并结束，没有全部结束时它返回错误；`KratosChange.Keep` 反复撤销时只动 Kratos，更改站稳以后才结束 Hydra 会话，否则 Hydra 不可用时更改就没有人守着。唯一的例外是封禁：它只影响工具箱，走 `RevokeKratosSessionsAfterBan`，不动其他应用的登录。之后还要撤销授权的（删除用户），先调用 `RevokeKratosSessionsByIdentityID`：Hydra 靠授权记录找到要通知的应用
 
 ### 7. OAuth2 设备授权（RFC 8628）由后端中介
 
@@ -172,25 +176,28 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - Hydra 与 backend 的用户码字符集、长度、TTL 只来自 `.env` 的 `DEVICE_FLOW_USER_CODE_*`，不设 Hydra 的 user_code 熵预设
 - 运行时总开关 `oauth2DeviceFlowEnabled` 字段缺失视为关闭，不要改成缺省开启
 - 原始用户码、`hdc_…`、`ory_dc_…`、`dfh_…` 不进入 Redis 键名与日志：键名经 `KeyBuilder` 用 `user_system.session_sign_token` 做 HMAC，日志经 `utils/redact` 脱敏
-- `/internal/*` 下供自有服务调用的内部路由只在 backend 端口上、不加 Oathkeeper 规则（`TestInternalAPINotRoutedByOathkeeper`）。只有身份服务（Kratos、Hydra、Oathkeeper）调用的内部路由例外：用 `api.RegisterIdentityRoutes` 注册，只在可选的 `backend.internal_port` 上，经身份入口的中继到达；这个端口和中继端口都不得发布，路由自己校验调用方（`TestIdentityRoutesOnlyOnTheInternalPort`、`TestInternalPortsAreNotPublished`）。两类路由的说明都只放在私有运维文档中，不写进本仓库的任何文档
+- `/internal/*` 下供自有服务调用的内部路由只在 backend 端口上、不加 Oathkeeper 规则（`TestInternalAPINotRoutedByOathkeeper`）。只有身份服务（Kratos、Hydra、Oathkeeper）调用的内部路由例外：新的一律用 `api.RegisterIdentityRoutes` 注册，只在可选的 `backend.internal_port` 上，经身份入口的中继到达。Kratos 就找回账号与设置变更询问、通知后端的两条（`userpasswordreset`）仍在 backend 端口上，由 Kratos 直接调用：没有它们谁也找回不了账号，所以不能依赖可以不开的端口。这个端口和中继端口都不得发布，路由自己校验调用方（`TestIdentityRoutesOnlyOnTheInternalPort`、`TestInternalPortsAreNotPublished`）。两类路由的说明都只放在私有运维文档中，不写进本仓库的任何文档
 
 ## 安全不变量
 
 以下规则源自历次安全审计，**不得回退**：
 
 - **Auth Proxy 身份只信 Oathkeeper 注入的 subject 头，不信客户端头。** auth-proxy 模式下身份必须经 `resolveKratosIdentityWithProfile` 从 `X-Kratos-Identity-Id` 解析；**绝不**把客户端自带的 `X-User-Id` 当权威——若存在必须等于解析结果，否则拒绝。后端**只能**经 Oathkeeper 访问（不要把后端端口发布到公网，绑内网/Tailscale 接口可以）。信任密钥是整个身份伪造边界：用 `crypto/subtle.ConstantTimeCompare` 比较；启动时拒绝占位值或 <16 字符；oathkeeper mutator 必须注入全部信任头（含会话 id）并清除 `X-User-Id`。
-- **封禁只影响工具箱，不撤销 OAuth2 授权。** 被封禁的用户仍能登录 Kratos，其 Hydra 令牌也仍然有效，所以每个会话路由和每处令牌校验都必须自己拒绝被封禁的用户：会话路由经 `CheckUserNotBanned`（管理端经 `requireAnyRole`），令牌经 `IntrospectAccessToken` 或 bearer 中间件，OAuth2 回调检查所属用户。`api/banned_user_routes_test.go` 遍历已注册的路由核对。
+- **封禁只影响工具箱，不撤销 OAuth2 授权。** 被封禁的用户仍能登录 Kratos，其 Hydra 令牌也仍然有效，所以每个会话路由和每处令牌校验都必须自己拒绝被封禁的用户：会话路由经 `CheckUserNotBanned`（管理端经 `requireAnyRole`），令牌经 `IntrospectAccessToken` 或 bearer 中间件，OAuth2 回调检查所属用户。`api/banned_user_routes_test.go` 遍历已注册的路由核对。写入前可能等待（等锁、等游戏服务器）的用户端路由，拿到锁以后还要再查一次：用 `usercore.LockUser`，锁不同时在拿到以后调用 `usercore.EnsureNotBanned`。
 - **所有密钥常量时间比较。** 共享密钥、token、OTP、验证码一律 `crypto/subtle.ConstantTimeCompare`，禁用 `==`/`!=`。
-- **对象级鉴权（防 IDOR）。** 每个 per-user 对象的读写都要 scope 到已认证本人或由数据解析出的属主，绝不信 body/param 里的 id。管理员对目标用户的**读取和**写入都必须过 `admincore.EnsureAdminCanManageTargetUser`（角色层级）——读取也要（detail/role/activity/system-logs）。绕过 Oathkeeper 的 token 网关端点（`/api/private/*`、harukiproxy、社交验证、`/internal/*`）每请求自鉴权，是最高价值攻击面。
-- **不可信上传解析。** 上传体用**公开**的 Project Sekai 客户端密钥解密，解出的内容即攻击者可控：解码前校验嵌套深度和解码后的规模（`msgpackcodec.ValidateGenericDecode`，配置 `upload_limits`），按剩余长度封顶分配，按位置数组还原前先计数，大文档按估算内存共享一份预算（`internal/platform/upload/decode_admission.go`）；写入游戏数据库前拒绝含 `.`/`$`、NUL 或非法 UTF-8 的字段名（`gamedata.ValidateUploadFieldNames`，MongoDB 退役后仍保留），并按 `gamedata.Limits` 限制单键与整行大小。Go 栈溢出和内存耗尽是 fatal，`recover()` 救不了。请求体在登录检查前就已读入内存，只有接收游戏数据的路由允许大请求体（`internal/bootstrap/fiber.go`）。
-- **限流/计数原子化。** attempt 计数与限流用原子 `IncrementWithTTL`，禁用 GetCache 后 SetCache（竞态会绕过上限）。`c.IP()` 只在 `EnableIPValidation` 开启且 `trusted_proxies` 收窄到真实边缘代理时才可信。
+- **对象级鉴权（防 IDOR）。** 每个 per-user 对象的读写都要 scope 到已认证本人或由数据解析出的属主，绝不信 body/param 里的 id。管理员对目标用户的写入必须过 `admincore.EnsureAdminCanManageTargetUser`，读取（detail/role/activity/system-logs）必须过 `admincore.EnsureAdminCanViewTargetUser`：只有超级管理员能改动管理员的账号，普通管理员能看到其他管理员，看不到超级管理员。`api/route_permissions_test.go` 遍历已注册的路由核对。绕过 Oathkeeper 的 token 网关端点（`/api/private/*`、harukiproxy、社交验证、`/internal/*`）每请求自鉴权，是最高价值攻击面。
+- **不可信上传解析。** 上传体用**公开**的 Project Sekai 客户端密钥解密，解出的内容即攻击者可控：解码前校验嵌套深度和解码后的规模，并拒绝依赖库没有解码器的 ext 值（`msgpackcodec.ValidateGenericDecode`，配置 `upload_limits`），按剩余长度封顶分配，按位置数组还原前先计数，大文档按估算内存共享一份预算（`internal/platform/upload/decode_admission.go`）；解出的值不得再指向输入的字节，输入解完就还给缓冲池（升级 MessagePack 库时 `utils/game/sekai` 的 `TestUnpackMsgpackOwns*` 与 `TestUnpackMsgpackRefusesExtValuesWithoutADecoder` 必须通过）；写入游戏数据库前拒绝含 `.`/`$`、NUL 或非法 UTF-8 的字段名（`gamedata.ValidateUploadFieldNames`，MongoDB 退役后仍保留），并按 `gamedata.Limits` 限制单键与整行大小。Go 栈溢出和内存耗尽是 fatal，`recover()` 救不了。请求体在登录检查前就已读入内存，只有接收游戏数据的路由允许大请求体（`internal/bootstrap/fiber.go`）。
+- **限流/计数原子化。** attempt 计数与限流用原子 `IncrementWithTTL`，禁用 GetCache 后 SetCache（竞态会绕过上限）。按客户端地址计数时用 `fairslots.AddressName(c.IP())`，IPv6 一个 /64 算一个客户端。短验证码除了每个码的上限，还要有所有用户合计的上限（`internal/platform/mailcode`）。`c.IP()` 只在 `EnableIPValidation` 开启且 `trusted_proxies` 收窄到真实边缘代理时才可信。
 - **SSRF。** 对用户提供 URL 的出站请求（webhook 回调）必须在 **dial 时**重新解析并拒绝私网/链路本地 IP、pin 已校验 IP，而不只是事前校验 DNS（防 rebinding）。
 - **OAuth2 bearer。** introspection 固定 `access_token` 类型，拒绝已禁用 client 的 token，禁用 client 时要真正吊销其 token/consent（不只改 metadata）。
 - **公开响应/枚举。** 公开端点不暴露付费金额、PII、凭据；错误信息或时序不得区分「不存在」与「无权限」。
+- **找回账号只认后端发起的。** 登记（flow、identity 与收件邮箱三者一致）是唯一依据，flow 自带的字段不算；查不到、查不了或后端没有回答都算拒绝。`recovery.after.hooks` 里询问后端的一项必须在 `revoke_active_sessions` 之前。recovery flow ID 与验证码同等保密，只出现在发给账号邮箱的邮件里，不进响应、日志、错误信息和 Redis 键名；与账号是否存在有关的操作都在回答之后进行。邮箱从未验证过的账号在登录找回的人之前先移除全部原有登录方式，移除不了就拒绝；已验证的账号保留全部登录方式。
 - **引继执行不可重来。** `Execute` 可能已到达游戏时，引继码就可能已作废：发送前必须先把 `code_state=unknown` 写进任务记录并进入停机排空的临界区，之后任何失败都不得声称「引继码仍然有效」（`docs/inherit-jobs.md`）。
 - **goroutine 不得裸跑。** recover 只对自己所在的 goroutine 有效，一个漏网的 panic 会结束整个进程，包括进行中的引继；新 goroutine 经 `utils/background` 的 `Guard` 系列或任务组启动。
 - **请求的 context 有期限，并在请求结束时取消。** 需要更长时间或自行限时的路由在注册处用 `RequestDeadline` / `NoRequestDeadline` 声明；响应之后继续的工作使用自己的 context，期限已过也要完成的收尾用 `CleanupContext`（`docs/backend-architecture.zh-CN.md` §3「请求期限」）。
 - **引继材料只进加密保险库。** 引继 ID、引继密码、游戏登录凭据和新签发的引继码只允许以三种形式存在：请求处理与任务运行期间的内存；`inherit_vault_entries` 中按属主公钥密封的字段（凭据最多保留 7 天，引继码 24 小时，属主可随时销毁，回收器硬删除）；PostgreSQL 不可用时同样密封后暂存的 Redis 记录（7 天 TTL，属主绑定，之后回填）。唯一的例外是任务进行中展示给属主的新引继码：仅用服务端主密钥密封在任务记录里，随任务记录 1 小时过期。它们不进日志、错误信息、system log 元数据、Redis 键名或任何明文存储；每次存入、查看、重新签发、销毁和密钥创建/迁移/重置都写 system log（只含 ID、服务器和打码后的游戏用户 ID）。解开私钥必须每次由属主提供密码或 PIN，用完即清除，不得缓存。主密钥只从文件读取，不得打印。
+- **后端按收到的路径原样路由。** Oathkeeper 按请求原样的路径决定谁能访问什么，有些路径它根本没有规则；后端如果把路径改写后再路由，服务的就不是网关放行的那个路径。路径里的 `.`、`..` 段（含 `%2e` 写法）在进入任何路由之前按不存在处理（`internal/bootstrap` 的 `refuseDotSegments`）。Fiber 从 v3.6.0 起会自行解析这些段，升级 Fiber 或 fasthttp 时 `TestPathsWithDotSegmentsReachNoHandler` 必须通过，并重新确认路由前没有别的改写会让请求换到另一个前缀。
+- **路由之前被拒绝的请求，回答里只有状态名。** 读不了、太大或没有收完的请求在进入路由之前就结束；Fiber 会把错误的文字写进回答，而 fasthttp 的这类错误会引用它收到的字节，其中有网关加上的请求头。`internal/bootstrap` 的 `answerRefusedRequests` 把这些回答的正文一律换成状态名。哪些请求算读不了，随 fasthttp 的版本变化：升级 Fiber 或 fasthttp 时 `TestRefusedRequestsAreAnsweredWithoutTheirBytes` 必须通过，新版本多拒绝的请求写法要加进这条测试。
 
 ## 数据与模型规则
 
@@ -231,6 +238,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
   - Toolbox: `go generate ./ent/toolbox`
   - Bot: `go generate ./ent/bot`
   - 身份状态: `go generate ./ent/idp`
+  - 启动时的 `Schema.Create` 必须带 `keepUnknownSchema`（`internal/bootstrap`，身份状态库在 `internal/platform/idp` 里有自己的一份）：Ent 默认保留不认识的列和索引，但会删除不认识的 CHECK 约束。Bot 库与 Haruki-Cloud 共用，表结构以那边的 `ent/bot/schema` 为准；那边改了已有的列，这里要先同步，否则启动时会被改回去
 - 需要真实 PostgreSQL 的测试用 `pgtest.Schema(t, "<DSN 变量名>")`（`utils/database/pgtest`）取得 DSN，不要自己读环境变量再 `t.Skip`：
   - 每个测试得到一个独立的空 schema，结束时删除，所以所有变量可以指向同一个库，各包照常并行；测试里的表名不要写 schema 前缀
   - 本地没有设置变量时跳过；CI 设置了 `HARUKI_TEST_REQUIRE_PG`，缺少变量会直接失败。新增 DSN 变量时，同时加进 `ci.yml` 中 `go` job 的 `env`
@@ -246,6 +254,7 @@ Ory 相关改动尤其建议关注：
 - `internal/architecture/` 中的 Oathkeeper 规则与 Ory 部署契约测试（改 `access-rules.yml`、`docker-compose.yml`、`hydra.yml`、`.env.example` 时）
 - `TestIntegrationDocGoSampleMatchesLiveTest`：`docs/oauth2-integration.zh-CN.md` §4A.8 Go 示例里的 `deviceLogin`、`authorizedAccountName`、`retryAfter`、`sleepContext`（连同注释）必须与 `internal/modules/oauth2/hydra_device_live_test.go` 中的同名函数逐字一致，改一处就要改另一处
 - 设备授权或 `ORY_VERSION` 的改动：在待部署的 commit 上手动触发 `Device flow live`（见下文 GitHub Actions）
+- 找回账号、邮箱验证、`external/kratos/` 或 `ORY_VERSION` 的改动：用真实 Kratos 跑 `internal/modules/userpasswordreset` 的 live 测试（build tag `kratos_live`，不在 `go test ./...` 里，不需要 Docker，命令见 `recovery_live_test.go` 开头）。Kratos 在签发会话之前询问后端是它的内部行为，升级后必须重新确认
 
 ## 文档规则
 
@@ -264,7 +273,7 @@ Ory 相关改动尤其建议关注：
 
 - Ory 行为、认证流程、OAuth2 流程、Auth Proxy header 约定 → `docs/ory-suite-usage.zh-CN.md`（设备授权：架构 §10.5、配置与开关 §10.6、仓库内的部署配置 §11.3）
 - OAuth2 客户端对接 → `docs/oauth2-integration.zh-CN.md`（一份文档覆盖公开客户端、保密客户端、设备授权 §4A 与 OAuth2 Webhook）；只做 OIDC 登录的 RP 能看到的变化（Discovery、端点、登出）另同步 `docs/oidc-provider.zh-CN.md`
-- Webhook 行为 → `docs/webhook-integration.zh-CN.md`（Public API webhook）与 `docs/oauth2-integration.zh-CN.md` §8（OAuth2 webhook）
+- Webhook 行为 → `docs/oauth2-integration.zh-CN.md` §8
 - 架构、依赖方向、模块边界 → `docs/backend-architecture.zh-CN.md`；JSON / MessagePack 编解码约定 → `docs/json-conventions.zh-CN.md`、`docs/msgpack-codec.zh-CN.md`
 - 生产部署与上线步骤、监控告警、回滚、密钥轮换、数据库手工迁移、内部接口，以及站内前端契约（游戏账号数据授权、上传读写授权页面）、爱发电赞助、上传维护、MYSEKAI 复原、iOS 模块、游戏数据加密配置等运维资料 → 私有运维文档（不在本仓库；需要时向维护者索取）
 - 新增或移除公开/受保护端点 → `external/oathkeeper/access-rules.yml`；auth-proxy header 约定同时在 `external/oathkeeper/oathkeeper.yml`（header mutator）
@@ -282,7 +291,6 @@ Ory 相关改动尤其建议关注：
 - `docs/ory-suite-usage.zh-CN.md` — Ory 总体说明（含设备授权架构 §10.5、配置与开关 §10.6、部署配置 §11.3）
 - `docs/oauth2-integration.zh-CN.md` — OAuth2 / OIDC 接入(公开 + 保密客户端 + 设备授权 §4A + Webhook)
 - `docs/oidc-provider.zh-CN.md` — 只做 OIDC 登录的外部 RP 接入（令牌端点地址变化见 §1）
-- `docs/webhook-integration.zh-CN.md` — Webhook 对接
 - `docs/harukiproxy-v3-client-integration.zh-CN.md` — HarukiProxy v3 客户端对接（OAuth2 上传）
 - `docs/backend-architecture.zh-CN.md`、`docs/json-conventions.zh-CN.md`、`docs/msgpack-codec.zh-CN.md` — 贡献者的代码约定
 - `docs/inherit-jobs.md` — 引继任务与引继码保险库的前后端接口契约（前端上线后删除）
@@ -343,7 +351,8 @@ Examples from this repo's history:
 ## GitHub Actions workflows
 
 CI reuses the shared templates in
-[`seiunx-dev/ci-templates`](https://github.com/seiunx-dev/ci-templates) at `@v1`.
+[`seiunx-dev/ci-templates`](https://github.com/seiunx-dev/ci-templates), pinned to the commit of
+a release.
 The files in `.github/workflows` are thin callers:
 
 - `ci.yml` (`CI`) runs on `main` pushes, pull requests targeting `main`, and manual
@@ -417,13 +426,14 @@ Workflow maintenance rules:
   genuinely cannot meet the project's needs, keep them in the thin caller files, and
   add a comment explaining why.
 - Template bugs and missing features are fixed upstream in `seiunx-dev/ci-templates`
-  (new `v1.x.y` tag), not worked around here.
+  (new `v1.x.y` tag), not worked around here; the pins then have to move to it.
 - Keep top-level `permissions: contents: read`; grant `packages: write` / `contents: write`
   only on the job that needs it.
-- Do not suppress `githubactions:S7637` (full-SHA pins) in `sonar-project.properties`: the
-  template's `sonar.yml` already ignores it for the `@v1` references.
-- Third-party actions in caller-side custom steps are pinned to a full commit SHA with a
-  `# vX.Y.Z` comment; Dependabot (`github-actions`) updates them and the template refs.
+- Every action and every template is pinned to a full commit SHA with a `# vX.Y.Z` comment
+  (`TestWorkflowsPinWhatTheyUse`), all templates to the same one; Dependabot (`github-actions`)
+  updates both. A tag can be moved, and these jobs hold secrets and write permissions. The
+  `release-gate` template itself still calls two actions of its repository at `@v1`, with read
+  permissions only. Do not suppress `githubactions:S7637` in `sonar-project.properties`.
 - CI uses the Go version in `go.mod` exactly (`GOTOOLCHAIN=local`); keep the Dockerfile's
   `golang` image on the same version.
 

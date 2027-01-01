@@ -29,13 +29,14 @@ func TestSendMailClassifiesDataAcceptance(t *testing.T) {
 	for _, tc := range []struct {
 		name, rejectCommand, dataReply, quitReply string
 		failureStage                              string
-		definiteRejection                         bool
+		definiteRejection, recipientRefused       bool
 	}{
 		{name: "authentication refused", rejectCommand: "AUTH PLAIN ", failureStage: "authenticate", definiteRejection: true},
 		{name: "sender refused", rejectCommand: "MAIL FROM:", failureStage: "mail from", definiteRejection: true},
 		{name: "recipient refused", rejectCommand: "RCPT TO:", failureStage: "recipient", definiteRejection: true},
 		{name: "data command refused", rejectCommand: "DATA", failureStage: "get data writer", definiteRejection: true},
-		{name: "data rejected", dataReply: "550 rejected", failureStage: "close data writer", definiteRejection: true},
+		{name: "data rejected", dataReply: "550 rejected for recipient@example.test", failureStage: "close data writer", definiteRejection: true},
+		{name: "address refused with the data", dataReply: "554 5.1.1 recipient@example.test unknown", failureStage: "close data writer", definiteRejection: true, recipientRefused: true},
 		{name: "reply lost after data", failureStage: "close data writer"},
 		{name: "quit failed after accepted data", dataReply: "250 queued", quitReply: "421 closing"},
 		{name: "accepted", dataReply: "250 queued", quitReply: "221 closing"},
@@ -64,11 +65,48 @@ func TestSendMailClassifiesDataAcceptance(t *testing.T) {
 				if err != nil {
 					t.Fatalf("accepted message returned an error: %v", err)
 				}
-			} else if err == nil || !strings.Contains(err.Error(), tc.failureStage) || errors.Is(err, ErrMessageNotAccepted) != tc.definiteRejection {
+			} else if err == nil || !strings.Contains(err.Error(), tc.failureStage) || errors.Is(err, ErrMessageNotAccepted) != tc.definiteRejection || errors.Is(err, ErrRecipientRefused) != tc.recipientRefused {
 				t.Fatalf("unexpected classification: %v", err)
+			} else if strings.Contains(strings.ToLower(err.Error()), "recipient@") {
+				t.Fatalf("the error names the recipient: %v", err)
 			}
 			if err := <-serverResult; err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestMessageRefusedTellsAnAddressFromOtherRefusals(t *testing.T) {
+	t.Parallel()
+
+	ses := func(code string) string {
+		return `5.0.0 Error: transaction failed. Detailed error:  ##SES-response-json:{"Response":{"RequestId":"fixture","Error":{"Code":"` + code + `","Message":"fixture"}}}`
+	}
+	for _, tc := range []struct {
+		name  string
+		err   error
+		match bool
+	}{
+		{"mailbox refuses", &textproto.Error{Code: 554, Msg: ses("FailedOperation.RejectedByRecipients")}, true},
+		{"address on the list of failed ones", &textproto.Error{Code: 554, Msg: ses("FailedOperation.EmailAddrInBlacklist")}, true},
+		{"invalid address", &textproto.Error{Code: 554, Msg: ses("InvalidParameterValue.ReceiverEmailInvalid")}, true},
+		{"unknown mailbox", &textproto.Error{Code: 550, Msg: "5.1.1 User unknown"}, true},
+		{"unknown domain", &textproto.Error{Code: 550, Msg: "5.1.2 Bad destination"}, true},
+		{"disabled mailbox", &textproto.Error{Code: 550, Msg: "5.2.1"}, true},
+		{"too many mails", &textproto.Error{Code: 554, Msg: ses("FailedOperation.FrequencyLimit")}, false},
+		{"quota used up", &textproto.Error{Code: 554, Msg: ses("FailedOperation.ExceedSendLimit")}, false},
+		{"refused text", &textproto.Error{Code: 550, Msg: "5.7.1 Message refused"}, false},
+		{"full mailbox", &textproto.Error{Code: 552, Msg: "5.2.2 Mailbox full"}, false},
+		{"another code that contains one", &textproto.Error{Code: 550, Msg: "15.1.1.9 fixture 5.1.10 fixture"}, false},
+		{"refused for now", &textproto.Error{Code: 450, Msg: ses("FailedOperation.RejectedByRecipients")}, false},
+		{"no reply of the server", errors.New("RejectedByRecipients"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := messageRefused(fmt.Errorf("fixture: %w", tc.err))
+			if errors.Is(err, ErrRecipientRefused) != tc.match || !errors.Is(err, ErrMessageNotAccepted) {
+				t.Fatalf("unexpected classification: %v", err)
 			}
 		})
 	}
@@ -91,6 +129,9 @@ func simulateSMTPAcceptance(server *textproto.Conn, rejectCommand, dataReply, qu
 			return fmt.Errorf("waiting for %s: unexpected command or read error %v", exchange.command, err)
 		}
 		if exchange.command == rejectCommand {
+			if rejectCommand == "RCPT TO:" || rejectCommand == "DATA" { // servers like to repeat the address
+				return server.PrintfLine("550 <Recipient@example.test> refused")
+			}
 			return server.PrintfLine("550 refused")
 		}
 		if err := server.PrintfLine("%s", exchange.reply); err != nil {

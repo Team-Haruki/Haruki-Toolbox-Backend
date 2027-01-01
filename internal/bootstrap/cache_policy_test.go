@@ -53,6 +53,9 @@ func TestRoutesArePrivateUnlessListedAsPublic(t *testing.T) {
 		if public[route] {
 			want = ""
 		}
+		if strings.Contains(route, "/public/") {
+			want = "no-cache"
+		}
 		if got := resp.Header.Get("Cache-Control"); got != want {
 			t.Errorf("%s: Cache-Control = %q, want %q", route, got, want)
 		}
@@ -73,11 +76,24 @@ func TestCachePolicyOfHandlersAndErrors(t *testing.T) {
 		return c.SendStatus(fiber.StatusOK)
 	})
 	app.Get("/api/user/me", func(fiber.Ctx) error { return fiber.NewError(fiber.StatusBadGateway) })
+	app.Get("/public/jp/suite/:status", func(c fiber.Ctx) error {
+		status := fiber.Params[int](c, "status")
+		if status >= 400 {
+			return fiber.NewError(status)
+		}
+		return c.SendStatus(status)
+	})
 
 	for path, want := range map[string]string{
 		"/api/story/translations": "public, max-age=60",
 		"/api/user/me":            "private, no-store",
 		"/api/no-such-route":      "private, no-store",
+		"/public/jp/suite/200":    "no-cache",
+		"/public/jp/suite/304":    "no-cache",
+		"/public/jp/suite/403":    "no-cache",
+		"/public/jp/suite/404":    "no-cache",
+		"/public/jp/suite/500":    "no-cache",
+		"/public/no-such-route":   "no-cache",
 	} {
 		resp, err := app.Test(httptest.NewRequest("GET", path, nil))
 		if err != nil {

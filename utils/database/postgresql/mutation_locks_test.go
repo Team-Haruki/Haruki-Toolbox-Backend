@@ -39,6 +39,28 @@ func TestPostgresMutationReservationLocksInStableOrder(t *testing.T) {
 	}
 }
 
+func TestSeveralGameAccountsAreLockedBeforeTheUsers(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := postgresql.NewClient(postgresql.Driver(entsql.OpenDB(dialect.Postgres, db)))
+	t.Cleanup(func() { _ = client.Close() })
+	mock.ExpectExec("^BEGIN$").WillReturnResult(sqlmock.NewResult(0, 0))
+	for _, key := range []string{"game:cn:9", "game:jp:123", "user:a"} {
+		mock.ExpectExec(regexp.QuoteMeta(`SELECT pg_advisory_xact_lock(hashtextextended($1, 452731))`)).WithArgs(key).WillReturnResult(sqlmock.NewResult(0, 0))
+	}
+	mock.ExpectExec("^ROLLBACK$").WillReturnResult(sqlmock.NewResult(0, 0))
+	release, err := client.LockGameAccountsAndUserMutations(t.Context(), []postgresql.GameAccountKey{{Server: "jp", GameUserID: "123"}, {Server: "cn", GameUserID: "9"}}, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestGrantRevocationWaitsForReservedUploadCommit(t *testing.T) {
 	ctx := t.Context()
 	db := enttest.Open(t, "sqlite3", "file:grant-mutation-reservation?mode=memory&cache=shared&_fk=1")
