@@ -144,17 +144,20 @@ func HandleProxyUpload(
 			if reason := uploadFailureReason(err); reason != "" {
 				c.Set(proxyUploadReasonHeader, reason)
 			}
-			if mapped := mapUploadProcessingError(err); mapped != nil {
-				// The game server has already done what the game asked for, and a
-				// second attempt would ask for it again. A failure that is not about
-				// the document does not cost the game its answer. One that is about it
-				// does, except for a missing photo: the game asks for this document
-				// when the player enters MySekai, and without the answer they could
-				// not get in to take the photo.
-				if mapped.Code == fiber.StatusServiceUnavailable || errors.Is(err, errUploadDataDeleted) || errors.Is(err, harukiDataHandler.ErrMysekaiPhotoMissing) {
-					applyProxyResponseHeaders(c, resp.NewHeaders)
-					return c.Status(resp.StatusCode).Send(resp.RawBody)
-				}
+			mapped := mapUploadProcessingError(err)
+			// The game server has already done what the game asked for, and a
+			// second attempt would ask for it again. A failure that is not about
+			// the document does not cost the game its answer: the Toolbox is busy
+			// or cannot save. One that is about it does, except for a missing
+			// photo: the game asks for this document when the player enters
+			// MySekai, and without the answer they could not get in to take the
+			// photo. HandleUpload has logged the failure.
+			if code == "internal_error" || mapped != nil && mapped.Code == fiber.StatusServiceUnavailable ||
+				errors.Is(err, errUploadDataDeleted) || errors.Is(err, harukiDataHandler.ErrMysekaiPhotoMissing) {
+				applyProxyResponseHeaders(c, resp.NewHeaders)
+				return c.Status(resp.StatusCode).Send(resp.RawBody)
+			}
+			if mapped != nil {
 				return uploadProcessingErrorResponse(c, mapped)
 			}
 			return harukiAPIHelper.InternalError(c, fmt.Errorf("%s/%s/%s: %w", serverStr, userIDStr, dataType, err), "failed to process uploaded data")
@@ -175,8 +178,8 @@ func HandleProxyUpload(
 // rate_limited from the entry guard). X-Haruki-Upload-Reason comes with the
 // error code when there is more to say (uploadFailureReason):
 // cn_mysekai_not_allowed with upload_not_allowed, mysekai_photo_missing with
-// invalid_upload_payload. With mysekai_photo_missing the response is still the
-// game server's own.
+// invalid_upload_payload. With mysekai_photo_missing, temporarily_unavailable and
+// internal_error the response is still the game server's own.
 const (
 	proxyUploadResultHeader = "X-Haruki-Upload-Result"
 	proxyUploadErrorHeader  = "X-Haruki-Upload-Error"

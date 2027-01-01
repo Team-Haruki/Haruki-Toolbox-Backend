@@ -102,6 +102,7 @@ type composeService struct {
 	} `yaml:"healthcheck"`
 
 	CapDrop     []string `yaml:"cap_drop"`
+	CapAdd      []string `yaml:"cap_add"`
 	SecurityOpt []string `yaml:"security_opt"`
 }
 
