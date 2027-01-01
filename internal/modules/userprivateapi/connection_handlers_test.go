@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api/data"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/connections"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/runtimeconfig"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
+	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -323,13 +325,27 @@ func TestReadSaysIfPicturesMayBeMadeAbroad(t *testing.T) {
 	env := newPrivateTestEnv(t, nil)
 	ctx, db := t.Context(), env.helper.DBManager.DB
 	env.seed(t, cloudProfile, ownedGameUserID, testStamp, `{"a":1}`)
+	// Cloud reads single fields as well, and the time of the upload alone.
+	stored, err := data.CompressGameDataBodyZstd([]byte("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"a", "upload_time"} {
+		key := harukiRedis.BuildVersionedGameDataCacheKey(privateCacheSurfaceKeyed, "jp", "suite", ownedGameUserID, field, testStamp, env.helper.DBManager.GameData.HarvestSchemaFingerprint("jp"))
+		if err := env.helper.DBManager.Redis.SetGameDataBodyCache(ctx, "jp", "suite", ownedGameUserID, key, string(stored), time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	}
 	env.useRoutes(runtimeconfig.Connections{Mode: runtimeconfig.ConnectionsOn})
-	path := "/api/private/game-data/jp/suite/" + strconv.FormatInt(ownedGameUserID, 10) + "?profile=cloud&platform=qqbot&platform_user_id=" + testBotUser
+	path := "/api/private/game-data/jp/suite/" + strconv.FormatInt(ownedGameUserID, 10) + "?platform=qqbot&platform_user_id=" + testBotUser
 	want := func(what, header string) {
 		t.Helper()
-		for suffix, status := range map[string]int{"": fiber.StatusOK, "&known_upload_time=" + strconv.FormatInt(testStamp, 10): fiber.StatusNotModified} {
+		for suffix, status := range map[string]int{
+			"&profile=cloud": fiber.StatusOK, "&key=a": fiber.StatusOK, "&key=upload_time": fiber.StatusOK,
+			"&profile=cloud&known_upload_time=" + strconv.FormatInt(testStamp, 10): fiber.StatusNotModified,
+		} {
 			if got := env.call(t, "GET", path+suffix, nil); got.status != status || got.header.Get("X-Haruki-Abroad-Render") != header {
-				t.Errorf("%s: %d %v, want %d and %q", what, got.status, got.header, status, header)
+				t.Errorf("%s%s: %d %v, want %d and %q", what, suffix, got.status, got.header, status, header)
 			}
 		}
 	}
