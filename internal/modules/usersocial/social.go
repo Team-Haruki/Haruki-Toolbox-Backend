@@ -16,11 +16,12 @@ func RegisterUserSocialRoutes(
 
 	social.Post("/send-qq-mail", requireVerifiedEmail, handleSendQQMail(apiHelper, turnstileVerifier))
 	social.Post("/verify-qq-mail", requireVerifiedEmail, handleVerifyQQMail(apiHelper))
-	social.Post("/generate-verification-code", requireVerifiedEmail, handleGenerateVerificationCode(apiHelper))
-	social.Get("/verification-status/:status_token", handleVerificationStatus(apiHelper))
 	social.Delete("/clear", handleClearSocialPlatform(apiHelper))
 
 	registerConnectionRoutes(apiHelper, turnstileVerifier)
 
+	// The browser endpoints that issued the codes for this one are removed, so
+	// it finds no open challenge any more. It stays, unchanged, until its
+	// removal is agreed with those who call it.
 	apiHelper.Router.Post("/api/verify-social-platform", handleVerifySocialPlatform(apiHelper, botVerifyConfig))
 }

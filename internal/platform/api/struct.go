@@ -46,11 +46,6 @@ type VerifyQQMailPayload struct {
 	UseAccountEmail bool   `json:"useAccountEmail,omitzero"`
 }
 
-type GenerateSocialPlatformCodePayload struct {
-	Platform SocialPlatform `json:"platform"`
-	UserID   string         `json:"userId"`
-}
-
 type UpdateProfilePayload struct {
 	AvatarBase64 *string `json:"avatarBase64"`
 }
@@ -160,13 +155,6 @@ type GameAccountBinding struct {
 	IsDefault bool                               `json:"isDefault"`
 	Suite     *schema.SuiteDataPrivacySettings   `json:"suite,omitzero"`
 	Mysekai   *schema.MysekaiDataPrivacySettings `json:"mysekai,omitzero"`
-}
-
-type GenerateSocialPlatformCodeResponse struct {
-	Status          int    `json:"status"`
-	Message         string `json:"message"`
-	StatusToken     string `json:"statusToken"`
-	OneTimePassword string `json:"oneTimePassword"`
 }
 
 type GenerateGameAccountCodeResponse struct {

@@ -36,7 +36,7 @@ func TestReassignmentStartsWithSharingOff(t *testing.T) {
 	cache := &redisManager.HarukiRedisManager{Redis: redisClient}
 	for i, id := range []string{"42", "43", "44"} {
 		db.GameAccountBinding.Create().SetServer("jp").SetGameUserID(id).SetVerified(true).SetUserID("first").SetIsDefault(i == 0).
-			SetSuite(&schema.SuiteDataPrivacySettings{AllowPublicApi: true, AllowLuna: true}).
+			SetSuite(&schema.SuiteDataPrivacySettings{AllowPublicApi: true, AllowResona: true}).
 			SetMysekai(&schema.MysekaiDataPrivacySettings{AllowPublicApi: true, AllowFixtureApi: true}).
 			ExecX(ctx)
 		if err := cache.SetGameDataBodyCache(ctx, "jp", "suite", int64(42+i), "public-body-"+id, "body", time.Hour); err != nil {

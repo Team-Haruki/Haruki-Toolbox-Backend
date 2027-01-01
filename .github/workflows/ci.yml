@@ -20,7 +20,7 @@ concurrency:
 jobs:
   go:
     name: Go
-    uses: seiunx-dev/ci-templates/.github/workflows/go-ci.yml@f89d6fa8e49740abef16bbae2a90a17a4170bf5a # v1.1.15
+    uses: seiunx-dev/ci-templates/.github/workflows/go-ci.yml@b2fcb1af035f3efce279b4451f6b98c3cf4194a4 # v1.1.16
     secrets:
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }} # only to pull postgres-image
     with:
@@ -44,7 +44,7 @@ jobs:
   sonar:
     name: Sonar
     needs: [go]
-    uses: seiunx-dev/ci-templates/.github/workflows/sonar.yml@f89d6fa8e49740abef16bbae2a90a17a4170bf5a # v1.1.15
+    uses: seiunx-dev/ci-templates/.github/workflows/sonar.yml@b2fcb1af035f3efce279b4451f6b98c3cf4194a4 # v1.1.16
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
@@ -54,7 +54,7 @@ jobs:
       contents: read
       packages: write
       pull-requests: read
-    uses: seiunx-dev/ci-templates/.github/workflows/docker.yml@f89d6fa8e49740abef16bbae2a90a17a4170bf5a # v1.1.15
+    uses: seiunx-dev/ci-templates/.github/workflows/docker.yml@b2fcb1af035f3efce279b4451f6b98c3cf4194a4 # v1.1.16
     secrets:
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     with:
@@ -113,7 +113,7 @@ jobs:
 
   workflows:
     name: Workflow lint
-    uses: seiunx-dev/ci-templates/.github/workflows/actionlint.yml@f89d6fa8e49740abef16bbae2a90a17a4170bf5a # v1.1.15
+    uses: seiunx-dev/ci-templates/.github/workflows/actionlint.yml@b2fcb1af035f3efce279b4451f6b98c3cf4194a4 # v1.1.16
 
   ci-ok:
     name: CI OK # aggregate status for branch protection; not currently enforced
@@ -134,7 +134,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: seiunx-dev/ci-templates/.github/workflows/docker-retag.yml@f89d6fa8e49740abef16bbae2a90a17a4170bf5a # v1.1.15
+    uses: seiunx-dev/ci-templates/.github/workflows/docker-retag.yml@b2fcb1af035f3efce279b4451f6b98c3cf4194a4 # v1.1.16
     with:
       image: ${{ needs.docker.outputs.image }}
       digest: ${{ needs.docker.outputs.digest }}
