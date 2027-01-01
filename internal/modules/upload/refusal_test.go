@@ -150,7 +150,7 @@ func TestOnlyRefusalsAreCounted(t *testing.T) {
 		}
 		kinds[kind] = err
 	}
-	for _, err := range []error{nil, errors.New("decode"), context.DeadlineExceeded, errUploadsBusy} {
+	for _, err := range []error{nil, errors.New("decode"), platform.ErrMysekaiPhotoMissing, context.DeadlineExceeded, errUploadsBusy} {
 		if kind := uploadRefusalKind(err); kind != "" {
 			t.Errorf("%v counts as %s", err, kind)
 		}

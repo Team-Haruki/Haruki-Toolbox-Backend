@@ -391,7 +391,7 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 				// one again would only start an upload that never completes.
 				status, code := uploadFailure(attempt)
 				harukiAPIHelper.SetErrorCause(c, err)
-				return harukiAPIHelper.Responses.UpdatedDataResponse(c, status, code, uploadRefusedDataFor(err))
+				return harukiAPIHelper.Responses.UpdatedDataResponse(c, status, code, uploadFailureDataFor(err))
 			}
 			return harukiAPIHelper.Responses.SuccessResponse[string](c, "Successfully uploaded data.", nil)
 		case <-timer.C:
