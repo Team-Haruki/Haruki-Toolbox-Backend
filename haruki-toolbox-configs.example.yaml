@@ -225,8 +225,6 @@ third_party_data_provider:
   secret_sakura: ""
   endpoint_resona: ""
   secret_resona: ""
-  endpoint_luna: ""
-  secret_luna: ""
 
 sekai_api:
   api_endpoint: ""
