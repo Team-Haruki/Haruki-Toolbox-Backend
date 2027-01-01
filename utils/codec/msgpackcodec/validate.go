@@ -24,8 +24,8 @@ func ValidateMaxDepth(data []byte, maxDepth int) error {
 }
 
 // ValidateGenericDecode checks upload structure, rejects non-comparable keys in
-// nested maps and measures the document against limits. A binary key at the root
-// can decode into a string-keyed map.
+// nested maps and ext values other than timestamps, and measures the document
+// against limits. A binary key at the root can decode into a string-keyed map.
 //
 // The walk goes to the end before it compares, so that a refusal reports the
 // whole size: it allocates nothing, and the payload is already bounded.
@@ -38,6 +38,26 @@ func ValidateGenericDecode(data []byte, limits Limits) (Size, error) {
 		return size, &LimitError{Size: size, Limits: limits}
 	}
 	return size, nil
+}
+
+// timestampExt is the one ext type that the decoder of the dependency knows.
+const timestampExt = -1
+
+// validateExt skips an ext value with n bytes after its type.
+//
+// A generic document has none but timestamps. The dependency decodes those into
+// values of their own. What it makes of any other type depends on its version:
+// an error, or a value that keeps a slice of the input, which the callers of
+// ValidateGenericDecode hand back to a pool while the decoded document lives on.
+func (d *structureValidator) validateExt(n int) error {
+	start, err := d.reserve(n + 1) // +1 for the ext type byte
+	if err != nil {
+		return err
+	}
+	if extType := int8(d.data[start]); d.genericKeys && extType != timestampExt {
+		return fmt.Errorf("unsupported ext type %d at offset %d", extType, start)
+	}
+	return nil
 }
 
 type structureValidator struct {
@@ -143,37 +163,29 @@ func (d *structureValidator) validateValue(depth int, mapKey bool) error {
 		if err != nil {
 			return err
 		}
-		_, err = d.reserve(int(n) + 1) // +1 for the ext type byte
-		return err
+		return d.validateExt(int(n))
 	case msgpackExt16:
 		n, err := d.readUint16()
 		if err != nil {
 			return err
 		}
-		_, err = d.reserve(int(n) + 1)
-		return err
+		return d.validateExt(int(n))
 	case msgpackExt32:
 		n, err := d.readUint32()
 		if err != nil {
 			return err
 		}
-		_, err = d.reserve(int(n) + 1)
-		return err
+		return d.validateExt(int(n))
 	case msgpackFixExt1:
-		_, err := d.reserve(1 + 1)
-		return err
+		return d.validateExt(1)
 	case msgpackFixExt2:
-		_, err := d.reserve(2 + 1)
-		return err
+		return d.validateExt(2)
 	case msgpackFixExt4:
-		_, err := d.reserve(4 + 1)
-		return err
+		return d.validateExt(4)
 	case msgpackFixExt8:
-		_, err := d.reserve(8 + 1)
-		return err
+		return d.validateExt(8)
 	case msgpackFixExt16:
-		_, err := d.reserve(16 + 1)
-		return err
+		return d.validateExt(16)
 	case msgpackArray16:
 		n, err := d.readUint16()
 		if err != nil {
