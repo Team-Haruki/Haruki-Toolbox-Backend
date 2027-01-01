@@ -30,8 +30,7 @@ func TestProxyPassesTheAnswerOnWithoutAMysekaiPhoto(t *testing.T) {
 	t.Cleanup(func() { proxyCallAPI = previousCall })
 	var gameBody []byte
 	proxyCallAPI = func(context.Context, map[string]string, string, harukiUtils.SupportedDataUploadServer, harukiUtils.UploadDataType, []byte, map[string]string, string, int64, *int64, int) (*harukiUtils.SekaiDataRetrieverResponse, error) {
-		// The status is not the 200 of the game, to tell it from one of ours.
-		return &harukiUtils.SekaiDataRetrieverResponse{RawBody: gameBody, StatusCode: http.StatusAccepted, NewHeaders: map[string][]string{"X-Session-Token": {"next-token"}}}, nil
+		return &harukiUtils.SekaiDataRetrieverResponse{RawBody: gameBody, StatusCode: http.StatusOK, NewHeaders: map[string][]string{"X-Session-Token": {"next-token"}}}, nil
 	}
 	p := newBirthdayPartyPipeline(t, nil)
 	stubPersist(t, func(int64) { t.Error("the document was stored") })
@@ -65,7 +64,7 @@ func TestProxyPassesTheAnswerOnWithoutAMysekaiPhoto(t *testing.T) {
 			_ = resp.Body.Close()
 			wantStatus, wantReason, wantToken, wantErrors := http.StatusInternalServerError, "", "", 1
 			if tc.passedOn {
-				wantStatus, wantReason, wantToken, wantErrors = http.StatusAccepted, "mysekai_photo_missing", "next-token", 0
+				wantStatus, wantReason, wantToken, wantErrors = http.StatusOK, "mysekai_photo_missing", "next-token", 0
 			}
 			if resp.StatusCode != wantStatus || bytes.Equal(raw, gameBody) != tc.passedOn || resp.Header.Get("X-Session-Token") != wantToken {
 				t.Errorf("status %d, want %d, headers %v, body %q", resp.StatusCode, wantStatus, resp.Header, raw)

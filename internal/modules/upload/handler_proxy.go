@@ -103,6 +103,14 @@ func HandleProxyUpload(
 		}
 		// The game server's status is passed on, whatever it is.
 		harukiAPIHelper.SetErrorCause(c, fmt.Errorf("the game server answered %d", resp.StatusCode))
+		// An error of the game server has no data to upload, and only the game can
+		// tell the player what it means: log in again, update, maintenance. Data
+		// comes with a 200, for a transfer job as well (InheritSession.send).
+		if resp.StatusCode != fiber.StatusOK {
+			applyProxyResponseHeaders(c, resp.NewHeaders)
+			setUploadSkipped(c, skipReasonGameServerError)
+			return c.Status(resp.StatusCode).Send(resp.RawBody)
+		}
 		if dataType == harukiUtils.UploadDataTypeMysekaiBirthdayParty {
 			unpackedData, err := dependencies.ServerCryptor.Unpack(resp.RawBody, server)
 			if err != nil {
@@ -159,8 +167,9 @@ func HandleProxyUpload(
 
 // Proxy-mode responses say how the upload went, for a module script that
 // notifies the user: X-Haruki-Upload-Result is ok, failed or skipped (the
-// response carried nothing to upload; X-Haruki-Upload-Reason says why, see
-// upload_skip.go), and on failure X-Haruki-Upload-Error holds the public
+// response carried nothing to upload; X-Haruki-Upload-Reason says why:
+// birthday_party_not_refreshed, or game_server_error when the response is an
+// error of the game server), and on failure X-Haruki-Upload-Error holds the public
 // error code (invalid_upload_payload, upload_not_allowed,
 // temporarily_unavailable, internal_error, game_server_unavailable, and
 // rate_limited from the entry guard). X-Haruki-Upload-Reason comes with the

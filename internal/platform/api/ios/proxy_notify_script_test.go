@@ -206,6 +206,7 @@ func TestProxyNotifyScriptReportsTheUploadResultHeader(t *testing.T) {
 		{"failed without a code", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: `{ "X-Haruki-Upload-Result": "failed" }`}, want{"日服 Suite 数据上传失败", "没有保存这份数据"}},
 		{"unknown code", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: failed("something_new")}, want{"日服 Suite 数据上传失败", "没有保存这份数据"}},
 		{"nothing to upload", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: `{ "X-Haruki-Upload-Result": "skipped" }`}, want{}},
+		{"an error of the game server", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: `{ "X-Haruki-Upload-Result": "skipped", "X-Haruki-Upload-Reason": "game_server_error" }`}, want{}},
 		{"header absent", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: `{ "Content-Type": "application/octet-stream" }`}, want{}},
 		{"no headers", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: `{}`}, want{}},
 		{"switched off", proxyNotifyRun{notifyByDefault: true, setting: "false", url: suiteURL, headers: ok}, want{}},
