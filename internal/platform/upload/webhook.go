@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	apiHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	dbManager "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
@@ -238,51 +237,6 @@ func (h *DataHandler) CallbackWebhookAPI(ctx context.Context, url, bearer string
 	}
 }
 
-func parseWebhookCallback(cb any) (string, string, bool) {
-	switch typed := cb.(type) {
-	case map[string]any:
-		rawURL, ok := typed["callback_url"]
-		if !ok {
-			return "", "", false
-		}
-		url, ok := rawURL.(string)
-		if !ok || strings.TrimSpace(url) == "" {
-			return "", "", false
-		}
-		validatedURL, ok := ValidateWebhookCallbackURL(url)
-		if !ok {
-			return "", "", false
-		}
-		bearer, _ := typed["bearer"].(string)
-		if bearer == "" {
-			if legacy, ok := typed["Bearer"].(string); ok {
-				bearer = legacy
-			}
-		}
-		return validatedURL, bearer, true
-	case dbManager.WebhookCallback:
-		if strings.TrimSpace(typed.CallbackURL) == "" {
-			return "", "", false
-		}
-		validatedURL, ok := ValidateWebhookCallbackURL(typed.CallbackURL)
-		if !ok {
-			return "", "", false
-		}
-		return validatedURL, strings.TrimSpace(typed.Bearer), true
-	case dbManager.OAuth2ClientWebhookCallback:
-		if strings.TrimSpace(typed.CallbackURL) == "" {
-			return "", "", false
-		}
-		validatedURL, ok := ValidateWebhookCallbackURL(typed.CallbackURL)
-		if !ok {
-			return "", "", false
-		}
-		return validatedURL, strings.TrimSpace(typed.Bearer), true
-	default:
-		return "", "", false
-	}
-}
-
 func applyWebhookPlaceholders(rawURL string, userID int64, server utils.SupportedDataUploadServer, dataType utils.UploadDataType) string {
 	url := strings.ReplaceAll(rawURL, "{user_id}", fmt.Sprint(userID))
 	url = strings.ReplaceAll(url, "{server}", string(server))
@@ -294,59 +248,19 @@ func applyWebhookPlaceholders(rawURL string, userID int64, server utils.Supporte
 // answer of an upload waits for.
 const webhookLookupTimeout = time.Second
 
-// registeredWebhooks tells from our own database whether an upload may have to be
-// announced: to subscribers of the account, and to OAuth2 clients. Which clients
-// the owner has consented to is for Hydra to say, so that is asked when the push
-// runs. If the database cannot tell, the push is queued and finds out then.
-func (h *DataHandler) registeredWebhooks(userID int64, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, isPublicAPI bool) (public, oauth2 bool) {
-	if h.WebhookAllowed == nil || h.DBManager == nil || h.DBManager.DB == nil {
-		return false, false
+// hasRegisteredWebhooks tells from our own database whether an upload may have to
+// be announced to an OAuth2 client. Which clients the owner has consented to is
+// for Hydra to say, so that is asked when the push runs. If the database cannot
+// tell, the push is queued and finds out then.
+func (h *DataHandler) hasRegisteredWebhooks() bool {
+	if h.WebhookAllowed == nil || h.DBManager == nil || h.DBManager.DB == nil ||
+		h.OAuth2WebhookAuthorizer == nil || !h.OAuth2WebhookAuthorizer.Enabled() {
+		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), webhookLookupTimeout)
 	defer cancel()
-	if isPublicAPI {
-		registered, err := h.DBManager.DB.HasWebhookPushAPI(ctx, userID, string(server), string(dataType))
-		public = registered || err != nil
-	}
-	if h.OAuth2WebhookAuthorizer != nil && h.OAuth2WebhookAuthorizer.Enabled() {
-		registered, err := h.DBManager.DB.HasOAuth2ClientWebhooks(ctx)
-		oauth2 = registered || err != nil
-	}
-	return public, oauth2
-}
-
-func (h *DataHandler) callPublicWebhook(
-	ctx context.Context,
-	userID int64,
-	server utils.SupportedDataUploadServer,
-	dataType utils.UploadDataType,
-	original apiHelper.HarukiToolboxGameAccountPrivacySettings,
-) {
-	if h == nil || h.WebhookAllowed == nil || !h.WebhookAllowed(ctx) || h.DBManager == nil || h.DBManager.DB == nil {
-		return
-	}
-	callbacks, err := h.DBManager.DB.GetWebhookPushAPI(ctx, userID, string(server), string(dataType))
-	if err != nil || len(callbacks) == 0 {
-		return
-	}
-	if !h.currentUploadPrivacy(ctx, original, userID, server).AllowsPublicAPI(dataType) {
-		return
-	}
-	var wg sync.WaitGroup
-	for _, cb := range callbacks {
-		url, bearer, ok := parseWebhookCallback(cb)
-		if !ok {
-			h.Logger.Warnf("Skipped invalid webhook callback")
-			continue
-		}
-		url = applyWebhookPlaceholders(url, userID, server, dataType)
-		wg.Add(1)
-		go func(u, b string) {
-			defer wg.Done()
-			harukiBackground.Guard("webhook callback", func() { h.CallbackWebhookAPI(ctx, u, b) })
-		}(url, bearer)
-	}
-	wg.Wait()
+	registered, err := h.DBManager.DB.HasOAuth2ClientWebhooks(ctx)
+	return registered || err != nil
 }
 
 func (h *DataHandler) CallOAuth2Webhook(
@@ -400,7 +314,7 @@ func (h *DataHandler) CallOAuth2Webhook(
 
 	var wg sync.WaitGroup
 	for _, cb := range callbacks {
-		url, bearer, ok := parseWebhookCallback(cb)
+		url, ok := ValidateWebhookCallbackURL(cb.CallbackURL)
 		if !ok {
 			h.Logger.Warnf("Skipped invalid OAuth2 webhook callback")
 			continue
@@ -410,7 +324,7 @@ func (h *DataHandler) CallOAuth2Webhook(
 		go func(u, b string) {
 			defer wg.Done()
 			harukiBackground.Guard("webhook callback", func() { h.CallbackWebhookAPI(ctx, u, b) })
-		}(url, bearer)
+		}(url, cb.Bearer)
 	}
 	wg.Wait()
 }

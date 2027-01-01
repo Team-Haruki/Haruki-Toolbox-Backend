@@ -217,10 +217,6 @@ func BuildGameDataDeletedKey(server string, gameUserID int64) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleGameAccount, "data-deleted", server, strconv.FormatInt(gameUserID, 10))
 }
 
-func (b KeyBuilder) BuildWebhookSubscriptionWriteKey(endpointID string) string {
-	return buildKey(KeyPrefixHaruki, "rate-limit", "webhook-subscription", b.hashExactIdentifier("webhook-subscription-endpoint", endpointID))
-}
-
 func (b KeyBuilder) BuildTicketNotificationRateKey(userID string) string {
 	return buildKey(KeyPrefixHaruki, "rate-limit", "ticket-notifications", b.hashExactIdentifier("ticket-notification-user", userID))
 }
@@ -363,6 +359,12 @@ func BuildUploadIngressRateLimitKey(windowUnix int64, bucket string) string {
 		strconv.FormatInt(windowUnix, 10),
 		bucket,
 	)
+}
+
+// BuildUploadRefusalKey counts the refused uploads of one kind, by one user (or
+// "" where the entrance knows none) for one game account and data type.
+func BuildUploadRefusalKey(kind, method, actorUserID, server, gameUserID, dataType string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleUpload, "refused", kind, method, actorUserID, server, gameUserID, dataType)
 }
 
 // BuildBotSecurityIngestRateLimitKey counts bot security alerts accepted

@@ -34,7 +34,7 @@ func newAdminUserIntegrationSessionHelper(t *testing.T) (*harukiAPIHelper.Haruki
 		srv.Close()
 	})
 
-	client := goredis.NewClient(&goredis.Options{Addr: srv.Addr()})
+	client := goredis.NewClient(&goredis.Options{Addr: srv.Addr(), PipelinePoolSize: -1})
 	t.Cleanup(func() {
 		_ = client.Close()
 	})

@@ -133,6 +133,9 @@ func HandleProxyUpload(
 		if err != nil {
 			_, code := uploadFailure(attempt)
 			setProxyUploadResult(c, proxyUploadFailed, code)
+			if reason := uploadRefusalReason(err); reason != "" {
+				c.Set(proxyUploadReasonHeader, reason)
+			}
 			if mapped := mapUploadProcessingError(err); mapped != nil {
 				// The game server has already done what the game asked for, and a
 				// second attempt would ask for it again. A failure that is not about
@@ -157,7 +160,8 @@ func HandleProxyUpload(
 // upload_skip.go), and on failure X-Haruki-Upload-Error holds the public
 // error code (invalid_upload_payload, upload_not_allowed,
 // temporarily_unavailable, internal_error, game_server_unavailable, and
-// rate_limited from the entry guard).
+// rate_limited from the entry guard). X-Haruki-Upload-Reason comes with
+// upload_not_allowed when there is more to say (uploadRefusalReason).
 const (
 	proxyUploadResultHeader = "X-Haruki-Upload-Result"
 	proxyUploadErrorHeader  = "X-Haruki-Upload-Error"

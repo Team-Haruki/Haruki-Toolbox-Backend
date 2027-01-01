@@ -155,9 +155,22 @@ func HandleUpload(
 	fail := func(stage string, result *harukiUtils.HandleDataResult, err error) (*harukiUtils.HandleDataResult, error) {
 		uploadCtx.FailureStage = stage
 		classifyAttemptFailure(attempt, stage, err)
+		note := ""
+		if kind := uploadRefusalKind(err); kind != "" {
+			record, last := countRefusal(ctx, helper, uploadCtx, kind)
+			if !record {
+				finishAttempt(uploadCtx, false)
+				attempt.Unrecorded = true
+				auditWritten = true
+				return result, err
+			}
+			if last {
+				note = fmt.Sprintf(" (more like this one are not recorded for up to %s)", refusalLogWindow)
+			}
+		}
 		if err != nil && handler.Logger != nil {
 			handler.Logger.Warnf(
-				"Upload failed requestId=%s stage=%s method=%s server=%s dataType=%s expectedGameUserId=%s parsedGameUserId=%s parsedGameUserIdType=%s err=%v",
+				"Upload failed requestId=%s stage=%s method=%s server=%s dataType=%s expectedGameUserId=%s parsedGameUserId=%s parsedGameUserIdType=%s err=%v%s",
 				attempt.RequestID,
 				stage,
 				uploadCtx.UploadMethod,
@@ -167,6 +180,7 @@ func HandleUpload(
 				uploadCtx.parsedGameUserIDString(),
 				uploadCtx.ParsedGameUserIDType,
 				err,
+				note,
 			)
 		}
 		writeUploadAudit(false, buildUploadAuditErrorMessage(err, result))
@@ -224,7 +238,7 @@ func HandleUpload(
 		return fail(uploadStageAccountPolicy, nil, err)
 	}
 	loadAccountPolicy := func() error {
-		exists, belongs, settings, allowCNMySekai, userBanned, banReason, err := ParseGameAccountSetting(ctx, helper.DBManager.DB, string(uploadCtx.Server), uploadCtx.expectedGameUserIDString(), uploadCtx.UploadMethod, userID)
+		belongs, settings, allowCNMySekai, userBanned, banReason, err := ParseGameAccountSetting(ctx, helper.DBManager.DB, string(uploadCtx.Server), uploadCtx.expectedGameUserIDString(), uploadCtx.UploadMethod, userID)
 		if err != nil {
 			return err
 		}
@@ -241,7 +255,6 @@ func HandleUpload(
 			}
 		}
 		uploadCtx.Settings = settings
-		uploadCtx.AllowPublicAPI = determinePublicAPIPermission(exists, uploadCtx.DataType, settings)
 		return validateCNMysekaiAccess(uploadCtx.DataType, uploadCtx.Server, allowCNMySekai)
 	}
 	if err := loadAccountPolicy(); err != nil {
@@ -343,6 +356,6 @@ func HandleUpload(
 	}
 	document := releaseDocument
 	releaseDocument = func() {}
-	handler.RunUploadFanout(data, processedData, uploadCtx.Server, uploadCtx.DataType, &uploadCtx.ExpectedGameUserID, uploadCtx.Settings, uploadCtx.AllowPublicAPI, document)
+	handler.RunUploadFanout(data, processedData, uploadCtx.Server, uploadCtx.DataType, &uploadCtx.ExpectedGameUserID, uploadCtx.Settings, document)
 	return result, nil
 }

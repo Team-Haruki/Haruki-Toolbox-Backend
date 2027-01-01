@@ -151,11 +151,10 @@ main -> bootstrap -> api -> modules -> platform
 - **启动配置**：YAML 与环境变量加载得到的不可变配置，只在 composition root 读取，并以按能力裁剪后的值注入消费者。
 - **运行期设置**：管理员可修改、存储在 PostgreSQL（`runtime_configurations`）的设置，由 `internal/platform/runtimeconfig.Service` 统一拥有。
 
-私有 API 的令牌和 webhook JWT 密钥只属于运行期设置，更换时在管理后台的运行配置里改，保存后立即生效；换掉 webhook JWT
-密钥以后，所有 webhook 端点的令牌都失效，要逐个重新签发。启动配置里的 `PRIVATE_API_SECRET`（`mongodb.private_api_secret`）和
-`WEBHOOK_JWT_SECRET`（`webhook.jwt_secret`）不起作用，模板里也没有。
+私有 API 的令牌只属于运行期设置，更换时在管理后台的运行配置里改，保存后立即生效。启动配置里的
+`PRIVATE_API_SECRET`（`mongodb.private_api_secret`）不起作用，模板里也没有。
 
-配置文件里程序不认识的键不会生效，也不阻止启动。启动日志对每个这样的键，以及上面两个仍然设置着的值，各写一条
+配置文件里程序不认识的键不会生效，也不阻止启动。启动日志对每个这样的键，以及上面那个仍然设置着的值，各写一条
 `Configuration:` 开头的警告，只写名字和行号，不写值（`config/warnings.go`）。升级或改过配置以后要看一眼。
 
 新代码不得直接读取全局 `config.Cfg`。迁移旧代码时先保持现有默认值、环境变量别名和覆盖顺序，再把所需字段收敛成 typed config 或窄接口。运行期设置必须保持现有 Redis key 和 JSON 字段兼容。
@@ -231,7 +230,7 @@ suite 上传的 upsert 对每列执行 `COALESCE(EXCLUDED.c, t.c)`，值未变�
 - 上传深度、字段名、剩余长度等不可信输入限制；
 - 管理员角色层级、对象级 scope 和公开接口的防枚举行为。
 
-管理员操作的密码确认：改变账号归属、绑定、社交账号、OAuth2 客户端、webhook 端点或运行配置的
+管理员操作的密码确认：改变账号归属、绑定、社交账号、OAuth2 客户端（包括它的 webhook）或运行配置的
 操作，以及删除和恢复用户，要求当前会话近期用 `POST /api/admin/me/reauth` 验证过密码，否则返回 403
 `reauthentication required`。封禁、解封、强制下线、风控规则、撤销 OAuth2 客户端的授权和清除上传码
 不要求，以便出事时迅速处理。两类路由的完整清单在 `api/route_permissions_test.go`。密码输错按管理员
@@ -313,6 +312,7 @@ Bot 凭据每次签发都写审计 `user.bot.credential.issue`（`reset` 表示�
   - iOS 脚本上传的 503 不附 `Retry-After`：分块已经删除，只重发最后一块不会成功，要从第一块重新上传
   - iOS 代理上传不返回 503：游戏服务器已经执行了这个请求，重试会让它再执行一次。游戏照常收到游戏服务器的响应，上传失败写在 `X-Haruki-Upload-Result: failed` 与 `X-Haruki-Upload-Error: temporarily_unavailable` 里
 - 估算的是存活内存，按默认 GC 设置进程可能占到两倍左右。数据同步要还原后的 JSON 时在后台另行解码，最多同时 2 份，大文档同样向这个总额申请，最多等 30 秒，等不到就放弃这些接收方的这一次推送；同一用户的同步和他自己的上传分开轮流
+- 被拒绝的上传（`upload_not_allowed`）返回 403，不返回 429：重试不会有不同的结果。同一操作者对同一游戏账号、同一数据类型、同一上传方式、同一原因的拒绝，24 小时内只有前 10 次写入上传日志和运行日志，之后照常返回 403 但不再记录，免得一个反复重发的程序占满记录表。计数在 Redis 里，Redis 不可用时每次都记录（`internal/modules/upload/refusal.go`）
 - 请求体在进入 handler 和登录检查之前就已读入内存，而且 fasthttp 读完请求头就按 `Content-Length` 一次分配，不等请求体到达。所以大请求体只对接收整份游戏数据的路由开放，iOS 脚本的分块路由为 12 MiB（分块最大 10 MiB），名单在 `upload.GameDataBodyLimit`，按完整路径匹配；其他路由、未知路径和其他方法一律 1 MiB 或更小，见 `internal/bootstrap/fiber.go` 的 `requestBodyLimit`。新路由默认取小限额，需要更大时在那里显式声明
 
 ### Suite 复原与结构文件不一致
@@ -348,7 +348,7 @@ public API 与 OAuth2 的数据读取（`internal/platform/api/data/published.go
 
 数据保存后上传立即返回，随后的推送由 `internal/platform/upload/fanout.go` 的三条队列在后台执行：第三方数据同步（同时 4 个，持有的数据合计 64 MiB）、生日订阅（同时 4 个，64 MiB）、Webhook（同时 16 个，不持有上传内容）。
 
-- 没有任何接收方的上传不进入队列：数据同步看开关与配置，Webhook 先查本地数据库里有没有启用的订阅或回调，都没有就不询问 Hydra
+- 没有任何接收方的上传不进入队列：数据同步看开关与配置，Webhook 先查本地数据库里有没有启用的回调，没有就不询问 Hydra
 - 等待中的推送只持有上传原文的副本（生日订阅持有解码后的文档），解码后的文档在排队前释放。各队列等待的数量和字节数都有上限（256 / 64 / 512 个，前两者各 64 MiB），超出时**丢弃等待最久、尚未开始的推送**；某个用户占用超过四分之一时，先丢弃他自己等待最久的推送，避免一个用户的大量或超大上传挤掉其他人的。已经开始的推送不会被打断。所以「数据已保存」不保证「已推送」
 - 每次丢弃都有一行日志（区服、数据类型、等待时间和字节数，不含用户标识）并计数，性能采样日志的 `fanout` 字段给出每条队列的运行数、等待数、字节数、完成数和丢弃数
 - 生日订阅属于登记时的那条已验证绑定：推送前核对绑定和主人没有变、主人没有被封禁，不符就删除订阅、不推送；登记时没有已验证绑定的，之后账号一有主人也同样结束。查不到绑定（数据库故障）时只跳过这一次。登记时数据库或 Redis 出错返回 503，不带错误原文；400 只表示请求本身有误。订阅最长三小时

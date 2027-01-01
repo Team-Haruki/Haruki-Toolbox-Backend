@@ -73,9 +73,13 @@ func (f *fakeIdentity) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	credentials := map[string]any{"password": map[string]any{"config": map[string]string{"hashed_password": f.hash}}}
+	// Kratos has the entry for security keys without a key too.
+	credentials := map[string]any{"password": map[string]any{"config": map[string]string{"hashed_password": f.hash}}, "webauthn": map[string]any{"config": map[string]any{}}}
 	for _, kind := range f.kinds {
 		credentials[kind] = map[string]any{}
+		if kind == "webauthn" {
+			credentials[kind] = map[string]any{"config": map[string]any{"credentials": []any{map[string]any{"id": "AAAA"}}}}
+		}
 	}
 	_ = json.MarshalWrite(w, map[string]any{
 		"id":          f.id,

@@ -3,6 +3,7 @@ package upload
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
+	platform "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 	harukiSekai "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
@@ -271,6 +273,8 @@ func TestJobTransferPhaseFailures(t *testing.T) {
 			status: "failed", code: codeGameMaintenance, step: stepFetchSuite, stepWant: "failed", newCode: true},
 		{name: "upload fails", game: &scriptedInheritGame{}, upload: errors.New("unpack failed"),
 			status: "failed", code: codeUploadFailed, step: stepUpload, stepWant: "failed", newCode: true},
+		{name: "mysekai photo missing", game: &scriptedInheritGame{}, upload: fmt.Errorf("upload: %w", platform.ErrMysekaiPhotoMissing), mysekai: true,
+			status: "failed", code: codeMysekaiPhotoMissing, step: stepUpload, stepWant: "failed", newCode: true},
 		{name: "upload owned by another user", game: &scriptedInheritGame{}, upload: errUploadOwnershipMismatch,
 			status: "failed", code: codeUploadForbidden, step: stepUpload, stepWant: "failed", newCode: true},
 		{name: "mysekai", game: &scriptedInheritGame{}, mysekai: true,

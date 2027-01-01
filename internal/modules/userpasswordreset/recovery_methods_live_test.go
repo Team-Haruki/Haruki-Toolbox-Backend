@@ -206,14 +206,14 @@ func (l *recoveryLive) add(account liveAccount, kinds ...string) (methods liveMe
 	return methods
 }
 
-// securityKey puts a key next to the account. The schema has no identifier for
-// one, so the settings page cannot add it.
+// securityKey puts a key into the entry that Kratos made with the account.
 func (l *recoveryLive) securityKey(account liveAccount) {
 	l.Helper()
-	if _, err := l.db.Exec(`INSERT INTO identity_credentials (id, identity_id, nid, identity_credential_type_id, config, version, created_at, updated_at)
-		SELECT gen_random_uuid(), i.id, i.nid, t.id, '{"credentials":[{"id":"AAAA","public_key":"AAAA","attestation_type":"none","authenticator":{"aaguid":"AAAAAAAAAAAAAAAAAAAAAA==","sign_count":1,"clone_warning":false},"display_name":"key","added_at":"2026-01-01T00:00:00Z","is_passwordless":false}],"user_handle":"AAAA"}', 1, now(), now()
-		FROM identities i, identity_credential_types t WHERE i.id = $1 AND t.name = 'webauthn'`, account.id); err != nil {
+	if result, err := l.db.Exec(`UPDATE identity_credentials c SET config = '{"credentials":[{"id":"AAAA","public_key":"AAAA","attestation_type":"none","authenticator":{"aaguid":"AAAAAAAAAAAAAAAAAAAAAA==","sign_count":1,"clone_warning":false},"display_name":"key","added_at":"2026-01-01T00:00:00Z","is_passwordless":false}],"user_handle":"AAAA"}'
+		FROM identity_credential_types t WHERE c.identity_id = $1 AND t.id = c.identity_credential_type_id AND t.name = 'webauthn'`, account.id); err != nil {
 		l.Fatal(err)
+	} else if changed, _ := result.RowsAffected(); changed != 1 {
+		l.Fatalf("%d entries for security keys", changed)
 	}
 }
 

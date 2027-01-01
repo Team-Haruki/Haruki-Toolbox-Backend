@@ -36,7 +36,6 @@ func TestResourceBudgetKeysScopeActorsTargetsAndEndpoints(t *testing.T) {
 		BuildGameAccountProfileCheckTargetKey("jp", "42"),
 		BuildGameAccountProfileCheckTargetKey("en", "42"),
 		keys.BuildTicketNotificationRateKey(subject),
-		keys.BuildWebhookSubscriptionWriteKey(subject),
 		keys.BuildPlaylistWriteRateKey(subject),
 	} {
 		if unique[key] || strings.Contains(key, subject) {
@@ -134,6 +133,11 @@ func TestBuildKeys(t *testing.T) {
 			name: "upload ingress rate limit",
 			got:  BuildUploadIngressRateLimitKey(1700000000, "127.0.0.1|POST|/api/inherit/:server/:upload_type"),
 			want: "haruki:rate-limit:upload-ingress:1700000000:127.0.0.1|POST|/api/inherit/:server/:upload_type",
+		},
+		{
+			name: "refused upload",
+			got:  BuildUploadRefusalKey("cn_mysekai", "manual", "1000000001", "cn", "123456", "mysekai"),
+			want: "haruki:upload:refused:cn_mysekai:manual:1000000001:cn:123456:mysekai",
 		},
 		{
 			name: "ios upload chunk meta",

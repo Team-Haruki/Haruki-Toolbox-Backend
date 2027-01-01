@@ -37,7 +37,7 @@ func TestRedisStoreAtomicallyMergesConcurrentServiceUpdates(t *testing.T) {
 		first := New(Snapshot{}, store)
 		second := New(Snapshot{}, store)
 		token := "token"
-		secret := "secret"
+		agent := "agent"
 
 		start := make(chan struct{})
 		errs := make(chan error, 2)
@@ -51,7 +51,7 @@ func TestRedisStoreAtomicallyMergesConcurrentServiceUpdates(t *testing.T) {
 		go func() {
 			ready.Done()
 			<-start
-			errs <- second.Update(t.Context(), Update{WebhookJWTSecret: &secret})
+			errs <- second.Update(t.Context(), Update{PrivateAPIUserAgent: &agent})
 		}()
 		ready.Wait()
 		close(start)
@@ -69,7 +69,7 @@ func TestRedisStoreAtomicallyMergesConcurrentServiceUpdates(t *testing.T) {
 		if err := json.Unmarshal([]byte(raw), &got); err != nil {
 			t.Fatalf("iteration %d decode persisted snapshot: %v", i, err)
 		}
-		if got.PrivateAPIToken != token || got.WebhookJWTSecret != secret {
+		if got.PrivateAPIToken != token || got.PrivateAPIUserAgent != agent {
 			t.Fatalf("iteration %d lost a partial update: %#v", i, got)
 		}
 	}
@@ -96,7 +96,6 @@ func TestRedisStorePreservesSnapshotJSONContract(t *testing.T) {
 		"publicApiAllowedKeys",
 		"privateApiToken",
 		"privateApiUserAgent",
-		"webhookJwtSecret",
 	}
 	if string(fields["_version"]) != "1" {
 		t.Fatalf("the first write did not version the legacy snapshot")
@@ -138,8 +137,8 @@ func TestRedisStoreSeedsMissingRecordFromServiceSnapshot(t *testing.T) {
 		PrivateAPIToken:     "startup-token",
 		PrivateAPIUserAgent: "startup-agent",
 	}, store)
-	secret := "runtime-secret"
-	if err := service.Update(t.Context(), Update{WebhookJWTSecret: &secret}); err != nil {
+	enabled := false
+	if err := service.Update(t.Context(), Update{WebhookEnabled: &enabled}); err != nil {
 		t.Fatalf("Update returned error: %v", err)
 	}
 
@@ -152,7 +151,7 @@ func TestRedisStoreSeedsMissingRecordFromServiceSnapshot(t *testing.T) {
 	}
 	if got.PrivateAPIToken != "startup-token" ||
 		got.PrivateAPIUserAgent != "startup-agent" ||
-		got.WebhookJWTSecret != secret {
+		got.WebhookEnabled == nil || *got.WebhookEnabled {
 		t.Fatalf("persisted snapshot did not merge startup fallback: %#v", got)
 	}
 }
@@ -160,9 +159,9 @@ func TestRedisStoreSeedsMissingRecordFromServiceSnapshot(t *testing.T) {
 func TestRedisSnapshotRecreatedByNewReplicaKeepsVersionsMonotonic(t *testing.T) {
 	store, redisServer := newRuntimeConfigRedisStore(t)
 	initial := New(Snapshot{}, store)
-	oldSecret := "retired-secret"
+	oldAgent := "retired-agent"
 	firstToken := "first-token"
-	if err := initial.Update(t.Context(), Update{WebhookJWTSecret: &oldSecret, PrivateAPIToken: &firstToken}); err != nil {
+	if err := initial.Update(t.Context(), Update{PrivateAPIUserAgent: &oldAgent, PrivateAPIToken: &firstToken}); err != nil {
 		t.Fatal(err)
 	}
 	oldToken := "old-token"
@@ -171,9 +170,9 @@ func TestRedisSnapshotRecreatedByNewReplicaKeepsVersionsMonotonic(t *testing.T) 
 	}
 
 	redisServer.Del(redis.BuildRuntimeConfigKey())
-	other := New(Snapshot{WebhookJWTSecret: "startup-secret", PrivateAPIToken: "startup-token"}, store)
+	other := New(Snapshot{PrivateAPIUserAgent: "startup-agent", PrivateAPIToken: "startup-token"}, store)
 	for _, service := range []*Service{initial, other} {
-		if snapshot, err := service.CurrentForAuthentication(t.Context()); !errors.Is(err, errMissingRuntimeConfiguration) || snapshot.PrivateAPIToken != "" || snapshot.WebhookJWTSecret != "" {
+		if snapshot, err := service.CurrentForAuthentication(t.Context()); !errors.Is(err, errMissingRuntimeConfiguration) || snapshot.PrivateAPIToken != "" || snapshot.PrivateAPIUserAgent != "" {
 			t.Fatal("a missing distributed snapshot fell back to credentials")
 		}
 	}
@@ -183,7 +182,7 @@ func TestRedisSnapshotRecreatedByNewReplicaKeepsVersionsMonotonic(t *testing.T) 
 	}
 	for _, service := range []*Service{initial, other} {
 		snapshot, err := service.CurrentForAuthentication(t.Context())
-		if err != nil || snapshot.Version != 3 || snapshot.PrivateAPIToken != newToken || snapshot.WebhookJWTSecret != "" {
+		if err != nil || snapshot.Version != 3 || snapshot.PrivateAPIToken != newToken || snapshot.PrivateAPIUserAgent == oldAgent {
 			t.Fatalf("recreated config did not advance or kept old credentials, version=%d err=%v", snapshot.Version, err)
 		}
 	}
@@ -197,12 +196,12 @@ func TestRedisStoreRejectsRestoredSnapshotBelowVersionCounter(t *testing.T) {
 	if snapshot, err := service.CurrentForAuthentication(t.Context()); !errors.Is(err, errRuntimeConfigVersionRegressed) || snapshot.PrivateAPIToken != "" {
 		t.Fatal("restored Redis data supplied an old token")
 	}
-	secret := "new-secret"
-	if err := service.Update(t.Context(), Update{WebhookJWTSecret: &secret}); err != nil {
+	agent := "new-agent"
+	if err := service.Update(t.Context(), Update{PrivateAPIUserAgent: &agent}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := service.CurrentForAuthentication(t.Context())
-	if err != nil || snapshot.Version != 5 || snapshot.WebhookJWTSecret != secret || snapshot.PrivateAPIToken != "" {
+	if err != nil || snapshot.Version != 5 || snapshot.PrivateAPIUserAgent != agent || snapshot.PrivateAPIToken != "" {
 		t.Fatalf("config recovery did not advance or kept a retired token, version=%d err=%v", snapshot.Version, err)
 	}
 }
@@ -221,12 +220,12 @@ func TestRedisStoreDecodeFailureDoesNotPublishLocalSnapshot(t *testing.T) {
 }
 
 // A snapshot stored by an older backend still holds the shared-key HarukiProxy
-// settings. They are not read, and the next update writes the snapshot back
-// without them, so the stored shared key is gone after one runtime config
-// change.
-func TestRedisStoreDropsRetiredHarukiProxySettings(t *testing.T) {
+// settings and the key that signed webhook tokens. They are not read, and the
+// next update writes the snapshot back without them, so the stored keys are gone
+// after one runtime config change.
+func TestRedisStoreDropsRetiredSettings(t *testing.T) {
 	store, server := newRuntimeConfigRedisStore(t)
-	server.Set(redis.BuildRuntimeConfigKey(), `{"publicApiAllowedKeys":["a"],"privateApiToken":"kept","harukiProxyUserAgent":"HarukiProxy","harukiProxyVersion":"v1.7.0","harukiProxySecret":"retired-secret","harukiProxyUnpackKey":"retired-key","webhookJwtSecret":"w"}`)
+	server.Set(redis.BuildRuntimeConfigKey(), `{"publicApiAllowedKeys":["a"],"privateApiToken":"kept","harukiProxyUserAgent":"HarukiProxy","harukiProxyVersion":"v1.7.0","harukiProxySecret":"retired-secret","harukiProxyUnpackKey":"retired-key","webhookJwtSecret":"retired-signer"}`)
 	enabled := true
 	if _, err := store.Apply(t.Context(), Update{WebhookEnabled: &enabled}, Snapshot{}); err != nil {
 		t.Fatalf("Apply returned error: %v", err)
@@ -235,7 +234,7 @@ func TestRedisStoreDropsRetiredHarukiProxySettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"harukiProxy", "retired-secret", "retired-key"} {
+	for _, field := range []string{"harukiProxy", "webhookJwtSecret", "retired-"} {
 		if strings.Contains(stored, field) {
 			t.Fatalf("rewritten snapshot still holds %q: %s", field, stored)
 		}
