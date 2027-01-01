@@ -3,6 +3,7 @@ package upload
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -144,6 +145,39 @@ func TestProxyUploadsASuccessfulAnswer(t *testing.T) {
 			}
 			if rows := g.uploadLogs(t) - before; g.stored != 1 || rows != 1 {
 				t.Errorf("stored %d times, recorded %d, want one of each: %s", g.stored, rows, g.log.String())
+			}
+		})
+	}
+}
+
+// ★ That the Toolbox cannot save the data is nothing the game can do anything
+// about, and its server has already done what it asked for. So it gets its answer.
+func TestProxyPassesTheAnswerOnWhenSavingFails(t *testing.T) {
+	g := newGameProxyTest(t)
+	previous := persistUpload
+	t.Cleanup(func() { persistUpload = previous })
+	persistUpload = func(*platform.DataHandler, context.Context, map[string]any, harukiUtils.SupportedDataUploadServer, harukiUtils.UploadDataType, *int64) error {
+		return errors.New("fixture: the database does not answer")
+	}
+	photo := map[string]any{"imagePath": strings.Repeat("0", 64) + "/" + strings.Repeat("0", 64)}
+	for _, tc := range []struct {
+		name, method, path string
+		document           map[string]any
+	}{
+		{"suite", http.MethodGet, proxySuitePath, map[string]any{"userGamedata": map[string]any{"userId": birthdayPartyTestGameUserID}}},
+		{"mysekai", http.MethodPost, proxyMysekaiPath, mysekaiDocument(photo)},
+		{"birthday party delivery", http.MethodPut, proxyDeliveryPath, birthdayPartyDelivery(true, true)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := g.uploadLogs(t)
+			headers := g.send(t, tc.method, tc.path, http.StatusOK, g.pack(t, tc.document))
+			for name, want := range map[string]string{"X-Haruki-Upload-Result": "failed", "X-Haruki-Upload-Error": "internal_error", "X-Haruki-Upload-Reason": ""} {
+				if got := headers.Get(name); got != want {
+					t.Errorf("%s = %q, want %q", name, got, want)
+				}
+			}
+			if rows := g.uploadLogs(t) - before; rows != 1 || strings.Count(g.log.String(), "stage=persist") != 1 || strings.Contains(g.log.String(), "[ERROR]") {
+				t.Errorf("%d recorded, want one and one line about it: %s", rows, g.log.String())
 			}
 		})
 	}
