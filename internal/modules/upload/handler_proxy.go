@@ -133,14 +133,17 @@ func HandleProxyUpload(
 		if err != nil {
 			_, code := uploadFailure(attempt)
 			setProxyUploadResult(c, proxyUploadFailed, code)
-			if reason := uploadRefusalReason(err); reason != "" {
+			if reason := uploadFailureReason(err); reason != "" {
 				c.Set(proxyUploadReasonHeader, reason)
 			}
 			if mapped := mapUploadProcessingError(err); mapped != nil {
 				// The game server has already done what the game asked for, and a
 				// second attempt would ask for it again. A failure that is not about
-				// the document does not cost the game its answer.
-				if mapped.Code == fiber.StatusServiceUnavailable || errors.Is(err, errUploadDataDeleted) {
+				// the document does not cost the game its answer. One that is about it
+				// does, except for a missing photo: the game asks for this document
+				// when the player enters MySekai, and without the answer they could
+				// not get in to take the photo.
+				if mapped.Code == fiber.StatusServiceUnavailable || errors.Is(err, errUploadDataDeleted) || errors.Is(err, harukiDataHandler.ErrMysekaiPhotoMissing) {
 					applyProxyResponseHeaders(c, resp.NewHeaders)
 					return c.Status(resp.StatusCode).Send(resp.RawBody)
 				}
@@ -160,8 +163,11 @@ func HandleProxyUpload(
 // upload_skip.go), and on failure X-Haruki-Upload-Error holds the public
 // error code (invalid_upload_payload, upload_not_allowed,
 // temporarily_unavailable, internal_error, game_server_unavailable, and
-// rate_limited from the entry guard). X-Haruki-Upload-Reason comes with
-// upload_not_allowed when there is more to say (uploadRefusalReason).
+// rate_limited from the entry guard). X-Haruki-Upload-Reason comes with the
+// error code when there is more to say (uploadFailureReason):
+// cn_mysekai_not_allowed with upload_not_allowed, mysekai_photo_missing with
+// invalid_upload_payload. With mysekai_photo_missing the response is still the
+// game server's own.
 const (
 	proxyUploadResultHeader = "X-Haruki-Upload-Result"
 	proxyUploadErrorHeader  = "X-Haruki-Upload-Error"

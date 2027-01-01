@@ -926,6 +926,8 @@ curl -X POST 'https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/revoke' \
 
 `mysekai_birthday_party` 的投递响应如果没有刷新采集点（游戏响应的 `isRefreshed` 不是 true），上传会被跳过：返回 200、`updatedData` 为 `{"upload_result":"skipped","reason":"birthday_party_not_refreshed"}`，响应头带 `X-Haruki-Upload-Result: skipped` 与 `X-Haruki-Upload-Reason`。跳过不是失败，已保存的数据不变。刷新了采集点却没有采集点数据的投递仍返回 400。
 
+`mysekai` 数据里必须有照片，没有时返回 400，`message` 会说明：用户需要先在游戏里完成 MySekai 新手任务中的拍照任务，再上传新的数据。不要重试同一份数据。
+
 #### 账号读写授权
 
 原始载荷仍是不可信输入；可解密不代表真实，服务端保留有界解析和账号一致性校验。

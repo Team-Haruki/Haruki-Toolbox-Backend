@@ -28,7 +28,9 @@ const notifyArgumentJS = `function notifyEnabled() {
 
 // uploadErrorTextJS turns the upload endpoints' public error codes, reasons and
 // messages into notification text. A reason says more than the code it comes
-// with, so the scripts ask for its text first.
+// with, so the scripts ask for its text first. The text of mysekai_photo_missing
+// does not claim that the photo mission is not done: the apps also get the short
+// updates without photos (see ErrMysekaiPhotoMissing in internal/platform/upload).
 const uploadErrorTextJS = `function uploadErrorText(code) {
     switch (code) {
         case "invalid upload code":
@@ -38,6 +40,8 @@ const uploadErrorTextJS = `function uploadErrorText(code) {
             return "这个游戏账号还没有在 Haruki 工具箱绑定并验证，或你没有它的上传授权。";
         case "cn_mysekai_not_allowed":
             return "国服 MySekai（烤森）不开放，工具箱没有保存这份数据。重新安装不含国服 MySekai 的模块，就不会再上传它。";
+        case "mysekai_photo_missing":
+            return "你的烤森（MySekai）新手任务中可能还没有完成拍照任务，工具箱没有保存这份数据。请先继续完成烤森新手任务，拍完照后重进烤森即可上传；如果已经拍过照，重进烤森再试一次即可。";
         case "invalid_upload_payload":
             return "工具箱无法解析这份数据，没有保存。";
         case "temporarily_unavailable":
@@ -55,7 +59,7 @@ const uploadErrorTextJS = `function uploadErrorText(code) {
 
 // ProxyNotifyScriptVersion is the proxy-mode notification script's version;
 // bump it with every change to the script (see ScriptVersion).
-const ProxyNotifyScriptVersion = "1.1.1"
+const ProxyNotifyScriptVersion = "1.1.2"
 
 // ProxyNotifyScriptPath is where the proxy-mode notification script is served,
 // under the iOS route prefix.

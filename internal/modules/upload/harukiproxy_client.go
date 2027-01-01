@@ -104,7 +104,7 @@ type proxyResponseData struct {
 	ClientPolicy *proxyClientPolicyResponse `json:"client_policy,omitempty"`
 	// UploadResult is set only on a skipped upload (see upload_skip.go).
 	UploadResult string `json:"upload_result,omitempty"`
-	// Reason says why an upload was skipped, or refused (uploadRefusalReason).
+	// Reason says why an upload was skipped, or why it failed (uploadFailureReason).
 	Reason string `json:"reason,omitempty"`
 }
 
@@ -128,7 +128,7 @@ func proxyFailureResponse(c fiber.Ctx, a *platform.Attempt, err error) error {
 		message = "upload not allowed"
 	}
 	api.SetErrorCause(c, err)
-	return writeProxyResponse(c, a.HTTPStatus, message, proxyResponseData{ErrorCode: a.ErrorCode, Retryable: a.Retryable, Reason: uploadRefusalReason(err)})
+	return writeProxyResponse(c, a.HTTPStatus, message, proxyResponseData{ErrorCode: a.ErrorCode, Retryable: a.Retryable, Reason: uploadFailureReason(err)})
 }
 
 // proxySkippedResponse answers a skipped upload in the HarukiProxy envelope:

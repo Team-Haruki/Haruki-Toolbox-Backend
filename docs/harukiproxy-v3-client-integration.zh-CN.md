@@ -82,10 +82,14 @@ Content-Type: application/octet-stream
 {"status":403,"message":"upload not allowed","updatedData":{"error_code":"upload_not_allowed","request_id":"<服务端 UUID>","retryable":false}}
 ```
 
-拒绝的原因客户端能处理时，`updatedData` 另带 `reason`，`error_code` 不变。目前只有一种：国服 MySekai 不开放。
+失败的原因客户端或用户能处理时，`updatedData` 另带 `reason`，`error_code` 不变。目前有两种：国服 MySekai 不开放，MySekai 数据里没有照片。
 
 ```json
 {"status":403,"message":"upload not allowed","updatedData":{"error_code":"upload_not_allowed","request_id":"<服务端 UUID>","retryable":false,"reason":"cn_mysekai_not_allowed"}}
+```
+
+```json
+{"status":400,"message":"failed to process upload","updatedData":{"error_code":"invalid_upload_payload","request_id":"<服务端 UUID>","retryable":false,"reason":"mysekai_photo_missing"}}
 ```
 
 跳过（载荷有效，但没有需要保存的新内容；目前只有没有刷新采集点的 MySekai 生日派对投递）同样返回 200，不是失败，也不会覆盖已保存的数据：
@@ -106,7 +110,7 @@ Content-Type: application/octet-stream
 | 403 upload_not_allowed | 刷新目标列表并提示权限失效，不自动重试。`reason` 为 `cn_mysekai_not_allowed` 时提示“国服 MySekai 不开放”，并停止上传该账号的国服 MySekai 数据；不认识的 `reason` 按没有处理 |
 | 400 invalid_client_metadata | 修正 UA |
 | 400 client_channel_disabled / client_version_unsupported | 更新客户端或使用允许渠道；updatedData.client_policy 提供渠道及最低版本 |
-| 400 invalid_upload_payload | 检查目标与载荷，不重试 |
+| 400 invalid_upload_payload | 检查目标与载荷，不重试。`reason` 为 `mysekai_photo_missing` 时载荷本身没有问题，只是没有 MySekai 照片：提示用户先完成 MySekai 新手任务中的拍照任务，拍照后重进 MySekai，再上传新抓到的数据。已经拍过照的账号也可能遇到（游戏的部分更新不带照片），重进 MySekai 即可，所以不要停止上传该账号的 MySekai 数据；不认识的 `reason` 按没有处理 |
 | 413 invalid_upload_payload | 载荷解码后的规模超出限额；真实游戏数据不会触发，不重试 |
 | 413（无 error_code） | 请求体超过上传上限（默认 64 MiB），不重试 |
 | 503 temporarily_unavailable | 仅 retryable=true 时有限退避；有 Retry-After 时至少等待该秒数 |

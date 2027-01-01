@@ -1,8 +1,10 @@
 package upload
 
 import (
+	"fmt"
 	"testing"
 
+	platform "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 )
 
@@ -137,6 +139,9 @@ func TestMapUploadProcessingError(t *testing.T) {
 	}
 	if got := mapUploadProcessingError(errUploadCNMysekaiDenied); got == nil || got.Code != 403 {
 		t.Fatalf("expected cn mysekai deny to map to 403, got %#v", got)
+	}
+	if got := mapUploadProcessingError(fmt.Errorf("preprocess: %w", platform.ErrMysekaiPhotoMissing)); got == nil || got.Code != 400 {
+		t.Fatalf("expected a missing MySekai photo to map to 400, got %#v", got)
 	}
 	if got := mapUploadProcessingError(nil); got != nil {
 		t.Fatalf("expected nil error to stay nil, got %#v", got)

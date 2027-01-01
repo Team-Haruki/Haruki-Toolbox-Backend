@@ -168,8 +168,8 @@ func TestScriptVersionsChangeWithTheScripts(t *testing.T) {
 	for _, tc := range []struct {
 		name, version, pinnedVersion, pinnedSHA256, template string
 	}{
-		{"uploader", ScriptVersion, "1.1.5", "bc064770e5685e7dab6bfeab6e3b93bc81428b36b3c849f9ffbffc2020743969", HarukiIOSJavaScriptTemplate},
-		{"proxy notify", ProxyNotifyScriptVersion, "1.1.1", "d1c5df6b28046c60158deccf86977929b09cd00e414bafff677678b0073b0641", proxyNotifyScriptTemplate},
+		{"uploader", ScriptVersion, "1.1.6", "958822a4971b69a9a5d871cdbfc353377036b5c428f733214110464d6d621acb", HarukiIOSJavaScriptTemplate},
+		{"proxy notify", ProxyNotifyScriptVersion, "1.1.2", "17eb638fdaf51961aebe85518b7f908d9c52e4c96e018d5a9f075b611c1cf1a8", proxyNotifyScriptTemplate},
 	} {
 		sum := sha256.Sum256([]byte(tc.template + notifyArgumentJS + uploadErrorTextJS))
 		if got := hex.EncodeToString(sum[:]); got != tc.pinnedSHA256 || tc.version != tc.pinnedVersion {
@@ -298,6 +298,7 @@ func TestUploaderScriptPostsOneModuleNotificationPerUpload(t *testing.T) {
 		{"still processing", uploaderRun{notifyByDefault: true, url: suiteURL, bodyBytes: 2*mib + 1, respond: `(i) => i === 2 ? { status: 202 } : { status: 200 }`}, "0/3,1/3,2/3", uploaded, "还在处理中"},
 		{"202 before the last chunk is a failure", uploaderRun{notifyByDefault: true, url: suiteURL, bodyBytes: 2*mib + 1, respond: `() => ({ status: 202 })`}, "0/3", "日服 Suite 数据上传失败", "HTTP 202"},
 		{"invalid data", uploaderRun{notifyByDefault: true, url: suiteURL, bodyBytes: 10, respond: `() => ({ status: 400, body: '{"status":400,"message":"invalid_upload_payload"}' })`}, "0/1", "日服 Suite 数据上传失败", "无法解析这份数据"},
+		{"no mysekai photo", uploaderRun{notifyByDefault: true, url: "https://jp.example.com/api/user/1/mysekai?isForceAllReloadOnlyMysekai=True", bodyBytes: 10, respond: `() => ({ status: 400, body: '{"status":400,"message":"invalid_upload_payload","updatedData":{"reason":"mysekai_photo_missing"}}' })`}, "0/1", "日服 MySekai 数据上传失败", mysekaiPhotoMissingText},
 		{"refused after processing", uploaderRun{notifyByDefault: true, url: suiteURL, bodyBytes: 10, respond: `() => ({ status: 403, body: '{"status":403,"message":"upload_not_allowed"}' })`}, "0/1", "日服 Suite 数据上传失败", "没有在 Haruki 工具箱绑定并验证"},
 		{"refused for a reason", uploaderRun{notifyByDefault: true, url: suiteURL, bodyBytes: 10, respond: `() => ({ status: 403, body: '{"status":403,"message":"upload_not_allowed","updatedData":{"reason":"cn_mysekai_not_allowed"}}' })`}, "0/1", "日服 Suite 数据上传失败", "国服 MySekai（烤森）不开放"},
 		{"refused for an unknown reason", uploaderRun{notifyByDefault: true, url: suiteURL, bodyBytes: 10, respond: `() => ({ status: 403, body: '{"status":403,"message":"upload_not_allowed","updatedData":{"reason":"something_new"}}' })`}, "0/1", "日服 Suite 数据上传失败", "没有在 Haruki 工具箱绑定并验证"},

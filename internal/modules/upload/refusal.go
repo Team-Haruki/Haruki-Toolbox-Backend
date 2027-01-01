@@ -23,7 +23,7 @@ const (
 
 // uploadRefusalKind names the cause of an upload that is refused whatever it
 // contains (error code upload_not_allowed), and is "" for every other failure.
-// The names are internal: only uploadRefusalReason goes to the sender.
+// The names are internal: only uploadFailureReason goes to the sender.
 func uploadRefusalKind(err error) string {
 	switch {
 	case errors.Is(err, errUploadDataDeleted): // is an ownership mismatch as well
@@ -36,32 +36,6 @@ func uploadRefusalKind(err error) string {
 		return "cn_mysekai"
 	}
 	return ""
-}
-
-// refusalReasonCNMysekai is the public reason of a refused CN MySekai upload.
-const refusalReasonCNMysekai = "cn_mysekai_not_allowed"
-
-// uploadRefusalReason is the public reason that goes with upload_not_allowed,
-// or "". Only CN MySekai has one, because there the sender can do something else
-// than for the others: stop sending this data type. The error code stays the
-// same for clients that do not know the reason.
-func uploadRefusalReason(err error) string {
-	if errors.Is(err, errUploadCNMysekaiDenied) {
-		return refusalReasonCNMysekai
-	}
-	return ""
-}
-
-// uploadRefusedData is the updatedData of a refused iOS script upload.
-type uploadRefusedData struct {
-	Reason string `json:"reason"`
-}
-
-func uploadRefusedDataFor(err error) *uploadRefusedData {
-	if reason := uploadRefusalReason(err); reason != "" {
-		return &uploadRefusedData{Reason: reason}
-	}
-	return nil
 }
 
 // countRefusal says whether this refusal is recorded, and whether it is the last
