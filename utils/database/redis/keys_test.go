@@ -110,16 +110,6 @@ func TestBuildKeys(t *testing.T) {
 			want: "haruki:social:status-token:token-abc",
 		},
 		{
-			name: "status token owner",
-			got:  BuildStatusTokenOwnerKey("token-abc"),
-			want: "haruki:social:status-token:token-abc:user-id",
-		},
-		{
-			name: "status token binding",
-			got:  BuildStatusTokenBindingKey("token-abc"),
-			want: "haruki:social:status-token:token-abc:binding",
-		},
-		{
 			name: "email verify send rate limit ip",
 			got:  BuildEmailVerifySendRateLimitIPKey("127.0.0.1"),
 			want: "haruki:email:verify:send:ip:127.0.0.1",
@@ -331,7 +321,6 @@ func TestVerificationKeysSeparateActorsTargetsAndChallenges(t *testing.T) {
 		{attempt, keys.BuildSocialVerificationChallengeAttemptKey("another-generation")},
 		{digest, keys.SocialVerificationCodeDigest("another-generation", code)},
 		{digest, keys.SocialVerificationCodeDigest(generation, "another-code")},
-		{BuildSocialPlatformVerificationIssueKey("user-1"), BuildSocialPlatformVerificationIssueKey("")},
 		{BuildGameAccountVerificationIssueKey("user-1"), BuildGameAccountVerificationIssueKey("user-2")},
 		{BuildGameAccountVerificationTargetIssueKey("jp", "123"), BuildGameAccountVerificationTargetIssueKey("en", "123")},
 	} {

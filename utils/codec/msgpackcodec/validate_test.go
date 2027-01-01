@@ -76,3 +76,43 @@ func TestValidateGenericDecodeRejectsNestedNonComparableMapKeys(t *testing.T) {
 		})
 	}
 }
+
+// A generic document is decoded by the dependency, which knows no ext type but
+// the timestamp. The structure of any ext value is valid, and a typed
+// destination may have a decoder for it.
+func TestValidateGenericDecodeRejectsExtValuesButTimestamps(t *testing.T) {
+	payload := make([]byte, 16)
+	for name, head := range map[string][]byte{
+		"fixext1":  {msgpackFixExt1},
+		"fixext2":  {msgpackFixExt2},
+		"fixext4":  {msgpackFixExt4},
+		"fixext8":  {msgpackFixExt8},
+		"fixext16": {msgpackFixExt16},
+		"ext8":     {msgpackExt8, 16},
+		"ext16":    {msgpackExt16, 0, 16},
+		"ext32":    {msgpackExt32, 0, 0, 0, 16},
+	} {
+		size := map[byte]int{msgpackFixExt1: 1, msgpackFixExt2: 2, msgpackFixExt4: 4, msgpackFixExt8: 8}[head[0]]
+		if size == 0 {
+			size = 16
+		}
+		for _, test := range []struct {
+			extType byte
+			refused bool
+		}{{5, true}, {0, true}, {0x80, true}, {0xff, false}} {
+			// A map with one array, which has the value.
+			data := append([]byte{msgpackFixMapMin | 1, 0xa1, 'k', msgpackFixArrMin | 1}, head...)
+			data = append(append(data, test.extType), payload[:size]...)
+			if err := ValidateMaxDepth(data, DefaultMaxUploadDepth); err != nil {
+				t.Fatalf("%s, type %d: the structure: %v", name, int8(test.extType), err)
+			}
+			_, err := ValidateGenericDecode(data, Limits{})
+			if refused := err != nil && strings.Contains(err.Error(), "unsupported ext type"); refused != test.refused {
+				t.Errorf("%s, type %d: %v, want refused: %t", name, int8(test.extType), err, test.refused)
+			}
+			if _, err := ValidateGenericDecode(data[:len(data)-1], Limits{}); err == nil {
+				t.Errorf("%s, type %d: a value that is cut short was accepted", name, int8(test.extType))
+			}
+		}
+	}
+}

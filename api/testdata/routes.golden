@@ -105,7 +105,6 @@ GET /api/user/:toolbox_user_id/get-settings
 GET /api/user/:toolbox_user_id/oauth2/authorizations/
 GET /api/user/:toolbox_user_id/playlists
 GET /api/user/:toolbox_user_id/playlists/:pid
-GET /api/user/:toolbox_user_id/social-platform/verification-status/:status_token
 GET /api/user/:toolbox_user_id/sponsor-frames
 GET /api/user/:toolbox_user_id/tickets/
 GET /api/user/:toolbox_user_id/tickets/:ticket_id
@@ -198,7 +197,6 @@ POST /api/user/:toolbox_user_id/game-account/:server/:game_user_id
 POST /api/user/:toolbox_user_id/ios/generate-upload-code
 POST /api/user/:toolbox_user_id/playlists
 POST /api/user/:toolbox_user_id/playlists/:pid/items
-POST /api/user/:toolbox_user_id/social-platform/generate-verification-code
 POST /api/user/:toolbox_user_id/social-platform/send-qq-mail
 POST /api/user/:toolbox_user_id/social-platform/verify-qq-mail
 POST /api/user/:toolbox_user_id/tickets/

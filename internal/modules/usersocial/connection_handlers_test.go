@@ -594,20 +594,6 @@ func checkOldBotVerification(t *testing.T, mode string, wantStatus int, wantText
 	if n := e.db.SocialPlatformInfo.Query().CountX(ctx); n != 0 {
 		t.Error("the older link was made")
 	}
-	if mode == runtimeconfig.ConnectionsOff {
-		return
-	}
-	e.app.Post("/code", func(c fiber.Ctx) error { c.Locals("userID", owner); return c.Next() }, handleGenerateVerificationCode(e.helper))
-	req = httptest.NewRequest("POST", "/code", strings.NewReader(`{"platform":"qq","userId":"77777"}`))
-	req.Header.Set("Content-Type", "application/json")
-	if resp, err = e.app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second}); err != nil {
-		t.Fatal(err)
-	}
-	body, _ = io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if resp.StatusCode != fiber.StatusConflict || !strings.Contains(string(body), `"code":"connections_enabled"`) {
-		t.Errorf("a new code: %d %s", resp.StatusCode, body)
-	}
 }
 
 func TestClearingRemovesALinkThatWasNeverVerified(t *testing.T) {

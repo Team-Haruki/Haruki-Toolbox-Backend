@@ -157,71 +157,6 @@ func TestSocialChallengeConsumesOnlyTheObservedGeneration(t *testing.T) {
 	}
 }
 
-func TestSocialVerificationIssuanceBindsChallengeAndEnforcesPerUserBudget(t *testing.T) {
-	helper := newSocialRateLimitTestHelper(t)
-	redis := helper.DBManager.Redis
-	app := fiber.New()
-	app.Post("/code/:user", func(c fiber.Ctx) error {
-		c.Locals("userID", c.Params("user"))
-		return c.Next()
-	}, handleGenerateVerificationCode(helper))
-	request := func(user, platformUser string, want int) harukiAPIHelper.GenerateSocialPlatformCodeResponse {
-		t.Helper()
-		raw, err := json.Marshal(harukiAPIHelper.GenerateSocialPlatformCodePayload{
-			Platform: harukiAPIHelper.SocialPlatformQQ, UserID: platformUser,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		req := httptest.NewRequest(http.MethodPost, "/code/"+user, strings.NewReader(string(raw)))
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := app.Test(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != want {
-			t.Fatalf("issuance returned %d, want %d", resp.StatusCode, want)
-		}
-		var result harukiAPIHelper.GenerateSocialPlatformCodeResponse
-		if want == http.StatusOK {
-			if err := json.UnmarshalRead(resp.Body, &result); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return result
-	}
-
-	request("owner", "invalid value", http.StatusBadRequest)
-	key := harukiRedis.BuildSocialPlatformVerificationIssueKey("owner")
-	if err := redis.Redis.Set(t.Context(), key, 14, time.Minute).Err(); err != nil {
-		t.Fatal(err)
-	}
-	issued := request("owner", "fixture-target", http.StatusOK)
-	if issued.StatusToken == "" || issued.OneTimePassword == "" {
-		t.Fatal("verification response is missing required values")
-	}
-	var binding socialStatusTokenBinding
-	if found, err := redis.GetCache(t.Context(), harukiRedis.BuildStatusTokenBindingKey(issued.StatusToken), &binding); err != nil || !found || binding.Platform != "qq" || binding.UserID != "fixture-target" {
-		t.Fatalf("status token did not preserve its binding: found=%v err=%v", found, err)
-	}
-	request("owner", "other-target", http.StatusTooManyRequests)
-	request("another-owner", "other-target", http.StatusOK)
-	global := harukiRedis.BuildSocialPlatformVerificationIssueKey("")
-	if err := redis.Redis.Set(t.Context(), global, 10000, time.Minute).Err(); err != nil {
-		t.Fatal(err)
-	}
-	request("fresh-owner", "fixture-target", http.StatusTooManyRequests)
-	if err := redis.Redis.Set(t.Context(), global, "invalid-counter", time.Minute).Err(); err != nil {
-		t.Fatal(err)
-	}
-	request("fresh-owner", "fixture-target", http.StatusInternalServerError)
-	if err := redis.Redis.Set(t.Context(), harukiRedis.BuildSocialPlatformVerificationIssueKey("broken-owner"), "invalid-counter", time.Minute).Err(); err != nil {
-		t.Fatal(err)
-	}
-	request("broken-owner", "fixture-target", http.StatusInternalServerError)
-}
-
 func TestBotVerificationBindsAndConsumesIssuedChallenge(t *testing.T) {
 	helper := newSocialRateLimitTestHelper(t)
 	redis := helper.DBManager.Redis
@@ -297,14 +232,17 @@ func TestSocialVerificationKeepsTheChallengesOfOtherUsers(t *testing.T) {
 		db.User.Create().SetID(id).SetName(id).SetEmail(id + "@example.test").ExecX(t.Context())
 	}
 	app := fiber.New()
-	app.Post("/code/:user", func(c fiber.Ctx) error {
-		c.Locals("userID", strings.Clone(c.Params("user")))
-		return c.Next()
-	}, handleGenerateVerificationCode(helper))
 	app.Post("/verify", handleVerifySocialPlatform(helper, NewBotVerifyConfig(BotVerifyConfigOptions{Token: "fixture-bot-secret"})))
-	post := func(path, body string) (int, harukiAPIHelper.GenerateSocialPlatformCodeResponse) {
+	// Every code that a user asked for was a challenge of its own.
+	issued := 0
+	issue := func(user, code string) {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		issued++
+		issueSocialChallenge(t, redis, "12345", user, code, "issued-"+strconv.Itoa(issued))
+	}
+	verify := func(code string) (int, string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/verify", strings.NewReader(`{"platform":"qq","userId":"12345","oneTimePassword":"`+code+`"}`))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer fixture-bot-secret")
 		resp, err := app.Test(req, fiber.TestConfig{Timeout: time.Minute})
@@ -312,49 +250,33 @@ func TestSocialVerificationKeepsTheChallengesOfOtherUsers(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer resp.Body.Close()
-		var issued harukiAPIHelper.GenerateSocialPlatformCodeResponse
-		if err := json.UnmarshalRead(resp.Body, &issued); err != nil {
+		var answer struct {
+			Message string `json:"message"`
+		}
+		if err := json.UnmarshalRead(resp.Body, &answer); err != nil {
 			t.Fatal(err)
 		}
-		return resp.StatusCode, issued
-	}
-	issue := func(user string) harukiAPIHelper.GenerateSocialPlatformCodeResponse {
-		t.Helper()
-		status, issued := post("/code/"+user, `{"platform":"qq","userId":"12345"}`)
-		if status != http.StatusOK {
-			t.Fatalf("code for %s: %d", user, status)
-		}
-		return issued
-	}
-	verify := func(code string) (int, string) {
-		t.Helper()
-		status, answer := post("/verify", `{"platform":"qq","userId":"12345","oneTimePassword":"`+code+`"}`)
-		return status, answer.Message
+		return resp.StatusCode, answer.Message
 	}
 
-	// The codes are random. Should two be equal, the account answers neither.
-	replaced, own := issue("owner"), issue("owner")
-	foreign := issue("stranger")
-	for foreign.OneTimePassword == own.OneTimePassword {
-		foreign = issue("stranger")
+	issue("owner", "replaced-code")
+	issue("owner", "owner-code")
+	issue("stranger", "stranger-code")
+	if status, _ := verify("replaced-code"); status != http.StatusUnauthorized {
+		t.Fatalf("the owner's replaced code answered %d", status)
 	}
-	if replaced.OneTimePassword != own.OneTimePassword && replaced.OneTimePassword != foreign.OneTimePassword {
-		if status, _ := verify(replaced.OneTimePassword); status != http.StatusUnauthorized {
-			t.Fatalf("the owner's replaced code answered %d", status)
-		}
-	}
-	if status, message := verify(own.OneTimePassword); status != http.StatusOK {
+	if status, message := verify("owner-code"); status != http.StatusOK {
 		t.Fatalf("the owner's code after a stranger asked for one: %d %s", status, message)
 	}
 	if bound := db.SocialPlatformInfo.Query().OnlyX(t.Context()); bound.QueryUser().OnlyIDX(t.Context()) != "owner" {
 		t.Fatal("the account was bound to the stranger")
 	}
-	if status, _ := verify(foreign.OneTimePassword); status != http.StatusConflict {
+	if status, _ := verify("stranger-code"); status != http.StatusConflict {
 		t.Fatalf("the stranger's code on a bound account: %d", status)
 	}
 
 	// Every challenge allows its own five guesses, a new one starts over.
-	issue("stranger")
+	issue("stranger", "second-stranger-code")
 	for range socialPlatformVerifyMaxAttempts {
 		if status, _ := verify("wrong"); status != http.StatusUnauthorized {
 			t.Fatalf("guess: %d", status)
@@ -363,7 +285,7 @@ func TestSocialVerificationKeepsTheChallengesOfOtherUsers(t *testing.T) {
 	if status, message := verify("wrong"); status != http.StatusBadRequest || message != "too many verification attempts, please generate a new code" {
 		t.Fatalf("sixth guess: %d %s", status, message)
 	}
-	issue("owner")
+	issue("owner", "second-owner-code")
 	if status, _ := verify("wrong"); status != http.StatusUnauthorized {
 		t.Fatalf("guess after a new code: %d", status)
 	}
@@ -381,29 +303,5 @@ func TestSocialVerificationKeepsTheChallengesOfOtherUsers(t *testing.T) {
 	}
 	if status, _ := verify("same"); status != http.StatusUnauthorized {
 		t.Fatalf("a code of two users: %d", status)
-	}
-}
-
-func TestSocialChallengeOwnersAreBoundedAndExpire(t *testing.T) {
-	redis := newSocialRateLimitTestHelper(t).DBManager.Redis
-	key := redis.KeyBuilder().BuildSocialVerificationOwnersKey("qq", "12345")
-	start := time.Now()
-	for i := range socialVerificationMaxOwners + 3 {
-		if err := addSocialChallengeOwner(t.Context(), redis, "qq", "12345", "user-"+strconv.Itoa(i), start.Add(time.Duration(i)*time.Second)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	owners := redis.Redis.ZRange(t.Context(), key, 0, -1).Val()
-	if len(owners) != socialVerificationMaxOwners || owners[0] != "user-3" {
-		t.Fatalf("%d owners from %s", len(owners), owners[0])
-	}
-	if err := addSocialChallengeOwner(t.Context(), redis, "qq", "12345", "later", start.Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if owners := redis.Redis.ZRange(t.Context(), key, 0, -1).Val(); len(owners) != 1 || owners[0] != "later" {
-		t.Fatalf("owners after an hour: %v", owners)
-	}
-	if ttl := redis.Redis.PTTL(t.Context(), key).Val(); ttl != socialPlatformVerifyTTL {
-		t.Fatalf("lifetime of the owner set: %v", ttl)
 	}
 }

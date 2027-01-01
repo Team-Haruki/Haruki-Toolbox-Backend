@@ -286,49 +286,6 @@ func TestClearUploadedGameDataCachesClearsMysekaiForBirthdayParty(t *testing.T) 
 	}
 }
 
-func TestSetCachesAtomically(t *testing.T) {
-	t.Parallel()
-
-	manager, _ := newTestRedisManager(t)
-	ctx := context.Background()
-
-	items := []CacheItem{
-		{Key: "batch:key:1", Value: "value-1"},
-		{Key: "batch:key:2", Value: "value-2"},
-		{Key: "batch:key:3", Value: 123},
-	}
-	if err := manager.SetCachesAtomically(ctx, items, time.Minute); err != nil {
-		t.Fatalf("SetCachesAtomically error: %v", err)
-	}
-
-	var got1 string
-	found, err := manager.GetCache(ctx, "batch:key:1", &got1)
-	if err != nil {
-		t.Fatalf("GetCache key1 error: %v", err)
-	}
-	if !found || got1 != "value-1" {
-		t.Fatalf("key1 found/value = %v/%q, want true/value-1", found, got1)
-	}
-
-	var got2 string
-	found, err = manager.GetCache(ctx, "batch:key:2", &got2)
-	if err != nil {
-		t.Fatalf("GetCache key2 error: %v", err)
-	}
-	if !found || got2 != "value-2" {
-		t.Fatalf("key2 found/value = %v/%q, want true/value-2", found, got2)
-	}
-
-	var got3 int
-	found, err = manager.GetCache(ctx, "batch:key:3", &got3)
-	if err != nil {
-		t.Fatalf("GetCache key3 error: %v", err)
-	}
-	if !found || got3 != 123 {
-		t.Fatalf("key3 found/value = %v/%d, want true/123", found, got3)
-	}
-}
-
 func TestRawCacheRoundTripPreservesJSONNumberBytes(t *testing.T) {
 	t.Parallel()
 
@@ -348,29 +305,6 @@ func TestRawCacheRoundTripPreservesJSONNumberBytes(t *testing.T) {
 	}
 	if got != payload {
 		t.Fatalf("raw cache payload = %q, want %q", got, payload)
-	}
-}
-
-func TestSetCachesAtomicallyMarshalFailureDoesNotWrite(t *testing.T) {
-	t.Parallel()
-
-	manager, _ := newTestRedisManager(t)
-	ctx := context.Background()
-
-	items := []CacheItem{
-		{Key: "batch:ok", Value: "ok"},
-		{Key: "batch:bad", Value: func() {}},
-	}
-	if err := manager.SetCachesAtomically(ctx, items, time.Minute); err == nil {
-		t.Fatalf("SetCachesAtomically should fail for unsupported value")
-	}
-
-	exists, err := manager.Redis.Exists(ctx, "batch:ok", "batch:bad").Result()
-	if err != nil {
-		t.Fatalf("redis exists check error: %v", err)
-	}
-	if exists != 0 {
-		t.Fatalf("expected no keys to be written on marshal failure, exists=%d", exists)
 	}
 }
 
