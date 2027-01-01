@@ -310,7 +310,7 @@ Bot 凭据每次签发都写审计 `user.bot.credential.issue`（`reset` 表示�
 - 大文档的请求最多等 30 秒，之后返回 503；引继任务和 iOS 脚本上传有自己的期限，等到期限为止
 - 上传处理返回的 503 可重试并附 `Retry-After`（错误码 `temporarily_unavailable`）；数据库暂时不可用时也是如此，不会当成载荷错误返回 400。有两个例外：
   - iOS 脚本上传的 503 不附 `Retry-After`：分块已经删除，只重发最后一块不会成功，要从第一块重新上传
-  - iOS 代理上传不因此返回 503：游戏服务器已经执行了这个请求，重试会让它再执行一次。游戏照常收到游戏服务器的响应，上传失败写在 `X-Haruki-Upload-Result: failed` 与 `X-Haruki-Upload-Error: temporarily_unavailable` 里
+  - iOS 代理上传不因此返回 503：游戏服务器已经执行了这个请求，重试会让它再执行一次。游戏照常收到游戏服务器的响应，上传失败写在 `X-Haruki-Upload-Result: failed` 与 `X-Haruki-Upload-Error: temporarily_unavailable` 里。写入数据库失败时也一样，`X-Haruki-Upload-Error` 为 `internal_error`
 - iOS 代理上传的 MySekai 数据里没有照片时，游戏同样照常收到游戏服务器的响应：玩家进入 MySekai 时游戏发的就是这个请求，收不到响应就进不去，也就拍不了照。响应头为 `X-Haruki-Upload-Result: failed`、`X-Haruki-Upload-Error: invalid_upload_payload` 与 `X-Haruki-Upload-Reason: mysekai_photo_missing`。载荷的其他问题仍返回错误，不转交游戏服务器的响应
 - 游戏服务器对 iOS 代理的请求返回 200 以外的状态时（会话失效、版本需要更新、维护等），没有数据可以上传，而且只有游戏知道怎样向玩家说明。游戏收到同样的状态码、响应体和响应头（与成功时一样，只去掉缓存头），后端不尝试上传，也不写上传日志；响应头为 `X-Haruki-Upload-Result: skipped` 与 `X-Haruki-Upload-Reason: game_server_error`，模块不弹通知。没有收到游戏服务器的响应时没有东西可以转交，仍返回 500，`X-Haruki-Upload-Error` 为 `game_server_unavailable`
 - 估算的是存活内存，按默认 GC 设置进程可能占到两倍左右。数据同步要还原后的 JSON 时在后台另行解码，最多同时 2 份，大文档同样向这个总额申请，最多等 30 秒，等不到就放弃这些接收方的这一次推送；同一用户的同步和他自己的上传分开轮流
