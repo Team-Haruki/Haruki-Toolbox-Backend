@@ -52,6 +52,8 @@ const maxNames = 1024
 type usage struct {
 	name             string
 	running, waiting int
+	// staying is how many wait in Wait. They count for no limit.
+	staying int
 	// turn is when the share last got a place, or else when it came.
 	turn uint64
 }
@@ -67,6 +69,8 @@ type waiter struct {
 	// called is closed when the waiter got a place or was sent away.
 	called   chan struct{}
 	admitted bool
+	// stays marks a waiter of Wait.
+	stays bool
 }
 
 // New returns a Gate for running operations at a time and up to waiting ones in
@@ -95,21 +99,43 @@ func (g *Gate) Acquire(ctx context.Context, patience time.Duration, shares ...Sh
 	}
 	g.mu.Unlock()
 
-	timer := time.NewTimer(patience)
-	defer timer.Stop()
+	ctx, cancel := context.WithTimeout(ctx, patience)
+	defer cancel()
+	release, ok = g.await(ctx, w)
+	return release, true, ok
+}
+
+// Wait is Acquire for work that nobody can ask for again. It waits until ctx
+// ends: no limit of the line turns it away and nobody takes its position. The
+// caller has to bound how many wait like this.
+func (g *Gate) Wait(ctx context.Context, shares ...Share) (release func(), ok bool) {
+	g.mu.Lock()
+	w := g.newWaiter(shares)
+	if g.fits(w) {
+		g.start(w)
+		g.mu.Unlock()
+		return g.releaser(w), true
+	}
+	w.stays = true
+	g.lineUp(w)
+	g.mu.Unlock()
+	return g.await(ctx, w)
+}
+
+// await waits for the place of w, which is in line.
+func (g *Gate) await(ctx context.Context, w *waiter) (release func(), ok bool) {
 	select {
 	case <-w.called:
-	case <-timer.C:
 	case <-ctx.Done():
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if w.admitted {
-		return g.releaser(w), true, true
+		return g.releaser(w), true
 	}
 	g.leaveLine(w)
 	g.limitNames()
-	return nil, true, false
+	return nil, false
 }
 
 // Running reports the operations that hold a place.
@@ -152,7 +178,7 @@ func (g *Gate) limitNames() {
 	}
 }
 
-func (u *usage) unused() bool { return u.running == 0 && u.waiting == 0 }
+func (u *usage) unused() bool { return u.running == 0 && u.waiting == 0 && u.staying == 0 }
 
 func (g *Gate) fits(w *waiter) bool {
 	return g.active < g.running && !slices.ContainsFunc(w.claims, func(c claim) bool { return c.use.running >= c.limit.Running })
@@ -198,6 +224,13 @@ func (g *Gate) next() (next *waiter) {
 
 // lineUp puts w at the end of the line, or reports false when there is no room.
 func (g *Gate) lineUp(w *waiter) bool {
+	if w.stays {
+		g.queue = append(g.queue, w)
+		for _, c := range w.claims {
+			c.use.staying++
+		}
+		return true
+	}
 	if slices.ContainsFunc(w.claims, func(c claim) bool { return c.limit.Waiting > 0 && c.use.waiting >= c.limit.Waiting }) {
 		return false
 	}
@@ -205,14 +238,20 @@ func (g *Gate) lineUp(w *waiter) bool {
 	for _, c := range w.claims {
 		c.use.waiting++
 	}
-	if len(g.queue) <= g.waiting {
+	inLine := 0
+	for _, other := range g.queue {
+		if !other.stays {
+			inLine++
+		}
+	}
+	if inLine <= g.waiting {
 		return true
 	}
 	// One too many: the last request of whoever has the most in line goes, or
 	// the new one.
 	surplus := w
 	for _, other := range g.queue {
-		if other.crowdsOut(w) && (surplus == w || other.compare(surplus, func(u *usage) uint64 { return uint64(u.waiting) }) >= 0) {
+		if !other.stays && other.crowdsOut(w) && (surplus == w || other.compare(surplus, func(u *usage) uint64 { return uint64(u.waiting) }) >= 0) {
 			surplus = other
 		}
 	}
@@ -228,7 +267,11 @@ func (g *Gate) leaveLine(w *waiter) {
 	}
 	g.queue = slices.Delete(g.queue, i, i+1)
 	for _, c := range w.claims {
-		c.use.waiting--
+		if w.stays {
+			c.use.staying--
+		} else {
+			c.use.waiting--
+		}
 	}
 	close(w.called)
 }

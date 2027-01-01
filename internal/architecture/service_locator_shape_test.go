@@ -28,7 +28,6 @@ var legacyAggregateFields = map[string][]string{
 		"SekaiAPIClient",
 		"SessionHandler",
 		"WebhookEnabled",
-		"WebhookJWTSecret",
 		"allowedKeysMu",
 		"runtimeConfigMu",
 	},

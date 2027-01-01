@@ -8,6 +8,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 	harukiSMTP "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/smtp"
 
@@ -17,10 +18,15 @@ import (
 
 type mailSender func(to []string, msg harukiSMTP.Message, displayName string) error
 
-func handleSendMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
-	return sendMailHandler(apiHelper, func(to []string, msg harukiSMTP.Message, displayName string) error {
+// smtpMailSender leaves the client to the moment of sending.
+func smtpMailSender(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) mailSender {
+	return func(to []string, msg harukiSMTP.Message, displayName string) error {
 		return apiHelper.SMTPClient.SendMessage(to, msg, displayName)
-	})
+	}
+}
+
+func handleSendMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
+	return sendMailHandler(apiHelper, smtpMailSender(apiHelper))
 }
 
 func sendMailHandler(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, send mailSender) fiber.Handler {
@@ -48,7 +54,7 @@ func sendMailHandler(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, send
 		ctx := c.Context()
 
 		// Rate limit
-		limitKeys := sendMailRateLimitKeys(apiHelper, c.IP(), qqStr, actorID)
+		limitKeys := sendMailRateLimitKeys(apiHelper, fairslots.AddressName(c.IP()), qqStr, actorID)
 		limited, limitKey, limitMsg, rlErr := checkSendMailRateLimit(c, apiHelper, limitKeys)
 		if rlErr != nil {
 			return harukiAPIHelper.ErrorInternal(c, rlErr, "registration service unavailable")
@@ -87,6 +93,10 @@ func sendMailHandler(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, send
 					harukiLogger.Warnf("Failed to rollback verification code for QQ %s: %v", qqStr, delErr)
 				}
 				releaseSendMailRateLimit(c, apiHelper, limitKeys)
+			}
+			if errors.Is(err, harukiSMTP.ErrRecipientRefused) {
+				harukiLogger.Warnf("A mailbox refused a code for a bot: %v", err)
+				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusUnprocessableEntity, harukiAPIHelper.MessageMailboxRefused, nil)
 			}
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to send verification email")
 		}

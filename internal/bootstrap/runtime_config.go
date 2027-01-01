@@ -16,7 +16,6 @@ func runtimeConfigSnapshotFromConfig(cfg harukiConfig.Config) platformRuntimeCon
 		AllowedKeys:         append([]string(nil), cfg.Others.AllowedKeys...),
 		PrivateAPIToken:     cfg.MongoDB.PrivateApiSecret,
 		PrivateAPIUserAgent: cfg.MongoDB.PrivateApiUserAgent,
-		WebhookJWTSecret:    cfg.Webhook.JWTSecret,
 		WebhookEnabled:      &webhookEnabled,
 	}
 }

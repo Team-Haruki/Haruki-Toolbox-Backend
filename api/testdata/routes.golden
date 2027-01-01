@@ -11,7 +11,6 @@ DELETE /api/admin/users/:target_user_id/game-account-bindings/:server/:game_user
 DELETE /api/admin/users/:target_user_id/ios-upload-code
 DELETE /api/admin/users/:target_user_id/permanent
 DELETE /api/admin/users/:target_user_id/social-platform
-DELETE /api/admin/webhooks/:webhook_id
 DELETE /api/inherit/vault/entries/:entry_id
 DELETE /api/user/:toolbox_user_id/afdian
 DELETE /api/user/:toolbox_user_id/authorize-social-platform/:id/
@@ -22,9 +21,7 @@ DELETE /api/user/:toolbox_user_id/oauth2/authorizations/:client_id/consents/:con
 DELETE /api/user/:toolbox_user_id/playlists/:pid
 DELETE /api/user/:toolbox_user_id/playlists/:pid/items/:music_id
 DELETE /api/user/:toolbox_user_id/social-platform/clear
-DELETE /api/webhook/:server/:data_type/:user_id
 DELETE /internal/mysekai-birthday-monitors/:subscription_id
-DELETE /webhook/:server/:data_type/:user_id
 GET /api/admin/bot-security/alerts
 GET /api/admin/bot-security/summary
 GET /api/admin/config/public-api-keys
@@ -63,9 +60,6 @@ GET /api/admin/users/:target_user_id/oauth-authorizations
 GET /api/admin/users/:target_user_id/role
 GET /api/admin/users/:target_user_id/social-platform
 GET /api/admin/users/ticket-notification-recipients
-GET /api/admin/webhooks
-GET /api/admin/webhooks/:webhook_id/subscribers
-GET /api/admin/webhooks/settings
 GET /api/haruki-bot-neo/status
 GET /api/health
 GET /api/inherit/captcha/ws
@@ -104,19 +98,16 @@ GET /api/user/:toolbox_user_id/get-settings
 GET /api/user/:toolbox_user_id/oauth2/authorizations/
 GET /api/user/:toolbox_user_id/playlists
 GET /api/user/:toolbox_user_id/playlists/:pid
-GET /api/user/:toolbox_user_id/social-platform/verification-status/:status_token
 GET /api/user/:toolbox_user_id/sponsor-frames
 GET /api/user/:toolbox_user_id/tickets/
 GET /api/user/:toolbox_user_id/tickets/:ticket_id
 GET /api/user/me
-GET /api/webhook/subscribers
 GET /internal/mysekai-birthday-events/:event_id
 GET /ios/module/:upload_code/*
 GET /ios/proxy/:server/suite/user/:user_id
 GET /ios/script/:upload_code/haruki-toolbox.js
 GET /ios/script/proxy-notify.js
 GET /public/:server/:data_type/:user_id
-GET /webhook/subscribers
 PATCH /api/admin/bot-security/alerts/:alert_id
 PATCH /api/user/:toolbox_user_id/game-account/:server/:game_user_id
 PATCH /api/user/:toolbox_user_id/playlists/:pid
@@ -149,7 +140,6 @@ POST /api/admin/users/batch-ban
 POST /api/admin/users/batch-force-logout
 POST /api/admin/users/batch-role
 POST /api/admin/users/batch-unban
-POST /api/admin/webhooks
 POST /api/haruki-bot-neo/register
 POST /api/haruki-bot-neo/send-mail
 POST /api/harukiproxy/:server/:user_id/:data_type/upload
@@ -191,13 +181,14 @@ POST /api/user/:toolbox_user_id/game-account/:server/:game_user_id
 POST /api/user/:toolbox_user_id/ios/generate-upload-code
 POST /api/user/:toolbox_user_id/playlists
 POST /api/user/:toolbox_user_id/playlists/:pid/items
-POST /api/user/:toolbox_user_id/social-platform/generate-verification-code
 POST /api/user/:toolbox_user_id/social-platform/send-qq-mail
 POST /api/user/:toolbox_user_id/social-platform/verify-qq-mail
 POST /api/user/:toolbox_user_id/tickets/
 POST /api/user/:toolbox_user_id/tickets/:ticket_id/close
 POST /api/user/:toolbox_user_id/tickets/:ticket_id/messages
 POST /api/user/login
+POST /api/user/me/email-verification/send
+POST /api/user/me/email-verification/verify
 POST /api/user/register
 POST /api/user/reset-password
 POST /api/user/reset-password/send
@@ -206,6 +197,8 @@ POST /harukiproxy/:server/:user_id/:data_type/upload
 POST /harukiproxy/v3/:server/:user_id/:data_type/upload
 POST /internal/bot-security/alerts
 POST /internal/event-tracker/binding-check
+POST /internal/kratos/recovery
+POST /internal/kratos/settings/:method
 POST /internal/mysekai-birthday-events/:event_id/ack
 POST /internal/oauth2/introspect
 POST /internal/upload/:server/:user_id/:data_type
@@ -238,8 +231,6 @@ PUT /api/admin/users/:target_user_id/role
 PUT /api/admin/users/:target_user_id/social-platform
 PUT /api/admin/users/:target_user_id/ticket-notifications
 PUT /api/admin/users/:target_user_id/unban
-PUT /api/admin/webhooks/:webhook_id
-PUT /api/admin/webhooks/settings
 PUT /api/ios/proxy/:server/user/:user_id/mysekai/birthday-party/:party_id/delivery
 PUT /api/user/:toolbox_user_id/authorize-social-platform/:id/
 PUT /api/user/:toolbox_user_id/change-password
@@ -248,7 +239,5 @@ PUT /api/user/:toolbox_user_id/game-account/:server/:game_user_id
 PUT /api/user/:toolbox_user_id/playlists/:pid/items/order
 PUT /api/user/:toolbox_user_id/profile
 PUT /api/user/:toolbox_user_id/sponsor-frames/:server/:game_user_id
-PUT /api/webhook/:server/:data_type/:user_id
 PUT /internal/mysekai-birthday-monitors/:subscription_id
 PUT /ios/proxy/:server/user/:user_id/mysekai/birthday-party/:party_id/delivery
-PUT /webhook/:server/:data_type/:user_id

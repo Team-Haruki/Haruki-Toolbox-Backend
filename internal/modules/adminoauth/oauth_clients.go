@@ -102,10 +102,12 @@ type adminOAuthClientActiveResponse struct {
 	// confirmed revocation (refused, unanswered, or not reached in time) that the
 	// admin may see and is never null. RevocationComplete is false when any step
 	// failed: finding the subjects, a subject (shown or not), or the token cleanup.
-	// Enabling revokes nothing (0, [], true).
-	RevokedSubjects    int      `json:"revokedSubjects"`
-	FailedSubjects     []string `json:"failedSubjects"`
-	RevocationComplete bool     `json:"revocationComplete"`
+	// RefreshGrantsPurged tells that every refresh token of the client is gone.
+	// Enabling revokes nothing (0, [], true, false).
+	RevokedSubjects     int      `json:"revokedSubjects"`
+	FailedSubjects      []string `json:"failedSubjects"`
+	RevocationComplete  bool     `json:"revocationComplete"`
+	RefreshGrantsPurged bool     `json:"refreshGrantsPurged"`
 }
 
 type adminOAuthClientPayload struct {

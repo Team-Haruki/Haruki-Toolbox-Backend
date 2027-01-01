@@ -137,6 +137,19 @@ func handleVerifySocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "this social platform account is already bound", nil)
 		}
 
+		unlock, err := userCoreModule.LockUser(ctx, apiHelper.DBManager.DB, challenge.OwnerID)
+		if err != nil {
+			reason = userCoreModule.LockFailureReason(err, "lock_social_platform_failed")
+			if refusal, ok := err.(*fiber.Error); ok && refusal.Code < fiber.StatusInternalServerError {
+				// The user is banned or deleted, which ends the code. The answer
+				// goes to a chat, which is not the place to say so.
+				restoreChallenge = false
+				return harukiAPIHelper.ErrorBadRequest(c, "verification key expired or not found")
+			}
+			return userCoreModule.RespondFiberOrInternal(c, err, "failed to update social platform info")
+		}
+		defer unlock()
+
 		tx, err := apiHelper.DBManager.DB.Tx(ctx)
 		if err != nil {
 			reason = "start_transaction_failed"

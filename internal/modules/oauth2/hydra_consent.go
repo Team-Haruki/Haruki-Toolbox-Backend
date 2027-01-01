@@ -285,6 +285,27 @@ func RevokeHydraConsentSessions(ctx context.Context, hydraConfig *harukiOAuth2.H
 	if subject == "" {
 		return fmt.Errorf("subject is required")
 	}
+	return withdrawHydraConsents(ctx, hydraConfig, subject, strings.TrimSpace(clientID), "", func() error {
+		return deleteHydraConsentSessions(ctx, hydraConfig, subject, clientID)
+	})
+}
+
+// withdrawHydraConsents records the withdrawal, so that a consent on its way
+// through a browser is not taken any more, and then has Hydra delete what it
+// has. A failure of the first does not stop the second; either is reported, and
+// repeating both is safe.
+func withdrawHydraConsents(ctx context.Context, hydraConfig *harukiOAuth2.HydraConfig, subject, clientID, consentRequestID string, deleteSessions func() error) error {
+	markErr := hydraConfig.MarkConsentsWithdrawn(ctx, subject, clientID, consentRequestID)
+	if err := deleteSessions(); err != nil {
+		return err
+	}
+	if markErr != nil {
+		return fmt.Errorf("failed to record the withdrawal: %w", markErr)
+	}
+	return nil
+}
+
+func deleteHydraConsentSessions(ctx context.Context, hydraConfig *harukiOAuth2.HydraConfig, subject, clientID string) error {
 	query := url.Values{}
 	query.Set("subject", subject)
 	if clientID != "" {
@@ -308,9 +329,11 @@ func RevokeHydraConsentSessionByID(ctx context.Context, hydraConfig *harukiOAuth
 	if consentRequestID == "" {
 		return fmt.Errorf("consent request id is required")
 	}
-	query := url.Values{"consent_request_id": {consentRequestID}}
-	_, err := sendHydraAdminRequest(ctx, hydraConfig, http.MethodDelete, "/admin/oauth2/auth/sessions/consent", query, nil)
-	return err
+	return withdrawHydraConsents(ctx, hydraConfig, "", "", consentRequestID, func() error {
+		query := url.Values{"consent_request_id": {consentRequestID}}
+		_, err := sendHydraAdminRequest(ctx, hydraConfig, http.MethodDelete, "/admin/oauth2/auth/sessions/consent", query, nil)
+		return err
+	})
 }
 
 // RevokeHydraConsentSessionsForSubjects revokes consent sessions one subject at a
@@ -370,6 +393,11 @@ func RevokeHydraClientConsentSessions(ctx context.Context, hydraConfig *harukiOA
 		return 0, nil, fmt.Errorf("client id is required")
 	}
 	subjects = normalizeHydraSubjects(subjects...)
+	// One record for the client instead of one for each subject. Without it the
+	// withdrawal would be incomplete and nobody told, so nothing is done.
+	if err := hydraConfig.MarkConsentsWithdrawn(ctx, "", clientID, ""); err != nil {
+		return 0, subjects, fmt.Errorf("failed to record the withdrawal: %w", err)
+	}
 
 	ctx, giveUp := context.WithCancelCause(ctx)
 	defer giveUp(nil)
@@ -387,7 +415,7 @@ func RevokeHydraClientConsentSessions(ctx context.Context, hydraConfig *harukiOA
 					if i >= len(subjects) {
 						return
 					}
-					results[i] = RevokeHydraConsentSessions(ctx, hydraConfig, subjects[i], clientID)
+					results[i] = deleteHydraConsentSessions(ctx, hydraConfig, subjects[i], clientID)
 					if results[i] == nil || HydraRequestStatusCode(results[i]) != 0 {
 						unanswered.Store(0)
 					} else if unanswered.Add(1) >= hydraClientRevokeMaxUnanswered {

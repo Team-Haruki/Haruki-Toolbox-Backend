@@ -144,7 +144,7 @@ func sponsorItemFromRow(row *postgresql.Sponsor, now time.Time) SponsorItem {
 		PlanPrice:          amountStringToFloat(row.TotalAmount),
 		PlanRank:           row.PlanRank,
 		PlanPayMonths:      row.PlanPayMonths,
-		Message:            stringPtrValue(row.Message),
+		Message:            PublicMessage(row),
 		Source:             string(row.Source),
 		Category:           category,
 		IsActive:           category == CategoryCurrent,
@@ -236,7 +236,7 @@ func stableSponsorID(afdianUserID string, outTradeNo string) string {
 
 // NewManualSponsorID is the id of a supporter an admin enters by hand.
 func NewManualSponsorID() string {
-	return "manual_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	return manualSponsorIDPrefix + strings.ReplaceAll(uuid.NewString(), "-", "")
 }
 
 func parseAmountRank(amount string) int {

@@ -36,7 +36,6 @@ func TestResourceBudgetKeysScopeActorsTargetsAndEndpoints(t *testing.T) {
 		BuildGameAccountProfileCheckTargetKey("jp", "42"),
 		BuildGameAccountProfileCheckTargetKey("en", "42"),
 		keys.BuildTicketNotificationRateKey(subject),
-		keys.BuildWebhookSubscriptionWriteKey(subject),
 		keys.BuildPlaylistWriteRateKey(subject),
 	} {
 		if unique[key] || strings.Contains(key, subject) {
@@ -111,16 +110,6 @@ func TestBuildKeys(t *testing.T) {
 			want: "haruki:social:status-token:token-abc",
 		},
 		{
-			name: "status token owner",
-			got:  BuildStatusTokenOwnerKey("token-abc"),
-			want: "haruki:social:status-token:token-abc:user-id",
-		},
-		{
-			name: "status token binding",
-			got:  BuildStatusTokenBindingKey("token-abc"),
-			want: "haruki:social:status-token:token-abc:binding",
-		},
-		{
 			name: "email verify send rate limit ip",
 			got:  BuildEmailVerifySendRateLimitIPKey("127.0.0.1"),
 			want: "haruki:email:verify:send:ip:127.0.0.1",
@@ -134,6 +123,11 @@ func TestBuildKeys(t *testing.T) {
 			name: "upload ingress rate limit",
 			got:  BuildUploadIngressRateLimitKey(1700000000, "127.0.0.1|POST|/api/inherit/:server/:upload_type"),
 			want: "haruki:rate-limit:upload-ingress:1700000000:127.0.0.1|POST|/api/inherit/:server/:upload_type",
+		},
+		{
+			name: "refused upload",
+			got:  BuildUploadRefusalKey("cn_mysekai", "manual", "1000000001", "cn", "123456", "mysekai"),
+			want: "haruki:upload:refused:cn_mysekai:manual:1000000001:cn:123456:mysekai",
 		},
 		{
 			name: "ios upload chunk meta",
@@ -327,7 +321,6 @@ func TestVerificationKeysSeparateActorsTargetsAndChallenges(t *testing.T) {
 		{attempt, keys.BuildSocialVerificationChallengeAttemptKey("another-generation")},
 		{digest, keys.SocialVerificationCodeDigest("another-generation", code)},
 		{digest, keys.SocialVerificationCodeDigest(generation, "another-code")},
-		{BuildSocialPlatformVerificationIssueKey("user-1"), BuildSocialPlatformVerificationIssueKey("")},
 		{BuildGameAccountVerificationIssueKey("user-1"), BuildGameAccountVerificationIssueKey("user-2")},
 		{BuildGameAccountVerificationTargetIssueKey("jp", "123"), BuildGameAccountVerificationTargetIssueKey("en", "123")},
 	} {
@@ -351,5 +344,35 @@ func TestOwnedEmailAndBirthdayEventKeyScopes(t *testing.T) {
 	got := BuildMysekaiBirthdayEventKey("monitor", "v2", "event")
 	if want := MysekaiBirthdayEventPrefix() + "monitor:v2:event"; got != want {
 		t.Fatalf("event key = %q, want %q", got, want)
+	}
+}
+
+func TestAddressCodeKeysAndDigests(t *testing.T) {
+	keys := NewKeyBuilder("fixture-secret")
+	const identity, email, code = "identity-fixture", "a@example.com", "12345678"
+	digest := keys.AddressCodeDigest(identity, email, code)
+	if digest != keys.AddressCodeDigest(identity, " A@Example.com ", code) {
+		t.Error("the digest depends on how the address is written")
+	}
+	for name, other := range map[string]string{
+		"identity": keys.AddressCodeDigest("another", email, code),
+		"address":  keys.AddressCodeDigest(identity, "b@example.com", code),
+		"code":     keys.AddressCodeDigest(identity, email, "12345679"),
+		"secret":   NewKeyBuilder("another-secret").AddressCodeDigest(identity, email, code),
+	} {
+		if digest == other {
+			t.Errorf("the digest does not depend on the %s", name)
+		}
+	}
+	seen := map[string]bool{}
+	for _, key := range []string{
+		keys.BuildAddressCodesKey(identity), keys.BuildAddressTriesKey(email), keys.BuildAddressMailRateLimitTargetKey(email),
+		BuildAddressMailRateLimitIPKey("192.0.2.1"), BuildRecoveryMailRateLimitIPKey("192.0.2.1"), keys.BuildRecoveryMailRateLimitTargetKey(email),
+		BuildEmailVerifySendRateLimitIPKey("192.0.2.1"), keys.BuildEmailVerifySendRateLimitTargetKey(email),
+	} {
+		if seen[key] || strings.Contains(key, identity) || strings.Contains(key, email) {
+			t.Errorf("%s is in use already or names somebody", key)
+		}
+		seen[key] = true
 	}
 }

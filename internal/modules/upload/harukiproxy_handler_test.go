@@ -22,6 +22,7 @@ type proxyTestResponse struct {
 		ErrorCode string `json:"error_code"`
 		RequestID string `json:"request_id"`
 		Retryable bool   `json:"retryable"`
+		Reason    string `json:"reason"`
 	} `json:"updatedData"`
 }
 

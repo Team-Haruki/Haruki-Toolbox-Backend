@@ -1,6 +1,7 @@
 package adminusers
 
 import (
+	"errors"
 	"strings"
 
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
@@ -35,7 +36,7 @@ func handleGetUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fi
 		}
 
 		// A plain admin must not read a higher-privilege user's role/ban status.
-		if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, dbUser.ID, string(dbUser.Role)); err != nil {
+		if err := adminCoreModule.EnsureAdminCanViewTargetUser(actorUserID, actorRole, dbUser.ID, string(dbUser.Role)); err != nil {
 			return adminCoreModule.RespondFiberOrForbidden(c, err, "insufficient permissions")
 		}
 
@@ -78,12 +79,13 @@ func handleUpdateUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers)
 
 		release, err := apiHelper.DBManager.DB.LockUserMutations(c.Context(), targetUserID)
 		if err != nil {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserRoleUpdate, adminAuditTargetTypeUser, targetUserID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonUserBusy, nil))
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to reserve user role update")
 		}
 		defer release()
 		targetUser, err := visibleAdminTargetUsers(apiHelper.DBManager.DB.User.Query(), actorRole).
 			Where(userSchema.IDEQ(targetUserID)).
-			Select(userSchema.FieldID, userSchema.FieldRole, userSchema.FieldBanned).
+			Select(userSchema.FieldID, userSchema.FieldRole, userSchema.FieldBanned, userSchema.FieldKratosIdentityID).
 			Only(c.Context())
 		if err != nil {
 			if postgresql.IsNotFound(err) {
@@ -100,6 +102,20 @@ func handleUpdateUserRole(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers)
 				"targetRole": adminCoreModule.NormalizeRole(string(targetUser.Role)),
 			}))
 			return adminCoreModule.RespondFiberOrForbidden(c, err, "insufficient permissions")
+		}
+
+		if err := ensureSecondFactorForRole(c.Context(), apiHelper, string(targetUser.Role), normalizedRole, targetUser.KratosIdentityID); err != nil {
+			reason := adminFailureReasonIdentityProviderUnavailable
+			if errors.Is(err, errNoSecondFactor) {
+				reason = adminFailureReasonNoSecondFactor
+			}
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserRoleUpdate, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(reason, map[string]any{
+				"requestedRole": normalizedRole,
+			}))
+			if reason == adminFailureReasonNoSecondFactor {
+				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, noSecondFactorMessage, nil)
+			}
+			return harukiAPIHelper.ErrorInternal(c, err, "identity provider unavailable")
 		}
 
 		affected, err := applyManagedTargetUserUpdateGuards(

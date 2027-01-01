@@ -358,7 +358,7 @@ func TestInternalUploadRunsTheSharedPipeline(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp, body = env.do(t, internalUploadRequest{path: "/internal/upload/jp/" + strconv.FormatInt(otherGameUserID, 10) + "/suite", body: env.pack(t, "jp", map[string]any{"userGamedata": map[string]any{"userId": otherGameUserID}})})
-	if resp.StatusCode != http.StatusForbidden || body.Data.ErrorCode != "upload_not_allowed" || body.Message != "upload not allowed" || body.Data.Retryable {
+	if resp.StatusCode != http.StatusForbidden || body.Data.ErrorCode != "upload_not_allowed" || body.Message != "upload not allowed" || body.Data.Retryable || body.Data.Reason != "" {
 		t.Fatalf("banned owner: got %d %+v", resp.StatusCode, body)
 	}
 
@@ -370,7 +370,7 @@ func TestInternalUploadRunsTheSharedPipeline(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp, body = env.do(t, internalUploadRequest{path: "/internal/upload/cn/888/mysekai", body: env.pack(t, "cn", map[string]any{"updatedResources": map[string]any{}})})
-	if resp.StatusCode != http.StatusForbidden || body.Data.ErrorCode != "upload_not_allowed" {
+	if resp.StatusCode != http.StatusForbidden || body.Data.ErrorCode != "upload_not_allowed" || body.Data.Reason != "cn_mysekai_not_allowed" {
 		t.Fatalf("CN MySekai not allowed: got %d %+v", resp.StatusCode, body)
 	}
 }

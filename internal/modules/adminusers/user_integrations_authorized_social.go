@@ -15,7 +15,7 @@ import (
 func handleListUserAuthorizedSocialPlatforms(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		const action = adminAuditActionUserAuthorizedList
-		targetUser, err := resolveManageableTargetUser(c, apiHelper, action)
+		targetUser, err := resolveVisibleTargetUser(c, apiHelper, action)
 		if err != nil {
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to resolve target user")
 		}
@@ -42,7 +42,7 @@ func handleListUserAuthorizedSocialPlatforms(apiHelper *harukiAPIHelper.HarukiTo
 }
 
 func handleUpsertUserAuthorizedSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
-	return withManagedUserMutation(apiHelper, func(c fiber.Ctx) error {
+	return withManagedUserMutation(apiHelper, adminAuditActionUserAuthorizedUpsert, func(c fiber.Ctx) error {
 		const action = adminAuditActionUserAuthorizedUpsert
 		targetUser, err := resolveManageableTargetUser(c, apiHelper, action)
 		if err != nil {
@@ -127,7 +127,7 @@ func handleUpsertUserAuthorizedSocialPlatform(apiHelper *harukiAPIHelper.HarukiT
 }
 
 func handleDeleteUserAuthorizedSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
-	return withManagedUserMutation(apiHelper, func(c fiber.Ctx) error {
+	return withManagedUserMutation(apiHelper, adminAuditActionUserAuthorizedDelete, func(c fiber.Ctx) error {
 		const action = adminAuditActionUserAuthorizedDelete
 		targetUser, err := resolveManageableTargetUser(c, apiHelper, action)
 		if err != nil {

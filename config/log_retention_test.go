@@ -7,7 +7,7 @@ import (
 )
 
 func TestLogRetentionPeriods(t *testing.T) {
-	want := LogRetentionConfig{UploadLogsDays: 180, SystemLogsUploadDays: 90, SystemLogsDays: 365, RiskEventsDays: 365}
+	want := LogRetentionConfig{UploadLogsDays: 180, SystemLogsUploadDays: 90, SystemLogsDays: 365, RiskEventsDays: 365, BotSecurityAlertsDays: 365}
 	if cfg, err := Load("../haruki-toolbox-configs.example.yaml"); err != nil || cfg.LogRetention != want {
 		t.Fatalf("example log_retention = %+v (err %v), want %+v", cfg.LogRetention, err, want)
 	}
@@ -26,7 +26,8 @@ func TestLogRetentionPeriods(t *testing.T) {
 	t.Setenv("LOG_RETENTION_SYSTEM_LOGS_UPLOAD_DAYS", "2")
 	t.Setenv("LOG_RETENTION_SYSTEM_LOGS_DAYS", "0")
 	t.Setenv("LOG_RETENTION_RISK_EVENTS_DAYS", "4")
-	want = LogRetentionConfig{UploadLogsDays: 1, SystemLogsUploadDays: 2, RiskEventsDays: 4}
+	t.Setenv("LOG_RETENTION_BOT_SECURITY_ALERTS_DAYS", "5")
+	want = LogRetentionConfig{UploadLogsDays: 1, SystemLogsUploadDays: 2, RiskEventsDays: 4, BotSecurityAlertsDays: 5}
 	if cfg, err := Load(path); err != nil || cfg.LogRetention != want {
 		t.Fatalf("log_retention with environment = %+v (err %v), want %+v", cfg.LogRetention, err, want)
 	}

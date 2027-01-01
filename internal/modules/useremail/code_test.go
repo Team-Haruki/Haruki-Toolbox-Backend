@@ -188,7 +188,7 @@ func TestEnforceSendEmailRateLimit(t *testing.T) {
 		return c.SendStatus(fiber.StatusNoContent)
 	})
 
-	for i := 0; i < emailSendTargetLimit; i++ {
+	for i := range emailSendPairLimit {
 		req := httptest.NewRequest(http.MethodGet, "/send", nil)
 		resp, err := app.Test(req)
 		if err != nil {
@@ -278,6 +278,41 @@ func TestEmailQuotaDenialPreservesRecipientAllowance(t *testing.T) {
 	request("second", recipient, http.StatusOK)
 }
 
+// One user cannot use up the allowance of an address: its owner still gets a
+// code. The address as a whole has a limit too.
+func TestEmailQuotaLeavesTheRecipientTheirOwn(t *testing.T) {
+	t.Parallel()
+	helper, _, _ := newEmailVerifyTestHelper(t)
+	app := fiber.New()
+	app.Post("/", func(c fiber.Ctx) error {
+		_, err := reserveEmailSend(c, helper, c.Query("owner"), "123456@qq.com")
+		return err
+	})
+	sent := map[string]int{}
+	for range emailSendTargetLimit + 1 {
+		for _, owner := range []string{"first", "owner", "third"} {
+			resp, err := app.Test(httptest.NewRequest(http.MethodPost, "/?owner="+owner, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			switch resp.StatusCode {
+			case http.StatusOK:
+				sent[owner]++
+			case http.StatusTooManyRequests:
+			default:
+				t.Fatalf("%s: %d", owner, resp.StatusCode)
+			}
+			if owner == "first" && sent["first"] < emailSendPairLimit {
+				break // the first one asks as often as they may before anybody else does
+			}
+		}
+	}
+	if sent["first"] != emailSendPairLimit || sent["owner"] == 0 || sent["first"]+sent["owner"]+sent["third"] != emailSendTargetLimit {
+		t.Fatalf("mails sent to the address: %v", sent)
+	}
+}
+
 type captchaResult struct {
 	response *harukiCloudflare.TurnstileResponse
 	err      error
@@ -314,6 +349,19 @@ func TestEmailSendDoesNotReserveQuotaBeforeCaptchaAdmission(t *testing.T) {
 	keys := cache.KeyBuilder()
 	if count := cache.Redis.Exists(ctx, keys.BuildEmailVerifySendRateLimitTargetKey(email), keys.BuildOwnedEmailVerifyKey(owner, email)).Val(); count != 0 {
 		t.Fatalf("captcha rejection stored %d quota or code keys", count)
+	}
+}
+
+func TestMailFailureAsksForAnotherAddressOnlyWhenItWasRefused(t *testing.T) {
+	t.Parallel()
+	refused := mailFailure(fmt.Errorf("fixture: %w: %w", smtp.ErrRecipientRefused, smtp.ErrMessageNotAccepted))
+	if refused.Code != http.StatusUnprocessableEntity || refused.Message != harukiAPIHelper.MessageMailboxRefused {
+		t.Fatalf("a refused mailbox: %d %s", refused.Code, refused.Message)
+	}
+	for _, err := range []error{smtp.ErrMessageNotAccepted, io.ErrUnexpectedEOF} {
+		if failure := mailFailure(err); failure.Code != http.StatusServiceUnavailable || failure.Message != "failed to send verification email" {
+			t.Fatalf("%v: %d %s", err, failure.Code, failure.Message)
+		}
 	}
 }
 
@@ -373,7 +421,7 @@ func TestUndeliveredEmailChallengeAndReservationAreReleased(t *testing.T) {
 	if count != 0 {
 		t.Fatal("an undelivered code remained active")
 	}
-	for _, key := range []string{harukiRedis.BuildQQMailSendRateLimitUserKey(owner), <-ipKeys, cache.KeyBuilder().BuildEmailVerifySendRateLimitTargetKey(email)} {
+	for _, key := range []string{harukiRedis.BuildQQMailSendRateLimitUserKey(owner), <-ipKeys, cache.KeyBuilder().BuildEmailVerifySendRateLimitTargetKey(email), cache.KeyBuilder().BuildEmailVerifySendRateLimitPairKey(owner, email)} {
 		if count, err := cache.Redis.Get(ctx, key).Int(); err != nil || count != 0 {
 			t.Fatalf("definite SMTP failure left allowance charged, count %d, err %v", count, err)
 		}
@@ -672,5 +720,38 @@ func TestVerificationFailsClosedWhenRateStoreIsUnavailable(t *testing.T) {
 	}
 	if got := cache.Redis.Exists(ctx, key).Val(); got != 1 {
 		t.Fatal("a code was consumed without quota admission")
+	}
+}
+
+// Codes have a limit of their own, and all users have one together.
+func TestVerificationRefusesOverTheLimitOfAllUsers(t *testing.T) {
+	t.Parallel()
+	helper, cache, server := newEmailVerifyFixture(t)
+	const owner, email = "owner", "123456@qq.com"
+	key := cache.KeyBuilder().BuildOwnedEmailVerifyKey(owner, email)
+	if err := cache.Redis.Set(t.Context(), key, "fixture:123456", time.Minute).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if status := runVerifyEmailHandlerStatus(t, helper, owner, email, "654321"); status != http.StatusBadRequest {
+		t.Fatalf("a wrong code answered %d", status)
+	}
+	misses := cache.KeyBuilder().BuildMailCodeMissKey()
+	if count, err := server.Get(misses); err != nil || count != "1" {
+		t.Fatalf("misses of all users = %q, %v", count, err)
+	}
+	if err := cache.Redis.Set(t.Context(), misses, 1_000_000, time.Minute).Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{"654321", "123456"} {
+		if status := runVerifyEmailHandlerStatus(t, helper, owner, email, code); status != http.StatusTooManyRequests {
+			t.Fatalf("%s answered %d over the limit of all users", code, status)
+		}
+	}
+	server.FastForward(time.Minute)
+	if err := cache.Redis.Set(t.Context(), key, "fixture:123456", time.Minute).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if status := runVerifyEmailHandlerStatus(t, helper, owner, email, "123456"); status != http.StatusNoContent {
+		t.Fatalf("the right code answered %d after the window", status)
 	}
 }

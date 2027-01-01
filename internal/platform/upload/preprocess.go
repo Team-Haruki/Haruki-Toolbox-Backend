@@ -2,6 +2,7 @@ package upload
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -15,6 +16,12 @@ var (
 	jpenImagePathPattern  = regexp.MustCompile(`^[a-f0-9]{64}/[a-f0-9]{64}$`)
 	otherImagePathPattern = regexp.MustCompile(`^(\d+)_([0-9a-fA-F-]{36})$`)
 )
+
+// ErrMysekaiPhotoMissing refuses a MySekai document without a photo. Of a
+// complete document it means that the account has not taken one yet. The game
+// also sends the apps short updates that leave the photos out, so an upload of
+// captured traffic can fail with it although the account has photos.
+var ErrMysekaiPhotoMissing = errors.New("no userMysekaiPhotos found, it seems you may not have taken a photo yet")
 
 func (h *DataHandler) PreHandleData(
 	data map[string]any,
@@ -84,7 +91,7 @@ func (h *DataHandler) validateMysekaiData(
 	}
 	photos, ok := updatedResources["userMysekaiPhotos"].([]any)
 	if !ok || len(photos) == 0 {
-		return fmt.Errorf("no userMysekaiPhotos found, it seems you may not have taken a photo yet")
+		return ErrMysekaiPhotoMissing
 	}
 	firstPhoto, ok := photos[0].(map[string]any)
 	if !ok {

@@ -29,6 +29,7 @@ func Load(configPath string) (Config, error) {
 	if err := normalizeConfigDefaults(&cfg); err != nil {
 		return Config{}, err
 	}
+	cfg.Warnings = append(unknownKeyWarnings(string(content)), unusedSecretWarnings(cfg)...)
 
 	return cfg, nil
 }

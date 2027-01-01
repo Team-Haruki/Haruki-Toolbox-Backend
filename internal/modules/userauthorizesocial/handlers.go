@@ -64,11 +64,7 @@ func handleUpdateAuthorizeSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 			reason = "update_authorized_social_platform_failed"
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to update social platform")
 		}
-		ud, err := buildAuthorizedSocialPlatformUserData(c, client, toolboxUserID)
-		if err != nil {
-			reason = "query_authorized_social_platforms_failed"
-			return harukiAPIHelper.ErrorInternal(c, err, "failed to fetch authorized social platforms")
-		}
+		ud := authorizedSocialPlatformsAfterChange(c, client, toolboxUserID)
 		result = harukiAPIHelper.SystemLogResultSuccess
 		reason = "ok"
 		return harukiAPIHelper.Responses.SuccessResponse(c, "authorized social platform updated", ud)
@@ -135,11 +131,7 @@ func handleCreateAuthorizeSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 			reason = "create_authorized_social_platform_failed"
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to create social platform")
 		}
-		ud, err := buildAuthorizedSocialPlatformUserData(c, client, toolboxUserID)
-		if err != nil {
-			reason = "query_authorized_social_platforms_failed"
-			return harukiAPIHelper.ErrorInternal(c, err, "failed to fetch authorized social platforms")
-		}
+		ud := authorizedSocialPlatformsAfterChange(c, client, toolboxUserID)
 		result = harukiAPIHelper.SystemLogResultSuccess
 		reason = "ok"
 		return harukiAPIHelper.Responses.SuccessResponse(c, "authorized social platform created", ud)
@@ -196,11 +188,7 @@ func handleCreateAuthorizeSocialPlatformAtID(apiHelper *harukiAPIHelper.HarukiTo
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to create social platform")
 		}
 
-		ud, err := buildAuthorizedSocialPlatformUserData(c, client, toolboxUserID)
-		if err != nil {
-			reason = "query_authorized_social_platforms_failed"
-			return harukiAPIHelper.ErrorInternal(c, err, "failed to fetch authorized social platforms")
-		}
+		ud := authorizedSocialPlatformsAfterChange(c, client, toolboxUserID)
 		result = harukiAPIHelper.SystemLogResultSuccess
 		reason = "ok"
 		return harukiAPIHelper.Responses.SuccessResponse(c, "authorized social platform created", ud)
@@ -241,11 +229,7 @@ func handleDeleteAuthorizeSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 			reason = "authorized_social_platform_not_found"
 			return harukiAPIHelper.ErrorNotFound(c, "authorized social platform not found")
 		}
-		ud, err := buildAuthorizedSocialPlatformUserData(c, client, toolboxUserID)
-		if err != nil {
-			reason = "query_authorized_social_platforms_failed"
-			return harukiAPIHelper.ErrorInternal(c, err, "failed to fetch authorized social platforms")
-		}
+		ud := authorizedSocialPlatformsAfterChange(c, client, toolboxUserID)
 		result = harukiAPIHelper.SystemLogResultSuccess
 		reason = "ok"
 		return harukiAPIHelper.Responses.SuccessResponse(c, "authorized social platform updated", ud)

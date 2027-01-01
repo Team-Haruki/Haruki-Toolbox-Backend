@@ -141,7 +141,11 @@ func TestSanitizeOwnActivityMetadataMap(t *testing.T) {
 		"sessionToken": "abc",
 		"passwordHash": "def",
 		"normal":       "ok",
+
+		"previousOwnerUserID": "somebody-else",
 		"nested": map[string]any{
+			"previousOwnerUserID": "somebody-else",
+
 			"refresh_token": "refresh",
 			"note":          "nested-ok",
 		},
@@ -169,6 +173,9 @@ func TestSanitizeOwnActivityMetadataMap(t *testing.T) {
 	}
 	if nested["refresh_token"] != redactedMetadataValue {
 		t.Fatalf("refresh_token should be redacted, got %#v", nested["refresh_token"])
+	}
+	if _, has := got["previousOwnerUserID"]; has || nested["previousOwnerUserID"] != nil {
+		t.Fatalf("the previous owner is shown: %#v", got)
 	}
 	if nested["note"] != "nested-ok" {
 		t.Fatalf("nested.note should stay unchanged, got %#v", nested["note"])
