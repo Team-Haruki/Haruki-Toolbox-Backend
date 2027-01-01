@@ -43,7 +43,7 @@ func (Connection) Fields() []ent.Field {
 			Comment("When the identity was connected first; connecting it again changes confirmed_at only"),
 		field.Time("confirmed_at").Default(time.Now),
 		field.Time("abroad_consent_at").Optional().Nillable().
-			Comment("When the user last agreed that the data passes platforms and servers outside China: Discord and Telegram"),
+			Comment("When the user agreed that data leaves China. Discord and Telegram need it: the data passes platforms and servers outside China. With QQ it is optional and can be taken back: pictures may be made in Japan"),
 		field.Time("last_used_at").Optional().Nillable(),
 		field.Time("revoked_at").Optional().Nillable(),
 		field.String("revoked_reason").MaxLen(32).Default(""),

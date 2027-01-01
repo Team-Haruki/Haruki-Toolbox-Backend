@@ -170,6 +170,9 @@ func handleGetPrivateData(apiHelper *harukiApiHelper.HarukiToolboxRouterHelpers)
 				c.Set(headerGrantUntil, end.UTC().Format(time.RFC3339))
 			}
 		}
+		if access.AbroadRender {
+			c.Set(headerAbroadRender, "allowed")
+		}
 		if err := connections.RecordUse(ctx, apiHelper.DBManager.DB, access, time.Now()); err != nil {
 			harukiLogger.Warnf("Failed to record the use of a connection: %v", err)
 		}

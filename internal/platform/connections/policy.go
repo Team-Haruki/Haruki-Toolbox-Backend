@@ -48,6 +48,11 @@ func onlyConnected(platform string) bool {
 	return platform == PlatformDiscord || platform == PlatformTelegram
 }
 
+// NeedsConsent reports whether a connection with an identity of platform exists
+// only with the consent that data leaves China. Elsewhere that is a choice, see
+// Choice.AbroadRender.
+func NeedsConsent(platform string) bool { return onlyConnected(platform) }
+
 // How a connection came about. It does not change what the identity may read.
 const (
 	SourceLinkCode = "link_code" // the identity sent a code from the user's page

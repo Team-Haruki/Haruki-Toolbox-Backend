@@ -49,7 +49,7 @@ type Connection struct {
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// ConfirmedAt holds the value of the "confirmed_at" field.
 	ConfirmedAt time.Time `json:"confirmed_at,omitempty"`
-	// When the user last agreed that the data passes platforms and servers outside China: Discord and Telegram
+	// When the user agreed that data leaves China. Discord and Telegram need it: the data passes platforms and servers outside China. With QQ it is optional and can be taken back: pictures may be made in Japan
 	AbroadConsentAt *time.Time `json:"abroad_consent_at,omitzero"`
 	// LastUsedAt holds the value of the "last_used_at" field.
 	LastUsedAt *time.Time `json:"last_used_at,omitzero"`

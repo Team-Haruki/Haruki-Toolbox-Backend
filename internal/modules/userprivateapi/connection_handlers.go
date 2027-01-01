@@ -26,6 +26,7 @@ const (
 	codePlatform          = "platform_not_supported"
 	headerGrant           = "X-Haruki-Grant"
 	headerGrantUntil      = "X-Haruki-Grant-Until"
+	headerAbroadRender    = "X-Haruki-Abroad-Render"
 	messageNotAuthorized  = "forbidden: invalid platform or platform_user_id for this user"
 	messageOwnerBanned    = "forbidden: account owner is banned"
 	connectionStoreFailed = "connections are not available"

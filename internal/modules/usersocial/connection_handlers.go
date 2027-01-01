@@ -54,6 +54,7 @@ func (a *audit) describe(i connections.Item) {
 	a.metadata["accounts"] = len(i.Accounts)
 	a.metadata["dataTypes"] = strings.Join(i.DataTypes, ",")
 	a.metadata["allowListAccounts"] = i.AllowListAccounts
+	a.metadata["abroadRender"] = i.AbroadRender
 }
 
 type connectionListResponse struct {
@@ -178,6 +179,9 @@ func (h *connectionHandlers) change(c fiber.Ctx) error {
 		if err != nil {
 			return connections.Result{}, err
 		}
+		if connections.NeedsConsent(current.Identity.Platform) && !choice.AbroadRender {
+			return connections.Result{}, errInvalidRequest // to take it back means to end the connection
+		}
 		return connections.Change(ctx, db, policy, userID, current.Identity, choice)
 	})
 	if err != nil {
@@ -240,7 +244,7 @@ func (h *connectionHandlers) connectQQ(c fiber.Ctx) error {
 		policy := currentPolicy(c)
 		previous, err := h.find(ctx, policy, userID, withIdentity(identity))
 		if err == nil {
-			base.AllowListAccounts, base.Note = previous.AllowListAccounts, previous.Note
+			base.AllowListAccounts, base.Note, base.AbroadRender = previous.AllowListAccounts, previous.Note, previous.AbroadRender
 		} else if err != connections.ErrNotFound {
 			return connections.Result{}, err
 		}

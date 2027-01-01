@@ -24,6 +24,7 @@ type adminUserConnection struct {
 	AccountCount      int        `json:"accountCount"`
 	DataTypes         []string   `json:"dataTypes"`
 	AllowListAccounts bool       `json:"allowListAccounts"`
+	AbroadRender      bool       `json:"abroadRender"`
 	ConfirmedAt       *time.Time `json:"confirmedAt"`
 	LastUsedAt        *time.Time `json:"lastUsedAt"`
 }
@@ -74,7 +75,7 @@ func handleListUserConnections(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 			resp.Items = append(resp.Items, adminUserConnection{
 				ID: i.ID, Platform: i.Identity.Platform, PlatformUserID: i.Identity.PlatformUserID, DisplayName: i.DisplayName,
 				Source: i.Source, Status: i.Status, AccountScope: i.AccountScope, AccountCount: count,
-				DataTypes: i.DataTypes, AllowListAccounts: i.AllowListAccounts, ConfirmedAt: i.ConfirmedAt, LastUsedAt: i.LastUsedAt,
+				DataTypes: i.DataTypes, AllowListAccounts: i.AllowListAccounts, AbroadRender: i.AbroadRender, ConfirmedAt: i.ConfirmedAt, LastUsedAt: i.LastUsedAt,
 			})
 		}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{"count": len(items)})

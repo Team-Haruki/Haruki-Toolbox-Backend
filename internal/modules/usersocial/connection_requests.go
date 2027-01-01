@@ -67,9 +67,10 @@ type previousConnectionChoice struct {
 	AccountScope string                     `json:"accountScope"`
 	Accounts     []connectionAccountPayload `json:"accounts"`
 	DataTypes    []string                   `json:"dataTypes"`
-	// AllowListAccounts and Note stay when the confirmation leaves them out.
+	// These three stay when the confirmation leaves them out.
 	AllowListAccounts bool   `json:"allowListAccounts"`
 	Note              string `json:"note"`
+	AbroadRender      bool   `json:"abroadRender"`
 }
 
 type currentLinkRequestResponse struct {
@@ -103,7 +104,7 @@ func (h *connectionHandlers) currentRequest(c fiber.Ctx) error {
 		switch {
 		case err == nil:
 			resp.Previous = &previousConnectionChoice{ID: previous.ID, AccountScope: previous.AccountScope, Accounts: buildAccounts(previous.Accounts),
-				DataTypes: previous.DataTypes, AllowListAccounts: listsByCode(previous), Note: previous.Note}
+				DataTypes: previous.DataTypes, AllowListAccounts: listsByCode(previous), Note: previous.Note, AbroadRender: previous.AbroadRender}
 		case err != connections.ErrNotFound:
 			return unavailable(c, err)
 		}
@@ -193,7 +194,7 @@ func (h *connectionHandlers) confirmRequest(c fiber.Ctx) error {
 		policy := currentPolicy(c)
 		previous, err := h.find(ctx, policy, userID, withIdentity(identity))
 		if err == nil {
-			base.AllowListAccounts, base.Note = listsByCode(previous), previous.Note
+			base.AllowListAccounts, base.Note, base.AbroadRender = listsByCode(previous), previous.Note, previous.AbroadRender
 		} else if err != connections.ErrNotFound {
 			return connections.Result{}, err
 		}
