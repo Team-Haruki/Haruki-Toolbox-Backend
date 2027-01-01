@@ -125,7 +125,7 @@ func TestFanoutCountsSyncsWithoutRoom(t *testing.T) {
 	settings := uploadDeliveryBinding(t, h)
 	h.DBManager.DB.GameAccountBinding.Update().SetServer("tw").ExecX(t.Context())
 	id := int64(123)
-	h.RunUploadFanout(raw, nil, utils.SupportedDataUploadServerTW, utils.UploadDataTypeSuite, &id, settings, false, func() {})
+	h.RunUploadFanout(raw, nil, utils.SupportedDataUploadServerTW, utils.UploadDataTypeSuite, &id, settings, func() {})
 	if err := group.Shutdown(t.Context()); err != nil {
 		t.Fatal(err)
 	}

@@ -96,8 +96,8 @@ func TestProtectedRoutesRefuseABannedUser(t *testing.T) {
 			}
 		}
 	}
-	// So that a reworded refusal does not empty this test: 186 and 7 today.
-	if len(sessionRoutes) < 180 || len(tokenRoutes) < 7 {
+	// So that a reworded refusal does not empty this test: 179 and 7 today.
+	if len(sessionRoutes) < 173 || len(tokenRoutes) < 7 {
 		t.Fatalf("covered %d session and %d token routes; the refusal without credentials must have changed", len(sessionRoutes), len(tokenRoutes))
 	}
 	// Here a signed-in user approves an application. A grant that a banned user

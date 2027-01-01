@@ -13,7 +13,6 @@
 | [用 Haruki 账号登录](oidc-provider.zh-CN.md) | **想让用户用 Haruki 账号登录自己站点的外部服务商看这篇。**issuer、client 申请、ID Token 校验、登出、令牌端点地址的变化，以及一处必须绕开的 Discovery 偏差 |
 | [OAuth2 / OIDC 接入](oauth2-integration.zh-CN.md) | OAuth2 客户端接入：公开与保密两种客户端、授权码流程、设备授权（无头程序，§4A）、token 与刷新、用户信息与绑定、游戏数据读取与**代理上传**、数据更新 Webhook、可申请的 scope、管理员登记 client 的字段（§10） |
 | [HarukiProxy v3 客户端对接](harukiproxy-v3-client-integration.zh-CN.md) | 给获授权客户端开发者：OAuth2、原始载荷、UA、updatedData 响应、重试、客户端改造及联调验收 |
-| [Public API Webhook 接入](webhook-integration.zh-CN.md) | 基于 token 自行订阅具体游戏账号的旧版 webhook |
 
 ### 设备授权（RFC 8628）资料在哪
 

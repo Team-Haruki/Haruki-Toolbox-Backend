@@ -14,7 +14,6 @@ import (
 	adminSyslogModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/adminsyslog"
 	adminTicketsModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admintickets"
 	adminUsersModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/adminusers"
-	adminWebhookModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/adminwebhook"
 	botSecurityModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/botsecurity"
 	harukiBotNeoModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/harukibotneo"
 	iosModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/ios"
@@ -40,7 +39,6 @@ import (
 	userSocialModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usersocial"
 	userSponsorModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usersponsor"
 	userTicketsModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usertickets"
-	webhookModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/webhook"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	platformAuthHeader "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/authheader"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
@@ -115,7 +113,6 @@ func RegisterRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, depen
 	registerAdminRoutes(apiHelper, dependencies)
 	registerUserRoutes(apiHelper, dependencies)
 	harukiBotNeoModule.RegisterHarukiBotNeoRoutes(apiHelper)
-	webhookModule.RegisterWebhookRoutes(apiHelper)
 	publicModule.RegisterPublicRoutes(apiHelper)
 	storyModule.RegisterRoutes(apiHelper, dependencies.Story)
 	subscriptionModule.RegisterSubscriptionRoutes(apiHelper)
@@ -194,7 +191,6 @@ func registerAdminRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 	adminSyslogModule.RegisterAdminSystemLogRoutes(apiHelper, adminGroup)
 	adminStatsModule.RegisterAdminStatisticsRoutes(apiHelper, adminGroup)
 	adminTicketsModule.RegisterAdminTicketRoutes(apiHelper, adminGroup, dependencies.TicketNotifications)
-	adminWebhookModule.RegisterAdminWebhookRoutes(apiHelper, adminGroup, requireReauth)
 	botSecurityModule.RegisterAdminRoutes(apiHelper, adminGroup, botSecurityModule.AdminRouteOptions{})
 	storyModule.RegisterAdminRoutes(apiHelper, adminGroup, dependencies.Story)
 }

@@ -44,23 +44,20 @@ restore_suite:
 	}
 }
 
-func TestSecretsWithoutEffectAreReported(t *testing.T) {
+func TestSecretWithoutEffectIsReported(t *testing.T) {
 	const file = `mongodb:
   private_api_secret: "%s"
-webhook:
-  jwt_secret: "%s"
 `
 	for _, unset := range []string{"", "Bearer ", "Bearer"} {
-		if got := loadWarnings(t, strings.Replace(strings.Replace(file, "%s", unset, 1), "%s", "", 1)); len(got) != 0 {
-			t.Errorf("warnings without secrets (%q): %q", unset, got)
+		if got := loadWarnings(t, strings.Replace(file, "%s", unset, 1)); len(got) != 0 {
+			t.Errorf("warnings without a secret (%q): %q", unset, got)
 		}
 	}
 	got := loadWarnings(t, strings.ReplaceAll(file, "%s", "fixture-value"))
-	if len(got) != 2 || !strings.HasPrefix(got[0], "PRIVATE_API_SECRET ") || !strings.HasPrefix(got[1], "WEBHOOK_JWT_SECRET ") {
+	if len(got) != 1 || !strings.HasPrefix(got[0], "PRIVATE_API_SECRET ") {
 		t.Fatalf("warnings = %q", got)
 	}
 	t.Setenv("PRIVATE_API_SECRET", "Bearer fixture-value")
-	t.Setenv("WEBHOOK_JWT_SECRET", "fixture-value")
 	if fromEnvironment := loadWarnings(t, ""); !reflect.DeepEqual(fromEnvironment, got) {
 		t.Fatalf("warnings = %q, want %q", fromEnvironment, got)
 	}

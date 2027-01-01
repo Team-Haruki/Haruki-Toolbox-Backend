@@ -36,7 +36,6 @@ func TestResourceBudgetKeysScopeActorsTargetsAndEndpoints(t *testing.T) {
 		BuildGameAccountProfileCheckTargetKey("jp", "42"),
 		BuildGameAccountProfileCheckTargetKey("en", "42"),
 		keys.BuildTicketNotificationRateKey(subject),
-		keys.BuildWebhookSubscriptionWriteKey(subject),
 		keys.BuildPlaylistWriteRateKey(subject),
 	} {
 		if unique[key] || strings.Contains(key, subject) {
