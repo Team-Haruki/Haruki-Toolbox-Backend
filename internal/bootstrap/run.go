@@ -10,6 +10,7 @@ import (
 	harukiAPI "github.com/Team-Haruki/Haruki-Toolbox-Backend/api"
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	botSecurityModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/botsecurity"
+	imagesModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/images"
 	iosModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/ios"
 	miscModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/misc"
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
@@ -193,6 +194,10 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		MiscAssets: miscModule.NewAssetsConfig(miscModule.AssetsConfigOptions{
 			AvatarBaseURL: cfg.UserSystem.AvatarURL,
 		}),
+		Images: imagesModule.Config{
+			AvatarDirectory: userProfileConfig.AvatarSaveDir(),
+			StaticDirectory: strings.TrimSpace(cfg.StaticImages.Directory),
+		},
 		IOSEndpoints: iosModule.NewEndpointConfig(iosModule.EndpointConfigOptions{
 			BackendURL:    cfg.Backend.BackendURL,
 			BackendCDNURL: cfg.Backend.BackendCDNURL,

@@ -53,6 +53,10 @@ type SponsorFramesConfig struct {
 	PublicURL string `yaml:"public_url"`
 }
 
+type StaticImagesConfig struct {
+	Directory string `yaml:"directory"`
+}
+
 type AfdianConfig struct {
 	OAuthClientID        string `yaml:"oauth_client_id"`
 	OAuthClientSecret    string `yaml:"oauth_client_secret"`
@@ -465,6 +469,7 @@ type Config struct {
 	Redis                  RedisConfig                  `yaml:"redis"`
 	Webhook                WebhookConfig                `yaml:"webhook"`
 	SponsorFrames          SponsorFramesConfig          `yaml:"sponsor_frames"`
+	StaticImages           StaticImagesConfig           `yaml:"static_images"`
 	Afdian                 AfdianConfig                 `yaml:"afdian"`
 	Backend                BackendConfig                `yaml:"backend"`
 	UserSystem             UserSystemConfig             `yaml:"user_system"`

@@ -430,6 +430,13 @@ others:
 # Optional live catalog: catalog.json plus previews/ in this directory.
 # Empty values retain the embedded catalog; invalid initial files fail startup.
 # Updates are read without restart; malformed updates retain the last valid catalog.
+# Pictures that are kept as files: friend-links/ and sekai-toolbox/static_images/
+# in this directory answer under the same paths (png, jpg, gif and webp; names of
+# letters, digits, ".", "_" and "-"). Empty: neither is served.
+# Uploaded avatars are served from user_system.avatar_save_dir at /avatars/.
+static_images:
+  directory: "" # env STATIC_IMAGES_DIRECTORY
+
 sponsor_frames:
   directory: ""
   public_url: "" # HTTPS public API origin serving /api/misc/sponsor-frames/:filename

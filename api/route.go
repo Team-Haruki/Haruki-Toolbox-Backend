@@ -16,6 +16,7 @@ import (
 	adminUsersModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/adminusers"
 	botSecurityModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/botsecurity"
 	harukiBotNeoModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/harukibotneo"
+	imagesModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/images"
 	iosModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/ios"
 	miscModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/misc"
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
@@ -86,6 +87,7 @@ type Dependencies struct {
 	InternalUpload           uploadModule.InternalUploadConfig
 	IOSEndpoints             iosModule.EndpointConfig
 	OAuth2AvatarBaseURL      string
+	Images                   imagesModule.Config
 	UserProfileConfig        userProfileModule.Config
 	SocialBotVerify          userSocialModule.BotVerifyConfig
 	UploadHTTPClient         *harukiHttp.Client
@@ -109,6 +111,7 @@ type Dependencies struct {
 
 func RegisterRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, dependencies Dependencies) {
 	miscModule.RegisterMiscRoutes(apiHelper, dependencies.MiscAssets, dependencies.SuiteRestoreService)
+	imagesModule.RegisterRoutes(apiHelper, dependencies.Images)
 	sponsorModule.RegisterSponsorRoutes(apiHelper, dependencies.AfdianConfig)
 	registerAdminRoutes(apiHelper, dependencies)
 	registerUserRoutes(apiHelper, dependencies)

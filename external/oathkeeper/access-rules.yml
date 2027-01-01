@@ -84,6 +84,21 @@
   mutators:
     - handler: noop
 
+# Avatars, friend link pictures and icons. They are the same for everybody, so
+# no identity is looked up and no identity header is added.
+- id: haruki-public-images
+  match:
+    url: <http|https>://<[^/]+>/<avatars/[^/]+|friend-links/[^/]+|sekai-toolbox/static_images/.+>
+    methods: [GET, HEAD]
+  upstream:
+    url: http://backend:16666
+  authenticators:
+    - handler: noop
+  authorizer:
+    handler: allow
+  mutators:
+    - handler: noop
+
 - id: haruki-public-afdian-sponsor-list
   match:
     url: <http|https>://<[^/]+>/api/sponsor/afdian
