@@ -2,6 +2,8 @@ package oauth2
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -49,6 +51,7 @@ type loginTransactionEnv struct {
 	db    *idppg.Client
 	sql   *entsql.Driver
 	store *idp.Store
+	pages *loginTransactions
 	// The browser: its session and its transaction cookie.
 	session string
 	cookie  string
@@ -83,6 +86,7 @@ func newLoginTransactionEnv(t *testing.T, requestURL string, policy LoginPolicy)
 	policy.Transactions = &LoginTransactions{Store: env.store, KratosBrowserURL: testKratosBrowserURL + "/", FrontendURL: testLoginFrontendURL + "/"}
 	transactions := newLoginTransactions(env.hydra.start(t), sessions, policy)
 	transactions.now = func() time.Time { return time.Now().Add(env.now) }
+	env.pages = transactions
 	env.app = fiber.New(fiber.Config{JSONEncoder: jsoncodec.Marshal, JSONDecoder: jsoncodec.Unmarshal})
 	RegisterLoginHookRoute(env.app, LoginHookOptions{Store: env.store, Token: testLoginHookToken, FrontendURL: testLoginFrontendURL + "/"})
 	env.app.Get("/login", transactions.handleGet)
@@ -714,6 +718,25 @@ func TestAnAnswerThatDoesNotReachHydraCanBeRepeated(t *testing.T) {
 	}
 	env.hydra.failing = nil
 	env.wantAccepted("the second attempt", "alice", "aal1")
+}
+
+// The same when Hydra uses up the time of the request.
+func TestAnAnswerThatTakesTooLongCanBeRepeated(t *testing.T) {
+	env := newLoginTransactionEnv(t, fakeHydraBrowserURL, LoginPolicy{})
+	env.load()
+	transaction := env.db.LoginTransaction.Query().OnlyX(t.Context())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	_, err := env.pages.answer(ctx, &hydraLoginRequestResponse{}, idp.Transaction{ID: transaction.ID}, func(ctx context.Context) (*hydraRedirectResponse, error) {
+		cancel()
+		return nil, ctx.Err()
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("answer = %v", err)
+	}
+	if again := env.db.LoginTransaction.GetX(t.Context(), transaction.ID); again.AnsweredAt != nil {
+		t.Errorf("still answered at %v", again.AnsweredAt)
+	}
 }
 
 func TestARejectedLoginCannotBeAccepted(t *testing.T) {

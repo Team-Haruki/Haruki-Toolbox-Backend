@@ -343,7 +343,10 @@ func (l *loginTransactions) answer(ctx context.Context, loginReq *hydraLoginRequ
 	}
 	redirect, err := send(ctx)
 	if err != nil {
-		if reopenErr := l.store.Reopen(ctx, transaction.ID); reopenErr != nil {
+		// Hydra may have taken all the time that the request had.
+		cleanup, cancel := harukiAPIHelper.CleanupContext(ctx)
+		defer cancel()
+		if reopenErr := l.store.Reopen(cleanup, transaction.ID); reopenErr != nil {
 			harukiLogger.Errorf("OAuth2 login: %v", reopenErr)
 		}
 		return nil, err
