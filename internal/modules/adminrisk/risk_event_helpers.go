@@ -144,7 +144,7 @@ func ensureRiskEventUserReferenceManageable(
 		return nil
 	}
 	if referencedUserID == adminUserID {
-		return adminCoreModule.EnsureAdminCanManageTargetUser(adminUserID, adminRole, referencedUserID, adminRole)
+		return adminCoreModule.EnsureAdminCanViewTargetUser(adminUserID, adminRole, referencedUserID, adminRole)
 	}
 
 	referencedUser, err := db.User.Query().
@@ -160,7 +160,7 @@ func ensureRiskEventUserReferenceManageable(
 		return fmt.Errorf("query referenced user %q: %w", referencedUserID, err)
 	}
 
-	return adminCoreModule.EnsureAdminCanManageTargetUser(
+	return adminCoreModule.EnsureAdminCanViewTargetUser(
 		adminUserID,
 		adminRole,
 		referencedUser.ID,

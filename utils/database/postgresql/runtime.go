@@ -32,8 +32,6 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/uploadlog"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/webhookendpoint"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/webhooksubscription"
 )
 
 // The init function reads all schema descriptors with runtime code
@@ -546,36 +544,40 @@ func init() {
 	sponsorDescMessage := sponsorFields[9].Descriptor()
 	// sponsor.MessageValidator is a validator for the "message" field. It is called by the builders before save.
 	sponsor.MessageValidator = sponsorDescMessage.Validators[0].(func(string) error)
+	// sponsorDescPublicMessage is the schema descriptor for public_message field.
+	sponsorDescPublicMessage := sponsorFields[10].Descriptor()
+	// sponsor.PublicMessageValidator is a validator for the "public_message" field. It is called by the builders before save.
+	sponsor.PublicMessageValidator = sponsorDescPublicMessage.Validators[0].(func(string) error)
 	// sponsorDescIsActive is the schema descriptor for is_active field.
-	sponsorDescIsActive := sponsorFields[11].Descriptor()
+	sponsorDescIsActive := sponsorFields[12].Descriptor()
 	// sponsor.DefaultIsActive holds the default value on creation for the is_active field.
 	sponsor.DefaultIsActive = sponsorDescIsActive.Default.(bool)
 	// sponsorDescAfdianSyncDisabled is the schema descriptor for afdian_sync_disabled field.
-	sponsorDescAfdianSyncDisabled := sponsorFields[12].Descriptor()
+	sponsorDescAfdianSyncDisabled := sponsorFields[13].Descriptor()
 	// sponsor.DefaultAfdianSyncDisabled holds the default value on creation for the afdian_sync_disabled field.
 	sponsor.DefaultAfdianSyncDisabled = sponsorDescAfdianSyncDisabled.Default.(bool)
 	// sponsorDescAfdianDurationMonths is the schema descriptor for afdian_duration_months field.
-	sponsorDescAfdianDurationMonths := sponsorFields[16].Descriptor()
+	sponsorDescAfdianDurationMonths := sponsorFields[17].Descriptor()
 	// sponsor.DefaultAfdianDurationMonths holds the default value on creation for the afdian_duration_months field.
 	sponsor.DefaultAfdianDurationMonths = sponsorDescAfdianDurationMonths.Default.(int)
 	// sponsorDescHasDuration is the schema descriptor for has_duration field.
-	sponsorDescHasDuration := sponsorFields[19].Descriptor()
+	sponsorDescHasDuration := sponsorFields[20].Descriptor()
 	// sponsor.DefaultHasDuration holds the default value on creation for the has_duration field.
 	sponsor.DefaultHasDuration = sponsorDescHasDuration.Default.(bool)
 	// sponsorDescSupportCount is the schema descriptor for support_count field.
-	sponsorDescSupportCount := sponsorFields[21].Descriptor()
+	sponsorDescSupportCount := sponsorFields[22].Descriptor()
 	// sponsor.DefaultSupportCount holds the default value on creation for the support_count field.
 	sponsor.DefaultSupportCount = sponsorDescSupportCount.Default.(int)
 	// sponsorDescTotalAmount is the schema descriptor for total_amount field.
-	sponsorDescTotalAmount := sponsorFields[22].Descriptor()
+	sponsorDescTotalAmount := sponsorFields[23].Descriptor()
 	// sponsor.TotalAmountValidator is a validator for the "total_amount" field. It is called by the builders before save.
 	sponsor.TotalAmountValidator = sponsorDescTotalAmount.Validators[0].(func(string) error)
 	// sponsorDescCreatedAt is the schema descriptor for created_at field.
-	sponsorDescCreatedAt := sponsorFields[24].Descriptor()
+	sponsorDescCreatedAt := sponsorFields[25].Descriptor()
 	// sponsor.DefaultCreatedAt holds the default value on creation for the created_at field.
 	sponsor.DefaultCreatedAt = sponsorDescCreatedAt.Default.(func() time.Time)
 	// sponsorDescUpdatedAt is the schema descriptor for updated_at field.
-	sponsorDescUpdatedAt := sponsorFields[25].Descriptor()
+	sponsorDescUpdatedAt := sponsorFields[26].Descriptor()
 	// sponsor.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	sponsor.DefaultUpdatedAt = sponsorDescUpdatedAt.Default.(func() time.Time)
 	// sponsor.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
@@ -1090,48 +1092,4 @@ func init() {
 	userDescID := userFields[1].Descriptor()
 	// user.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	user.IDValidator = userDescID.Validators[0].(func(string) error)
-	webhookendpointFields := schema.WebhookEndpoint{}.Fields()
-	_ = webhookendpointFields
-	// webhookendpointDescCredential is the schema descriptor for credential field.
-	webhookendpointDescCredential := webhookendpointFields[1].Descriptor()
-	// webhookendpoint.CredentialValidator is a validator for the "credential" field. It is called by the builders before save.
-	webhookendpoint.CredentialValidator = webhookendpointDescCredential.Validators[0].(func(string) error)
-	// webhookendpointDescCallbackURL is the schema descriptor for callback_url field.
-	webhookendpointDescCallbackURL := webhookendpointFields[2].Descriptor()
-	// webhookendpoint.CallbackURLValidator is a validator for the "callback_url" field. It is called by the builders before save.
-	webhookendpoint.CallbackURLValidator = webhookendpointDescCallbackURL.Validators[0].(func(string) error)
-	// webhookendpointDescEnabled is the schema descriptor for enabled field.
-	webhookendpointDescEnabled := webhookendpointFields[4].Descriptor()
-	// webhookendpoint.DefaultEnabled holds the default value on creation for the enabled field.
-	webhookendpoint.DefaultEnabled = webhookendpointDescEnabled.Default.(bool)
-	// webhookendpointDescCreatedAt is the schema descriptor for created_at field.
-	webhookendpointDescCreatedAt := webhookendpointFields[5].Descriptor()
-	// webhookendpoint.DefaultCreatedAt holds the default value on creation for the created_at field.
-	webhookendpoint.DefaultCreatedAt = webhookendpointDescCreatedAt.Default.(func() time.Time)
-	// webhookendpointDescID is the schema descriptor for id field.
-	webhookendpointDescID := webhookendpointFields[0].Descriptor()
-	// webhookendpoint.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	webhookendpoint.IDValidator = webhookendpointDescID.Validators[0].(func(string) error)
-	webhooksubscriptionFields := schema.WebhookSubscription{}.Fields()
-	_ = webhooksubscriptionFields
-	// webhooksubscriptionDescUserID is the schema descriptor for user_id field.
-	webhooksubscriptionDescUserID := webhooksubscriptionFields[0].Descriptor()
-	// webhooksubscription.UserIDValidator is a validator for the "user_id" field. It is called by the builders before save.
-	webhooksubscription.UserIDValidator = webhooksubscriptionDescUserID.Validators[0].(func(string) error)
-	// webhooksubscriptionDescServer is the schema descriptor for server field.
-	webhooksubscriptionDescServer := webhooksubscriptionFields[1].Descriptor()
-	// webhooksubscription.ServerValidator is a validator for the "server" field. It is called by the builders before save.
-	webhooksubscription.ServerValidator = webhooksubscriptionDescServer.Validators[0].(func(string) error)
-	// webhooksubscriptionDescDataType is the schema descriptor for data_type field.
-	webhooksubscriptionDescDataType := webhooksubscriptionFields[2].Descriptor()
-	// webhooksubscription.DataTypeValidator is a validator for the "data_type" field. It is called by the builders before save.
-	webhooksubscription.DataTypeValidator = webhooksubscriptionDescDataType.Validators[0].(func(string) error)
-	// webhooksubscriptionDescWebhookID is the schema descriptor for webhook_id field.
-	webhooksubscriptionDescWebhookID := webhooksubscriptionFields[3].Descriptor()
-	// webhooksubscription.WebhookIDValidator is a validator for the "webhook_id" field. It is called by the builders before save.
-	webhooksubscription.WebhookIDValidator = webhooksubscriptionDescWebhookID.Validators[0].(func(string) error)
-	// webhooksubscriptionDescCreatedAt is the schema descriptor for created_at field.
-	webhooksubscriptionDescCreatedAt := webhooksubscriptionFields[4].Descriptor()
-	// webhooksubscription.DefaultCreatedAt holds the default value on creation for the created_at field.
-	webhooksubscription.DefaultCreatedAt = webhooksubscriptionDescCreatedAt.Default.(func() time.Time)
 }

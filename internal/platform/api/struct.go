@@ -13,17 +13,6 @@ type HarukiToolboxGameAccountPrivacySettings struct {
 	OwnerID   string                             `json:"-"`
 }
 
-func (s HarukiToolboxGameAccountPrivacySettings) AllowsPublicAPI(dataType utils.UploadDataType) bool {
-	switch dataType {
-	case utils.UploadDataTypeSuite:
-		return s.Suite != nil && s.Suite.AllowPublicApi
-	case utils.UploadDataTypeMysekai, utils.UploadDataTypeMysekaiBirthdayParty:
-		return s.Mysekai != nil && s.Mysekai.AllowPublicApi
-	default:
-		return false
-	}
-}
-
 type SocialPlatform string
 
 const (
@@ -48,14 +37,13 @@ type SendQQMailPayload struct {
 	ChallengeToken string `json:"challengeToken"`
 }
 
+// VerifyQQMailPayload has a QQ number and the code mailed to its mailbox. With
+// UseAccountEmail both are left out: the verified address of the account names
+// the number and proves it.
 type VerifyQQMailPayload struct {
 	QQ              string `json:"qq"`
 	OneTimePassword string `json:"oneTimePassword"`
-}
-
-type GenerateSocialPlatformCodePayload struct {
-	Platform SocialPlatform `json:"platform"`
-	UserID   string         `json:"userId"`
+	UseAccountEmail bool   `json:"useAccountEmail,omitzero"`
 }
 
 type UpdateProfilePayload struct {
@@ -161,13 +149,6 @@ type GameAccountBinding struct {
 	IsDefault bool                               `json:"isDefault"`
 	Suite     *schema.SuiteDataPrivacySettings   `json:"suite,omitzero"`
 	Mysekai   *schema.MysekaiDataPrivacySettings `json:"mysekai,omitzero"`
-}
-
-type GenerateSocialPlatformCodeResponse struct {
-	Status          int    `json:"status"`
-	Message         string `json:"message"`
-	StatusToken     string `json:"statusToken"`
-	OneTimePassword string `json:"oneTimePassword"`
 }
 
 type GenerateGameAccountCodeResponse struct {

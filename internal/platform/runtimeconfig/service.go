@@ -20,7 +20,6 @@ type Update struct {
 	AllowedKeys         *[]string
 	PrivateAPIToken     *string
 	PrivateAPIUserAgent *string
-	WebhookJWTSecret    *string
 	WebhookEnabled      *bool
 	// OAuth2DeviceFlowEnabled is the runtime switch of the device flow.
 	OAuth2DeviceFlowEnabled *bool
@@ -36,7 +35,6 @@ type Snapshot struct {
 	AllowedKeys         []string `json:"publicApiAllowedKeys"`
 	PrivateAPIToken     string   `json:"privateApiToken"`
 	PrivateAPIUserAgent string   `json:"privateApiUserAgent"`
-	WebhookJWTSecret    string   `json:"webhookJwtSecret"`
 	WebhookEnabled      *bool    `json:"webhookEnabled,omitzero"`
 	// OAuth2DeviceFlowEnabled nil means OFF, unlike WebhookEnabled: the switch
 	// fails closed when the field is lost (a seed snapshot from startup config,
@@ -207,9 +205,6 @@ func applyUpdate(snapshot *Snapshot, update Update) {
 	}
 	if update.PrivateAPIUserAgent != nil {
 		snapshot.PrivateAPIUserAgent = *update.PrivateAPIUserAgent
-	}
-	if update.WebhookJWTSecret != nil {
-		snapshot.WebhookJWTSecret = *update.WebhookJWTSecret
 	}
 	if update.WebhookEnabled != nil {
 		enabled := *update.WebhookEnabled

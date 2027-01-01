@@ -566,7 +566,8 @@ func TestJobRunsToSuccessAndHandsBackTheAccount(t *testing.T) {
 	if reveal.Status != http.StatusOK || reveal.data()["inherit_id"] != testIssuedID || reveal.data()["password"] != testEnteredPW {
 		t.Fatalf("reveal = %d %s", reveal.Status, reveal.Raw)
 	}
-	waitFor(t, func() bool { env.mu.Lock(); defer env.mu.Unlock(); return len(env.mails) == 1 })
+	// One mail for the new key and one for the reveal.
+	waitFor(t, func() bool { env.mu.Lock(); defer env.mu.Unlock(); return len(env.mails) == 2 })
 	env.mu.Lock()
 	for _, body := range env.mailBodies {
 		for _, secret := range []string{testGameCredential, testEnteredPW, testEnteredID, testIssuedID, strconv.FormatInt(testGameUID, 10)} {

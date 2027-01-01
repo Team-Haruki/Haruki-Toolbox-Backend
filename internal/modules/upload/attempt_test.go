@@ -27,6 +27,8 @@ func TestAttemptFailureRetrySafety(t *testing.T) {
 	}{
 		{uploadStageAccountPolicy, errUploadOwnerBanned, "upload_not_allowed", 403, false},
 		{uploadStageAccountPolicy, errUploadOwnershipMismatch, "upload_not_allowed", 403, false},
+		{uploadStageAccountPolicy, errUploadCNMysekaiDenied, "upload_not_allowed", 403, false},
+		{uploadStageAccountPolicy, errUploadDataDeleted, "upload_not_allowed", 403, false},
 		{uploadStageAccountPolicy, context.DeadlineExceeded, "temporarily_unavailable", 503, true},
 		{uploadStageDecodePayload, errors.New("malformed"), "invalid_upload_payload", 400, false},
 		{uploadStageDecodePayload, fmt.Errorf("unpack: %w", &msgpackcodec.LimitError{}), "invalid_upload_payload", 413, false},

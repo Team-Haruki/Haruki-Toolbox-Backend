@@ -28,7 +28,7 @@ func TestHydraGrantStoreWiring(t *testing.T) {
 		var cfg harukiConfig.Config
 		cfg.OAuth2.HydraGrantStoreURL = tc.dsn
 		app := &Application{}
-		client, err := app.buildHydraProviderConfig(cfg, db)
+		client, err := app.buildHydraProviderConfig(cfg, db, nil)
 		if err != nil || len(app.resourceClosers) != tc.resources {
 			t.Fatalf("resource count=%d, configuration error=%v", len(app.resourceClosers), err)
 		}

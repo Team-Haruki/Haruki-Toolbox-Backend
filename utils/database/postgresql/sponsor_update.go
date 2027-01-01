@@ -216,6 +216,26 @@ func (_u *SponsorUpdate) ClearMessage() *SponsorUpdate {
 	return _u
 }
 
+// SetPublicMessage sets the "public_message" field.
+func (_u *SponsorUpdate) SetPublicMessage(v string) *SponsorUpdate {
+	_u.mutation.SetPublicMessage(v)
+	return _u
+}
+
+// SetNillablePublicMessage sets the "public_message" field if the given value is not nil.
+func (_u *SponsorUpdate) SetNillablePublicMessage(v *string) *SponsorUpdate {
+	if v != nil {
+		_u.SetPublicMessage(*v)
+	}
+	return _u
+}
+
+// ClearPublicMessage clears the value of the "public_message" field.
+func (_u *SponsorUpdate) ClearPublicMessage() *SponsorUpdate {
+	_u.mutation.ClearPublicMessage()
+	return _u
+}
+
 // SetSource sets the "source" field.
 func (_u *SponsorUpdate) SetSource(v sponsor.Source) *SponsorUpdate {
 	_u.mutation.SetSource(v)
@@ -564,6 +584,11 @@ func (_u *SponsorUpdate) check() error {
 			return &ValidationError{Name: "message", err: fmt.Errorf(`postgresql: validator failed for field "Sponsor.message": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.PublicMessage(); ok {
+		if err := sponsor.PublicMessageValidator(v); err != nil {
+			return &ValidationError{Name: "public_message", err: fmt.Errorf(`postgresql: validator failed for field "Sponsor.public_message": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Source(); ok {
 		if err := sponsor.SourceValidator(v); err != nil {
 			return &ValidationError{Name: "source", err: fmt.Errorf(`postgresql: validator failed for field "Sponsor.source": %w`, err)}
@@ -645,6 +670,12 @@ func (_u *SponsorUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.MessageCleared() {
 		_spec.ClearField(sponsor.FieldMessage, field.TypeString)
+	}
+	if value, ok := _u.mutation.PublicMessage(); ok {
+		_spec.SetField(sponsor.FieldPublicMessage, field.TypeString, value)
+	}
+	if _u.mutation.PublicMessageCleared() {
+		_spec.ClearField(sponsor.FieldPublicMessage, field.TypeString)
 	}
 	if value, ok := _u.mutation.Source(); ok {
 		_spec.SetField(sponsor.FieldSource, field.TypeEnum, value)
@@ -929,6 +960,26 @@ func (_u *SponsorUpdateOne) SetNillableMessage(v *string) *SponsorUpdateOne {
 // ClearMessage clears the value of the "message" field.
 func (_u *SponsorUpdateOne) ClearMessage() *SponsorUpdateOne {
 	_u.mutation.ClearMessage()
+	return _u
+}
+
+// SetPublicMessage sets the "public_message" field.
+func (_u *SponsorUpdateOne) SetPublicMessage(v string) *SponsorUpdateOne {
+	_u.mutation.SetPublicMessage(v)
+	return _u
+}
+
+// SetNillablePublicMessage sets the "public_message" field if the given value is not nil.
+func (_u *SponsorUpdateOne) SetNillablePublicMessage(v *string) *SponsorUpdateOne {
+	if v != nil {
+		_u.SetPublicMessage(*v)
+	}
+	return _u
+}
+
+// ClearPublicMessage clears the value of the "public_message" field.
+func (_u *SponsorUpdateOne) ClearPublicMessage() *SponsorUpdateOne {
+	_u.mutation.ClearPublicMessage()
 	return _u
 }
 
@@ -1293,6 +1344,11 @@ func (_u *SponsorUpdateOne) check() error {
 			return &ValidationError{Name: "message", err: fmt.Errorf(`postgresql: validator failed for field "Sponsor.message": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.PublicMessage(); ok {
+		if err := sponsor.PublicMessageValidator(v); err != nil {
+			return &ValidationError{Name: "public_message", err: fmt.Errorf(`postgresql: validator failed for field "Sponsor.public_message": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Source(); ok {
 		if err := sponsor.SourceValidator(v); err != nil {
 			return &ValidationError{Name: "source", err: fmt.Errorf(`postgresql: validator failed for field "Sponsor.source": %w`, err)}
@@ -1391,6 +1447,12 @@ func (_u *SponsorUpdateOne) sqlSave(ctx context.Context) (_node *Sponsor, err er
 	}
 	if _u.mutation.MessageCleared() {
 		_spec.ClearField(sponsor.FieldMessage, field.TypeString)
+	}
+	if value, ok := _u.mutation.PublicMessage(); ok {
+		_spec.SetField(sponsor.FieldPublicMessage, field.TypeString, value)
+	}
+	if _u.mutation.PublicMessageCleared() {
+		_spec.ClearField(sponsor.FieldPublicMessage, field.TypeString)
 	}
 	if value, ok := _u.mutation.Source(); ok {
 		_spec.SetField(sponsor.FieldSource, field.TypeEnum, value)

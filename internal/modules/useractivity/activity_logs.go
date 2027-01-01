@@ -235,6 +235,9 @@ func sanitizeOwnActivityMetadataMap(metadata map[string]any) map[string]any {
 
 	out := make(map[string]any, len(metadata))
 	for key, value := range metadata {
+		if key == "previousOwnerUserID" { // somebody else's ID, for administrators
+			continue
+		}
 		out[key] = sanitizeOwnActivityMetadataValue(key, value)
 	}
 	return out

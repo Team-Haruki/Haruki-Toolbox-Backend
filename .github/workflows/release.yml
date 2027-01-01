@@ -20,14 +20,14 @@ jobs:
     permissions:
       contents: read
       checks: read
-    uses: seiunx-dev/ci-templates/.github/workflows/release-gate.yml@v1
+    uses: seiunx-dev/ci-templates/.github/workflows/release-gate.yml@b2fcb1af035f3efce279b4451f6b98c3cf4194a4 # v1.1.16
     with:
       version-source: go
 
   binaries:
     name: Binaries
     needs: gate
-    uses: seiunx-dev/ci-templates/.github/workflows/go-release.yml@v1
+    uses: seiunx-dev/ci-templates/.github/workflows/go-release.yml@b2fcb1af035f3efce279b4451f6b98c3cf4194a4 # v1.1.16
     with:
       version: ${{ needs.gate.outputs.version }}
       tag: ${{ needs.gate.outputs.tag }}
@@ -45,7 +45,7 @@ jobs:
       contents: read
       packages: write
       pull-requests: read
-    uses: seiunx-dev/ci-templates/.github/workflows/docker.yml@9ce637dab44626a8009b99fbca3b6ed34a23b6eb
+    uses: seiunx-dev/ci-templates/.github/workflows/docker.yml@b2fcb1af035f3efce279b4451f6b98c3cf4194a4 # v1.1.16
     secrets:
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     with:
@@ -59,13 +59,38 @@ jobs:
       cache-backend: registry
       cache-mode: max
 
+  # Signed statement of the workflow, commit and tag that made the image and the archives:
+  #   gh attestation verify oci://ghcr.io/team-haruki/haruki-toolbox-backend:<version> -R Team-Haruki/Haruki-Toolbox-Backend
+  attest:
+    name: Provenance
+    needs: [gate, binaries, docker]
+    if: needs.gate.outputs.is-tag == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-go
+          path: release-assets
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release-assets/*
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ needs.docker.outputs.image }}
+          subject-digest: ${{ needs.docker.outputs.digest }}
+
   publish:
     name: GitHub Release
     needs: [gate, binaries, docker]
     if: needs.gate.outputs.is-tag == 'true'
     permissions:
       contents: write
-    uses: seiunx-dev/ci-templates/.github/workflows/gh-release.yml@v1
+    uses: seiunx-dev/ci-templates/.github/workflows/gh-release.yml@b2fcb1af035f3efce279b4451f6b98c3cf4194a4 # v1.1.16
     with:
       tag: ${{ needs.gate.outputs.tag }}
       prerelease: ${{ needs.gate.outputs.prerelease }}

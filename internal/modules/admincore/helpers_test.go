@@ -119,6 +119,33 @@ func TestEnsureAdminCanManageTargetUser(t *testing.T) {
 	if err := EnsureAdminCanManageTargetUser("a", RoleSuperAdmin, "b", RoleSuperAdmin); err != nil {
 		t.Fatalf("super admin should manage super admin, got %v", err)
 	}
+	for _, role := range []string{RoleAdmin, " ADMIN ", "a role of tomorrow"} {
+		if err := EnsureAdminCanManageTargetUser("a", RoleAdmin, "b", role); err == nil {
+			t.Errorf("an admin manages the role %q", role)
+		}
+		if err := EnsureAdminCanManageTargetUser("a", RoleSuperAdmin, "b", role); err != nil {
+			t.Errorf("a super admin does not manage the role %q: %v", role, err)
+		}
+	}
+}
+
+func TestEnsureAdminCanViewTargetUser(t *testing.T) {
+	t.Parallel()
+
+	for _, role := range []string{RoleUser, RoleAdmin} {
+		if err := EnsureAdminCanViewTargetUser("a", RoleAdmin, "b", role); err != nil {
+			t.Errorf("an admin does not see the role %q: %v", role, err)
+		}
+	}
+	if err := EnsureAdminCanViewTargetUser("a", RoleAdmin, "b", RoleSuperAdmin); err == nil {
+		t.Error("an admin sees a super admin")
+	}
+	if err := EnsureAdminCanViewTargetUser("a", RoleSuperAdmin, "b", RoleSuperAdmin); err != nil {
+		t.Errorf("a super admin does not see a super admin: %v", err)
+	}
+	if err := EnsureAdminCanViewTargetUser("a", RoleAdmin, "a", RoleAdmin); err == nil {
+		t.Error("the own account is no target")
+	}
 }
 
 func TestParseOptionalBoolField(t *testing.T) {

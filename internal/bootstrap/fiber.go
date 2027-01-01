@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/rand"
 	"encoding/base64"
@@ -53,11 +54,13 @@ const (
 // compressing them burns CPU and makes them slightly larger.
 var uncompressedPathPrefixes = []string{"/ios/proxy/", "/api/ios/proxy/"}
 
+// publicDataPathPrefixes are the public game data. What they answer ends with
+// the next upload, and when the owner stops sharing it.
+var publicDataPathPrefixes = []string{"/public/", "/api/public/"}
+
 // Answers under these paths are the same for every visitor. They keep whatever
 // cache policy their handler sets, or none.
 var publicPathPrefixes = []string{
-	"/public/",
-	"/api/public/",
 	"/api/misc/",
 	"/api/sponsor/",
 	"/api/health",
@@ -86,11 +89,52 @@ func newFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
 	app.Use(recoverPanics)
 	// After recoverPanics, which logs a panic itself.
 	app.Use(harukiAPIHelper.LogInternalErrors)
+	app.Use(refuseDotSegments)
 	app.Use(refuseEncodedBody)
 	// Routes that need more time, or that limit their work themselves, say so
 	// where they are registered.
 	app.Use(harukiAPIHelper.RequestDeadline(harukiAPIHelper.DefaultRequestTimeout))
 	return app, closeAccessLogFile, nil
+}
+
+// refuseDotSegments answers a path with a "." or ".." segment as it answers a
+// path that nothing serves. The proxy in front decides by the path as it was
+// sent who may ask for what, and it has no rule for some of our paths at all.
+// A router that resolves such segments serves another path than the one the
+// proxy let in. Fiber resolves them from v3.6.0 on. No documented client sends
+// them.
+func refuseDotSegments(c fiber.Ctx) error {
+	if hasDotSegment(c.Request().URI().PathOriginal()) {
+		return fiber.ErrNotFound
+	}
+	return c.Next()
+}
+
+func hasDotSegment(path []byte) bool {
+	for segment := range bytes.SplitSeq(path, []byte{'/'}) {
+		if isDotSegment(segment) {
+			return true
+		}
+	}
+	return false
+}
+
+// isDotSegment reports whether segment is "." or "..", with each dot written
+// as it is or as %2e.
+func isDotSegment(segment []byte) bool {
+	dots := 0
+	for len(segment) > 0 {
+		switch {
+		case segment[0] == '.':
+			segment = segment[1:]
+		case len(segment) >= 3 && segment[0] == '%' && segment[1] == '2' && (segment[2] == 'e' || segment[2] == 'E'):
+			segment = segment[3:]
+		default:
+			return false
+		}
+		dots++
+	}
+	return dots == 1 || dots == 2
 }
 
 // refuseEncodedBody answers 415 to a request body with a coding other than
@@ -200,9 +244,14 @@ func skipCompression(c fiber.Ctx) bool {
 // privateByDefault keeps every answer out of shared and on-disk caches unless
 // its path is public or its handler sets another policy. Many of these answers
 // belong to one user under a URL that is the same for all of them
-// (/api/user/me), and a CDN does not key on the session cookie.
+// (/api/user/me), and a CDN does not key on the session cookie. A cache may keep
+// public game data, but asks here before it serves it, whatever the status: a
+// 404 becomes an answer as soon as the owner shares.
 func privateByDefault(c fiber.Ctx) error {
-	if !hasAnyPrefix(c.Path(), publicPathPrefixes) {
+	switch {
+	case hasAnyPrefix(c.Path(), publicDataPathPrefixes):
+		c.Set(fiber.HeaderCacheControl, "no-cache")
+	case !hasAnyPrefix(c.Path(), publicPathPrefixes):
 		c.Set(fiber.HeaderCacheControl, "private, no-store")
 	}
 	return c.Next()

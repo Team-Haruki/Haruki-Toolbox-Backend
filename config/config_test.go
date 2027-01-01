@@ -163,8 +163,8 @@ func TestLoad(t *testing.T) {
 		if cfg.UserSystem.AuthProxySessionHeader != "" {
 			t.Fatalf("UserSystem.AuthProxySessionHeader = %q, want empty", cfg.UserSystem.AuthProxySessionHeader)
 		}
-		if !cfg.UserSystem.KratosAutoLinkByEmail {
-			t.Fatalf("UserSystem.KratosAutoLinkByEmail = %v, want true", cfg.UserSystem.KratosAutoLinkByEmail)
+		if cfg.UserSystem.KratosAutoLinkByEmail {
+			t.Fatal("UserSystem.KratosAutoLinkByEmail is on without being set")
 		}
 		if !cfg.UserSystem.KratosAutoProvisionUser {
 			t.Fatalf("UserSystem.KratosAutoProvisionUser = %v, want true", cfg.UserSystem.KratosAutoProvisionUser)
@@ -575,4 +575,38 @@ func TestDiagnosticsPortDefaultAndEnvironment(t *testing.T) {
 	check("{port: 6060, diagnostics_port: 6060}", 6060) // refused by the validation
 	t.Setenv("BACKEND_DIAGNOSTICS_PORT", "6062")
 	check("{port: 6060}", 6062)
+}
+
+// Without the setting an account is not linked by its address, whether the rest
+// of the section is there or not.
+func TestLinkingByEmailIsOffUntilSwitchedOn(t *testing.T) {
+	load := func(content string) bool {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "cfg.yaml")
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.UserSystem.KratosAutoLinkByEmail
+	}
+	for content, want := range map[string]bool{
+		"{}\n": false,
+		"user_system:\n  kratos_auto_provision_user: true\n": false,
+		"user_system:\n  kratos_auto_link_by_email: false\n": false,
+		"user_system:\n  kratos_auto_link_by_email: true\n":  true,
+	} {
+		if got := load(content); got != want {
+			t.Errorf("%q: linking = %v, want %v", content, got, want)
+		}
+	}
+	if example, err := Load("../haruki-toolbox-configs.example.yaml"); err != nil || example.UserSystem.KratosAutoLinkByEmail {
+		t.Errorf("the example links by address: %v", err)
+	}
+	t.Setenv("KRATOS_AUTO_LINK_BY_EMAIL", "true")
+	if !load("{}\n") {
+		t.Error("the environment does not switch it on")
+	}
 }

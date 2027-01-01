@@ -9,6 +9,7 @@ import (
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/gamedata"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/nuverserestore"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/perfstats"
 
@@ -37,6 +38,14 @@ const (
 	// largeDocumentWait bounds the wait of a request, whose context has no
 	// deadline. A caller with a deadline of its own waits that long.
 	largeDocumentWait = 30 * time.Second
+
+	// Room goes round the callers: each takes part with one large document at a
+	// time, in work or waiting for room, and its others are in line behind that.
+	// Every one that waits holds the upload and its decrypted copy, so their number
+	// is limited.
+	largeDocumentTurns            = 16
+	largeDocumentWaiters          = 16
+	largeDocumentWaitersPerCaller = 4
 )
 
 // ErrLargeDocumentsBusy refuses a large document that found no room in time. It
@@ -48,6 +57,7 @@ type DocumentBudget struct {
 	total    int64
 	ordinary int64
 	wait     time.Duration
+	turns    *fairslots.Gate
 	room     *semaphore.Weighted
 }
 
@@ -57,7 +67,10 @@ func NewDocumentBudget(total int64) *DocumentBudget {
 	if total <= 0 {
 		total = DefaultLargeDocumentBudgetBytes
 	}
-	return &DocumentBudget{total: total, ordinary: ordinaryDocumentBytes, wait: largeDocumentWait, room: semaphore.NewWeighted(total)}
+	return &DocumentBudget{
+		total: total, ordinary: ordinaryDocumentBytes, wait: largeDocumentWait,
+		turns: fairslots.New(largeDocumentTurns, largeDocumentWaiters), room: semaphore.NewWeighted(total),
+	}
 }
 
 var defaultDocumentBudget = NewDocumentBudget(0)
@@ -66,38 +79,57 @@ var defaultDocumentBudget = NewDocumentBudget(0)
 // meanwhile, such as its place among the running uploads. Nil just waits.
 type ParkFunc func(wait func() error) error
 
-// admit waits for room for a document of the given cost. Call release once the
-// document is no longer needed; it may be called repeatedly.
-func (b *DocumentBudget) admit(ctx context.Context, cost int64, park ParkFunc) (release func(), err error) {
+// admit waits for room for a document of the given cost, which counts towards the
+// share of caller. Call release once the document is no longer needed; it may be
+// called repeatedly.
+func (b *DocumentBudget) admit(ctx context.Context, caller string, cost int64, park ParkFunc) (release func(), err error) {
 	if cost <= b.ordinary {
 		return func() {}, nil
 	}
 	share := min(cost, b.total)
-	release = sync.OnceFunc(func() { b.room.Release(share) })
-	if b.room.TryAcquire(share) {
+	turn := fairslots.Share{Name: caller, Running: 1, Waiting: largeDocumentWaitersPerCaller}
+	endTurn, _, hasTurn := b.turns.Acquire(ctx, 0, turn)
+	hasRoom := hasTurn && b.room.TryAcquire(share)
+	release = sync.OnceFunc(func() {
+		if hasRoom {
+			b.room.Release(share)
+		}
+		if hasTurn {
+			endTurn()
+		}
+	})
+	if hasRoom {
 		return release, nil
 	}
 	if park == nil {
 		park = func(wait func() error) error { return wait() }
 	}
-	admitted := false
 	err = park(func() error {
 		defer perfstats.Track(perfstats.DocumentAdmission)()
 		waitCtx, cancel := ctx, context.CancelFunc(func() {})
-		if _, bounded := ctx.Deadline(); !bounded {
+		_, bounded := ctx.Deadline()
+		if !bounded {
 			waitCtx, cancel = context.WithTimeout(ctx, b.wait)
 		}
 		defer cancel()
+		if !hasTurn {
+			if bounded {
+				endTurn, hasTurn = b.turns.Wait(waitCtx, turn)
+			} else {
+				endTurn, _, hasTurn = b.turns.Acquire(waitCtx, b.wait, turn)
+			}
+			if !hasTurn {
+				return fmt.Errorf("%w: no turn for a document of about %d MiB", ErrLargeDocumentsBusy, cost>>20)
+			}
+		}
 		if err := b.room.Acquire(waitCtx, share); err != nil {
 			return fmt.Errorf("%w: no room for a document of about %d MiB in a budget of %d MiB: %w", ErrLargeDocumentsBusy, cost>>20, b.total>>20, err)
 		}
-		admitted = true
+		hasRoom = true
 		return nil
 	})
 	if err != nil {
-		if admitted {
-			release()
-		}
+		release()
 		return nil, err
 	}
 	return release, nil

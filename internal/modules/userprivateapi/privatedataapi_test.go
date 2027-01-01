@@ -4,6 +4,7 @@ import (
 	json "encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -30,6 +31,30 @@ func TestValidateUserPermission(t *testing.T) {
 		}
 		if resp.StatusCode != fiber.StatusInternalServerError {
 			t.Fatalf("status code = %d, want %d", resp.StatusCode, fiber.StatusInternalServerError)
+		}
+	})
+
+	// The keys of the shipped configuration are public.
+	t.Run("example token fails closed", func(t *testing.T) {
+		for _, token := range []string{"change-me-private-api-token", "Bearer change-me-private-api-token", " change-me-private-api-token "} {
+			helper := &harukiAPIHelper.HarukiToolboxRouterHelpers{}
+			helper.SetPrivateAPIToken(token)
+			app := fiber.New()
+			app.Get("/",
+				ValidateUserPermission(helper),
+				func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNoContent) },
+			)
+			for _, sent := range []string{token, strings.TrimSpace(token)} {
+				req := httptest.NewRequest(http.MethodGet, "/", nil)
+				req.Header.Set(fiber.HeaderAuthorization, sent)
+				resp, err := app.Test(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if resp.StatusCode != fiber.StatusInternalServerError {
+					t.Fatalf("%q with the token %q configured: %d, want %d", sent, token, resp.StatusCode, fiber.StatusInternalServerError)
+				}
+			}
 		}
 	})
 

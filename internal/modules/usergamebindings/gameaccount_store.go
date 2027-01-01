@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/gamebindings"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
@@ -36,6 +37,23 @@ func getUserBindings(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolb
 		})
 	}
 	return resp, nil
+}
+
+// reserveOwnChange is gamebindings.Reserve for a change that userID makes
+// themselves. It looks at their ban once the lock is held: they may have been
+// banned while the request waited for the game server or for the lock. A ban
+// waits for the users among affected. A change without them is one short write
+// after this look.
+func reserveOwnChange(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, userID, server, gameUserID string, affected ...string) (*gamebindings.Reservation, error) {
+	reservation, err := gamebindings.Reserve(ctx, apiHelper.DBManager, server, gameUserID, affected...)
+	if err != nil {
+		return nil, err
+	}
+	if err := userCoreModule.EnsureNotBanned(ctx, apiHelper.DBManager.DB, userID); err != nil {
+		reservation.Release()
+		return nil, err
+	}
+	return reservation, nil
 }
 
 type gameAccountBindingSaveResult struct {

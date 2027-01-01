@@ -13,9 +13,10 @@ import (
 const ReaperInterval = 5 * time.Minute
 
 // StartReaper runs Reap every interval until ctx ends, and once at start. The
-// returned function waits for it to stop.
+// returned function waits for it to stop. A store without a master key is
+// cleaned up as well.
 func StartReaper(ctx context.Context, store *Store, interval time.Duration, logger *harukiLogger.Logger) func() {
-	if !store.Available() {
+	if !store.hasDB() {
 		return func() {}
 	}
 	if interval <= 0 {

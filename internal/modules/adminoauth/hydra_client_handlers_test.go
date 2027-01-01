@@ -145,6 +145,61 @@ func TestRotateSecretUsesJSONPatch(t *testing.T) {
 		"authorization_code_grant_access_token_lifespan", "device_authorization_grant_access_token_lifespan", "skip_consent")
 }
 
+// Hydra stores the whole client as it was when the patch began, whatever the
+// patch is about. A client that is disabled during a rotation stays disabled.
+func TestRotationDoesNotUndoADeactivation(t *testing.T) {
+	hydra := newFakeHydraClients(t, confidentialBotClient)
+	adminURL, err := hydra.config.AdminEndpoint("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock := make(chan struct{}, 1)
+	app := newHydraClientHandlerTestApp(t, harukiOAuth2.NewHydraConfig(harukiOAuth2.HydraConfigOptions{
+		AdminURL: adminURL,
+		LockClientGrants: func(ctx context.Context, _ string, _ bool) (func(), error) {
+			select {
+			case lock <- struct{}{}:
+				return func() { <-lock }, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		},
+		PurgeRefreshGrants: func(context.Context, string) error { return nil },
+	}))
+
+	disabled := make(chan int, 1)
+	var rotating atomic.Bool
+	hydra.holdRequests(func(r *http.Request) {
+		if r.Method != http.MethodPatch || !rotating.CompareAndSwap(false, true) {
+			return
+		}
+		asRead := hydra.client("bot-1")
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			status, _ := doAdminOAuthClientRequest(t, app, http.MethodPut, "/oauth-clients/bot-1/active", `{"active":false}`)
+			disabled <- status
+		}()
+		select {
+		case <-done:
+		case <-time.After(200 * time.Millisecond):
+		}
+		hydra.mu.Lock()
+		hydra.clients["bot-1"] = asRead
+		hydra.mu.Unlock()
+	})
+	if status, envelope := doAdminOAuthClientRequest(t, app, http.MethodPost, "/oauth-clients/bot-1/rotate-secret", ""); status != http.StatusOK {
+		t.Fatalf("rotation: status = %d, body = %#v", status, envelope)
+	}
+	if status := <-disabled; status != http.StatusOK {
+		t.Fatalf("deactivation: status = %d", status)
+	}
+	metadata, _ := hydra.client("bot-1")["metadata"].(map[string]any)
+	if haruki, _ := metadata["haruki"].(map[string]any); haruki["active"] != false {
+		t.Fatalf("the rotation took the deactivation back: %#v", metadata)
+	}
+}
+
 func TestRotateSecretRejectsPublicClient(t *testing.T) {
 	hydra := newFakeHydraClients(t, publicViewerClient)
 	app := newHydraClientHandlerTestApp(t, hydra.config)

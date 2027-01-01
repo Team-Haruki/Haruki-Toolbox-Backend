@@ -121,23 +121,25 @@ func HandleSuiteRequest(ctx context.Context, apiHelper *harukiAPIHelper.HarukiTo
 }
 
 // HandleMysekaiRequest takes an explicit ctx for the same reason as
-// HandleSuiteRequest: the caller owns the read deadline.
-func HandleMysekaiRequest(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, userID int64, server harukiUtils.SupportedDataUploadServer, requestKey string, allowedKeys []string) (any, error) {
+// HandleSuiteRequest: the caller owns the read deadline. Payments are for the
+// owner of the account alone, not for users the owner shares it with.
+func HandleMysekaiRequest(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, userID int64, server harukiUtils.SupportedDataUploadServer, requestKey string, allowedKeys []string, owner bool) (any, error) {
 	keys, err := mysekaiAllowedProjection(requestKey, allowedKeys)
 	if err != nil {
 		return nil, err
 	}
-	return mysekaiBodyFromPostgres(ctx, apiHelper.DBManager.GameData.Mysekai(), userID, server, keys)
+	return mysekaiBodyFromPostgres(ctx, apiHelper.DBManager.GameData.Mysekai(), userID, server, keys, owner)
 }
 
 // HandleUnfilteredMysekaiRequest reads a Mysekai document after the caller has
 // authorized access to the account. An explicit key selects only that projection.
+// It serves the public and the OAuth2 answers: these say nothing about payments.
 func HandleUnfilteredMysekaiRequest(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, userID int64, server harukiUtils.SupportedDataUploadServer, requestKey string) (any, error) {
 	keys, err := mysekaiRequestedKeys(requestKey)
 	if err != nil {
 		return nil, err
 	}
-	return mysekaiBodyFromPostgres(ctx, apiHelper.DBManager.GameData.Mysekai(), userID, server, keys)
+	return mysekaiBodyFromPostgres(ctx, apiHelper.DBManager.GameData.Mysekai(), userID, server, keys, false)
 }
 
 func mysekaiRequestedKeys(requestKey string) ([]string, error) {

@@ -133,8 +133,8 @@ func TestSlowReceiversHoldUpNoUpload(t *testing.T) {
 					env.upload(t, env.deps, payload)
 				}
 			})
-			if len(uploadSemaphore) != 0 {
-				t.Fatalf("%d upload places are held", len(uploadSemaphore))
+			if held := uploadPlaces.Running(); held != 0 {
+				t.Fatalf("%d upload places are held", held)
 			}
 			if lane := tc.lane(env.deps.Fanout.Stats()); lane.Active != min(uploads, lane.MaxActive) || lane.Active+lane.Waiting != uploads {
 				t.Fatalf("lane = %+v", lane)

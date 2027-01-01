@@ -25,7 +25,7 @@ func TestUploadAttemptHasTheIDOfItsRequest(t *testing.T) {
 	config.Cfg.SekaiClient = config.SekaiClientConfig{JPServerAPIHost: "jp.example.test", ENServerAPIHost: "en.example.test", TWServerAPIHost: "tw.example.test", KRServerAPIHost: "kr.example.test", CNServerAPIHost: "cn.example.test"}
 	previousCall := proxyCallAPI
 	t.Cleanup(func() { proxyCallAPI = previousCall })
-	proxyCallAPI = func(context.Context, map[string]string, string, harukiUtils.SupportedDataUploadServer, harukiUtils.UploadDataType, []byte, map[string]string, string, int64, *int64) (*harukiUtils.SekaiDataRetrieverResponse, error) {
+	proxyCallAPI = func(context.Context, map[string]string, string, harukiUtils.SupportedDataUploadServer, harukiUtils.UploadDataType, []byte, map[string]string, string, int64, *int64, int) (*harukiUtils.SekaiDataRetrieverResponse, error) {
 		return &harukiUtils.SekaiDataRetrieverResponse{RawBody: []byte("game"), StatusCode: http.StatusOK}, nil
 	}
 	p := newBirthdayPartyPipeline(t, nil)

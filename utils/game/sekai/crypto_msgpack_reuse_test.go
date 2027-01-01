@@ -2,6 +2,7 @@ package sekai
 
 import (
 	"bytes"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -86,5 +87,43 @@ func TestUnpackMsgpackOwnsBinaryValues(t *testing.T) {
 				t.Fatalf("decoded value changed after input reuse: got %#v, want %#v", got, tt.value)
 			}
 		})
+	}
+}
+
+// The bytes of a document go back to a pool when it is decoded. What the
+// dependency makes of an ext value that it has no decoder for depends on its
+// version, and can be a value that still points into those bytes.
+func TestUnpackMsgpackRefusesExtValuesWithoutADecoder(t *testing.T) {
+	value := append([]byte{0xc7, 16, 5}, []byte("AAAAAAAAAAAAAAAA")...) // ext8, type 5
+	for name, data := range map[string][]byte{
+		"in a map":        append([]byte{0x81, 0xa1, 'k'}, value...),
+		"in an array":     append([]byte{0x91}, value...),
+		"alone":           value,
+		"nested":          append([]byte{0x81, 0xa1, 'k', 0x91, 0x81, 0xa1, 'n'}, value...),
+		"with one byte":   {0x81, 0xa1, 'k', 0xd4, 5, 'A'},
+		"with no payload": {0x81, 0xa1, 'k', 0xc7, 0, 5},
+	} {
+		if got, err := UnpackMsgpack(data, msgpackcodec.Limits{}); err == nil || !strings.Contains(err.Error(), "msgpack validation: unsupported ext type") {
+			t.Errorf("%s: %#v, %v, want a validation error", name, got, err)
+		}
+	}
+}
+
+// A timestamp is the one ext value that is decoded, into a value of its own.
+func TestUnpackMsgpackOwnsTimestamps(t *testing.T) {
+	data := []byte{0x82, 0xa1, 't', 0xd6, 0xff, 0x65, 0x92, 0x00, 0x80, 0xa1, 's', 0xa5, 'a', 'f', 't', 'e', 'r'} // {"t": timestamp32, "s": "after"}
+	got, err := UnpackMsgpack(data, msgpackcodec.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := fmt.Sprintf("%#v", got)
+	if !strings.Contains(before, "after") || !strings.Contains(before, "time.") {
+		t.Fatalf("decoded %s", before)
+	}
+	for i := range data {
+		data[i] = 'B'
+	}
+	if after := fmt.Sprintf("%#v", got); after != before {
+		t.Fatalf("the decoded document changed with the input: %s, before %s", after, before)
 	}
 }

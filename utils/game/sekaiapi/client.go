@@ -12,6 +12,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/circuitbreaker"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsoncodec"
+	harukiHttp "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/http"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/go-resty/resty/v2"
@@ -20,6 +21,9 @@ import (
 // sekaiAPIRequestTimeout is the transport ceiling for every call. Callers bound
 // their own calls more tightly with a context deadline (see Options).
 const sekaiAPIRequestTimeout = 15 * time.Second
+
+// sekaiAPIMaxResponse leaves a wide margin over a profile, the only answer read.
+const sekaiAPIMaxResponse = 8 << 20
 
 const (
 	// DefaultProfileViewTimeout bounds a profile view. Healthy views are fast (7-day
@@ -109,7 +113,10 @@ func NewHarukiSekaiAPIClient(apiEndpoint, apiToken string) *HarukiSekaiAPIClient
 
 func NewHarukiSekaiAPIClientWithOptions(apiEndpoint, apiToken string, options Options) *HarukiSekaiAPIClient {
 	options = normalizeOptions(options)
-	httpClient := jsoncodec.ConfigureResty(resty.New()).SetTimeout(sekaiAPIRequestTimeout)
+	httpClient := jsoncodec.ConfigureResty(resty.New()).
+		SetTimeout(sekaiAPIRequestTimeout).
+		SetResponseBodyLimit(sekaiAPIMaxResponse).
+		SetRedirectPolicy(resty.RedirectPolicyFunc(harukiHttp.SameHostRedirects))
 	var dialer *net.Dialer
 	if options.BackupEndpoint != "" {
 		dialer = useFailoverDialTimeout(httpClient)

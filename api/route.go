@@ -14,7 +14,6 @@ import (
 	adminSyslogModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/adminsyslog"
 	adminTicketsModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admintickets"
 	adminUsersModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/adminusers"
-	adminWebhookModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/adminwebhook"
 	botSecurityModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/botsecurity"
 	harukiBotNeoModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/harukibotneo"
 	iosModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/ios"
@@ -40,7 +39,6 @@ import (
 	userSocialModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usersocial"
 	userSponsorModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usersponsor"
 	userTicketsModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usertickets"
-	webhookModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/webhook"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	platformAuthHeader "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/authheader"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
@@ -78,6 +76,8 @@ type Dependencies struct {
 	OAuth2DeviceFlow  oauth2Module.DeviceFlowConfig
 	OAuth2InternalAPI oauth2Module.InternalAPIConfig
 	OAuth2Login       oauth2Module.LoginPolicy
+	// RecoveryHook gates the endpoint that Kratos asks about a recovery.
+	RecoveryHook userPasswordResetModule.HookConfig
 	// BotSecurityIngest gates POST /internal/bot-security/alerts.
 	BotSecurityIngest botSecurityModule.IngestConfig
 	// BindingCheckToken gates the binding check of Event Tracker.
@@ -113,7 +113,6 @@ func RegisterRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, depen
 	registerAdminRoutes(apiHelper, dependencies)
 	registerUserRoutes(apiHelper, dependencies)
 	harukiBotNeoModule.RegisterHarukiBotNeoRoutes(apiHelper)
-	webhookModule.RegisterWebhookRoutes(apiHelper)
 	publicModule.RegisterPublicRoutes(apiHelper)
 	storyModule.RegisterRoutes(apiHelper, dependencies.Story)
 	subscriptionModule.RegisterSubscriptionRoutes(apiHelper)
@@ -153,6 +152,8 @@ func RegisterRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, depen
 		HydraConfig: dependencies.HydraConfig,
 		Config:      dependencies.OAuth2InternalAPI,
 	})
+	// Registered only when user_system.kratos_recovery_hook_token_sha256 is set.
+	userPasswordResetModule.RegisterRecoveryHookRoutes(apiHelper, dependencies.RecoveryHook)
 	// Registered only when bot_security.ingest_token_sha256 is set.
 	botSecurityModule.RegisterIngestRoutes(apiHelper, botSecurityModule.IngestRouteOptions{
 		Config: dependencies.BotSecurityIngest,
@@ -183,14 +184,13 @@ func registerAdminRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 	adminModule.RegisterAdminRoutes(apiHelper, adminGroup)
 	adminUsersModule.RegisterAdminUserRoutes(apiHelper, adminGroup, dependencies.HydraConfig, dependencies.UserDataBuilder, requireReauth, dependencies.UserProfileConfig.AvatarSaveDir())
 	adminContentModule.RegisterAdminContentRoutes(apiHelper, adminGroup)
-	adminGameBindingsModule.RegisterAdminGlobalGameAccountBindingRoutes(apiHelper, adminGroup)
+	adminGameBindingsModule.RegisterAdminGlobalGameAccountBindingRoutes(apiHelper, adminGroup, requireReauth)
 	adminOAuthModule.RegisterAdminOAuthClientRoutes(apiHelper, adminGroup, dependencies.HydraConfig, requireReauth)
 	adminRiskModule.RegisterAdminRiskRoutes(apiHelper, adminGroup)
 	adminSponsorModule.RegisterAdminSponsorRoutes(apiHelper, adminGroup, dependencies.AfdianConfig)
 	adminSyslogModule.RegisterAdminSystemLogRoutes(apiHelper, adminGroup)
 	adminStatsModule.RegisterAdminStatisticsRoutes(apiHelper, adminGroup)
 	adminTicketsModule.RegisterAdminTicketRoutes(apiHelper, adminGroup, dependencies.TicketNotifications)
-	adminWebhookModule.RegisterAdminWebhookRoutes(apiHelper, adminGroup, requireReauth)
 	botSecurityModule.RegisterAdminRoutes(apiHelper, adminGroup, botSecurityModule.AdminRouteOptions{})
 	storyModule.RegisterAdminRoutes(apiHelper, adminGroup, dependencies.Story)
 }
@@ -201,7 +201,7 @@ func registerUserRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, d
 	userInfoModule.RegisterUserInfoRoutes(apiHelper, dependencies.UserDataBuilder)
 	userPrivateAPIModule.RegisterUserPrivateAPIRoutes(apiHelper)
 	userAuthModule.RegisterUserAuthRoutes(apiHelper)
-	userPasswordResetModule.RegisterUserResetPasswordRoutes(apiHelper)
+	userPasswordResetModule.RegisterUserResetPasswordRoutes(apiHelper, dependencies.TurnstileVerifier)
 	userProfileModule.RegisterUserProfileRoutes(apiHelper, dependencies.UserProfileConfig)
 	userOAuthModule.RegisterUserOAuthAuthorizationRoutes(apiHelper, dependencies.HydraConfig)
 	userAuthorizeSocialModule.RegisterUserAuthorizeSocialRoutes(apiHelper)

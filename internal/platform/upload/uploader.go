@@ -2,10 +2,13 @@ package upload
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	json "encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 	"time"
 
@@ -18,6 +21,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/msgpackcodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/nuverserestore"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
+	harukiHttp "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/http"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/perfstats"
 	harukiVersion "github.com/Team-Haruki/Haruki-Toolbox-Backend/version"
@@ -35,6 +39,8 @@ func init() {
 	httpClient.SetTimeout(dataSyncerTimeoutSeconds * time.Second)
 	httpClient.SetHeader("User-Agent", fmt.Sprintf(defaultUserAgentName, harukiVersion.Version))
 	httpClient.SetHeader("Accept", defaultAcceptOctetStream)
+	httpClient.SetResponseBodyLimit(dataSyncerMaxResponse)
+	httpClient.SetRedirectPolicy(resty.RedirectPolicyFunc(harukiHttp.SameHostRedirects))
 }
 
 var zstdEncoderPool = sync.Pool{
@@ -57,16 +63,13 @@ func processMsgpackOnce(msgpackBytes []byte) ([]byte, error) {
 	})
 }
 
-func processRestoredMsgpack(msgpackBytes []byte, server utils.SupportedDataUploadServer, service *SuiteRestoreService, limits msgpackcodec.Limits) ([]byte, error) {
+func processRestoredMsgpack(msgpackBytes []byte, server utils.SupportedDataUploadServer, service *SuiteRestoreService, limits msgpackcodec.Limits, decoder syncDecoder) ([]byte, error) {
 	defer perfstats.Track(perfstats.SyncRestored)()
-	unpacked, err := sekai.UnpackMsgpack(msgpackBytes, limits)
+	data, release, err := decoder.decode(msgpackBytes, limits, service.restoresRows(server))
 	if err != nil {
 		return nil, fmt.Errorf("failed to unpack data: %w", err)
 	}
-	data, ok := unpacked.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("unpacked data is not a map")
-	}
+	defer release()
 	data, err = service.MysekaiRestorer().Document(string(server), data)
 	if err != nil {
 		return nil, err
@@ -125,7 +128,7 @@ func sendData(url string, userID int64, server utils.SupportedDataUploadServer, 
 	}
 
 	resp, err := req.Post(url)
-	if err != nil {
+	if err != nil && !errors.Is(err, resty.ErrResponseBodyTooLarge) { // only the status counts
 		logger.Warnf("Failed to sync data to %s: %v", url, err)
 		return
 	}
@@ -147,7 +150,7 @@ func checkUserExists(ctx context.Context, t syncTarget, userID int64, server uti
 	req := httpClient.R().SetContext(ctx).SetHeaders(buildCheckHeaders(t))
 
 	resp, err := req.Get(url)
-	if err != nil {
+	if err != nil && !errors.Is(err, resty.ErrResponseBodyTooLarge) { // only the status counts
 		logger.Warnf("Check user failed for %s: %v", url, err)
 		return false
 	}
@@ -203,23 +206,81 @@ func runDataSyncer(
 	suiteRestoreService *SuiteRestoreService,
 	sender syncDataSender,
 ) {
-	runDataSyncerTargets(buildSyncTargets(cfg, dataType, settings), userID, server, dataType, rawData, serverCryptor, suiteRestoreService, sender, nil, nil)
+	runDataSyncerTargets(buildSyncTargets(cfg, dataType, settings), userID, server, dataType, rawData, serverCryptor, suiteRestoreService, syncDecoder{owner: settings.OwnerID}, sender, nil, nil)
 }
 
 var syncEncodingSlots = make(chan struct{}, 2)
 
+// syncDecoder decodes an upload once more for the receivers of restored JSON. A
+// large document needs room in the budget it had when it was uploaded, which the
+// upload has given back by now.
+type syncDecoder struct {
+	budget *DocumentBudget
+	owner  string
+}
+
+// decode waits for room for a limited time and fails with ErrLargeDocumentsBusy
+// without it. The syncs of an owner take turns apart from their uploads. Call
+// release once the document is no longer needed.
+func (d syncDecoder) decode(payload []byte, limits msgpackcodec.Limits, restores bool) (data map[string]any, release func(), err error) {
+	budget := cmp.Or(d.budget, defaultDocumentBudget)
+	release = func() {}
+	unpacked, err := sekai.UnpackMsgpackAdmitted(payload, limits, func(size msgpackcodec.Size) error {
+		ctx, cancel := context.WithTimeout(context.Background(), budget.wait)
+		defer cancel()
+		admitted, err := budget.admit(ctx, "sync:"+d.owner, documentCost(size, restores), waitWithoutSyncEncodingSlot)
+		if err == nil {
+			release = admitted
+		}
+		return err
+	})
+	if err == nil {
+		var ok bool
+		if data, ok = unpacked.(map[string]any); !ok {
+			err = fmt.Errorf("unpacked data is not a map")
+		}
+	}
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	return data, release, nil
+}
+
+func waitWithoutSyncEncodingSlot(wait func() error) error {
+	<-syncEncodingSlots
+	defer func() { syncEncodingSlots <- struct{}{} }()
+	return wait()
+}
+
 // runDataSyncerTargets reports the bytes of the encoded copies to encoded, which
-// may be nil, once it holds them.
-func runDataSyncerTargets(targets []syncTarget, userID int64, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, rawData []byte, serverCryptor sekai.ServerCryptor, suiteRestoreService *SuiteRestoreService, sender syncDataSender, refreshTargets func([]syncTarget) []syncTarget, encoded func(bytes int)) {
+// may be nil, once it holds them. It returns whether it gave up a delivery because
+// there was no room to decode the document.
+func runDataSyncerTargets(targets []syncTarget, userID int64, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, rawData []byte, serverCryptor sekai.ServerCryptor, suiteRestoreService *SuiteRestoreService, decoder syncDecoder, sender syncDataSender, refreshTargets func([]syncTarget) []syncTarget, encoded func(bytes int)) (gaveUp bool) {
 	if refreshTargets != nil {
 		targets = refreshTargets(targets)
 	}
 	targets = eligibleSyncTargets(targets, userID, server, dataType)
 	if len(targets) == 0 {
-		return
+		return false
 	}
 	needsProcessed, needsRestored := computeProcessingNeeds(targets, dataType)
 	var processedData, restoredData []byte
+	// giveUp leaves out the targets of a format that had no room. Any other failure
+	// falls back to the upload as it came.
+	giveUp := func(err error, restored bool) {
+		if !errors.Is(err, ErrLargeDocumentsBusy) {
+			return
+		}
+		targets = slices.DeleteFunc(targets, func(t syncTarget) bool {
+			drop := t.sendJSONZstandard && t.getsRestoredSuite(dataType) == restored
+			if drop {
+				gaveUp = true
+				logger.Warnf("Gave up syncing %s data to %s: %v", dataType, t.url, err)
+			}
+			return drop
+		})
+	}
 	if needsProcessed || needsRestored {
 		func() {
 			stopWait := perfstats.Track(perfstats.SyncEncodeWait)
@@ -236,20 +297,22 @@ func runDataSyncerTargets(targets []syncTarget, userID int64, server utils.Suppo
 			}
 			if needsProcessed {
 				if suiteRestoreService.MysekaiRestorer().Fingerprint(string(server)) != "" && (dataType == utils.UploadDataTypeMysekai || dataType == utils.UploadDataTypeMysekaiBirthdayParty) {
-					processedData, err = processMysekaiMsgpack(msgpackBytes, string(server), suiteRestoreService.MysekaiRestorer(), serverCryptor.DecodeLimits())
+					processedData, err = processMysekaiMsgpack(msgpackBytes, string(server), suiteRestoreService.MysekaiRestorer(), serverCryptor.DecodeLimits(), decoder)
 				} else {
 					processedData, err = processMsgpackOnce(msgpackBytes)
 				}
 				if err != nil {
 					logger.Warnf("Failed to pre-process data: %v", err)
 					needsProcessed = false
+					giveUp(err, false)
 				}
 			}
 			if needsRestored {
-				restoredData, err = processRestoredMsgpack(msgpackBytes, server, suiteRestoreService, serverCryptor.DecodeLimits())
+				restoredData, err = processRestoredMsgpack(msgpackBytes, server, suiteRestoreService, serverCryptor.DecodeLimits(), decoder)
 				if err != nil {
 					logger.Warnf("Failed to process data with restore: %v", err)
 					needsRestored = false
+					giveUp(err, true)
 				}
 			}
 		}()
@@ -284,6 +347,7 @@ func runDataSyncerTargets(targets []syncTarget, userID int64, server utils.Suppo
 		}()
 	}
 	sendTasks.Wait()
+	return gaveUp
 }
 
 // At most four configured targets, with one shared deadline. A recipient rejected
@@ -309,15 +373,12 @@ func eligibleSyncTargets(targets []syncTarget, userID int64, server utils.Suppor
 }
 
 // Enabled MYSEKAI JSON consumers receive the same shape as database API consumers.
-func processMysekaiMsgpack(payload []byte, server string, restorer *nuverserestore.MysekaiRestorer, limits msgpackcodec.Limits) ([]byte, error) {
-	unpacked, err := sekai.UnpackMsgpack(payload, limits)
+func processMysekaiMsgpack(payload []byte, server string, restorer *nuverserestore.MysekaiRestorer, limits msgpackcodec.Limits, decoder syncDecoder) ([]byte, error) {
+	data, release, err := decoder.decode(payload, limits, true)
 	if err != nil {
 		return nil, err
 	}
-	data, ok := unpacked.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("unpacked mysekai data is not a map")
-	}
+	defer release()
 	restored, err := restorer.Document(server, data)
 	if err != nil {
 		return nil, err

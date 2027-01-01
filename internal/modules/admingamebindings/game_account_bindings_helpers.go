@@ -314,6 +314,9 @@ func queryManageableTargetUserByID(ctx fiber.Ctx, apiHelper *harukiAPIHelper.Har
 		}
 		return nil, harukiAPIHelper.InternalError(ctx, err, "failed to query target user")
 	}
+	if !adminCoreModule.CanManageAdmins(actorRole) && targetUser.Role == userSchema.RoleSuperAdmin {
+		return nil, fiber.NewError(fiber.StatusNotFound, "target user not found") // as in the list of users
+	}
 
 	if err := adminCoreModule.EnsureAdminCanManageTargetUser(actorUserID, actorRole, targetUser.ID, string(targetUser.Role)); err != nil {
 		return nil, err

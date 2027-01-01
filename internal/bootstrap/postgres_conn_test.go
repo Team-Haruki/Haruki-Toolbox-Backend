@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +22,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgadvisory"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgtest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 
 	"github.com/gofiber/fiber/v3"
@@ -314,10 +314,7 @@ func TestAPostgreSQLConnectionOutlivesTheContextOfAQuery(t *testing.T) {
 // A reservation has to outlive the request that made it: a new transfer code is
 // stored under it after the game has answered, which may take longer.
 func TestAReservationOutlivesTheRequestDeadline(t *testing.T) {
-	dsn := os.Getenv("HARUKI_TEST_UPLOAD_ANALYTICS_DSN")
-	if dsn == "" {
-		t.Skip("set HARUKI_TEST_UPLOAD_ANALYTICS_DSN for PostgreSQL integration")
-	}
+	dsn := pgtest.Schema(t, "HARUKI_TEST_UPLOAD_ANALYTICS_DSN")
 	// Two pools, because one process also queues for its own reservations.
 	open := func() *sql.DB {
 		db, err := openToolboxSQLDB("postgres", dsn, 2, 2)

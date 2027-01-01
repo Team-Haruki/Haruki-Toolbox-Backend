@@ -42,7 +42,7 @@ func NewSessionHandler(redisClient *redis.Client, _ string) *SessionHandler {
 		AuthProxyUserIDHeader:        defaultAuthProxyUserIDHeader,
 		KratosSessionHeader:          defaultKratosSessionHeader,
 		KratosSessionCookie:          defaultKratosSessionCookie,
-		KratosAutoLinkByEmail:        true,
+		KratosAutoLinkByEmail:        false,
 		KratosAutoProvisionUser:      true,
 		KratosRequestTimeout:         defaultKratosTimeout,
 		KratosIdentityResolver:       nil,
