@@ -24,7 +24,6 @@ func (h *DataHandler) HandleAndUpdateData(
 	ctx context.Context,
 	raw []byte,
 	server utils.SupportedDataUploadServer,
-	isPublicAPI bool,
 	dataType utils.UploadDataType,
 	expectedUserID *int64,
 	settings apiHelper.HarukiToolboxGameAccountPrivacySettings,
@@ -47,7 +46,7 @@ func (h *DataHandler) HandleAndUpdateData(
 	}
 	document := release
 	release = func() {}
-	h.RunUploadFanout(raw, data, server, dataType, expectedUserID, settings, isPublicAPI, document)
+	h.RunUploadFanout(raw, data, server, dataType, expectedUserID, settings, document)
 	return &utils.HandleDataResult{UserID: expectedUserID}, nil
 }
 
@@ -116,7 +115,7 @@ func (h *DataHandler) PersistUploadData(ctx context.Context, data map[string]any
 // It works from raw, which it copies. Only a birthday party upload needs the
 // document too, until its subscription has been served. RunUploadFanout takes
 // releaseDocument over and always calls it.
-func (h *DataHandler) RunUploadFanout(raw []byte, data map[string]any, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, expectedUserID *int64, settings apiHelper.HarukiToolboxGameAccountPrivacySettings, isPublicAPI bool, releaseDocument func()) {
+func (h *DataHandler) RunUploadFanout(raw []byte, data map[string]any, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, expectedUserID *int64, settings apiHelper.HarukiToolboxGameAccountPrivacySettings, releaseDocument func()) {
 	releaseDocument = sync.OnceFunc(releaseDocument)
 	birthday := dataType == utils.UploadDataTypeMysekaiBirthdayParty
 	documentQueued := false
@@ -172,23 +171,9 @@ func (h *DataHandler) RunUploadFanout(raw []byte, data map[string]any, server ut
 		documentQueued = true
 		fanout.birthday.add(p)
 	}
-	if public, oauth2 := h.registeredWebhooks(userID, server, dataType, isPublicAPI); public || oauth2 {
+	if h.hasRegisteredWebhooks() {
 		fanout.webhook.add(newPush(func(func(int64)) {
-			var wg sync.WaitGroup
-			start := func(name string, task func()) {
-				wg.Go(func() { harukiBackground.Guard("upload fanout task "+name, task) })
-			}
-			if public {
-				start("webhook", func() {
-					ctx, cancel := context.WithTimeout(context.Background(), webhookCallbackTimeout)
-					defer cancel()
-					h.callPublicWebhook(ctx, userID, server, dataType, settings)
-				})
-			}
-			if oauth2 {
-				start("oauth2-webhook", func() { h.CallOAuth2WebhookAsync(userID, server, dataType) })
-			}
-			wg.Wait()
+			harukiBackground.Guard("upload fanout task oauth2-webhook", func() { h.CallOAuth2WebhookAsync(userID, server, dataType) })
 		}))
 	}
 }

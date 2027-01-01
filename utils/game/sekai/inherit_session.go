@@ -38,8 +38,12 @@ type InheritSession struct {
 	jwtSecret string
 	headers   map[string]string
 	http      *harukiHttp.Client
-	pacing    InheritPacing
-	progress  Progress
+	// callTime is how long one call may take from the request to the end of
+	// its answer, and downloadTime the same for the account's data.
+	callTime     time.Duration
+	downloadTime time.Duration
+	pacing       InheritPacing
+	progress     Progress
 
 	userID     int64
 	credential string
@@ -129,8 +133,15 @@ const (
 	ServerJP harukiUtils.SupportedInheritUploadServer = "jp"
 	ServerEN harukiUtils.SupportedInheritUploadServer = "en"
 
-	sessionHTTPTimeout = 15 * time.Second
-	bootstrapAttempts  = 2
+	// sessionHTTPTimeout is for a call whose answer is small. The answer
+	// with the account's data has megabytes that cross the border: the game
+	// begins it at once, but its end can come later than 15 s on a slow
+	// evening. Giving up there leaves the user with a transfer that is done
+	// and no data, so that answer gets sessionDownloadTimeout. The job's own
+	// limit for the phase ends either of them earlier.
+	sessionHTTPTimeout     = 15 * time.Second
+	sessionDownloadTimeout = 60 * time.Second
+	bootstrapAttempts      = 2
 
 	headerSessionToken   = "X-Session-Token"
 	headerLoginBonus     = "X-Login-Bonus-Status"
@@ -179,9 +190,12 @@ func NewInheritSession(cfg InheritSessionConfig) (*InheritSession, error) {
 		version:   cfg.VersionURL,
 		jwtSecret: cfg.InheritJWTSecret,
 		headers:   headers,
-		http:      harukiHttp.NewClient(cfg.Proxy, sessionHTTPTimeout),
-		pacing:    cfg.Pacing.withDefaults(),
-		progress:  cfg.Progress,
+		// The client's own limit is the longest one; within bounds each call.
+		http:         harukiHttp.NewClient(cfg.Proxy, sessionDownloadTimeout),
+		callTime:     sessionHTTPTimeout,
+		downloadTime: sessionDownloadTimeout,
+		pacing:       cfg.Pacing.withDefaults(),
+		progress:     cfg.Progress,
 	}, nil
 }
 
@@ -203,6 +217,25 @@ func (s *InheritSession) AddSecrets(values ...string) {
 // StatusCode 0. The path and any transport error are redacted here, where the
 // exact secret values are known.
 func (s *InheritSession) call(ctx context.Context, method, path string, body []byte, extra map[string]string) ([]byte, int, error) {
+	return s.send(ctx, s.callTime, method, path, body, extra)
+}
+
+// download is call for the answers that carry the account's data.
+func (s *InheritSession) download(ctx context.Context, method, path string, body []byte) ([]byte, int, error) {
+	return s.send(ctx, s.downloadTime, method, path, body, nil)
+}
+
+// within returns ctx with the end that a call of the given length has.
+func within(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	if limit <= 0 {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, limit)
+}
+
+func (s *InheritSession) send(ctx context.Context, limit time.Duration, method, path string, body []byte, extra map[string]string) ([]byte, int, error) {
+	ctx, cancel := within(ctx, limit)
+	defer cancel()
 	headers := make(map[string]string, len(s.headers)+len(extra)+2)
 	maps.Copy(headers, s.headers)
 	maps.Copy(headers, extra)

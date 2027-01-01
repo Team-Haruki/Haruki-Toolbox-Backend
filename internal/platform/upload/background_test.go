@@ -53,7 +53,7 @@ func TestRunUploadFanoutSubmitsTrackedTasks(t *testing.T) {
 	runner := &capturedHandlerRunner{accept: true}
 	handler, settings := syncedUpload(runner, "http://sakura.invalid")
 	userID := int64(123)
-	handler.RunUploadFanout([]byte("raw"), map[string]any{}, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &userID, settings, false, func() {})
+	handler.RunUploadFanout([]byte("raw"), map[string]any{}, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &userID, settings, func() {})
 
 	runner.mu.Lock()
 	defer runner.mu.Unlock()
@@ -78,7 +78,7 @@ func TestRunUploadFanoutQueuesNothingWithoutReceivers(t *testing.T) {
 	userID := int64(123)
 	for _, dataType := range []utils.UploadDataType{utils.UploadDataTypeSuite, utils.UploadDataTypeMysekai} {
 		handler.RunUploadFanout([]byte("raw"), map[string]any{}, utils.SupportedDataUploadServerJP, dataType, &userID,
-			apiHelper.HarukiToolboxGameAccountPrivacySettings{}, true, func() {})
+			apiHelper.HarukiToolboxGameAccountPrivacySettings{}, func() {})
 	}
 	if len(runner.names) != 0 {
 		t.Fatalf("submitted tasks = %v, want none", runner.names)
@@ -94,7 +94,7 @@ func TestRunUploadFanoutGivesTheDocumentBack(t *testing.T) {
 		released := new(atomic.Int32)
 		data := map[string]any{"updatedResources": map[string]any{"userMysekaiHarvestMaps": []any{strings.Repeat("x", 1000)}}}
 		h.RunUploadFanout([]byte("raw"), data, utils.SupportedDataUploadServerJP, dataType, &userID,
-			apiHelper.HarukiToolboxGameAccountPrivacySettings{}, false, func() { released.Add(1) })
+			apiHelper.HarukiToolboxGameAccountPrivacySettings{}, func() { released.Add(1) })
 		return released
 	}
 
@@ -141,7 +141,7 @@ func TestRunUploadFanoutLogsRejectedTrackedTask(t *testing.T) {
 	handler, settings := syncedUpload(&capturedHandlerRunner{accept: false}, "http://sakura.invalid")
 	handler.Logger = harukiLogger.NewLogger("fanout-test", "DEBUG", &output)
 	userID := int64(123456789)
-	handler.RunUploadFanout([]byte("raw"), map[string]any{}, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &userID, settings, false, func() {})
+	handler.RunUploadFanout([]byte("raw"), map[string]any{}, utils.SupportedDataUploadServerJP, utils.UploadDataTypeSuite, &userID, settings, func() {})
 	if got := output.String(); !strings.Contains(got, "Dropped the data-sync push") || !strings.Contains(got, "shutting down") || strings.Contains(got, "123456789") {
 		t.Fatalf("log = %q", got)
 	}

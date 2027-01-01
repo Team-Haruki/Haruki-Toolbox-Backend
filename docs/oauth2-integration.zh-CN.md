@@ -956,13 +956,15 @@ curl -X POST 'https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/revoke' \
 
 ## 8. Webhook：数据更新通知
 
-用于通知已经通过 OAuth2 授权读取游戏数据的客户端：用户绑定账号的数据已更新。它和旧 public API Webhook 分离，**不需要用户开启 `allowPublicApi`**。
+用于通知已经通过 OAuth2 授权读取游戏数据的客户端：用户绑定账号的数据已更新。**不需要用户开启 `allowPublicApi`**。
+
+按 token 自行订阅游戏账号的旧 Webhook（`/api/webhook/*`）已撤除，请改用本节的通知。
 
 ### 8.1 触发条件
 
 一次上传成功后，服务端异步检查：
 
-- 管理端的 Webhook 总开关处于启用状态。该开关同时控制 OAuth2 回调与 public API Webhook，缺省启用
+- 管理端的 Webhook 总开关处于启用状态。缺省启用
 - 上传账号存在已验证的游戏账号绑定
 - 绑定 owner 未被封禁
 - OAuth2 client 本身处于启用状态（被管理员停用或已删除的 client 不再收到回调，即使用户的 consent session 还在）
@@ -970,7 +972,7 @@ curl -X POST 'https://toolbox-api-direct.haruki.seiunx.com/api/oauth2/revoke' \
 - 该 owner 对该 client 存在有效 Hydra consent session
 - consent 的 grant scope 包含 `game-data:read`
 
-满足条件时发起回调。Hydra 查询失败或回调失败**不会影响上传响应**，只记录日志。回调在后台排队，可能延后，积压时等待最久的会被丢弃，不重试，见 [`webhook-integration.zh-CN.md`](webhook-integration.zh-CN.md) 的「后台调度与到达时间」。
+满足条件时发起回调。Hydra 查询失败或回调失败**不会影响上传响应**，只记录日志。回调在后台排队，可能延后或丢弃，见 §8.6。
 
 设备授权（§4A）取得的授权同样是 Hydra consent session，按上面的条件触发回调；用户按设备撤销某一台设备后，只要该用户对该 client 还有别的有效授权，回调照常。已批准却从未兑换令牌的设备授权会在代码过期约 1–2 分钟后被服务端自动撤销，不会长期留在回调范围里。
 
@@ -1015,16 +1017,20 @@ endpoint 由管理员在 OAuth2 client 下维护：
 - `PUT /api/admin/oauth-clients/:client_id/webhooks/:webhook_id`
 - `DELETE /api/admin/oauth-clients/:client_id/webhooks/:webhook_id`
 
-创建或更新时会校验 callback URL，拒绝 localhost、内网 IP、回环地址、带用户名密码的 URL 和非 HTTP/HTTPS URL。
+callback URL 必须是公网可访问的地址。创建、更新和每次回调时都会校验，以下情况会被拒绝或跳过：
 
-### 8.6 与 public API Webhook 的区别
+- 非 `http` / `https`，或带用户名密码
+- `localhost`、回环地址、内网 IP，以及运营商共享（CGNAT）、基准测试、保留等非公网地址段
+- 内嵌 IPv4 地址的 IPv6 地址（NAT64、6to4、Teredo，以及已停用的 IPv4 兼容地址）
+- 域名解析到上述任何一种地址
 
-| | public API Webhook | OAuth2 Webhook |
-| --- | --- | --- |
-| 订阅方式 | 客户端 token 自行订阅具体游戏账号 | 管理员为 client 配置 endpoint |
-| 触发前提 | 用户开启 `allowPublicApi` | 用户对 client 的 Hydra consent 含 `game-data:read` |
+### 8.6 到达时间
 
-OAuth2 Webhook 不改变 OAuth2 game-data API 的响应格式，也不改变 public/private API 的权限语义。详见 [`webhook-integration.zh-CN.md`](webhook-integration.zh-CN.md)。
+数据保存后，上传立即得到响应；回调在后台进行，不影响上传。
+
+- 同时进行的回调数量有限，其余排队，因此回调可能晚于上传，接收端响应慢时尤其如此。单次回调最多等待 10 秒，请尽快返回 2xx，耗时的处理放到响应之后
+- 排队数量达到上限时，**等待最久、尚未开始的回调会被丢弃**（个别用户占用过多时先丢弃他的）；服务停止时尚未开始的回调也会丢弃。回调不重试，也不保证送达
+- 因此请把回调当作「数据可能已更新」的提示，并保留按需或定期拉取数据的途径，用数据里的 `upload_time` 判断新旧
 
 ---
 
