@@ -45,8 +45,7 @@ type RedisConfig struct {
 }
 
 type WebhookConfig struct {
-	JWTSecret string `yaml:"jwt_secret"`
-	Enabled   bool   `yaml:"enabled"`
+	Enabled bool `yaml:"enabled"`
 }
 
 type SponsorFramesConfig struct {
@@ -86,12 +85,6 @@ type ThirdPartyDataProviderConfig struct {
 	CheckEnabledResona      bool   `yaml:"check_enabled_resona"`
 	CheckURLResona          string `yaml:"check_url_resona"`
 	RestoreSuiteResona      bool   `yaml:"restore_suite_resona"`
-	EndpointLuna            string `yaml:"endpoint_luna"`
-	SecretLuna              string `yaml:"secret_luna"`
-	SendJSONZstandardLuna   bool   `yaml:"send_json_zstandard_luna"`
-	CheckEnabledLuna        bool   `yaml:"check_enabled_luna"`
-	CheckURLLuna            string `yaml:"check_url_luna"`
-	RestoreSuiteLuna        bool   `yaml:"restore_suite_luna"`
 }
 
 type UserSystemConfig struct {

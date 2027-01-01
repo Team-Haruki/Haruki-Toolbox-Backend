@@ -12,7 +12,10 @@ import (
 	json "encoding/json/v2"
 )
 
-const kratosPassword = "password"
+const (
+	kratosPassword    = "password"
+	kratosSecurityKey = "webauthn"
+)
 
 // isSet is true for a JSON text that is not empty. It is the only thing that is
 // kept of the text.
@@ -28,16 +31,17 @@ func (s *isSet) UnmarshalJSON(raw []byte) error {
 
 // KratosSignInMethods returns the kinds of sign-in methods that the identity
 // has, in the words of Kratos and sorted: oidc for every linked provider,
-// passkey, password, totp and so on. Kratos keeps a password entry for every
-// identity with an address, to remember the address, so only the content of the
-// entry tells whether there is a password. If that cannot be read, the answer
+// passkey, password, totp and so on. Kratos keeps a password entry and one for
+// security keys for every identity with an address, to remember the address, and
+// makes them again when they are removed. So only the content of these entries
+// tells whether there is a password or a key. If that cannot be read, the answer
 // is an error: not knowing is not the same as having none.
 func (s *SessionHandler) KratosSignInMethods(ctx context.Context, identityID string) ([]string, error) {
 	identityID = strings.TrimSpace(identityID)
 	if identityID == "" {
 		return nil, fmt.Errorf("%w: empty identity id", errKratosInvalidInput)
 	}
-	answer, err := s.requestKratosAdmin(ctx, http.MethodGet, "/admin/identities/"+url.PathEscape(identityID)+"?include_credential=password", http.StatusOK, nil)
+	answer, err := s.requestKratosAdmin(ctx, http.MethodGet, "/admin/identities/"+url.PathEscape(identityID)+"?include_credential="+kratosPassword+"&include_credential="+kratosSecurityKey, http.StatusOK, nil)
 	if err != nil {
 		return nil, fmt.Errorf("get the sign-in methods: %w", err)
 	}
@@ -48,6 +52,8 @@ func (s *SessionHandler) KratosSignInMethods(ctx context.Context, identityID str
 				Hash isSet `json:"hashed_password"`
 				// The hash is somewhere else, and Kratos asks there.
 				Elsewhere bool `json:"use_password_migration_hook"`
+				// Only the number of keys is kept.
+				Keys []struct{} `json:"credentials"`
 			} `json:"config"`
 		} `json:"credentials"`
 	}
@@ -57,11 +63,15 @@ func (s *SessionHandler) KratosSignInMethods(ctx context.Context, identityID str
 	}
 	kinds := make([]string, 0, len(identity.Credentials))
 	for kind, entry := range identity.Credentials {
-		if kind == kratosPassword {
+		if kind == kratosPassword || kind == kratosSecurityKey {
 			if entry.Config == nil {
-				return nil, fmt.Errorf("%w: the password entry has no content", errIdentityProviderUnavailable)
+				return nil, fmt.Errorf("%w: the %s entry has no content", errIdentityProviderUnavailable, kind)
 			}
-			if !bool(entry.Config.Hash) && !entry.Config.Elsewhere {
+			inUse := bool(entry.Config.Hash) || entry.Config.Elsewhere
+			if kind == kratosSecurityKey {
+				inUse = len(entry.Config.Keys) > 0
+			}
+			if !inUse {
 				continue
 			}
 		}
@@ -79,7 +89,7 @@ func (s *SessionHandler) KratosIdentityHasSecondFactor(ctx context.Context, iden
 		return false, err
 	}
 	return slices.ContainsFunc(kinds, func(kind string) bool {
-		return kind == "totp" || kind == "webauthn" || kind == "lookup_secret"
+		return kind == "totp" || kind == kratosSecurityKey || kind == "lookup_secret"
 	}), nil
 }
 

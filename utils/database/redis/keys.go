@@ -28,7 +28,6 @@ const (
 	KeyModuleSocial      = "social"
 	KeyActionStatusToken = "status-token"
 	KeyActionUserID      = "user-id"
-	KeyActionBinding     = "binding"
 
 	KeyModuleConfig  = "config"
 	KeyActionRuntime = "runtime"
@@ -227,10 +226,6 @@ func BuildGameDataDeletedKey(server string, gameUserID int64) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleGameAccount, "data-deleted", server, strconv.FormatInt(gameUserID, 10))
 }
 
-func (b KeyBuilder) BuildWebhookSubscriptionWriteKey(endpointID string) string {
-	return buildKey(KeyPrefixHaruki, "rate-limit", "webhook-subscription", b.hashExactIdentifier("webhook-subscription-endpoint", endpointID))
-}
-
 func (b KeyBuilder) BuildTicketNotificationRateKey(userID string) string {
 	return buildKey(KeyPrefixHaruki, "rate-limit", "ticket-notifications", b.hashExactIdentifier("ticket-notification-user", userID))
 }
@@ -245,10 +240,6 @@ func BuildIOSUploadChunkBudgetKey() string {
 
 func BuildIOSUploadChunkBudgetExpiryKey() string {
 	return buildKey(KeyPrefixHaruki, "ios", "chunk-budget-expiry")
-}
-
-func BuildSocialPlatformVerificationIssueKey(userID string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleSocial, KeyActionVerify, "issue", userID)
 }
 
 // BuildSocialVerificationChallengeKey names the challenge that one user asked
@@ -313,14 +304,6 @@ func BuildStatusTokenKey(token string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleSocial, KeyActionStatusToken, token)
 }
 
-func BuildStatusTokenOwnerKey(token string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleSocial, KeyActionStatusToken, token, KeyActionUserID)
-}
-
-func BuildStatusTokenBindingKey(token string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleSocial, KeyActionStatusToken, token, KeyActionBinding)
-}
-
 // BuildMailCodeMissKey counts the wrong guesses of all users at mailed codes.
 func (b KeyBuilder) BuildMailCodeMissKey() string {
 	return buildKey(KeyPrefixHaruki, KeyModuleRateLimit, KeyActionMailCodeMiss)
@@ -373,6 +356,12 @@ func BuildUploadIngressRateLimitKey(windowUnix int64, bucket string) string {
 		strconv.FormatInt(windowUnix, 10),
 		bucket,
 	)
+}
+
+// BuildUploadRefusalKey counts the refused uploads of one kind, by one user (or
+// "" where the entrance knows none) for one game account and data type.
+func BuildUploadRefusalKey(kind, method, actorUserID, server, gameUserID, dataType string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleUpload, "refused", kind, method, actorUserID, server, gameUserID, dataType)
 }
 
 // BuildBotSecurityIngestRateLimitKey counts bot security alerts accepted

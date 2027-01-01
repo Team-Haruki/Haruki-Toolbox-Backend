@@ -180,12 +180,15 @@ func (k *fakeKratosAdmin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (k *fakeKratosAdmin) show(id string) map[string]any {
 	identity := k.identities[id]
-	// Kratos has a password entry for every address.
-	methods := map[string]any{"password": map[string]any{"config": map[string]any{}}}
+	// Kratos has these two entries for every address.
+	methods := map[string]any{"password": map[string]any{"config": map[string]any{}}, "webauthn": map[string]any{"config": map[string]any{}}}
 	for _, kind := range identity.methods {
 		methods[kind] = map[string]any{"type": kind}
-		if kind == "password" {
+		switch kind {
+		case "password":
 			methods[kind] = map[string]any{"config": map[string]any{"hashed_password": "$2a$12$x"}}
+		case "webauthn":
+			methods[kind] = map[string]any{"config": map[string]any{"credentials": []any{map[string]any{"id": "AAAA"}}}}
 		}
 	}
 	return map[string]any{

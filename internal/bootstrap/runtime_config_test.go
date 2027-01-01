@@ -46,7 +46,6 @@ func TestRuntimeConfigCompositionCopiesMutableValues(t *testing.T) {
 	cfg.Others.AllowedKeys = []string{"key-a", "key-b"}
 	cfg.MongoDB.PrivateApiSecret = "private-token"
 	cfg.MongoDB.PrivateApiUserAgent = "private-agent"
-	cfg.Webhook.JWTSecret = "webhook-secret"
 	cfg.Webhook.Enabled = true
 
 	service := newRuntimeConfigService(cfg, nil)
@@ -101,7 +100,6 @@ func TestRuntimeConfigRedisContractRemainsStable(t *testing.T) {
 		"privateApiUserAgent",
 		"publicApiAllowedKeys",
 		"webhookEnabled",
-		"webhookJwtSecret",
 	}
 	if !reflect.DeepEqual(gotFields, wantFields) {
 		t.Fatalf("runtime config JSON fields = %#v, want %#v", gotFields, wantFields)
@@ -120,7 +118,6 @@ func TestDurableRuntimeConfigCompositionFailsClosedAndReadsPostgres(t *testing.T
 	defer db.Close()
 	cfg := harukiConfig.Config{}
 	cfg.MongoDB.PrivateApiSecret = "startup-fixture"
-	cfg.Webhook.JWTSecret = "startup-signer"
 	outage := errors.New("fixture database unavailable")
 	mock.ExpectQuery("SELECT snapshot FROM runtime_configurations").WithArgs(1).WillReturnError(outage)
 	if service, err := newDurableRuntimeConfigService(t.Context(), cfg, db, nil); service != nil || !errors.Is(err, outage) {
@@ -146,7 +143,7 @@ func TestDurableRuntimeConfigCompositionFailsClosedAndReadsPostgres(t *testing.T
 		t.Fatal(err)
 	}
 	got, err := service.Current(t.Context())
-	if err != nil || got.PrivateAPIToken != "durable-fixture" || got.WebhookJWTSecret != "" ||
+	if err != nil || got.PrivateAPIToken != "durable-fixture" ||
 		!reflect.DeepEqual(got.AllowedKeys, []string{"userCards"}) {
 		t.Fatalf("service did not use authoritative settings: %v", err)
 	}

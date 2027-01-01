@@ -36,7 +36,6 @@ func TestResourceBudgetKeysScopeActorsTargetsAndEndpoints(t *testing.T) {
 		BuildGameAccountProfileCheckTargetKey("jp", "42"),
 		BuildGameAccountProfileCheckTargetKey("en", "42"),
 		keys.BuildTicketNotificationRateKey(subject),
-		keys.BuildWebhookSubscriptionWriteKey(subject),
 		keys.BuildPlaylistWriteRateKey(subject),
 	} {
 		if unique[key] || strings.Contains(key, subject) {
@@ -111,16 +110,6 @@ func TestBuildKeys(t *testing.T) {
 			want: "haruki:social:status-token:token-abc",
 		},
 		{
-			name: "status token owner",
-			got:  BuildStatusTokenOwnerKey("token-abc"),
-			want: "haruki:social:status-token:token-abc:user-id",
-		},
-		{
-			name: "status token binding",
-			got:  BuildStatusTokenBindingKey("token-abc"),
-			want: "haruki:social:status-token:token-abc:binding",
-		},
-		{
 			name: "email verify send rate limit ip",
 			got:  BuildEmailVerifySendRateLimitIPKey("127.0.0.1"),
 			want: "haruki:email:verify:send:ip:127.0.0.1",
@@ -134,6 +123,11 @@ func TestBuildKeys(t *testing.T) {
 			name: "upload ingress rate limit",
 			got:  BuildUploadIngressRateLimitKey(1700000000, "127.0.0.1|POST|/api/inherit/:server/:upload_type"),
 			want: "haruki:rate-limit:upload-ingress:1700000000:127.0.0.1|POST|/api/inherit/:server/:upload_type",
+		},
+		{
+			name: "refused upload",
+			got:  BuildUploadRefusalKey("cn_mysekai", "manual", "1000000001", "cn", "123456", "mysekai"),
+			want: "haruki:upload:refused:cn_mysekai:manual:1000000001:cn:123456:mysekai",
 		},
 		{
 			name: "ios upload chunk meta",
@@ -327,7 +321,6 @@ func TestVerificationKeysSeparateActorsTargetsAndChallenges(t *testing.T) {
 		{attempt, keys.BuildSocialVerificationChallengeAttemptKey("another-generation")},
 		{digest, keys.SocialVerificationCodeDigest("another-generation", code)},
 		{digest, keys.SocialVerificationCodeDigest(generation, "another-code")},
-		{BuildSocialPlatformVerificationIssueKey("user-1"), BuildSocialPlatformVerificationIssueKey("")},
 		{BuildGameAccountVerificationIssueKey("user-1"), BuildGameAccountVerificationIssueKey("user-2")},
 		{BuildGameAccountVerificationTargetIssueKey("jp", "123"), BuildGameAccountVerificationTargetIssueKey("en", "123")},
 	} {

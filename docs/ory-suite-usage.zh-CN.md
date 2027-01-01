@@ -178,7 +178,7 @@ Hydra 在当前项目里负责：
 - `X-Kratos-Identity-Id` 用于定位 Kratos identity
 - `X-Auth-Proxy-Session-Id` 用于管理员敏感操作的“会话级重认证标记”
 
-管理员角色变更、代重置密码、更改用户邮箱、删除或恢复用户、写入或转移用户的游戏账号绑定和社交账号、重新生成用户的 iOS 上传码、代撤销用户 OAuth 授权、创建、修改、停用、删除或恢复 OAuth 客户端、轮换其密钥、写入 webhook 端点（包括 OAuth 客户端的）、修改 webhook 签名设置、修改运行配置和公开 API 字段前，需先在当前会话完成管理员重认证。封禁、解封、强制下线、风控规则、撤销客户端的全部授权和清除上传码不需要。完整清单在 `api/route_permissions_test.go`。更改邮箱后，原邮箱会收到一封通知邮件。
+管理员角色变更、代重置密码、更改用户邮箱、删除或恢复用户、写入或转移用户的游戏账号绑定和社交账号、重新生成用户的 iOS 上传码、代撤销用户 OAuth 授权、创建、修改、停用、删除或恢复 OAuth 客户端、轮换其密钥、写入 OAuth 客户端的 webhook、修改运行配置和公开 API 字段前，需先在当前会话完成管理员重认证。封禁、解封、强制下线、风控规则、撤销客户端的全部授权和清除上传码不需要。完整清单在 `api/route_permissions_test.go`。更改邮箱后，原邮箱会收到一封通知邮件。
 
 目标账号是管理员时，这些操作连同封禁、解封和强制下线只有超级管理员能做，见 `docs/backend-architecture.zh-CN.md` 的管理员角色层级。
 
@@ -238,7 +238,7 @@ Kratos 会话 cookie 是 `SameSite=Lax`，挡不住同一注册域名下的其�
 Auth Proxy 模式下所有请求都检查；直接 Kratos 模式下只检查由 cookie 携带会话的请求，
 `Authorization: Bearer` 与 `X-Session-Token` 客户端不受影响。OAuth2 中由登录用户操作的端点
 （登录、同意与设备授权的决定）同样经过它；令牌、设备码申请、撤销和登出端点，以及公开 API、iOS、
-webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授权的 lookup / approve / deny 先按
+爱发电回调与内部接口不经过 `VerifySessionToken`，不受影响。设备授权的 lookup / approve / deny 先按
 自己的规则检查，这两种拒绝因此带 `updatedData.code`（见 §10.5.5）。
 
 `trusted_browser_origins`（环境变量 `TRUSTED_BROWSER_ORIGINS`，CSV）写成 `scheme://host[:port]`，
@@ -347,8 +347,9 @@ webhook 与内部接口不经过 `VerifySessionToken`，不受影响。设备授
 - 写入标记之后再读一次身份，邮箱已经换掉时返回 409，不算成功。更改邮箱总是使标记失效，换回原来的邮箱也要重新验证。
 - 验证码用过之后在有效期内仍可再用：同时进行的设置请求结束时可能把标记写回去，用户用同一个验证码就能再验证一次。
 - Redis 或 Kratos 没有回答时返回 503，不放行。
+- 对方邮箱拒收时返回 422 `this mailbox does not accept our emails`，重试没有用，页面应请用户检查或更换邮箱；其他原因发不出去时返回 503，可以稍后再试。这个接口里两种都计入发送次数。绑定 QQ 邮箱和注册机器人时的验证码邮件用同一个 422。
 - 被封禁的用户不能使用这两个接口。
-- 审计日志为 `user.email_verification.send` 与 `user.email_verification.verify`，`reason` 是 `ok`、`rate_limited`、`mail_failed`、`code_wrong`、`code_expired`、`address_changed` 或 `unavailable`；还没有工具箱账号时记下 `identityId`。
+- 审计日志为 `user.email_verification.send` 与 `user.email_verification.verify`，`reason` 是 `ok`、`rate_limited`、`mailbox_refused`、`mail_failed`、`code_wrong`、`code_expired`、`address_changed` 或 `unavailable`；还没有工具箱账号时记下 `identityId`。
 
 社交登录注册的邮箱同样要用邮件验证：`external/kratos/` 的 Google 和 Apple mapper 不把地址标为已验证。
 
@@ -615,7 +616,7 @@ helper 会尝试把响应解析成 `redirect_to`，空 body 会解析失败 —�
 - 公开客户端（`token_endpoint_auth_method=none`）拒绝轮换 secret
 - `PUT /admin/clients/{id}/lifespans` 会整体替换所有寿命字段，后端不调用它
 
-客户端 webhook 保存的 `bearer` 不会再显示。把 `callbackUrl` 改到另一个 origin（协议、主机或端口不同）时，请求必须同时带新的 `bearer`，或用 `clearBearer: true` 清除，否则返回 400 `bearer must be entered again when the callback origin changes`，不保存任何改动。只改路径不受影响。普通 webhook 端点的管理接口规则相同。
+客户端 webhook 保存的 `bearer` 不会再显示。把 `callbackUrl` 改到另一个 origin（协议、主机或端口不同）时，请求必须同时带新的 `bearer`，或用 `clearBearer: true` 清除，否则返回 400 `bearer must be entered again when the callback origin changes`，不保存任何改动。只改路径不受影响。
 
 停用、撤销全部授权和删除客户端时，授权按 subject 撤销：
 

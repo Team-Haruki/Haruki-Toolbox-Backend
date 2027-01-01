@@ -96,6 +96,10 @@ func sendMailHandler(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, apps
 				}
 				releaseSendMailRateLimit(c, apiHelper, limitKeys)
 			}
+			if errors.Is(err, harukiSMTP.ErrRecipientRefused) {
+				harukiLogger.Warnf("A mailbox refused a code for a bot: %v", err)
+				return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusUnprocessableEntity, harukiAPIHelper.MessageMailboxRefused, nil)
+			}
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to send verification email")
 		}
 

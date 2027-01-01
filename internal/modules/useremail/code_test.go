@@ -352,6 +352,19 @@ func TestEmailSendDoesNotReserveQuotaBeforeCaptchaAdmission(t *testing.T) {
 	}
 }
 
+func TestMailFailureAsksForAnotherAddressOnlyWhenItWasRefused(t *testing.T) {
+	t.Parallel()
+	refused := mailFailure(fmt.Errorf("fixture: %w: %w", smtp.ErrRecipientRefused, smtp.ErrMessageNotAccepted))
+	if refused.Code != http.StatusUnprocessableEntity || refused.Message != harukiAPIHelper.MessageMailboxRefused {
+		t.Fatalf("a refused mailbox: %d %s", refused.Code, refused.Message)
+	}
+	for _, err := range []error{smtp.ErrMessageNotAccepted, io.ErrUnexpectedEOF} {
+		if failure := mailFailure(err); failure.Code != http.StatusServiceUnavailable || failure.Message != "failed to send verification email" {
+			t.Fatalf("%v: %d %s", err, failure.Code, failure.Message)
+		}
+	}
+}
+
 func TestUndeliveredEmailChallengeAndReservationAreReleased(t *testing.T) {
 	t.Parallel()
 	helper, cache, ctx := newEmailVerifyTestHelper(t)

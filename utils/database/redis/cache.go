@@ -95,11 +95,6 @@ func GameDataNamespace() string {
 	return gameDataNamespace
 }
 
-type CacheItem struct {
-	Key   string
-	Value any
-}
-
 func BuildGameDataCacheKey(surface, server, dataType string, userID int64, requestKey string) string {
 	trimmedKey := strings.TrimSpace(requestKey)
 	queryString := ""
@@ -211,41 +206,6 @@ func (r *HarukiRedisManager) SetCache(ctx context.Context, key string, value any
 	}
 	if err := r.Redis.Set(ctx, key, data, ttl).Err(); err != nil {
 		harukiLogger.Errorf("Failed to set redis cache for key %s: %v", key, err)
-		return err
-	}
-	return nil
-}
-
-func (r *HarukiRedisManager) SetCachesAtomically(ctx context.Context, items []CacheItem, ttl time.Duration) error {
-	if len(items) == 0 {
-		return nil
-	}
-	if ttl <= 0 {
-		return fmt.Errorf("ttl must be positive")
-	}
-	if r == nil || r.Redis == nil {
-		return fmt.Errorf("redis client is nil")
-	}
-
-	payloads := make([][]byte, len(items))
-	for i, item := range items {
-		if item.Key == "" {
-			return fmt.Errorf("cache key at index %d is empty", i)
-		}
-		data, err := jsoncodec.Marshal(item.Value)
-		if err != nil {
-			harukiLogger.Errorf("Failed to marshal cache value for key %s: %v", item.Key, err)
-			return err
-		}
-		payloads[i] = data
-	}
-
-	pipe := r.Redis.TxPipeline()
-	for i, item := range items {
-		pipe.Set(ctx, item.Key, payloads[i], ttl)
-	}
-	if _, err := pipe.Exec(ctx); err != nil {
-		harukiLogger.Errorf("Failed to set redis caches atomically: %v", err)
 		return err
 	}
 	return nil

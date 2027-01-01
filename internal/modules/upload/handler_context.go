@@ -18,7 +18,6 @@ type uploadContext struct {
 	ToolboxUserID        string
 	UploadMethod         harukiUtils.UploadMethod
 	Settings             harukiAPIHelper.HarukiToolboxGameAccountPrivacySettings
-	AllowPublicAPI       bool
 	ParsedGameUserID     *int64
 	ParsedGameUserIDType string
 	FailureStage         string

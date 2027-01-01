@@ -267,6 +267,13 @@ func TestBotMailLimitsTheUserAndRefundsOnlyUnsentMail(t *testing.T) {
 	if spent() != "none" || hasCode() {
 		t.Fatalf("a mail that was not sent counted %s, code kept: %v", spent(), hasCode())
 	}
+	outcome = fmt.Errorf("%w: %w", harukiSMTP.ErrRecipientRefused, harukiSMTP.ErrMessageNotAccepted)
+	if body, _ := send(http.StatusUnprocessableEntity); !strings.Contains(body, api.MessageMailboxRefused) {
+		t.Fatalf("a refused mailbox: %s", body)
+	}
+	if spent() != "none" || hasCode() {
+		t.Fatalf("a refused mail counted %s, code kept: %v", spent(), hasCode())
+	}
 	// The connection broke after the message: it may well arrive.
 	outcome = io.ErrUnexpectedEOF
 	send(http.StatusInternalServerError)

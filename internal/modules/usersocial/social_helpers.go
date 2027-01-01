@@ -14,12 +14,6 @@ func validSocialVerificationUserID(id string) bool {
 		strings.IndexFunc(id, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) < 0
 }
 
-func statusTokenOwnedByUser(ownerUserID, currentUserID string) bool {
-	ownerUserID = strings.TrimSpace(ownerUserID)
-	currentUserID = strings.TrimSpace(currentUserID)
-	return ownerUserID != "" && currentUserID != "" && ownerUserID == currentUserID
-}
-
 func isSupportedSocialPlatform(platform harukiAPIHelper.SocialPlatform) bool {
 	switch platform {
 	case harukiAPIHelper.SocialPlatformQQ,
