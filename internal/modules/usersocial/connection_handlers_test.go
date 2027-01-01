@@ -715,3 +715,113 @@ func TestChangeIsForTheIdentityThatIsLocked(t *testing.T) {
 		t.Errorf("%d connections", n)
 	}
 }
+
+// ★ A QQ user agrees to pictures made in Japan on their own, for each connection,
+// and can take it back. Nothing else depends on it.
+func TestAbroadRenderIsAChoiceOfItsOwn(t *testing.T) {
+	e := newEnv(t, runtimeconfig.ConnectionsOn)
+	stored := func() *time.Time { return e.db.Connection.Query().OnlyX(t.Context()).AbroadConsentAt }
+	const whole = `"accountScope":"all","dataTypes":["suite"]`
+
+	got := e.want("connect", e.call("POST", "/qq", `{"qq":"55555",`+whole+`}`), fiber.StatusOK, "")
+	if got.data["abroadRender"] != false || stored() != nil {
+		t.Errorf("nobody has agreed: %s", got.body)
+	}
+	id, _ := got.data["id"].(string)
+	patch := func(body string) answer { return e.want(body, e.call("PATCH", "/"+id, body), fiber.StatusOK, "") }
+	if got := patch(`{"abroadRender":true}`); got.data["abroadRender"] != true || got.data["accountScope"] != "all" || got.data["id"] != id {
+		t.Errorf("agreed: %s", got.body)
+	}
+	at := stored()
+	if at == nil || time.Since(*at) > time.Minute {
+		t.Fatalf("agreed at %v", at)
+	}
+	// What does not name it leaves it alone, the time as well.
+	patch(`{"note":"mine"}`)
+	patch(`{"abroadRender":true}`)
+	e.want("connect again", e.call("POST", "/qq", `{"qq":"55555",`+whole+`}`), fiber.StatusOK, "")
+	if again := stored(); again == nil || !again.Equal(*at) {
+		t.Errorf("agreed at %v, now at %v", at, again)
+	}
+	if got := patch(`{"abroadRender":false}`); got.data["abroadRender"] != false || got.data["status"] != "active" || stored() != nil {
+		t.Errorf("taken back: %s", got.body)
+	}
+	var logged []any
+	for _, row := range e.db.SystemLog.Query().Where(systemlog.ActionEQ("user.connection.update"), systemlog.ResultEQ("success")).Order(systemlog.ByID()).AllX(t.Context()) {
+		logged = append(logged, row.Metadata["abroadRender"])
+	}
+	if want := []any{true, true, true, false}; !reflect.DeepEqual(logged, want) {
+		t.Errorf("logged %v, want %v", logged, want)
+	}
+
+	// An ended connection takes the consent with it.
+	patch(`{"abroadRender":true}`)
+	e.want("end", e.call("DELETE", "/"+id, ""), fiber.StatusOK, "")
+	if got := e.want("connect anew", e.call("POST", "/qq", `{"qq":"55555",`+whole+`}`), fiber.StatusOK, ""); got.data["abroadRender"] != false {
+		t.Errorf("a new connection: %s", got.body)
+	}
+}
+
+func TestAbroadRenderOfAUserOfTheOfficialBot(t *testing.T) {
+	e := newEnv(t, runtimeconfig.ConnectionsOn)
+	connect := func(more string) answer {
+		t.Helper()
+		code, _ := e.call("POST", "/link-requests", "").data["code"].(string)
+		number := e.claim(code)
+		return e.want("confirm", e.call("POST", "/link-requests/current/confirm", `{"confirmNumber":"`+number+`","accountScope":"all","dataTypes":["suite"]`+more+`}`), fiber.StatusOK, "")
+	}
+	// The consent that Discord and Telegram need says something else.
+	if got := connect(`,"abroadConsent":true`); got.data["abroadRender"] != false {
+		t.Errorf("not this consent: %s", got.body)
+	}
+	if got := connect(`,"abroadRender":true`); got.data["abroadRender"] != true {
+		t.Errorf("agreed while connecting: %s", got.body)
+	}
+	code, _ := e.call("POST", "/link-requests", "").data["code"].(string)
+	e.claim(code)
+	if previous, _ := e.call("GET", "/link-requests/current", "").data["previous"].(map[string]any); previous["abroadRender"] != true {
+		t.Errorf("the page has to know the choice from before: %v", previous)
+	}
+	if got := connect(""); got.data["abroadRender"] != true {
+		t.Errorf("connected again without a word about it: %s", got.body)
+	}
+}
+
+// A row from before connections never says that somebody has agreed. Saying it on
+// the page makes a connection of the row.
+func TestAbroadRenderOfAGrantFromBefore(t *testing.T) {
+	e := newEnv(t, runtimeconfig.ConnectionsOn)
+	e.db.AuthorizeSocialPlatformInfo.Create().SetUserID(owner).SetPlatform("qq").SetPlatformUserID("55555").SetPlatformID(1).SetAllowFastVerification(true).ExecX(t.Context())
+	before, _ := e.items()[0].(map[string]any)
+	if before["abroadRender"] != false || before["status"] != "active" {
+		t.Fatalf("before: %v", before)
+	}
+	got := e.want("agree", e.call("PATCH", "/"+before["id"].(string), `{"abroadRender":true}`), fiber.StatusOK, "")
+	if got.data["abroadRender"] != true || got.data["accountScope"] != "all" || got.data["allowListAccounts"] != true || e.db.AuthorizeSocialPlatformInfo.Query().CountX(t.Context()) != 0 {
+		t.Errorf("after: %s", got.body)
+	}
+}
+
+// With Discord and Telegram there is no connection without the consent, so to
+// take it back means to end the connection.
+func TestTheConsentOfDiscordIsNoSwitch(t *testing.T) {
+	e := newEnv(t, runtimeconfig.ConnectionsOn)
+	policy, err := connections.LoadPolicy(t.Context(), e.helper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject := connections.Subject{Identity: connections.Identity{Platform: connections.PlatformDiscord, PlatformUserID: "55555"}, BotID: "8", Source: connections.SourceLinkCode, AbroadConsentAt: time.Now()}
+	if _, err := connections.Connect(t.Context(), e.db, policy, owner, subject, connections.Everything(true, "")); err != nil {
+		t.Fatal(err)
+	}
+	item, _ := e.items()[0].(map[string]any)
+	id, _ := item["id"].(string)
+	if item["abroadRender"] != true {
+		t.Errorf("item: %v", item)
+	}
+	e.want("switch off", e.call("PATCH", "/"+id, `{"abroadRender":false}`), fiber.StatusBadRequest, "invalid_request")
+	e.want("something else", e.call("PATCH", "/"+id, `{"note":"mine"}`), fiber.StatusOK, "")
+	if e.db.Connection.Query().OnlyX(t.Context()).AbroadConsentAt == nil {
+		t.Error("the consent is gone")
+	}
+}

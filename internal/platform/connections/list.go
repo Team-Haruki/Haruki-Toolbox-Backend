@@ -39,13 +39,14 @@ type Item struct {
 	Accounts          []postgresql.GameAccountKey
 	DataTypes         []string
 	AllowListAccounts bool
+	AbroadRender      bool // see Choice; always true for Discord and Telegram
 	ConfirmedAt       *time.Time
 	LastUsedAt        *time.Time
 }
 
 // Choice is what the user has chosen for the identity.
 func (i Item) Choice() Choice {
-	return Choice{AccountScope: i.AccountScope, Accounts: i.Accounts, DataTypes: i.DataTypes, AllowListAccounts: i.AllowListAccounts, Note: i.Note}
+	return Choice{AccountScope: i.AccountScope, Accounts: i.Accounts, DataTypes: i.DataTypes, AllowListAccounts: i.AllowListAccounts, Note: i.Note, AbroadRender: i.AbroadRender}
 }
 
 // The IDs name the table as well. Nobody else reads them.
@@ -72,7 +73,7 @@ func connectionItem(row *postgresql.Connection) Item {
 		ID: connectionID(row.ID), Identity: Identity{row.Platform, row.PlatformUserID},
 		DisplayName: row.DisplayName, Note: row.Note, Source: row.Source, Status: StatusActive,
 		AccountScope: row.AccountScope, DataTypes: row.DataTypes, AllowListAccounts: row.AllowListAccounts,
-		ConfirmedAt: &row.ConfirmedAt, LastUsedAt: row.LastUsedAt,
+		AbroadRender: row.AbroadConsentAt != nil, ConfirmedAt: &row.ConfirmedAt, LastUsedAt: row.LastUsedAt,
 	}
 	for _, account := range row.Edges.Accounts {
 		if b := account.Edges.GameAccountBinding; b != nil {

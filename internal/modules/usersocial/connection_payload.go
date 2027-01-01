@@ -30,6 +30,7 @@ type connectionChoicePayload struct {
 	DataTypes         *[]string                   `json:"dataTypes"`
 	AllowListAccounts *bool                       `json:"allowListAccounts"`
 	Note              *string                     `json:"note"`
+	AbroadRender      *bool                       `json:"abroadRender"`
 }
 
 // mailCodeError is a refused code from a mail, wrong or expired.
@@ -76,6 +77,9 @@ func (p connectionChoicePayload) apply(choice connections.Choice) (connections.C
 			return choice, errInvalidRequest
 		}
 	}
+	if p.AbroadRender != nil {
+		choice.AbroadRender = *p.AbroadRender
+	}
 	return choice, nil
 }
 
@@ -91,6 +95,7 @@ type connectionItemResponse struct {
 	Accounts          []connectionAccountPayload `json:"accounts"`
 	DataTypes         []string                   `json:"dataTypes"`
 	AllowListAccounts bool                       `json:"allowListAccounts"`
+	AbroadRender      bool                       `json:"abroadRender"`
 	ConfirmedAt       *time.Time                 `json:"confirmedAt"`
 	LastUsedAt        *time.Time                 `json:"lastUsedAt"`
 }
@@ -100,7 +105,7 @@ func buildItem(i connections.Item) connectionItemResponse {
 		ID: i.ID, Platform: i.Identity.Platform, PlatformUserID: i.Identity.PlatformUserID,
 		DisplayName: i.DisplayName, Note: i.Note, Source: i.Source, Status: i.Status,
 		AccountScope: i.AccountScope, Accounts: buildAccounts(i.Accounts), DataTypes: i.DataTypes,
-		AllowListAccounts: i.AllowListAccounts, ConfirmedAt: i.ConfirmedAt, LastUsedAt: i.LastUsedAt,
+		AllowListAccounts: i.AllowListAccounts, AbroadRender: i.AbroadRender, ConfirmedAt: i.ConfirmedAt, LastUsedAt: i.LastUsedAt,
 	}
 }
 

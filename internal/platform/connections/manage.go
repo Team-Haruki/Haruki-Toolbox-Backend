@@ -40,7 +40,8 @@ type Subject struct {
 	IdentityGroup string
 	Source        string
 	// AbroadConsentAt is when the user agreed that the data passes platforms and
-	// servers outside China. Only Discord and Telegram need it.
+	// servers outside China. Only Discord and Telegram need it. What QQ users can
+	// agree to is Choice.AbroadRender.
 	AbroadConsentAt time.Time
 }
 
@@ -60,6 +61,10 @@ type Choice struct {
 	DataTypes         []string
 	AllowListAccounts bool
 	Note              string
+	// AbroadRender lets pictures with the data of the user be made in Japan, if
+	// the operator of the bot wants that. Nothing else depends on it. Discord and
+	// Telegram have no such choice: without the consent there is no connection.
+	AbroadRender bool
 }
 
 // Everything is the choice that a grant from before connections stands for.
@@ -121,10 +126,6 @@ func Connect(ctx context.Context, db *postgresql.Client, policy Policy, userID s
 	if err := CheckConsent(subject); err != nil {
 		return Result{}, err
 	}
-	var consentAt *time.Time
-	if onlyConnected(subject.Platform) && !subject.AbroadConsentAt.IsZero() {
-		consentAt = &subject.AbroadConsentAt
-	}
 	var result Result
 	byCode := subject.Source == SourceLinkCode
 	err := inTx(ctx, db, func(tx *postgresql.Tx) error {
@@ -163,6 +164,7 @@ func Connect(ctx context.Context, db *postgresql.Client, policy Policy, userID s
 		if err := checkRoom(ctx, tx, userID, subject, existing); err != nil {
 			return err
 		}
+		consentAt := consentAfter(existing, subject, choice, policy.now)
 		id, verified := 0, subject.Source == SourceQQMail
 		var before []*postgresql.ConnectionAccount
 		if existing != nil {
@@ -177,6 +179,8 @@ func Connect(ctx context.Context, db *postgresql.Client, policy Policy, userID s
 			}
 			if consentAt != nil {
 				update.SetAbroadConsentAt(*consentAt)
+			} else {
+				update.ClearAbroadConsentAt()
 			}
 			if err := update.Exec(ctx); err != nil {
 				return err
@@ -211,6 +215,28 @@ func Connect(ctx context.Context, db *postgresql.Client, policy Policy, userID s
 		return Result{}, err
 	}
 	return result, nil
+}
+
+// consentAfter is when the user agreed that data leaves China, as it is after a
+// change. Agreeing again to the same does not make the time a later one.
+func consentAfter(existing *postgresql.Connection, subject Subject, choice Choice, now time.Time) *time.Time {
+	var before *time.Time
+	if existing != nil {
+		before = existing.AbroadConsentAt
+	}
+	switch {
+	case onlyConnected(subject.Platform):
+		if subject.AbroadConsentAt.IsZero() {
+			return before
+		}
+		return &subject.AbroadConsentAt
+	case !choice.AbroadRender:
+		return nil
+	case before != nil:
+		return before
+	default:
+		return &now
+	}
 }
 
 // setAccounts writes only the difference. Writing a row locks its game account,

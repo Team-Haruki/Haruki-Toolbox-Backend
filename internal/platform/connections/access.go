@@ -39,6 +39,10 @@ type Access struct {
 	// NeedsConfirm reports that only a grant opened the account which stops
 	// working unless the identity confirms it.
 	NeedsConfirm bool
+	// AbroadRender reports that pictures with this data may be made in Japan: the
+	// owner has agreed to it for the connection that opened the account. Nothing
+	// from before connections can say so.
+	AbroadRender bool
 	// unused is the connection that opened the account, if its last use is not
 	// from today.
 	unused int
@@ -113,7 +117,7 @@ func readConnection(c *postgresql.Connection, dataType utils.UploadDataType, now
 	if c.AccountScope != ScopeAll && (c.AccountScope != ScopeSelected || len(c.Edges.Accounts) == 0) {
 		return Access{Code: CodeAccountNotSelected}
 	}
-	access := Access{Allowed: true}
+	access := Access{Allowed: true, AbroadRender: c.AbroadConsentAt != nil}
 	if c.LastUsedAt == nil || c.LastUsedAt.Before(now.Add(-24*time.Hour)) {
 		access.unused = c.ID
 	}
