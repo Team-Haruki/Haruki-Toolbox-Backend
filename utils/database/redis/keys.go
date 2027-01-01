@@ -28,7 +28,6 @@ const (
 	KeyModuleSocial      = "social"
 	KeyActionStatusToken = "status-token"
 	KeyActionUserID      = "user-id"
-	KeyActionBinding     = "binding"
 
 	KeyModuleConfig  = "config"
 	KeyActionRuntime = "runtime"
@@ -233,10 +232,6 @@ func BuildIOSUploadChunkBudgetExpiryKey() string {
 	return buildKey(KeyPrefixHaruki, "ios", "chunk-budget-expiry")
 }
 
-func BuildSocialPlatformVerificationIssueKey(userID string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleSocial, KeyActionVerify, "issue", userID)
-}
-
 // BuildSocialVerificationChallengeKey names the challenge that one user asked
 // for on a platform account, so that nobody else can replace it.
 func (b KeyBuilder) BuildSocialVerificationChallengeKey(platform, platformUserID, ownerID string) string {
@@ -297,14 +292,6 @@ func (b KeyBuilder) BuildQQMailSendRateLimitTargetKey(qq string) string {
 
 func BuildStatusTokenKey(token string) string {
 	return buildKey(KeyPrefixHaruki, KeyModuleSocial, KeyActionStatusToken, token)
-}
-
-func BuildStatusTokenOwnerKey(token string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleSocial, KeyActionStatusToken, token, KeyActionUserID)
-}
-
-func BuildStatusTokenBindingKey(token string) string {
-	return buildKey(KeyPrefixHaruki, KeyModuleSocial, KeyActionStatusToken, token, KeyActionBinding)
 }
 
 // BuildMailCodeMissKey counts the wrong guesses of all users at mailed codes.
