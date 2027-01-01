@@ -15,6 +15,7 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiCloudflare "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
+	harukiSMTP "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/smtp"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -427,6 +428,17 @@ func TestVerificationThatFails(t *testing.T) {
 		test.wantAnswer(fiber.StatusServiceUnavailable, "failed to send verification email", status, answer)
 		if !strings.Contains(test.log.String(), err.Error()) {
 			t.Errorf("the log does not say why:\n%s", test.log)
+		}
+	})
+	t.Run("mailbox", func(t *testing.T) {
+		test := newRecoveryTest(t)
+		test.unverified()
+		err := fmt.Errorf("%w: %w", harukiSMTP.ErrRecipientRefused, harukiSMTP.ErrMessageNotAccepted)
+		test.mailErr.Store(&err)
+		status, _, answer := test.requestCode(newcomer)
+		test.wantAnswer(fiber.StatusUnprocessableEntity, harukiAPIHelper.MessageMailboxRefused, status, answer)
+		if log := test.log.String(); !strings.Contains(log, err.Error()) || strings.Contains(log, "ERROR") {
+			t.Errorf("the log has to give the reason, and not as an error:\n%s", log)
 		}
 	})
 	t.Run("database", func(t *testing.T) {

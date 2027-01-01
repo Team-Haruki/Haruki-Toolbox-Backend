@@ -50,7 +50,7 @@ func classifyAttemptFailure(a *platform.Attempt, stage string, err error) {
 	a.HTTPStatus = 400
 	a.Retryable = false
 	switch {
-	case errors.Is(err, errUploadOwnershipMismatch), errors.Is(err, errUploadOwnerBanned), errors.Is(err, errUploadCNMysekaiDenied):
+	case uploadRefusalKind(err) != "":
 		a.ErrorCode = "upload_not_allowed"
 		a.HTTPStatus = 403
 	case platform.DocumentTooLarge(err):

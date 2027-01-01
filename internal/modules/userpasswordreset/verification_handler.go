@@ -8,6 +8,7 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiCloudflare "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
+	harukiSMTP "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/smtp"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -104,6 +105,10 @@ func handleSendAddressCode(service *recoveryService, turnstileVerifier harukiClo
 			return tooManyRequests(c, retryAfter, "too many verification emails requested")
 		}
 		if err := service.mailAddressCode(c.Context(), r.account); err != nil {
+			if errors.Is(err, harukiSMTP.ErrRecipientRefused) { // nothing here is broken, and only the person can help
+				harukiLogger.Warnf("A mailbox refused a code: identity=%s err=%v", r.account.IdentityID, err)
+				return r.refuse(fiber.StatusUnprocessableEntity, harukiAPIHelper.MessageMailboxRefused, "mailbox_refused")
+			}
 			harukiLogger.Errorf("Failed to mail a code: identity=%s err=%v", r.account.IdentityID, err)
 			return r.refuse(fiber.StatusServiceUnavailable, "failed to send verification email", "mail_failed")
 		}

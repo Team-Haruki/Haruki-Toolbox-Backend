@@ -83,7 +83,7 @@ func TestIOSScriptUploadAnswersWithTheProcessingResult(t *testing.T) {
 	}
 	helper := &api.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{DB: db, Redis: &redisManager.HarukiRedisManager{Redis: newIOSUploadRedisClient(t)}}}
 
-	post := func(t *testing.T, d Dependencies, uploadID string) (int, string) {
+	postRaw := func(t *testing.T, d Dependencies, uploadID string) (int, string) {
 		t.Helper()
 		app := fiber.New()
 		app.Post("/:upload_code", handleIOSScriptUploadWithValidation(helper, d, d.DataHandlerLogger))
@@ -102,15 +102,22 @@ func TestIOSScriptUploadAnswersWithTheProcessingResult(t *testing.T) {
 			if resp.Header.Get(fiber.HeaderRetryAfter) == "" {
 				t.Fatal("retryable upload response omitted Retry-After")
 			}
-			return resp.StatusCode, string(raw)
+		}
+		return resp.StatusCode, string(raw)
+	}
+	post := func(t *testing.T, d Dependencies, uploadID string) (int, string) {
+		t.Helper()
+		status, raw := postRaw(t, d, uploadID)
+		if status == fiber.StatusTooManyRequests {
+			return status, raw
 		}
 		var body struct {
 			Message string `json:"message"`
 		}
-		if err := json.Unmarshal(raw, &body); err != nil {
+		if err := json.Unmarshal([]byte(raw), &body); err != nil {
 			t.Fatalf("decode %s: %v", raw, err)
 		}
-		return resp.StatusCode, body.Message
+		return status, body.Message
 	}
 
 	t.Run("assembly capacity permits retry of the same upload", func(t *testing.T) {
@@ -250,6 +257,15 @@ func TestIOSScriptUploadAnswersWithTheProcessingResult(t *testing.T) {
 		d.BackgroundTasks = background.InlineRunner{}
 		if status, message := post(t, d, "refused"); status != fiber.StatusForbidden || message != "upload_not_allowed" {
 			t.Fatalf("got %d %q", status, message)
+		}
+	})
+	t.Run("a refusal the sender can act on says its reason", func(t *testing.T) {
+		stubRunUpload(t, failingUpload(uploadStageAccountPolicy, errUploadCNMysekaiDenied))
+		d := testUploadDependencies()
+		d.BackgroundTasks = background.InlineRunner{}
+		status, body := postRaw(t, d, "refused-cn")
+		if status != fiber.StatusForbidden || !strings.Contains(body, `"message":"upload_not_allowed"`) || !strings.Contains(body, `"updatedData":{"reason":"cn_mysekai_not_allowed"}`) {
+			t.Fatalf("got %d %s", status, body)
 		}
 	})
 	t.Run("a slow upload answers 202 and finishes", func(t *testing.T) {

@@ -124,6 +124,10 @@ const (
 	codeVaultStoreFailed    = "vault_store_failed"
 	codeFetchFailed         = "fetch_failed"
 	codeMysekaiUnavailable  = "mysekai_unavailable"
+	// codeMysekaiPhotoMissing: the account has no MySekai photo, which the
+	// upload needs. A job always loads the complete MySekai data, so here it
+	// is certain that the photo mission is not done.
+	codeMysekaiPhotoMissing = "mysekai_photo_missing"
 	codeUploadFailed        = "upload_failed"
 	codeUploadForbidden     = "upload_forbidden"
 	codeJobInterrupted      = "job_interrupted"
@@ -159,6 +163,7 @@ var jobMessages = map[string]string{
 	codeVaultStoreFailed:    "账号凭据保存失败；请务必立即记下本页显示的新引继码",
 	codeFetchFailed:         "获取游戏数据失败",
 	codeMysekaiUnavailable:  "获取 MySekai 数据失败，可能尚未完成教程",
+	codeMysekaiPhotoMissing: "你的烤森新手任务中没有完成拍照任务，请先继续完成烤森新手任务",
 	codeUploadFailed:        "上传数据处理失败",
 	codeUploadForbidden:     "该游戏账号已被其他 Toolbox 用户绑定，无法上传",
 	codeJobInterrupted:      "服务重启，任务已中断",

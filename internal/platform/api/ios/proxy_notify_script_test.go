@@ -192,6 +192,8 @@ func TestProxyNotifyScriptReportsTheUploadResultHeader(t *testing.T) {
 		{"birthday party", proxyNotifyRun{notifyByDefault: true, url: "https://toolbox.example/ios/proxy/cn/user/1/mysekai/birthday-party/2/delivery", headers: ok}, want{"国服 MySekai 生日派对 数据已上传", ""}},
 		{"invalid data", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: failed("invalid_upload_payload")}, want{"日服 Suite 数据上传失败", "无法解析这份数据"}},
 		{"not allowed", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: failed("upload_not_allowed")}, want{"日服 Suite 数据上传失败", "没有在 Haruki 工具箱绑定并验证"}},
+		{"not allowed for a reason", proxyNotifyRun{notifyByDefault: true, url: "https://toolbox.example/ios/proxy/cn/user/1/mysekai", headers: `{ "X-Haruki-Upload-Result": "failed", "X-Haruki-Upload-Error": "upload_not_allowed", "x-haruki-upload-reason": "cn_mysekai_not_allowed" }`}, want{"国服 MySekai 数据上传失败", "国服 MySekai（烤森）不开放"}},
+		{"not allowed for an unknown reason", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: `{ "X-Haruki-Upload-Result": "failed", "X-Haruki-Upload-Error": "upload_not_allowed", "X-Haruki-Upload-Reason": "something_new" }`}, want{"日服 Suite 数据上传失败", "没有在 Haruki 工具箱绑定并验证"}},
 		{"temporarily unavailable", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: failed("temporarily_unavailable")}, want{"日服 Suite 数据上传失败", "暂时无法处理"}},
 		{"internal error", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: failed("internal_error")}, want{"日服 Suite 数据上传失败", "保存数据时出错"}},
 		{"game server unreachable", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: failed("game_server_unavailable")}, want{"日服 Suite 数据上传失败", "连不上游戏服务器"}},

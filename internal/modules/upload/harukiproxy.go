@@ -85,12 +85,7 @@ func handleHarukiProxyUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 			if a.ErrorCode == "" {
 				classifyAttemptFailure(a, uploadStageBuildContext, err)
 			}
-			message := "failed to process upload"
-			if a.HTTPStatus == 403 {
-				message = "upload not allowed"
-			}
-			harukiAPIHelper.SetErrorCause(c, err)
-			return proxyResponse(c, a.HTTPStatus, a.ErrorCode, message, a.Retryable, nil)
+			return proxyFailureResponse(c, a, err)
 		}
 		return proxyResponse(c, 200, "", "Upload successful", false, nil)
 	}

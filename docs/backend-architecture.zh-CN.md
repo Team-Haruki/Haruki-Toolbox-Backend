@@ -313,6 +313,7 @@ Bot 凭据每次签发都写审计 `user.bot.credential.issue`（`reset` 表示�
   - iOS 脚本上传的 503 不附 `Retry-After`：分块已经删除，只重发最后一块不会成功，要从第一块重新上传
   - iOS 代理上传不返回 503：游戏服务器已经执行了这个请求，重试会让它再执行一次。游戏照常收到游戏服务器的响应，上传失败写在 `X-Haruki-Upload-Result: failed` 与 `X-Haruki-Upload-Error: temporarily_unavailable` 里
 - 估算的是存活内存，按默认 GC 设置进程可能占到两倍左右。数据同步要还原后的 JSON 时在后台另行解码，最多同时 2 份，大文档同样向这个总额申请，最多等 30 秒，等不到就放弃这些接收方的这一次推送；同一用户的同步和他自己的上传分开轮流
+- 被拒绝的上传（`upload_not_allowed`）返回 403，不返回 429：重试不会有不同的结果。同一操作者对同一游戏账号、同一数据类型、同一上传方式、同一原因的拒绝，24 小时内只有前 10 次写入上传日志和运行日志，之后照常返回 403 但不再记录，免得一个反复重发的程序占满记录表。计数在 Redis 里，Redis 不可用时每次都记录（`internal/modules/upload/refusal.go`）
 - 请求体在进入 handler 和登录检查之前就已读入内存，而且 fasthttp 读完请求头就按 `Content-Length` 一次分配，不等请求体到达。所以大请求体只对接收整份游戏数据的路由开放，iOS 脚本的分块路由为 12 MiB（分块最大 10 MiB），名单在 `upload.GameDataBodyLimit`，按完整路径匹配；其他路由、未知路径和其他方法一律 1 MiB 或更小，见 `internal/bootstrap/fiber.go` 的 `requestBodyLimit`。新路由默认取小限额，需要更大时在那里显式声明
 
 ### Suite 复原与结构文件不一致
