@@ -45,7 +45,7 @@ func TestParseAdminManagedSocialPlatformPayload(t *testing.T) {
 	})
 
 	t.Run("valid payload", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"platform":"discord","userId":"abc","verified":false}`))
+		req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"platform":"qqbot","userId":"abc","verified":false}`))
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := app.Test(req)
 		if err != nil {
@@ -58,8 +58,8 @@ func TestParseAdminManagedSocialPlatformPayload(t *testing.T) {
 		if err != nil {
 			t.Fatalf("io.ReadAll returned error: %v", err)
 		}
-		if string(body) != "discord,abc,false" {
-			t.Fatalf("response body = %q, want %q", string(body), "discord,abc,false")
+		if string(body) != "qqbot,abc,false" {
+			t.Fatalf("response body = %q, want %q", string(body), "qqbot,abc,false")
 		}
 	})
 
@@ -109,7 +109,7 @@ func TestParseAdminManagedAuthorizedSocialPayload(t *testing.T) {
 	})
 
 	t.Run("valid payload", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"platform":"telegram","userId":"1002","comment":"  hello "}`))
+		req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"platform":"qqbot","userId":"1002","comment":"  hello "}`))
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := app.Test(req)
 		if err != nil {
@@ -122,8 +122,8 @@ func TestParseAdminManagedAuthorizedSocialPayload(t *testing.T) {
 		if err != nil {
 			t.Fatalf("io.ReadAll returned error: %v", err)
 		}
-		if string(body) != "telegram,1002,hello" {
-			t.Fatalf("response body = %q, want %q", string(body), "telegram,1002,hello")
+		if string(body) != "qqbot,1002,hello" {
+			t.Fatalf("response body = %q, want %q", string(body), "qqbot,1002,hello")
 		}
 	})
 
@@ -398,5 +398,13 @@ func TestAdminSocialGrantLimitsKeepLegacyEntriesOutOfResponse(t *testing.T) {
 	check(http.MethodPut, "/member/1", `{"platform":"qq","userId":"a","comment":"`+strings.Repeat("字", 400)+`"}`, "", http.StatusBadRequest)
 	if !strings.Contains(check(http.MethodGet, "/member", "", "", http.StatusOK), "visible fixture") {
 		t.Fatal("rejected requests modified the existing grant")
+	}
+}
+
+func TestAdminsCannotEnterUsersOfDiscordOrTelegram(t *testing.T) {
+	for _, platform := range []string{"discord", "Telegram"} {
+		if got, err := normalizeAdminManageSocialPlatform(platform); err == nil {
+			t.Errorf("%s: %q", platform, got)
+		}
 	}
 }

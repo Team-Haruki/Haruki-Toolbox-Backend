@@ -190,6 +190,11 @@ type HarukiBotConfig struct {
 	DBURL               string `yaml:"db_url"`
 	EnableRegistration  bool   `yaml:"enable_registration"`
 	CredentialSignToken string `yaml:"credential_sign_token"`
+	// TelegramUsername is the user name of our bot at Telegram, without the @,
+	// and DiscordURL the address with which people add our bot at Discord. The
+	// page of connections offers an app only if its value is set.
+	TelegramUsername string `yaml:"telegram_username"`
+	DiscordURL       string `yaml:"discord_url"`
 }
 
 // BotSecurityConfig configures the collection of bot security alerts that

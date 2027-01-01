@@ -3,6 +3,7 @@ package userprivateapi
 import (
 	json "encoding/json/v2"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -182,6 +183,76 @@ func TestClaimLinkCode(t *testing.T) {
 	env.redis.Close()
 	if got := claim(map[string]any{"code": code}); got.status != fiber.StatusServiceUnavailable {
 		t.Errorf("without Redis: %d %s", got.status, got.body)
+	}
+}
+
+func TestUsersOfDiscordAndTelegramConnect(t *testing.T) {
+	for _, platform := range []string{"discord", "telegram"} {
+		t.Run(platform, func(t *testing.T) {
+			env := newPrivateTestEnv(t, nil)
+			env.useRoutes(runtimeconfig.Connections{Mode: runtimeconfig.ConnectionsOn})
+			db := env.helper.DBManager.DB
+			requests, err := connections.NewRequests(env.helper.DBManager.Redis)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, _, err := requests.Issue(t.Context(), "owner", time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			const userID = "80351110224678912"
+			who := func(more map[string]any) map[string]any {
+				body := botIdentity(map[string]any{"platform": platform, "platform_user_id": userID, "identity_group": platform + ":1", "code": code})
+				maps.Copy(body, more)
+				return body
+			}
+			for name, tc := range map[string]struct {
+				more map[string]any
+				code string
+			}{
+				"no number":    {map[string]any{"platform_user_id": "someone"}, "invalid_request"},
+				"a group":      {map[string]any{"platform_user_id": "-1001234"}, "invalid_request"},
+				"capital":      {map[string]any{"platform": strings.ToUpper(platform[:1]) + platform[1:]}, "platform_not_supported"},
+				"with a blank": {map[string]any{"platform": " " + platform}, "platform_not_supported"},
+			} {
+				if got := env.call(t, "POST", "/api/private/connection-links/claim", who(tc.more)); got.status != fiber.StatusBadRequest || got.code() != tc.code {
+					t.Errorf("%s: %d %s", name, got.status, got.body)
+				}
+			}
+			if got := env.call(t, "POST", "/api/private/connections/confirm-legacy", who(nil)); got.status != fiber.StatusBadRequest || got.code() != "platform_not_supported" {
+				t.Errorf("confirming earlier grants: %d %s", got.status, got.body)
+			}
+			if got := env.call(t, "POST", "/api/private/connection-links/claim", who(nil)); got.status != fiber.StatusOK {
+				t.Fatalf("claim: %d %s", got.status, got.body)
+			}
+			claimed, err := requests.Current(t.Context(), "owner", time.Now())
+			if err != nil || claimed.Subject.Platform != platform || claimed.Subject.IdentityGroup != platform+":1" {
+				t.Fatalf("claimed: %+v %v", claimed, err)
+			}
+			claimed.Subject.AbroadConsentAt = time.Now()
+			if _, err := connections.Connect(t.Context(), db, connections.PolicyAt(runtimeconfig.Connections{Mode: runtimeconfig.ConnectionsOn}, time.Now()),
+				"owner", claimed.Subject, connections.Everything(true, "")); err != nil {
+				t.Fatal(err)
+			}
+			list := func(id string) answer {
+				return env.call(t, "GET", "/api/private/connections?platform="+platform+"&platform_user_id="+id, nil)
+			}
+			if got := list("x"); got.status != fiber.StatusBadRequest || got.code() != "invalid_request" {
+				t.Errorf("list without a number: %d %s", got.status, got.body)
+			}
+			items, _ := list(userID).data["items"].([]any)
+			if len(items) != 1 {
+				t.Fatalf("list: %v", items)
+			}
+			end := map[string]any{"platform": platform, "platform_user_id": userID, "id": items[0].(map[string]any)["id"]}
+			if got := env.call(t, "POST", "/api/private/connections/disconnect", end); got.status != fiber.StatusOK || got.data["disconnected"] != 1.0 {
+				t.Errorf("end: %d %s", got.status, got.body)
+			}
+			end["platform_user_id"] = "x"
+			if got := env.call(t, "POST", "/api/private/connections/disconnect", end); got.status != fiber.StatusBadRequest || got.code() != "invalid_request" {
+				t.Errorf("end without a number: %d %s", got.status, got.body)
+			}
+		})
 	}
 }
 

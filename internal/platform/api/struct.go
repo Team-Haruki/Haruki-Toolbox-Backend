@@ -16,10 +16,8 @@ type HarukiToolboxGameAccountPrivacySettings struct {
 type SocialPlatform string
 
 const (
-	SocialPlatformQQ       SocialPlatform = "qq"
-	SocialPlatformQQBot    SocialPlatform = "qqbot"
-	SocialPlatformDiscord  SocialPlatform = "discord"
-	SocialPlatformTelegram SocialPlatform = "telegram"
+	SocialPlatformQQ    SocialPlatform = "qq"
+	SocialPlatformQQBot SocialPlatform = "qqbot"
 )
 
 type SendEmailPayload struct {

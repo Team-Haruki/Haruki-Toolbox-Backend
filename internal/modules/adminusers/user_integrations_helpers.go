@@ -16,16 +16,14 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
+// normalizeAdminManageSocialPlatform refuses Discord and Telegram, whose users
+// can only be connected, see internal/platform/connections.
 func normalizeAdminManageSocialPlatform(raw string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case string(harukiAPIHelper.SocialPlatformQQ):
 		return string(harukiAPIHelper.SocialPlatformQQ), nil
 	case string(harukiAPIHelper.SocialPlatformQQBot):
 		return string(harukiAPIHelper.SocialPlatformQQBot), nil
-	case string(harukiAPIHelper.SocialPlatformDiscord):
-		return string(harukiAPIHelper.SocialPlatformDiscord), nil
-	case string(harukiAPIHelper.SocialPlatformTelegram):
-		return string(harukiAPIHelper.SocialPlatformTelegram), nil
 	default:
 		return "", fiber.NewError(fiber.StatusBadRequest, "unsupported social platform")
 	}

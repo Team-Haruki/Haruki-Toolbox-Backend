@@ -252,7 +252,7 @@ func init() {
 	// connection.DefaultConfirmedAt holds the default value on creation for the confirmed_at field.
 	connection.DefaultConfirmedAt = connectionDescConfirmedAt.Default.(func() time.Time)
 	// connectionDescRevokedReason is the schema descriptor for revoked_reason field.
-	connectionDescRevokedReason := connectionFields[17].Descriptor()
+	connectionDescRevokedReason := connectionFields[18].Descriptor()
 	// connection.DefaultRevokedReason holds the default value on creation for the revoked_reason field.
 	connection.DefaultRevokedReason = connectionDescRevokedReason.Default.(string)
 	// connection.RevokedReasonValidator is a validator for the "revoked_reason" field. It is called by the builders before save.

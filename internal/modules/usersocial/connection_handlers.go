@@ -62,6 +62,24 @@ type connectionListResponse struct {
 	Limit             int                      `json:"limit"`
 	LegacyGrantsEndAt *time.Time               `json:"legacyGrantsEndAt"`
 	QQFeaturesEnabled bool                     `json:"qqFeaturesEnabled"`
+	// Bots has the apps besides QQ at which there is a bot of ours. It is empty
+	// for those who do not use connections: during the trial the names of the bots
+	// are not public.
+	Bots map[string]botLinkResponse `json:"bots"`
+}
+
+type botLinkResponse struct {
+	URL string `json:"url"`
+}
+
+func (l BotLinks) response() map[string]botLinkResponse {
+	bots := map[string]botLinkResponse{}
+	for platform, link := range map[string]string{connections.PlatformDiscord: l.discord, connections.PlatformTelegram: l.telegram} {
+		if link != "" {
+			bots[platform] = botLinkResponse{URL: link}
+		}
+	}
+	return bots
 }
 
 func (h *connectionHandlers) list(c fiber.Ctx) error {
@@ -70,8 +88,9 @@ func (h *connectionHandlers) list(c fiber.Ctx) error {
 	if err != nil {
 		return unavailable(c, err)
 	}
-	resp := connectionListResponse{Enabled: policy.EnabledFor(userID), Items: []connectionItemResponse{}, Limit: connections.MaxPerUser, QQFeaturesEnabled: features}
+	resp := connectionListResponse{Enabled: policy.EnabledFor(userID), Items: []connectionItemResponse{}, Limit: connections.MaxPerUser, QQFeaturesEnabled: features, Bots: map[string]botLinkResponse{}}
 	if resp.Enabled {
+		resp.Bots = h.bots.response()
 		resp.LegacyGrantsEndAt = policy.LegacyEnd()
 		items, err := connections.ForUser(c.Context(), h.api.DBManager.DB, policy, userID)
 		if err != nil {

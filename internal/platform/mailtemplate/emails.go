@@ -176,12 +176,13 @@ func AccountSignInMethodChanged(method string, at time.Time, last bool) Email {
 }
 
 // ConnectionDetails says who was connected and what they can see. QQ is empty
-// for the user of a bot, whose name is then BotName.
+// for the user of a bot, whose name is then BotName. App is the name of the app
+// of that bot unless it is QQ.
 type ConnectionDetails struct {
-	QQ, BotName string
-	AllAccounts bool
-	Accounts    int
-	DataTypes   []string
+	QQ, App, BotName string
+	AllAccounts      bool
+	Accounts         int
+	DataTypes        []string
 }
 
 // ConnectionAdded follows a new connection, or one that may see more than
@@ -190,6 +191,9 @@ func ConnectionAdded(d ConnectionDetails, at time.Time, last bool) Email {
 	who := "QQ " + d.QQ
 	if d.QQ == "" {
 		who = "QQ 官方机器人"
+		if d.App != "" {
+			who = d.App + " 机器人"
+		}
 		if name := strings.TrimSpace(d.BotName); name != "" {
 			who += "「" + name + "」"
 		}

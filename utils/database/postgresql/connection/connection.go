@@ -44,6 +44,8 @@ const (
 	FieldCreatedAt = "created_at"
 	// FieldConfirmedAt holds the string denoting the confirmed_at field in the database.
 	FieldConfirmedAt = "confirmed_at"
+	// FieldAbroadConsentAt holds the string denoting the abroad_consent_at field in the database.
+	FieldAbroadConsentAt = "abroad_consent_at"
 	// FieldLastUsedAt holds the string denoting the last_used_at field in the database.
 	FieldLastUsedAt = "last_used_at"
 	// FieldRevokedAt holds the string denoting the revoked_at field in the database.
@@ -90,6 +92,7 @@ var Columns = []string{
 	FieldVerified,
 	FieldCreatedAt,
 	FieldConfirmedAt,
+	FieldAbroadConsentAt,
 	FieldLastUsedAt,
 	FieldRevokedAt,
 	FieldRevokedReason,
@@ -222,6 +225,11 @@ func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByConfirmedAt orders the results by the confirmed_at field.
 func ByConfirmedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldConfirmedAt, opts...).ToFunc()
+}
+
+// ByAbroadConsentAt orders the results by the abroad_consent_at field.
+func ByAbroadConsentAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAbroadConsentAt, opts...).ToFunc()
 }
 
 // ByLastUsedAt orders the results by the last_used_at field.

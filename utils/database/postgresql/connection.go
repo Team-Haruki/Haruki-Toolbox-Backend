@@ -49,6 +49,8 @@ type Connection struct {
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// ConfirmedAt holds the value of the "confirmed_at" field.
 	ConfirmedAt time.Time `json:"confirmed_at,omitempty"`
+	// When the user last agreed that the data passes platforms and servers outside China: Discord and Telegram
+	AbroadConsentAt *time.Time `json:"abroad_consent_at,omitzero"`
 	// LastUsedAt holds the value of the "last_used_at" field.
 	LastUsedAt *time.Time `json:"last_used_at,omitzero"`
 	// RevokedAt holds the value of the "revoked_at" field.
@@ -105,7 +107,7 @@ func (*Connection) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullInt64)
 		case connection.FieldUserID, connection.FieldApp, connection.FieldPlatform, connection.FieldPlatformUserID, connection.FieldBotID, connection.FieldDisplayName, connection.FieldIdentityGroup, connection.FieldNote, connection.FieldAccountScope, connection.FieldSource, connection.FieldRevokedReason:
 			values[i] = new(sql.NullString)
-		case connection.FieldCreatedAt, connection.FieldConfirmedAt, connection.FieldLastUsedAt, connection.FieldRevokedAt:
+		case connection.FieldCreatedAt, connection.FieldConfirmedAt, connection.FieldAbroadConsentAt, connection.FieldLastUsedAt, connection.FieldRevokedAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -220,6 +222,13 @@ func (_m *Connection) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.ConfirmedAt = value.Time
 			}
+		case connection.FieldAbroadConsentAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field abroad_consent_at", values[i])
+			} else if value.Valid {
+				_m.AbroadConsentAt = new(time.Time)
+				*_m.AbroadConsentAt = value.Time
+			}
 		case connection.FieldLastUsedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field last_used_at", values[i])
@@ -330,6 +339,11 @@ func (_m *Connection) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("confirmed_at=")
 	builder.WriteString(_m.ConfirmedAt.Format(time.ANSIC))
+	builder.WriteString(", ")
+	if v := _m.AbroadConsentAt; v != nil {
+		builder.WriteString("abroad_consent_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
 	builder.WriteString(", ")
 	if v := _m.LastUsedAt; v != nil {
 		builder.WriteString("last_used_at=")

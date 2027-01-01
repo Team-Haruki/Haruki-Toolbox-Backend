@@ -141,6 +141,8 @@ func explain(err error) (status int, code string) {
 		return fiber.StatusBadRequest, "invalid_qq"
 	case errors.As(err, new(mailCodeError)):
 		return fiber.StatusBadRequest, "mail_code_invalid"
+	case errors.Is(err, connections.ErrConsentRequired):
+		return fiber.StatusBadRequest, "abroad_consent_required"
 	case errors.Is(err, errWrongNumber):
 		return fiber.StatusBadRequest, "confirm_number_wrong"
 	case errors.Is(err, errRequestNotClaimed):

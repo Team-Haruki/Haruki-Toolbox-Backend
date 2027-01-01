@@ -42,6 +42,8 @@ func (Connection) Fields() []ent.Field {
 		field.Time("created_at").Default(time.Now).Immutable().
 			Comment("When the identity was connected first; connecting it again changes confirmed_at only"),
 		field.Time("confirmed_at").Default(time.Now),
+		field.Time("abroad_consent_at").Optional().Nillable().
+			Comment("When the user last agreed that the data passes platforms and servers outside China: Discord and Telegram"),
 		field.Time("last_used_at").Optional().Nillable(),
 		field.Time("revoked_at").Optional().Nillable(),
 		field.String("revoked_reason").MaxLen(32).Default(""),

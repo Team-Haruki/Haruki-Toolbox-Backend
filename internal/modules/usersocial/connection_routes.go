@@ -15,12 +15,13 @@ import (
 type connectionHandlers struct {
 	api      *api.HarukiToolboxRouterHelpers
 	verifier cloudflare.Verifier
+	bots     BotLinks
 }
 
 // registerConnectionRoutes adds /api/user/:toolbox_user_id/connections. Looking
 // at a connection and ending one need no verified email address.
-func registerConnectionRoutes(apiHelper *api.HarukiToolboxRouterHelpers, verifier cloudflare.Verifier) {
-	h := &connectionHandlers{api: apiHelper, verifier: verifier}
+func registerConnectionRoutes(apiHelper *api.HarukiToolboxRouterHelpers, verifier cloudflare.Verifier, bots BotLinks) {
+	h := &connectionHandlers{api: apiHelper, verifier: verifier, bots: bots}
 	h.register(apiHelper.Router.Group("/api/user/:toolbox_user_id/connections",
 		usercore.RouteHandlers(usercore.RequireAuthenticatedSelf(apiHelper, "toolbox_user_id"), h.loadPolicy)...))
 }

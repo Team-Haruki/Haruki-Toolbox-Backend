@@ -10,6 +10,7 @@ func RegisterUserSocialRoutes(
 	apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers,
 	turnstileVerifier harukiCloudflare.Verifier,
 	botVerifyConfig BotVerifyConfig,
+	botLinks BotLinks,
 ) {
 	social := apiHelper.Router.Group("/api/user/:toolbox_user_id/social-platform", userCoreModule.RouteHandlers(userCoreModule.RequireAuthenticatedSelf(apiHelper, "toolbox_user_id"))...)
 	requireVerifiedEmail := userCoreModule.RequireVerifiedEmail()
@@ -18,7 +19,7 @@ func RegisterUserSocialRoutes(
 	social.Post("/verify-qq-mail", requireVerifiedEmail, handleVerifyQQMail(apiHelper))
 	social.Delete("/clear", handleClearSocialPlatform(apiHelper))
 
-	registerConnectionRoutes(apiHelper, turnstileVerifier)
+	registerConnectionRoutes(apiHelper, turnstileVerifier, botLinks)
 
 	// The browser endpoints that issued the codes for this one are removed, so
 	// it finds no open challenge any more. It stays, unchanged, until its

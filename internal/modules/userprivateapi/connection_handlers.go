@@ -77,13 +77,30 @@ func (p identityPayload) subject(source string) (connections.Subject, string) {
 	if p.PlatformUserID == "" || p.BotID == "" || p.IdentityGroup == "" {
 		return connections.Subject{}, codeInvalidRequest
 	}
-	if p.Platform != connections.PlatformQQBot {
-		return connections.Subject{}, codePlatform
+	identity := connections.Identity{Platform: p.Platform, PlatformUserID: p.PlatformUserID}
+	if refusal := refuseBotUser(identity); refusal != "" {
+		return connections.Subject{}, refusal
 	}
 	return connections.Subject{
-		Identity: connections.Identity{Platform: p.Platform, PlatformUserID: p.PlatformUserID},
+		Identity: identity,
 		BotID:    p.BotID, DisplayName: p.DisplayName, IdentityGroup: p.IdentityGroup, Source: source,
 	}, ""
+}
+
+// refuseBotUser returns the code for an identity that is no user of a bot of
+// ours, or "".
+func refuseBotUser(identity connections.Identity) string {
+	switch identity.Platform {
+	case connections.PlatformQQBot:
+		return ""
+	case connections.PlatformDiscord, connections.PlatformTelegram:
+		if !connections.ValidAppUserID(identity.PlatformUserID) {
+			return codeInvalidRequest
+		}
+		return ""
+	default:
+		return codePlatform
+	}
 }
 
 func handleClaimLinkCode(apiHelper *harukiApiHelper.HarukiToolboxRouterHelpers) fiber.Handler {
@@ -183,6 +200,9 @@ func handleConfirmLegacyGrants(apiHelper *harukiApiHelper.HarukiToolboxRouterHel
 			return respondCode(c, fiber.StatusBadRequest, codeInvalidRequest, "invalid request body")
 		}
 		subject, refusal := req.subject(connections.SourceMigrated)
+		if refusal == "" && subject.Platform != connections.PlatformQQBot {
+			refusal = codePlatform // only official bots had grants before
+		}
 		if refusal != "" {
 			return respondCode(c, fiber.StatusBadRequest, refusal, "invalid identity")
 		}
@@ -212,8 +232,8 @@ func handleListIdentityConnections(apiHelper *harukiApiHelper.HarukiToolboxRoute
 		if identity.PlatformUserID == "" {
 			return respondCode(c, fiber.StatusBadRequest, codeInvalidRequest, "both platform and platform_user_id are required")
 		}
-		if identity.Platform != connections.PlatformQQBot {
-			return respondCode(c, fiber.StatusBadRequest, codePlatform, "invalid identity")
+		if refusal := refuseBotUser(identity); refusal != "" {
+			return respondCode(c, fiber.StatusBadRequest, refusal, "invalid identity")
 		}
 		partners, err := connections.ForIdentity(ctx, apiHelper.DBManager.DB, connectionPolicy(c), identity)
 		if err != nil {
@@ -253,11 +273,11 @@ func handleDisconnectIdentity(apiHelper *harukiApiHelper.HarukiToolboxRouterHelp
 		if err := c.Bind().Body(&req); err != nil || req.PlatformUserID == "" || req.ID == "" {
 			return respondCode(c, fiber.StatusBadRequest, codeInvalidRequest, "platform, platform_user_id and id are required")
 		}
-		if req.Platform != connections.PlatformQQBot {
-			return respondCode(c, fiber.StatusBadRequest, codePlatform, "invalid identity")
+		identity := connections.Identity{Platform: req.Platform, PlatformUserID: req.PlatformUserID}
+		if refusal := refuseBotUser(identity); refusal != "" {
+			return respondCode(c, fiber.StatusBadRequest, refusal, "invalid identity")
 		}
 		db := apiHelper.DBManager.DB
-		identity := connections.Identity{Platform: req.Platform, PlatformUserID: req.PlatformUserID}
 		owner, err := connections.OwnerOf(ctx, db, identity, req.ID)
 		if err != nil {
 			return respondStoreFailure(c, err)

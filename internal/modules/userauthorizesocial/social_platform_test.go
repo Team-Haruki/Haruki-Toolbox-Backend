@@ -20,14 +20,11 @@ func TestIsSupportedSocialPlatform(t *testing.T) {
 	if !isSupportedSocialPlatform(harukiAPIHelper.SocialPlatformQQBot) {
 		t.Fatalf("qqbot should be supported")
 	}
-	if !isSupportedSocialPlatform(harukiAPIHelper.SocialPlatformDiscord) {
-		t.Fatalf("discord should be supported")
-	}
-	if !isSupportedSocialPlatform(harukiAPIHelper.SocialPlatformTelegram) {
-		t.Fatalf("telegram should be supported")
-	}
-	if isSupportedSocialPlatform(harukiAPIHelper.SocialPlatform("wechat")) {
-		t.Fatalf("wechat should not be supported")
+	// Users of Discord and Telegram can only be connected.
+	for _, platform := range []harukiAPIHelper.SocialPlatform{"discord", "telegram", "wechat", "QQ", ""} {
+		if isSupportedSocialPlatform(platform) {
+			t.Errorf("%q should not be supported", platform)
+		}
 	}
 }
 

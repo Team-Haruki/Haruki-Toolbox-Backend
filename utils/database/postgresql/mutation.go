@@ -2292,6 +2292,7 @@ type ConnectionMutation struct {
 	verified            *bool
 	created_at          *time.Time
 	confirmed_at        *time.Time
+	abroad_consent_at   *time.Time
 	last_used_at        *time.Time
 	revoked_at          *time.Time
 	revoked_reason      *string
@@ -2959,6 +2960,55 @@ func (m *ConnectionMutation) ResetConfirmedAt() {
 	m.confirmed_at = nil
 }
 
+// SetAbroadConsentAt sets the "abroad_consent_at" field.
+func (m *ConnectionMutation) SetAbroadConsentAt(t time.Time) {
+	m.abroad_consent_at = &t
+}
+
+// AbroadConsentAt returns the value of the "abroad_consent_at" field in the mutation.
+func (m *ConnectionMutation) AbroadConsentAt() (r time.Time, exists bool) {
+	v := m.abroad_consent_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAbroadConsentAt returns the old "abroad_consent_at" field's value of the Connection entity.
+// If the Connection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ConnectionMutation) OldAbroadConsentAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAbroadConsentAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAbroadConsentAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAbroadConsentAt: %w", err)
+	}
+	return oldValue.AbroadConsentAt, nil
+}
+
+// ClearAbroadConsentAt clears the value of the "abroad_consent_at" field.
+func (m *ConnectionMutation) ClearAbroadConsentAt() {
+	m.abroad_consent_at = nil
+	m.clearedFields[connection.FieldAbroadConsentAt] = struct{}{}
+}
+
+// AbroadConsentAtCleared returns if the "abroad_consent_at" field was cleared in this mutation.
+func (m *ConnectionMutation) AbroadConsentAtCleared() bool {
+	_, ok := m.clearedFields[connection.FieldAbroadConsentAt]
+	return ok
+}
+
+// ResetAbroadConsentAt resets all changes to the "abroad_consent_at" field.
+func (m *ConnectionMutation) ResetAbroadConsentAt() {
+	m.abroad_consent_at = nil
+	delete(m.clearedFields, connection.FieldAbroadConsentAt)
+}
+
 // SetLastUsedAt sets the "last_used_at" field.
 func (m *ConnectionMutation) SetLastUsedAt(t time.Time) {
 	m.last_used_at = &t
@@ -3208,7 +3258,7 @@ func (m *ConnectionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ConnectionMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 19)
 	if m.user != nil {
 		fields = append(fields, connection.FieldUserID)
 	}
@@ -3253,6 +3303,9 @@ func (m *ConnectionMutation) Fields() []string {
 	}
 	if m.confirmed_at != nil {
 		fields = append(fields, connection.FieldConfirmedAt)
+	}
+	if m.abroad_consent_at != nil {
+		fields = append(fields, connection.FieldAbroadConsentAt)
 	}
 	if m.last_used_at != nil {
 		fields = append(fields, connection.FieldLastUsedAt)
@@ -3301,6 +3354,8 @@ func (m *ConnectionMutation) Field(name string) (ent.Value, bool) {
 		return m.CreatedAt()
 	case connection.FieldConfirmedAt:
 		return m.ConfirmedAt()
+	case connection.FieldAbroadConsentAt:
+		return m.AbroadConsentAt()
 	case connection.FieldLastUsedAt:
 		return m.LastUsedAt()
 	case connection.FieldRevokedAt:
@@ -3346,6 +3401,8 @@ func (m *ConnectionMutation) OldField(ctx context.Context, name string) (ent.Val
 		return m.OldCreatedAt(ctx)
 	case connection.FieldConfirmedAt:
 		return m.OldConfirmedAt(ctx)
+	case connection.FieldAbroadConsentAt:
+		return m.OldAbroadConsentAt(ctx)
 	case connection.FieldLastUsedAt:
 		return m.OldLastUsedAt(ctx)
 	case connection.FieldRevokedAt:
@@ -3466,6 +3523,13 @@ func (m *ConnectionMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetConfirmedAt(v)
 		return nil
+	case connection.FieldAbroadConsentAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAbroadConsentAt(v)
+		return nil
 	case connection.FieldLastUsedAt:
 		v, ok := value.(time.Time)
 		if !ok {
@@ -3517,6 +3581,9 @@ func (m *ConnectionMutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *ConnectionMutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(connection.FieldAbroadConsentAt) {
+		fields = append(fields, connection.FieldAbroadConsentAt)
+	}
 	if m.FieldCleared(connection.FieldLastUsedAt) {
 		fields = append(fields, connection.FieldLastUsedAt)
 	}
@@ -3537,6 +3604,9 @@ func (m *ConnectionMutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *ConnectionMutation) ClearField(name string) error {
 	switch name {
+	case connection.FieldAbroadConsentAt:
+		m.ClearAbroadConsentAt()
+		return nil
 	case connection.FieldLastUsedAt:
 		m.ClearLastUsedAt()
 		return nil
@@ -3595,6 +3665,9 @@ func (m *ConnectionMutation) ResetField(name string) error {
 		return nil
 	case connection.FieldConfirmedAt:
 		m.ResetConfirmedAt()
+		return nil
+	case connection.FieldAbroadConsentAt:
+		m.ResetAbroadConsentAt()
 		return nil
 	case connection.FieldLastUsedAt:
 		m.ResetLastUsedAt()
