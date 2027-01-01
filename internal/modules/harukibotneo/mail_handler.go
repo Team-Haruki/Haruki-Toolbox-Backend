@@ -25,13 +25,15 @@ func smtpMailSender(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) mailS
 	}
 }
 
-func handleSendMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
-	return sendMailHandler(apiHelper, smtpMailSender(apiHelper))
+// handleSendMail mails a code that serves to register a bot, and with
+// appsEnabled to prove its owner.
+func handleSendMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, appsEnabled bool) fiber.Handler {
+	return sendMailHandler(apiHelper, appsEnabled, smtpMailSender(apiHelper))
 }
 
-func sendMailHandler(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, send mailSender) fiber.Handler {
+func sendMailHandler(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, appsEnabled bool, send mailSender) fiber.Handler {
 	return func(c fiber.Ctx) error {
-		if !apiHelper.BotRegistrationEnabled {
+		if !apiHelper.BotRegistrationEnabled && !appsEnabled {
 			return harukiAPIHelper.ErrorForbidden(c, "registration is currently disabled")
 		}
 		if apiHelper.DBManager.BotDB == nil {

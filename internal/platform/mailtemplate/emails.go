@@ -35,13 +35,13 @@ func EmailVerificationCode(code string, ttl time.Duration) Email {
 }
 
 // BotVerificationCode is the one-time code for registering a HarukiBot NEO
-// account or resetting its credential.
+// account, resetting its credential or registering an app for it.
 func BotVerificationCode(code string, ttl time.Duration) Email {
 	return Email{
 		Subject:   subject("HarukiBot NEO 验证码"),
 		Preheader: "HarukiBot NEO 验证码，" + codeNote(ttl) + "。",
 		Title:     "验证您的 QQ 邮箱",
-		Intro:     []string{"您正在 Haruki 工具箱中注册 HarukiBot NEO 或重置其凭据。请在页面中输入下方验证码继续。"},
+		Intro:     []string{"您正在 Haruki 工具箱中注册 HarukiBot NEO、重置其凭据或登记官方机器人。请在页面中输入下方验证码继续。"},
 		Code:      &Code{Label: "验证码", Value: code, Note: codeNote(ttl)},
 		Notice:    ignoreIfNotYou,
 	}

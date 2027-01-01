@@ -76,5 +76,5 @@ func respondRateLimited(c fiber.Ctx, key, message string, helper *harukiAPIHelpe
 		}
 	}
 	c.Set("Retry-After", fmt.Sprintf("%d", retryAfter))
-	return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusTooManyRequests, fmt.Sprintf("%s (retry after %ds)", message, retryAfter), nil)
+	return refuse(c, fiber.StatusTooManyRequests, "rate_limited", fmt.Sprintf("%s (retry after %ds)", message, retryAfter))
 }

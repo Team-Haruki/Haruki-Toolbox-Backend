@@ -60,6 +60,7 @@ GET /api/admin/users/:target_user_id/oauth-authorizations
 GET /api/admin/users/:target_user_id/role
 GET /api/admin/users/:target_user_id/social-platform
 GET /api/admin/users/ticket-notification-recipients
+GET /api/haruki-bot-neo/apps
 GET /api/haruki-bot-neo/status
 GET /api/health
 GET /api/inherit/captcha/ws
@@ -140,8 +141,10 @@ POST /api/admin/users/batch-ban
 POST /api/admin/users/batch-force-logout
 POST /api/admin/users/batch-role
 POST /api/admin/users/batch-unban
+POST /api/haruki-bot-neo/apps
 POST /api/haruki-bot-neo/register
 POST /api/haruki-bot-neo/send-mail
+POST /api/haruki-bot-neo/verify
 POST /api/harukiproxy/:server/:user_id/:data_type/upload
 POST /api/harukiproxy/v3/:server/:user_id/:data_type/upload
 POST /api/inherit/:server/:upload_type/submit

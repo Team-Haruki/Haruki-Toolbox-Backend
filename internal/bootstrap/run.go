@@ -10,6 +10,7 @@ import (
 	harukiAPI "github.com/Team-Haruki/Haruki-Toolbox-Backend/api"
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	botSecurityModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/botsecurity"
+	harukiBotNeoModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/harukibotneo"
 	iosModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/ios"
 	miscModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/misc"
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
@@ -72,6 +73,9 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	}
 	bindingCheckToken, err := eventTrackerBindingCheckToken(cfg)
 	if err != nil {
+		return nil, err
+	}
+	if err := validateBotEgressIP(cfg); err != nil {
 		return nil, err
 	}
 	if err := validateInheritWAFSolverConfig(cfg); err != nil {
@@ -204,6 +208,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 			EnforceFreshLogin: cfg.OAuth2.EnforceFreshLogin,
 			RememberSession:   cfg.OAuth2.RememberLoginSession,
 		},
+		BotApps:             harukiBotNeoModule.Apps{Enabled: cfg.HarukiBot.EnableAppRegistration, EgressIP: cfg.HarukiBot.EgressIP},
 		BotSecurityIngest:   newBotSecurityIngestConfig(cfg),
 		RecoveryHook:        newRecoveryHookConfig(cfg),
 		BindingCheckToken:   bindingCheckToken,

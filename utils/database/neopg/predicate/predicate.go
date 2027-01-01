@@ -6,6 +6,9 @@ import (
 	"entgo.io/ent/dialect/sql"
 )
 
+// BotApp is the predicate function for botapp builders.
+type BotApp func(*sql.Selector)
+
 // CommandLog is the predicate function for commandlog builders.
 type CommandLog func(*sql.Selector)
 

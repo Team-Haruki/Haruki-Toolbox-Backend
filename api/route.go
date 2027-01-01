@@ -78,6 +78,7 @@ type Dependencies struct {
 	OAuth2Login       oauth2Module.LoginPolicy
 	// RecoveryHook gates the endpoint that Kratos asks about a recovery.
 	RecoveryHook userPasswordResetModule.HookConfig
+	BotApps      harukiBotNeoModule.Apps
 	// BotSecurityIngest gates POST /internal/bot-security/alerts.
 	BotSecurityIngest botSecurityModule.IngestConfig
 	// BindingCheckToken gates the binding check of Event Tracker.
@@ -112,7 +113,7 @@ func RegisterRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, depen
 	sponsorModule.RegisterSponsorRoutes(apiHelper, dependencies.AfdianConfig)
 	registerAdminRoutes(apiHelper, dependencies)
 	registerUserRoutes(apiHelper, dependencies)
-	harukiBotNeoModule.RegisterHarukiBotNeoRoutes(apiHelper)
+	harukiBotNeoModule.RegisterHarukiBotNeoRoutes(apiHelper, dependencies.BotApps)
 	publicModule.RegisterPublicRoutes(apiHelper)
 	storyModule.RegisterRoutes(apiHelper, dependencies.Story)
 	subscriptionModule.RegisterSubscriptionRoutes(apiHelper)

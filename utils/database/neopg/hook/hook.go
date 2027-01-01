@@ -9,6 +9,18 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/neopg"
 )
 
+// The BotAppFunc type is an adapter to allow the use of ordinary
+// function as BotApp mutator.
+type BotAppFunc func(context.Context, *neopg.BotAppMutation) (neopg.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f BotAppFunc) Mutate(ctx context.Context, m neopg.Mutation) (neopg.Value, error) {
+	if mv, ok := m.(*neopg.BotAppMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *neopg.BotAppMutation", m)
+}
+
 // The CommandLogFunc type is an adapter to allow the use of ordinary
 // function as CommandLog mutator.
 type CommandLogFunc func(context.Context, *neopg.CommandLogMutation) (neopg.Value, error)

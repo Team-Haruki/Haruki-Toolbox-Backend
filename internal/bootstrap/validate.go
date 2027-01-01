@@ -116,6 +116,19 @@ func validateBackendConfig(cfg harukiConfig.Config) error {
 	return nil
 }
 
+// validateBotEgressIP: owners copy the address into a list that takes single
+// IPv4 addresses only.
+func validateBotEgressIP(cfg harukiConfig.Config) error {
+	raw := cfg.HarukiBot.EgressIP
+	if raw == "" {
+		return nil
+	}
+	if ip, err := netip.ParseAddr(raw); err != nil || !ip.Is4() || !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return fmt.Errorf("haruki_bot.egress_ip must be a public IPv4 address")
+	}
+	return nil
+}
+
 func validateInheritWAFSolverConfig(cfg harukiConfig.Config) error {
 	raw := strings.TrimSpace(cfg.InheritWAFSolverURL)
 	key := strings.TrimSpace(cfg.InheritWAFSolverKey)

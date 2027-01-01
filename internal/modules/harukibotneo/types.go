@@ -10,7 +10,8 @@ type registerPayload struct {
 }
 
 type registrationStatusResponse struct {
-	Enabled bool `json:"enabled"`
+	Enabled     bool `json:"enabled"`
+	AppsEnabled bool `json:"apps_enabled"`
 }
 
 type registrationResultData struct {
