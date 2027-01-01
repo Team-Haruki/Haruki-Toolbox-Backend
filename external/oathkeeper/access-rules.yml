@@ -319,7 +319,7 @@
 
 - id: haruki-public-direct-auth
   match:
-    url: <http|https>://<[^/]+>/<harukiproxy/.*|api/harukiproxy/.*|webhook/.*|api/webhook/.*|api/oauth2/user/.*|api/oauth2/game-data/.*|api/private/.*>
+    url: <http|https>://<[^/]+>/<harukiproxy/.*|api/harukiproxy/.*|api/oauth2/user/.*|api/oauth2/game-data/.*|api/private/.*>
     methods: [GET, POST, PUT, DELETE]
   upstream:
     url: http://backend:16666

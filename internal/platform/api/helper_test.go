@@ -35,7 +35,6 @@ func TestNewHarukiToolboxRouterHelpersCopiesPublicKeys(t *testing.T) {
 		AllowedKeys:         input,
 		PrivateAPIToken:     "private-token",
 		PrivateAPIUserAgent: "private-agent",
-		WebhookJWTSecret:    "webhook-secret",
 		WebhookEnabled:      boolPointer(true),
 	}, nil)
 	helper := NewHarukiToolboxRouterHelpers(
@@ -68,10 +67,6 @@ func TestRuntimeConfigGettersAndSetters(t *testing.T) {
 		t.Fatalf("private api auth mismatch: token=%q userAgent=%q", token, userAgent)
 	}
 
-	helper.SetWebhookJWTSecret("webhook-secret")
-	if helper.GetWebhookJWTSecret() != "webhook-secret" {
-		t.Fatalf("webhook secret mismatch")
-	}
 	if !helper.GetWebhookEnabled() {
 		t.Fatalf("webhook enabled should default to true")
 	}
