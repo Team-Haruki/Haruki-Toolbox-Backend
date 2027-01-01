@@ -40,6 +40,8 @@ type Attempt struct {
 	FailureStage        string
 	Retryable           bool
 	HTTPStatus          int
+	// Unrecorded marks a repeated refusal that is left out of the logs.
+	Unrecorded bool
 }
 
 var strictVersionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$`)

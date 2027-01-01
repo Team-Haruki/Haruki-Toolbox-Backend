@@ -26,8 +26,9 @@ const notifyArgumentJS = `function notifyEnabled() {
     return !/^(false|0|off|no|关闭|关)$/i.test(value);
 }`
 
-// uploadErrorTextJS turns the upload endpoints' public error codes and
-// messages into notification text.
+// uploadErrorTextJS turns the upload endpoints' public error codes, reasons and
+// messages into notification text. A reason says more than the code it comes
+// with, so the scripts ask for its text first.
 const uploadErrorTextJS = `function uploadErrorText(code) {
     switch (code) {
         case "invalid upload code":
@@ -35,6 +36,8 @@ const uploadErrorTextJS = `function uploadErrorText(code) {
         case "upload not allowed":
         case "upload_not_allowed":
             return "这个游戏账号还没有在 Haruki 工具箱绑定并验证，或你没有它的上传授权。";
+        case "cn_mysekai_not_allowed":
+            return "国服 MySekai（烤森）不开放，工具箱没有保存这份数据。重新安装不含国服 MySekai 的模块，就不会再上传它。";
         case "invalid_upload_payload":
             return "工具箱无法解析这份数据，没有保存。";
         case "temporarily_unavailable":
@@ -52,7 +55,7 @@ const uploadErrorTextJS = `function uploadErrorText(code) {
 
 // ProxyNotifyScriptVersion is the proxy-mode notification script's version;
 // bump it with every change to the script (see ScriptVersion).
-const ProxyNotifyScriptVersion = "1.1.0"
+const ProxyNotifyScriptVersion = "1.1.1"
 
 // ProxyNotifyScriptPath is where the proxy-mode notification script is served,
 // under the iOS route prefix.
@@ -60,10 +63,10 @@ const ProxyNotifyScriptPath = "/ios/script/proxy-notify.js"
 
 // proxyNotifyScriptTemplate runs on the response of a proxy-mode upload,
 // without its body, in every app (see RuleSet.ProxyNotify). The server reports
-// the upload in X-Haruki-Upload-Result (ok, failed, skipped) and
-// X-Haruki-Upload-Error; a response without them (not from the toolbox, or
-// nothing uploaded) posts nothing. The script never changes the response: it
-// ends with a single $done({}), which every app documents as "deliver the
+// the upload in X-Haruki-Upload-Result (ok, failed, skipped),
+// X-Haruki-Upload-Error and X-Haruki-Upload-Reason; a response without them (not
+// from the toolbox, or nothing uploaded) posts nothing. The script never changes
+// the response: it ends with a single $done({}), which every app documents as "deliver the
 // response untouched" (Surge https://manual.nssurge.com/scripting/http-response.html,
 // Stash https://stash.wiki/script/rewrite-requests, Quantumult X
 // https://github.com/crossutility/Quantumult-X/blob/master/sample-rewrite-response-header.js).
@@ -145,7 +148,8 @@ try {
         if (result === "ok") {
             post(subject() + "已上传", "工具箱已保存这份数据，首页「我的账号」会显示这次的上传时间。");
         } else {
-            post(subject() + "上传失败", uploadErrorText(headerValue("X-Haruki-Upload-Error") || "") || "工具箱没有保存这份数据，稍后重进游戏即可重试。");
+            const known = uploadErrorText(headerValue("X-Haruki-Upload-Reason") || "") || uploadErrorText(headerValue("X-Haruki-Upload-Error") || "");
+            post(subject() + "上传失败", known || "工具箱没有保存这份数据，稍后重进游戏即可重试。");
         }
     }
 } catch (e) {

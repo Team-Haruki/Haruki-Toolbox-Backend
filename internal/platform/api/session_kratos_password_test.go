@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,7 +54,7 @@ func TestKratosIdentityHasPassword(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodGet || r.URL.Path != "/admin/identities/"+id || r.URL.RawQuery != "include_credential=password" {
+				if r.Method != http.MethodGet || r.URL.Path != "/admin/identities/"+id || r.URL.RawQuery != "include_credential=password&include_credential=webauthn" {
 					t.Errorf("asked for %s %s", r.Method, r.URL)
 				}
 				if body, _ := io.ReadAll(r.Body); len(body) != 0 {
@@ -69,6 +70,45 @@ func TestKratosIdentityHasPassword(t *testing.T) {
 			got, err := handler.KratosIdentityHasPassword(context.Background(), " "+id)
 			if got != test.want || (err != nil) != test.err {
 				t.Fatalf("has a password = %v, %v; want %v, error %v", got, err, test.want, test.err)
+			}
+			if err != nil && strings.Contains(err.Error(), "secret") {
+				t.Fatalf("the error quotes the entry: %v", err)
+			}
+		})
+	}
+}
+
+// Kratos makes an entry for security keys with every identity that has an
+// address, and leaves one behind when somebody begins to add a key.
+func TestKratosSignInMethodsNeedAKeyInTheEntry(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		entry string
+		want  []string
+		err   bool
+	}{
+		"a key":                     {`{"config":{"credentials":[{"id":"secret","public_key":"secret"}],"user_handle":"AAAA"}}`, []string{"totp", "webauthn"}, false},
+		"two keys":                  {`{"config":{"credentials":[{"id":"a"},{"id":"b"}]}}`, []string{"totp", "webauthn"}, false},
+		"entry for the address":     {`{"config":{}}`, []string{"totp"}, false},
+		"began to add a key":        {`{"config":{"user_handle":"AAAA"}}`, []string{"totp"}, false},
+		"no keys":                   {`{"config":{"credentials":[],"user_handle":"AAAA"}}`, []string{"totp"}, false},
+		"keys are null":             {`{"config":{"credentials":null}}`, []string{"totp"}, false},
+		"entry without content":     {`{"type":"webauthn"}`, nil, true},
+		"content is null":           {`{"config":null}`, nil, true},
+		"keys are not a list":       {`{"config":{"credentials":"secret"}}`, nil, true},
+		"a key is not what it says": {`{"config":{"credentials":["secret"]}}`, nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"id":"identity-1","credentials":{"totp":{},"password":{"config":{}},"webauthn":`+test.entry+`}}`)
+			}))
+			defer server.Close()
+			handler := NewSessionHandler(newSessionTestRedisClient(t), "local-sign-key")
+			handler.ConfigureIdentityProvider("kratos", "http://unused", server.URL, "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
+
+			got, err := handler.KratosSignInMethods(t.Context(), "identity-1")
+			if !slices.Equal(got, test.want) || (err != nil) != test.err {
+				t.Fatalf("methods = %q, %v; want %q, error %v", got, err, test.want, test.err)
 			}
 			if err != nil && strings.Contains(err.Error(), "secret") {
 				t.Fatalf("the error quotes the entry: %v", err)

@@ -85,7 +85,7 @@ func NotifyUserOfAdminReply(ctx context.Context, db *postgresql.Client, event Ev
 	if email == "" || !strings.Contains(email, "@") {
 		return
 	}
-	sendTicketMail(event, []string{email}, mailtemplate.TicketAdminReplied)
+	sendTicketMail(ctx, event, []string{email}, mailtemplate.TicketAdminReplied)
 }
 
 func notifyAdmins(ctx context.Context, db *postgresql.Client, event Event, kind mailtemplate.TicketEvent) {
@@ -125,7 +125,7 @@ func notifyAdmins(ctx context.Context, db *postgresql.Client, event Event, kind 
 	if len(recipients) == 0 {
 		return
 	}
-	sendTicketMail(event, recipients, kind)
+	sendTicketMail(ctx, event, recipients, kind)
 }
 
 func normalizeRecipientEmails(rows []*postgresql.User) []string {
@@ -148,7 +148,10 @@ func normalizeRecipientEmails(rows []*postgresql.User) []string {
 	return recipients
 }
 
-func sendTicketMail(event Event, recipients []string, kind mailtemplate.TicketEvent) {
+// sendTicketMail sends every recipient a mail of their own. That keeps the
+// addresses of the administrators from each other, and an address that the mail
+// server refuses does not cost the others their mail.
+func sendTicketMail(ctx context.Context, event Event, recipients []string, kind mailtemplate.TicketEvent) {
 	if len(recipients) == 0 || event.MailSender == nil {
 		return
 	}
@@ -158,9 +161,14 @@ func sendTicketMail(event Event, recipients []string, kind mailtemplate.TicketEv
 		harukiLogger.Warnf("Failed to render ticket notification mail for ticket %s: %v", event.Ticket.PublicID, err)
 		return
 	}
-	msg.HideRecipients = true
-	if err := event.MailSender.SendMessage(recipients, msg, strings.TrimSpace(event.DisplayName)); err != nil {
-		harukiLogger.Warnf("Failed to send ticket notification mail for ticket %s to %d recipients: %v", event.Ticket.PublicID, len(recipients), err)
+	for i, recipient := range recipients {
+		if err := ctx.Err(); err != nil {
+			harukiLogger.Warnf("Gave up ticket notification mails for ticket %s after %d of %d recipients: %v", event.Ticket.PublicID, i, len(recipients), err)
+			return
+		}
+		if err := event.MailSender.SendMessage([]string{recipient}, msg, strings.TrimSpace(event.DisplayName)); err != nil {
+			harukiLogger.Warnf("Failed to send ticket notification mail for ticket %s to recipient %d of %d: %v", event.Ticket.PublicID, i+1, len(recipients), err)
+		}
 	}
 }
 
