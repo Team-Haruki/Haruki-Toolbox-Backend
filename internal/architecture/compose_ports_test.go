@@ -25,13 +25,21 @@ func TestPublishedPortsNameAPrivateAddress(t *testing.T) {
 	}
 }
 
-// The services that face the network run without any capability.
+// The services that face the network run without any capability, but for the one
+// that the image of Caddy does not start without.
 func TestExampleServicesRunUnprivileged(t *testing.T) {
 	services := loadComposeServices(t, filepath.Join(repositoryRoot(t), "docker-compose.yml"))
-	for _, name := range []string{"backend", "kratos", "hydra", "oathkeeper"} {
+	for _, name := range []string{"backend", "kratos", "hydra", "oathkeeper", "identity-ingress"} {
 		service := services[name]
 		if !slices.Equal(service.CapDrop, []string{"ALL"}) || !slices.Contains(service.SecurityOpt, "no-new-privileges:true") {
 			t.Errorf("%s: cap_drop %v, security_opt %v", name, service.CapDrop, service.SecurityOpt)
+		}
+		var added []string
+		if name == "identity-ingress" {
+			added = []string{"NET_BIND_SERVICE"}
+		}
+		if !slices.Equal(service.CapAdd, added) {
+			t.Errorf("%s: cap_add %v, want %v", name, service.CapAdd, added)
 		}
 	}
 }
