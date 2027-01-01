@@ -102,20 +102,33 @@ type proxyResponseData struct {
 	RequestID    string                     `json:"request_id"`
 	Retryable    bool                       `json:"retryable"`
 	ClientPolicy *proxyClientPolicyResponse `json:"client_policy,omitempty"`
-	// UploadResult and Reason are set only on a skipped upload (see
-	// upload_skip.go).
+	// UploadResult is set only on a skipped upload (see upload_skip.go).
 	UploadResult string `json:"upload_result,omitempty"`
-	Reason       string `json:"reason,omitempty"`
+	// Reason says why an upload was skipped, or why it failed (uploadFailureReason).
+	Reason string `json:"reason,omitempty"`
 }
 
 func proxyResponse(c fiber.Ctx, status int, code, message string, retryable bool, policy *proxyClientPolicyResponse) error {
-	a := proxyAttempt(c)
+	return writeProxyResponse(c, status, message, proxyResponseData{ErrorCode: code, Retryable: retryable, ClientPolicy: policy})
+}
+
+func writeProxyResponse(c fiber.Ctx, status int, message string, data proxyResponseData) error {
 	if c.Locals(proxyIngressKey{}) != "accepted" {
-		c.Locals(proxyIngressKey{}, code)
+		c.Locals(proxyIngressKey{}, data.ErrorCode)
 	}
 	setUploadRetryAfter(c, status)
-	data := proxyResponseData{ErrorCode: code, RequestID: a.RequestID, Retryable: retryable, ClientPolicy: policy}
+	data.RequestID = proxyAttempt(c).RequestID
 	return api.Responses.UpdatedDataResponse(c, status, message, &data)
+}
+
+// proxyFailureResponse answers an upload that runUpload has not stored.
+func proxyFailureResponse(c fiber.Ctx, a *platform.Attempt, err error) error {
+	message := "failed to process upload"
+	if a.HTTPStatus == fiber.StatusForbidden {
+		message = "upload not allowed"
+	}
+	api.SetErrorCause(c, err)
+	return writeProxyResponse(c, a.HTTPStatus, message, proxyResponseData{ErrorCode: a.ErrorCode, Retryable: a.Retryable, Reason: uploadFailureReason(err)})
 }
 
 // proxySkippedResponse answers a skipped upload in the HarukiProxy envelope:

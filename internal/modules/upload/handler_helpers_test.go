@@ -1,10 +1,10 @@
 package upload
 
 import (
+	"fmt"
 	"testing"
 
-	harukiSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
-	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	platform "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 )
 
@@ -52,25 +52,6 @@ func TestExtractUploadTypeAndUserID(t *testing.T) {
 				t.Fatalf("ExtractUploadTypeAndUserID(%q) = (%q, %d), want (%q, %d)", tc.url, gotType, gotID, tc.wantTyp, tc.wantID)
 			}
 		})
-	}
-}
-
-func TestDeterminePublicAPIPermission(t *testing.T) {
-	t.Parallel()
-
-	settings := harukiAPIHelper.HarukiToolboxGameAccountPrivacySettings{
-		Suite:   &harukiSchema.SuiteDataPrivacySettings{AllowPublicApi: true},
-		Mysekai: &harukiSchema.MysekaiDataPrivacySettings{AllowPublicApi: false},
-	}
-
-	if !determinePublicAPIPermission(true, harukiUtils.UploadDataTypeSuite, settings) {
-		t.Fatalf("suite permission should be enabled")
-	}
-	if determinePublicAPIPermission(true, harukiUtils.UploadDataTypeMysekai, settings) {
-		t.Fatalf("mysekai permission should be disabled")
-	}
-	if determinePublicAPIPermission(false, harukiUtils.UploadDataTypeSuite, settings) {
-		t.Fatalf("non-existing binding should not allow public api")
 	}
 }
 
@@ -158,6 +139,9 @@ func TestMapUploadProcessingError(t *testing.T) {
 	}
 	if got := mapUploadProcessingError(errUploadCNMysekaiDenied); got == nil || got.Code != 403 {
 		t.Fatalf("expected cn mysekai deny to map to 403, got %#v", got)
+	}
+	if got := mapUploadProcessingError(fmt.Errorf("preprocess: %w", platform.ErrMysekaiPhotoMissing)); got == nil || got.Code != 400 {
+		t.Fatalf("expected a missing MySekai photo to map to 400, got %#v", got)
 	}
 	if got := mapUploadProcessingError(nil); got != nil {
 		t.Fatalf("expected nil error to stay nil, got %#v", got)

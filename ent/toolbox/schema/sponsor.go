@@ -36,7 +36,13 @@ func (Sponsor) Fields() []ent.Field {
 		field.String("plan_name").MaxRuneLen(128).Optional().Nillable(),
 		field.Int("plan_rank").Default(0),
 		field.Int("plan_pay_months").Optional().Nillable(),
+		// The remark of the newest Afdian order, or what an admin wrote. Only
+		// admins see it.
 		field.String("message").MaxRuneLen(1000).Optional().Nillable(),
+		// What the wall shows instead: a text an admin wrote or released, or
+		// empty. Nil on a row for which nobody has decided yet (see
+		// PublicMessage in internal/modules/sponsor/message.go).
+		field.String("public_message").MaxRuneLen(1000).Optional().Nillable(),
 		field.Enum("source").Values("afdian", "manual", "legacy", "imported").Default("afdian"),
 		field.Bool("is_active").Default(true),
 		field.Bool("afdian_sync_disabled").Default(false),

@@ -163,6 +163,10 @@ process.stdout.write(JSON.stringify(run));
 	return run
 }
 
+// The text of both scripts when the upload has no MySekai photo. It has to be true
+// for an account with photos as well (see uploadErrorTextJS).
+const mysekaiPhotoMissingText = "你的烤森（MySekai）新手任务中可能还没有完成拍照任务，工具箱没有保存这份数据。请先继续完成烤森新手任务，拍完照后重进烤森即可上传；如果已经拍过照，重进烤森再试一次即可。"
+
 // For every app's runtime: one notification for a reported upload (or none),
 // following the switch, and the response (status, headers, $done value)
 // passed through untouched exactly once, also when there is nothing to report
@@ -191,7 +195,10 @@ func TestProxyNotifyScriptReportsTheUploadResultHeader(t *testing.T) {
 		{"mysekai on tw", proxyNotifyRun{notifyByDefault: true, url: "https://toolbox.example/ios/proxy/tw/user/1/mysekai?isForceAllReloadOnlyMysekai=True", headers: ok}, want{"台服 MySekai 数据已上传", ""}},
 		{"birthday party", proxyNotifyRun{notifyByDefault: true, url: "https://toolbox.example/ios/proxy/cn/user/1/mysekai/birthday-party/2/delivery", headers: ok}, want{"国服 MySekai 生日派对 数据已上传", ""}},
 		{"invalid data", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: failed("invalid_upload_payload")}, want{"日服 Suite 数据上传失败", "无法解析这份数据"}},
+		{"no mysekai photo", proxyNotifyRun{notifyByDefault: true, url: "https://toolbox.example/ios/proxy/jp/user/1/mysekai?isForceAllReloadOnlyMysekai=True", headers: `{ "X-Haruki-Upload-Result": "failed", "X-Haruki-Upload-Error": "invalid_upload_payload", "X-Haruki-Upload-Reason": "mysekai_photo_missing" }`}, want{"日服 MySekai 数据上传失败", mysekaiPhotoMissingText}},
 		{"not allowed", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: failed("upload_not_allowed")}, want{"日服 Suite 数据上传失败", "没有在 Haruki 工具箱绑定并验证"}},
+		{"not allowed for a reason", proxyNotifyRun{notifyByDefault: true, url: "https://toolbox.example/ios/proxy/cn/user/1/mysekai", headers: `{ "X-Haruki-Upload-Result": "failed", "X-Haruki-Upload-Error": "upload_not_allowed", "x-haruki-upload-reason": "cn_mysekai_not_allowed" }`}, want{"国服 MySekai 数据上传失败", "国服 MySekai（烤森）不开放"}},
+		{"not allowed for an unknown reason", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: `{ "X-Haruki-Upload-Result": "failed", "X-Haruki-Upload-Error": "upload_not_allowed", "X-Haruki-Upload-Reason": "something_new" }`}, want{"日服 Suite 数据上传失败", "没有在 Haruki 工具箱绑定并验证"}},
 		{"temporarily unavailable", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: failed("temporarily_unavailable")}, want{"日服 Suite 数据上传失败", "暂时无法处理"}},
 		{"internal error", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: failed("internal_error")}, want{"日服 Suite 数据上传失败", "保存数据时出错"}},
 		{"game server unreachable", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: failed("game_server_unavailable")}, want{"日服 Suite 数据上传失败", "连不上游戏服务器"}},
@@ -199,6 +206,7 @@ func TestProxyNotifyScriptReportsTheUploadResultHeader(t *testing.T) {
 		{"failed without a code", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: `{ "X-Haruki-Upload-Result": "failed" }`}, want{"日服 Suite 数据上传失败", "没有保存这份数据"}},
 		{"unknown code", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: failed("something_new")}, want{"日服 Suite 数据上传失败", "没有保存这份数据"}},
 		{"nothing to upload", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: `{ "X-Haruki-Upload-Result": "skipped" }`}, want{}},
+		{"an error of the game server", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: `{ "X-Haruki-Upload-Result": "skipped", "X-Haruki-Upload-Reason": "game_server_error" }`}, want{}},
 		{"header absent", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: `{ "Content-Type": "application/octet-stream" }`}, want{}},
 		{"no headers", proxyNotifyRun{notifyByDefault: true, url: suiteURL, headers: `{}`}, want{}},
 		{"switched off", proxyNotifyRun{notifyByDefault: true, setting: "false", url: suiteURL, headers: ok}, want{}},

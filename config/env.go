@@ -48,10 +48,11 @@ func applyEnvOverrides(cfg *Config) error {
 		"UPLOAD_MAX_COMPACT_COLUMNS": &cfg.UploadLimits.MaxCompactColumns,
 		"UPLOAD_LARGE_DOCUMENTS_MIB": &cfg.UploadLimits.LargeDocumentsMiB,
 
-		"LOG_RETENTION_UPLOAD_LOGS_DAYS":        &cfg.LogRetention.UploadLogsDays,
-		"LOG_RETENTION_SYSTEM_LOGS_UPLOAD_DAYS": &cfg.LogRetention.SystemLogsUploadDays,
-		"LOG_RETENTION_SYSTEM_LOGS_DAYS":        &cfg.LogRetention.SystemLogsDays,
-		"LOG_RETENTION_RISK_EVENTS_DAYS":        &cfg.LogRetention.RiskEventsDays,
+		"LOG_RETENTION_UPLOAD_LOGS_DAYS":         &cfg.LogRetention.UploadLogsDays,
+		"LOG_RETENTION_SYSTEM_LOGS_UPLOAD_DAYS":  &cfg.LogRetention.SystemLogsUploadDays,
+		"LOG_RETENTION_SYSTEM_LOGS_DAYS":         &cfg.LogRetention.SystemLogsDays,
+		"LOG_RETENTION_RISK_EVENTS_DAYS":         &cfg.LogRetention.RiskEventsDays,
+		"LOG_RETENTION_BOT_SECURITY_ALERTS_DAYS": &cfg.LogRetention.BotSecurityAlertsDays,
 	} {
 		if err := overrideInt(target, key); err != nil {
 			return err
@@ -64,7 +65,6 @@ func applyEnvOverrides(cfg *Config) error {
 	}
 	overrideString(&cfg.Redis.Password, "REDIS_PASSWORD")
 
-	overrideString(&cfg.Webhook.JWTSecret, "WEBHOOK_JWT_SECRET")
 	if err := overrideBool(&cfg.Webhook.Enabled, "WEBHOOK_ENABLED"); err != nil {
 		return err
 	}
@@ -133,6 +133,7 @@ func applyEnvOverrides(cfg *Config) error {
 	}
 	overrideString(&cfg.UserSystem.KratosSessionHeader, "KRATOS_SESSION_HEADER")
 	overrideString(&cfg.UserSystem.KratosSessionCookie, "KRATOS_SESSION_COOKIE")
+	overrideString(&cfg.UserSystem.KratosRecoveryTokenSHA256, "KRATOS_RECOVERY_HOOK_TOKEN_SHA256")
 	if err := overrideBool(&cfg.UserSystem.KratosAutoLinkByEmail, "KRATOS_AUTO_LINK_BY_EMAIL"); err != nil {
 		return err
 	}

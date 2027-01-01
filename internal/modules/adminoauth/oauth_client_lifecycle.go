@@ -68,6 +68,9 @@ type adminOAuthClientRevokeResponse struct {
 	RevokeTokens          bool    `json:"revokeTokens"`
 	RevokedAuthorizations int     `json:"revokedAuthorizations"`
 	RevokedTokens         int     `json:"revokedTokens"`
+	// RefreshGrantsPurged tells that every refresh token of the client is gone. That
+	// comes with any revocation for all users, whichever option asked for it.
+	RefreshGrantsPurged bool `json:"refreshGrantsPurged"`
 	// RevokedSubjects counts the subjects whose consent revocation Hydra accepted.
 	// FailedSubjects lists the subjects without a confirmed revocation that the admin
 	// may see and is never null. RevocationComplete is false when there is any such

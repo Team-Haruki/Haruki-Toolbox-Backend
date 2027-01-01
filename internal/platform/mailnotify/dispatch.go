@@ -13,14 +13,17 @@ import (
 const (
 	maxConcurrentSends  = 16
 	securityMailWorkers = 4
-	ticketMailWorkers   = maxConcurrentSends - securityMailWorkers
+	recoveryMailWorkers = 4
+	ticketMailWorkers   = maxConcurrentSends - securityMailWorkers - recoveryMailWorkers
 	securityMailBacklog = 32
+	recoveryMailBacklog = 64
 	ticketMailBacklog   = 96
 	jobTimeout          = 30 * time.Second
 )
 
 var (
 	securityMail = newQueue(securityMailWorkers, securityMailBacklog)
+	recoveryMail = newQueue(recoveryMailWorkers, recoveryMailBacklog)
 	ticketMail   = newQueue(ticketMailWorkers, ticketMailBacklog)
 )
 
@@ -51,6 +54,12 @@ func Reserve() *Reservation {
 // ReserveTicket admits support mail independently of account notifications.
 func ReserveTicket() *Reservation {
 	return ticketMail.reserve()
+}
+
+// ReserveRecovery admits account recoveries. Anybody can ask for one without
+// signing in, so they have a queue of their own.
+func ReserveRecovery() *Reservation {
+	return recoveryMail.reserve()
 }
 
 func (q *notificationQueue) reserve() *Reservation {

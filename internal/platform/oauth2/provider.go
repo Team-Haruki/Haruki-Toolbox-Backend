@@ -31,6 +31,7 @@ type HydraConfigOptions struct {
 	LockClientGrants   func(context.Context, string, bool) (func(), error)
 	ConsentSubjects    func(context.Context, string, int) ([]string, error)
 	GrantSubjects      func(context.Context, string) ([]string, error)
+	Withdrawals        ConsentWithdrawals
 }
 
 // HydraConfig is an immutable, process-scoped view of Hydra endpoints and
@@ -49,6 +50,7 @@ type HydraConfig struct {
 	lockClientGrants   func(context.Context, string, bool) (func(), error)
 	consentSubjects    func(context.Context, string, int) ([]string, error)
 	grantSubjects      func(context.Context, string) ([]string, error)
+	withdrawals        ConsentWithdrawals
 	httpClient         *http.Client
 	// noRedirectClient never follows redirects and keeps no cookies: the
 	// device-approval chain inspects every Hydra Location itself and carries
@@ -86,6 +88,7 @@ func NewHydraConfig(options HydraConfigOptions) *HydraConfig {
 		lockClientGrants:   options.LockClientGrants,
 		consentSubjects:    options.ConsentSubjects,
 		grantSubjects:      options.GrantSubjects,
+		withdrawals:        options.Withdrawals,
 		httpClient:         &http.Client{Timeout: timeout, Transport: newPooledTransport()},
 		noRedirectClient: &http.Client{
 			Timeout:   timeout,

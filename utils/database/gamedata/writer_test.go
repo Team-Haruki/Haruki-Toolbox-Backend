@@ -15,6 +15,15 @@ import (
 func suiteStore() *Store   { return NewStore(&Pool{}, catalog.Suite()) }
 func mysekaiStore() *Store { return NewStore(&Pool{}, catalog.Mysekai()) }
 
+// encodeAll encodes an upload like Write does, with the default limits.
+func encodeAll(s *Store, data map[string]any, mode WriteMode, stats *WriteStats) (*encoded, error) {
+	bounds, err := validateUpload(data)
+	if err != nil {
+		return nil, err
+	}
+	return s.encode(data, bounds, mode, stats, DefaultLimits())
+}
+
 // --- denied keys -------------------------------------------------------------
 
 // Denied keys are dropped BEFORE encoding: they must not reach a column, must
@@ -26,9 +35,11 @@ func TestDeniedKeysNeverReachAColumnOrExtra(t *testing.T) {
 		"userRegistration": map[string]any{"age": 24, "signature": "jwt"},
 		"userInherit":      []any{map[string]any{"x": 1}},
 		"userPlatforms":    []any{"iOS"},
+
+		"compactUserRegistration": map[string]any{"signature": []any{"jwt"}},
 	}
 	var stats WriteStats
-	enc, err := s.encode(data, WriteMysekai, &stats)
+	enc, err := encodeAll(s, data, WriteMysekai, &stats)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,6 +57,7 @@ func TestDeniedKeysNeverReachAColumnOrExtra(t *testing.T) {
 		}
 	}
 	if stats.DeniedDropped["userRegistration"] != 1 ||
+		stats.DeniedDropped["compactUserRegistration"] != 1 ||
 		stats.DeniedDropped["userInherit"] != 1 ||
 		stats.DeniedDropped["userPlatforms"] != 1 {
 		t.Fatalf("denied drops not counted: %v", stats.DeniedDropped)
@@ -62,7 +74,7 @@ func TestDeniedFlattenedChildIsDropped(t *testing.T) {
 		},
 	}
 	var stats WriteStats
-	enc, err := s.encode(data, WriteMysekai, &stats)
+	enc, err := encodeAll(s, data, WriteMysekai, &stats)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +93,7 @@ func TestDeniedFlattenedChildIsDropped(t *testing.T) {
 func TestMergeUpsertOnlyTouchesSuppliedColumns(t *testing.T) {
 	s := suiteStore()
 	var stats WriteStats
-	enc, err := s.encode(map[string]any{"userCards": []any{1}}, WriteMysekai, &stats)
+	enc, err := encodeAll(s, map[string]any{"userCards": []any{1}}, WriteMysekai, &stats)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +122,7 @@ func TestMysekaiUpsertClearsAbsentFlattenedChildren(t *testing.T) {
 		t.Skip("mysekai catalog has no flattened children")
 	}
 	var stats WriteStats
-	enc, err := s.encode(map[string]any{
+	enc, err := encodeAll(s, map[string]any{
 		"updatedResources": map[string]any{children[0].Child: []any{1}},
 	}, WriteMysekai, &stats)
 	if err != nil {
@@ -146,7 +158,7 @@ func TestMysekaiUpsertStillMergesTopLevelColumns(t *testing.T) {
 		t.Skip("mysekai catalog has no top-level column")
 	}
 	var stats WriteStats
-	enc, err := s.encode(map[string]any{top.Key: []any{1}}, WriteMysekai, &stats)
+	enc, err := encodeAll(s, map[string]any{top.Key: []any{1}}, WriteMysekai, &stats)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +177,7 @@ func TestClearFlattenedIsANoOpWithoutAFlattenedParent(t *testing.T) {
 		t.Skip("suite catalog gained a flattened parent")
 	}
 	var stats WriteStats
-	enc, err := s.encode(map[string]any{"userCards": []any{1}}, WriteMysekai, &stats)
+	enc, err := encodeAll(s, map[string]any{"userCards": []any{1}}, WriteMysekai, &stats)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +193,7 @@ func TestClearFlattenedIsANoOpWithoutAFlattenedParent(t *testing.T) {
 func TestReplaceUpsertTouchesEveryColumn(t *testing.T) {
 	s := suiteStore()
 	var stats WriteStats
-	enc, err := s.encode(map[string]any{"userCards": []any{1}}, WriteMigrate, &stats)
+	enc, err := encodeAll(s, map[string]any{"userCards": []any{1}}, WriteMigrate, &stats)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +214,7 @@ func TestReplaceUpsertTouchesEveryColumn(t *testing.T) {
 func TestSuiteModeHoldsBackTheHistoryKeys(t *testing.T) {
 	s := suiteStore()
 	var stats WriteStats
-	enc, err := s.encode(map[string]any{
+	enc, err := encodeAll(s, map[string]any{
 		"userEvents": []any{map[string]any{"eventId": 1}},
 		"userCards":  []any{1},
 	}, WriteSuite, &stats)
@@ -218,7 +230,7 @@ func TestSuiteModeHoldsBackTheHistoryKeys(t *testing.T) {
 	}
 	// A non-suite mode writes it straight through.
 	var s2 WriteStats
-	enc2, err := s.encode(map[string]any{"userEvents": []any{map[string]any{"eventId": 1}}}, WriteMysekai, &s2)
+	enc2, err := encodeAll(s, map[string]any{"userEvents": []any{map[string]any{"eventId": 1}}}, WriteMysekai, &s2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +246,7 @@ func TestSuiteModeHoldsBackTheHistoryKeys(t *testing.T) {
 func TestIdentityFieldsNeverBecomeColumns(t *testing.T) {
 	s := suiteStore()
 	var stats WriteStats
-	enc, err := s.encode(map[string]any{
+	enc, err := encodeAll(s, map[string]any{
 		"_id":         999,
 		"server":      "cn",
 		"userCards":   []any{1},
@@ -260,7 +272,7 @@ func TestIdentityFieldsNeverBecomeColumns(t *testing.T) {
 func TestUnknownKeysGoToExtraAndAreReported(t *testing.T) {
 	s := suiteStore()
 	var stats WriteStats
-	enc, err := s.encode(map[string]any{"userBrandNewKey": []any{1}}, WriteMysekai, &stats)
+	enc, err := encodeAll(s, map[string]any{"userBrandNewKey": []any{1}}, WriteMysekai, &stats)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +296,7 @@ func TestUnknownKeysGoToExtraAndAreReported(t *testing.T) {
 func TestUnknownFlattenedChildrenRenestUnderTheParent(t *testing.T) {
 	s := mysekaiStore()
 	var stats WriteStats
-	enc, err := s.encode(map[string]any{
+	enc, err := encodeAll(s, map[string]any{
 		s.cat.FlattenKey: map[string]any{"userBrandNewChild": []any{1}},
 	}, WriteMysekai, &stats)
 	if err != nil {
@@ -379,7 +391,7 @@ func TestDefaultLimitsAreAllSet(t *testing.T) {
 // --- number precision --------------------------------------------------------
 
 func TestEncodeKeepsLargeIntegersExact(t *testing.T) {
-	b, err := encodeJSON(map[string]any{"userId": int64(28808221489823746)})
+	b, err := new(uploadEncoder).column("userGamedata", map[string]any{"userId": int64(28808221489823746)}, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,7 +463,7 @@ func TestBothSpellingsResolveToTheRowFormDeterministically(t *testing.T) {
 	// implementation fails this most of the time rather than never.
 	for i := 0; i < 50; i++ {
 		var stats WriteStats
-		enc, err := s.encode(map[string]any{
+		enc, err := encodeAll(s, map[string]any{
 			"userMusicResults":        mustJSONValue(t, rowForm),
 			"compactUserMusicResults": mustJSONValue(t, compact),
 		}, WriteMysekai, &stats)

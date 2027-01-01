@@ -104,6 +104,9 @@ func proxyGameCookies(header string) string {
 	return strings.Join(allowed, "; ")
 }
 
+// proxyEndpoint is replaced by tests.
+var proxyEndpoint = resolveProxyEndpoint
+
 func resolveProxyEndpoint(server harukiUtils.SupportedDataUploadServer) (baseURL, host string, err error) {
 	endpoint, ok := GetAPIEndpoint()[server]
 	if !ok {
@@ -159,8 +162,9 @@ func HarukiSekaiProxyCallAPI(
 	proxy string,
 	userID int64,
 	mysekaiBirthdayPartyID *int64,
+	maxResponse int,
 ) (*harukiUtils.SekaiDataRetrieverResponse, error) {
-	baseURL, host, err := resolveProxyEndpoint(server)
+	baseURL, host, err := proxyEndpoint(server)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +176,7 @@ func HarukiSekaiProxyCallAPI(
 	filteredHeaders["Host"] = host
 	url := appendQueryParams(baseURL+path, params)
 	client := harukiHttp.NewClient(proxy, 30*time.Second)
-	statusCode, respHeaders, respBody, err := client.RequestWithHeaders(ctx, method, url, filteredHeaders, data)
+	statusCode, respHeaders, respBody, err := client.RequestWithHeaders(ctx, method, url, filteredHeaders, data, harukiHttp.MaxResponse(maxResponse))
 	if err != nil {
 		return nil, NewAPIError(url, method, 0, "HTTP request failed", err)
 	}

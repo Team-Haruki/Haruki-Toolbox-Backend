@@ -45,6 +45,7 @@ func buildAdminSponsorItem(row *postgresql.Sponsor, now time.Time) adminSponsorI
 		Avatar:                   stringPtrValue(row.Avatar),
 		PlanName:                 sharedSponsor.DisplayPlanName(row),
 		Message:                  stringPtrValue(row.Message),
+		PublicMessage:            sharedSponsor.PublicMessage(row),
 		Source:                   string(row.Source),
 		Category:                 string(category),
 		IsActive:                 category == sharedSponsor.CategoryCurrent,
@@ -133,6 +134,48 @@ func buildAdminSponsorDetail(ctx context.Context, db *postgresql.Client, row *po
 		resp.EffectiveExpiresAt = durations.EffectiveExpiresAt
 	}
 	return resp, nil
+}
+
+// setMessages applies the two texts of an update. message stays the remark of the
+// newest order, and follows the public text on a row that has none.
+func setMessages(ctx context.Context, db *postgresql.Client, row *postgresql.Sponsor, update *postgresql.SponsorUpdateOne, payload adminSponsorUpdatePayload) error {
+	message, err := trimOptional(payload.Message, 1000, "message")
+	if err != nil {
+		return err
+	}
+	public, err := trimOptional(payload.PublicMessage, 1000, "publicMessage")
+	if err != nil {
+		return err
+	}
+	stored := stringPtrValue(row.Message)
+	switch {
+	case public != nil:
+		remark, err := sharedSponsor.IsOrderRemark(ctx, db, row.ID, stored)
+		if err != nil {
+			return err
+		}
+		message = nil
+		if !remark {
+			message = public
+		}
+	case message != nil && *message != stored:
+		remark, err := sharedSponsor.IsOrderRemark(ctx, db, row.ID, *message)
+		if err != nil {
+			return err
+		}
+		if !remark {
+			public = message
+		}
+	}
+	if message != nil && *message == "" {
+		update.ClearMessage()
+	} else if message != nil {
+		update.SetMessage(*message)
+	}
+	if public != nil {
+		update.SetPublicMessage(*public)
+	}
+	return nil
 }
 
 func buildManualItem(entry *postgresql.SponsorManualDuration) adminManualDurationItem {

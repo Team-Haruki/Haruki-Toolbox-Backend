@@ -446,7 +446,7 @@ func TestDataSyncDoesNotRepeatTheMismatchWarning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := processRestoredMsgpack(raw, harukiUtils.SupportedDataUploadServerTW, service, msgpackcodec.Limits{}); err != nil || logs.Len() != 0 {
+	if _, err := processRestoredMsgpack(raw, harukiUtils.SupportedDataUploadServerTW, service, msgpackcodec.Limits{}, syncDecoder{}); err != nil || logs.Len() != 0 {
 		t.Fatalf("err %v, logs %q", err, logs.String())
 	}
 }

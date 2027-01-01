@@ -31,6 +31,8 @@ serve:
           - Content-Type
           - ETag
           - X-Upload-Time
+          # So that a page can say how long to wait after a 429 or 503.
+          - Retry-After
       allow_credentials: true
 
 errors:

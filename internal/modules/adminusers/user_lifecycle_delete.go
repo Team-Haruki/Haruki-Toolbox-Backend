@@ -3,6 +3,7 @@ package adminusers
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +16,8 @@ import (
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
@@ -32,8 +35,13 @@ func handleDeleteUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hyd
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to resolve target user")
 		}
 		result, reason := harukiAPIHelper.SystemLogResultFailure, "invalid_confirmation"
+		var removed removedUserData
 		defer func() {
-			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserDelete, adminAuditTargetTypeUser, target.ID, result, map[string]any{"reason": reason})
+			metadata := map[string]any{"reason": reason}
+			if removed != (removedUserData{}) || result == harukiAPIHelper.SystemLogResultSuccess {
+				metadata["removed"] = removed
+			}
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionUserDelete, adminAuditTargetTypeUser, target.ID, result, metadata)
 		}()
 		var payload struct {
 			ConfirmUserID string `json:"confirmUserId"`
@@ -49,7 +57,7 @@ func handleDeleteUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hyd
 		}
 		ctx, cancel := context.WithTimeout(c.Context(), 30*time.Second)
 		defer cancel()
-		bindings, err := permanentlyDeleteUser(ctx, apiHelper, hydraConfig, actorID, actorRole, target.ID, avatarDir)
+		bindings, err := permanentlyDeleteUser(ctx, apiHelper, hydraConfig, actorID, actorRole, target.ID, avatarDir, &removed)
 		if err != nil {
 			reason = "delete_failed"
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to delete user; retry the operation")
@@ -59,14 +67,40 @@ func handleDeleteUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hyd
 		}
 		result, reason = harukiAPIHelper.SystemLogResultSuccess, "ok"
 		return harukiAPIHelper.Responses.SuccessResponse(c, "user permanently deleted", &struct {
-			UserID  string `json:"userId"`
-			Deleted bool   `json:"deleted"`
-		}{target.ID, true})
+			UserID  string          `json:"userId"`
+			Deleted bool            `json:"deleted"`
+			Removed removedUserData `json:"removed"`
+		}{target.ID, true, removed})
 	}
 }
 
-func permanentlyDeleteUser(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, actorID, actorRole, targetID, avatarDir string) ([]*postgresql.GameAccountBinding, error) {
-	release, err := apiHelper.DBManager.DB.LockUserMutations(ctx, targetID)
+// removedUserData counts what a deletion removed besides the account itself. After
+// an attempt that failed it holds what is gone all the same.
+type removedUserData struct {
+	// GameAccounts are the verified game accounts whose stored data was deleted.
+	GameAccounts int `json:"gameAccounts"`
+	// SuiteRecords and MysekaiRecords are what was stored for them.
+	SuiteRecords   int `json:"suiteRecords"`
+	MysekaiRecords int `json:"mysekaiRecords"`
+	Tickets        int `json:"tickets"`
+	TicketMessages int `json:"ticketMessages"`
+}
+
+// permanentlyDeleteUser deletes the account, the tickets it created and the game
+// data of the game accounts that are bound to it and verified.
+//
+// Two databases and two other services take part, so an attempt can fail halfway.
+// The account goes last: whatever else is gone by then, the account and its
+// bindings are still there, and the same request finishes the deletion. removed
+// says how far an attempt came, also when it failed.
+func permanentlyDeleteUser(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, hydraConfig *harukiOAuth2.HydraConfig, actorID, actorRole, targetID, avatarDir string, removed *removedUserData) ([]*postgresql.GameAccountBinding, error) {
+	// Uploads and changes of a binding reserve the game account, so none of them
+	// can run between reading the bindings and deleting the data.
+	reserved, err := verifiedGameAccounts(ctx, apiHelper.DBManager.DB, targetID)
+	if err != nil {
+		return nil, err
+	}
+	release, err := apiHelper.DBManager.DB.LockGameAccountsAndUserMutations(ctx, reserved, targetID)
 	if err != nil {
 		return nil, fiber.NewError(fiber.StatusServiceUnavailable, "account deletion unavailable; retry later")
 	}
@@ -119,6 +153,15 @@ func permanentlyDeleteUser(ctx context.Context, apiHelper *harukiAPIHelper.Haruk
 	if err != nil {
 		return nil, err
 	}
+	for _, binding := range bindings {
+		if binding.Verified && !slices.Contains(reserved, gameAccountKey(binding)) {
+			return nil, fiber.NewError(fiber.StatusConflict, "target user changed; refresh before deleting")
+		}
+	}
+	tickets, messages, err := deleteOwnTickets(ctx, tx, targetID)
+	if err != nil {
+		return nil, err
+	}
 	// Foreign keys remove owned/authorized social accounts, game bindings,
 	// incoming/outgoing data grants, upload codes, encrypted vault records
 	// and playlists.
@@ -127,6 +170,12 @@ func permanentlyDeleteUser(ctx context.Context, apiHelper *harukiAPIHelper.Haruk
 	if err := tx.User.DeleteOneID(targetID).Exec(ctx); err != nil {
 		return nil, err
 	}
+	gameData, err := beginStoredGameDataDeletion(ctx, apiHelper.DBManager, bindings)
+	if err != nil {
+		harukiLogger.Warnf("Unable to delete game data of user %s: %v", targetID, err)
+		return nil, fiber.NewError(fiber.StatusServiceUnavailable, "game data cleanup unavailable; retry deletion")
+	}
+	defer gameData.rollback(ctx)
 	if oauth2Module.HydraOAuthManagementEnabled(hydraConfig) {
 		if revokeManagedUserOAuthTokens(ctx, apiHelper, hydraConfig, targetID, target.KratosIdentityID) {
 			return nil, fiber.NewError(fiber.StatusServiceUnavailable, "oauth cleanup unavailable; retry deletion")
@@ -140,9 +189,14 @@ func permanentlyDeleteUser(ctx context.Context, apiHelper *harukiAPIHelper.Haruk
 	if err := inheritvault.DeleteUserFallback(ctx, rdb, targetID); err != nil {
 		return nil, fiber.NewError(fiber.StatusServiceUnavailable, "vault cleanup unavailable; retry deletion")
 	}
+	if err := gameData.commit(ctx, removed); err != nil {
+		harukiLogger.Warnf("Unable to delete game data of user %s: %v", targetID, err)
+		return nil, fiber.NewError(fiber.StatusServiceUnavailable, "game data cleanup unavailable; retry deletion")
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit user deletion: %w", err)
 	}
+	removed.Tickets, removed.TicketMessages = tickets, messages
 	if avatarQueued {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()
@@ -151,4 +205,15 @@ func permanentlyDeleteUser(ctx context.Context, apiHelper *harukiAPIHelper.Haruk
 		}
 	}
 	return bindings, nil
+}
+
+// deleteOwnTickets deletes the tickets the user created, with everything written
+// in them. Tickets of others stay as they are, also where the user answered.
+func deleteOwnTickets(ctx context.Context, tx *postgresql.Tx, userID string) (tickets, messages int, err error) {
+	messages, err = tx.TicketMessage.Delete().Where(ticketmessage.HasTicketWith(ticket.CreatorUserIDEQ(userID))).Exec(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	tickets, err = tx.Ticket.Delete().Where(ticket.CreatorUserIDEQ(userID)).Exec(ctx)
+	return tickets, messages, err
 }

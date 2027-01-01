@@ -24,12 +24,11 @@ func (h *DataHandler) HandleAndUpdateData(
 	ctx context.Context,
 	raw []byte,
 	server utils.SupportedDataUploadServer,
-	isPublicAPI bool,
 	dataType utils.UploadDataType,
 	expectedUserID *int64,
 	settings apiHelper.HarukiToolboxGameAccountPrivacySettings,
 ) (*utils.HandleDataResult, error) {
-	unpackedMap, release, result, err := h.DecodeUploadData(ctx, raw, server, nil)
+	unpackedMap, release, result, err := h.DecodeUploadData(ctx, settings.OwnerID, raw, server, nil)
 	defer func() { release() }()
 	if err != nil || result != nil {
 		return result, err
@@ -47,14 +46,15 @@ func (h *DataHandler) HandleAndUpdateData(
 	}
 	document := release
 	release = func() {}
-	h.RunUploadFanout(raw, data, server, dataType, expectedUserID, settings, isPublicAPI, document)
+	h.RunUploadFanout(raw, data, server, dataType, expectedUserID, settings, document)
 	return &utils.HandleDataResult{UserID: expectedUserID}, nil
 }
 
 // DecodeUploadData decrypts and decodes one payload. A large document first
-// waits for its share of the DocumentBudget, inside park. Call release, which is
-// never nil, once the decoded document is no longer needed.
-func (h *DataHandler) DecodeUploadData(ctx context.Context, raw []byte, server utils.SupportedDataUploadServer, park ParkFunc) (decoded map[string]any, release func(), result *utils.HandleDataResult, err error) {
+// waits for its share of the DocumentBudget, inside park; caller names whose upload
+// it is. Call release, which is never nil, once the decoded document is no longer
+// needed.
+func (h *DataHandler) DecodeUploadData(ctx context.Context, caller string, raw []byte, server utils.SupportedDataUploadServer, park ParkFunc) (decoded map[string]any, release func(), result *utils.HandleDataResult, err error) {
 	release = func() {}
 	defer func() {
 		if err != nil {
@@ -67,7 +67,7 @@ func (h *DataHandler) DecodeUploadData(ctx context.Context, raw []byte, server u
 		budget = defaultDocumentBudget
 	}
 	decoded, result, err = h.decodeUploadData(raw, server, func(size msgpackcodec.Size) error {
-		admitted, err := budget.admit(ctx, documentCost(size, h.SuiteRestoreService.restoresRows(server)), park)
+		admitted, err := budget.admit(ctx, caller, documentCost(size, h.SuiteRestoreService.restoresRows(server)), park)
 		if err == nil {
 			release = admitted
 		}
@@ -115,7 +115,7 @@ func (h *DataHandler) PersistUploadData(ctx context.Context, data map[string]any
 // It works from raw, which it copies. Only a birthday party upload needs the
 // document too, until its subscription has been served. RunUploadFanout takes
 // releaseDocument over and always calls it.
-func (h *DataHandler) RunUploadFanout(raw []byte, data map[string]any, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, expectedUserID *int64, settings apiHelper.HarukiToolboxGameAccountPrivacySettings, isPublicAPI bool, releaseDocument func()) {
+func (h *DataHandler) RunUploadFanout(raw []byte, data map[string]any, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, expectedUserID *int64, settings apiHelper.HarukiToolboxGameAccountPrivacySettings, releaseDocument func()) {
 	releaseDocument = sync.OnceFunc(releaseDocument)
 	birthday := dataType == utils.UploadDataTypeMysekaiBirthdayParty
 	documentQueued := false
@@ -151,8 +151,9 @@ func (h *DataHandler) RunUploadFanout(raw []byte, data map[string]any, server ut
 		if err != nil {
 			h.Logger.Errorf("pack birthday party data failed: %v", err)
 		} else if len(body) > 0 {
-			p := newPush(func(resize func(int64)) {
-				h.syncUpload(targets, userID, server, dataType, body, settings, resize)
+			var p *push
+			p = newPush(func(resize func(int64)) {
+				p.gaveUp = h.syncUpload(targets, userID, server, dataType, body, settings, owner, resize)
 			})
 			p.holds = int64(len(body))
 			p.needs = syncBytes(targets, dataType, p.holds)
@@ -170,30 +171,17 @@ func (h *DataHandler) RunUploadFanout(raw []byte, data map[string]any, server ut
 		documentQueued = true
 		fanout.birthday.add(p)
 	}
-	if public, oauth2 := h.registeredWebhooks(userID, server, dataType, isPublicAPI); public || oauth2 {
+	if h.hasRegisteredWebhooks() {
 		fanout.webhook.add(newPush(func(func(int64)) {
-			var wg sync.WaitGroup
-			start := func(name string, task func()) {
-				wg.Go(func() { harukiBackground.Guard("upload fanout task "+name, task) })
-			}
-			if public {
-				start("webhook", func() {
-					ctx, cancel := context.WithTimeout(context.Background(), webhookCallbackTimeout)
-					defer cancel()
-					h.callPublicWebhook(ctx, userID, server, dataType, settings)
-				})
-			}
-			if oauth2 {
-				start("oauth2-webhook", func() { h.CallOAuth2WebhookAsync(userID, server, dataType) })
-			}
-			wg.Wait()
+			harukiBackground.Guard("upload fanout task oauth2-webhook", func() { h.CallOAuth2WebhookAsync(userID, server, dataType) })
 		}))
 	}
 }
 
 // syncUpload sends one upload to its data providers. The sharing switches are
-// read again when the push runs, which may be a while after the upload.
-func (h *DataHandler) syncUpload(targets []syncTarget, userID int64, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, body []byte, settings apiHelper.HarukiToolboxGameAccountPrivacySettings, resize func(int64)) {
+// read again when the push runs, which may be a while after the upload. It
+// returns whether a delivery was given up.
+func (h *DataHandler) syncUpload(targets []syncTarget, userID int64, server utils.SupportedDataUploadServer, dataType utils.UploadDataType, body []byte, settings apiHelper.HarukiToolboxGameAccountPrivacySettings, owner string, resize func(int64)) bool {
 	refreshTargets := func(queued []syncTarget) []syncTarget {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -202,7 +190,8 @@ func (h *DataHandler) syncUpload(targets []syncTarget, userID int64, server util
 		return slices.DeleteFunc(queued, func(target syncTarget) bool { return !slices.Contains(allowed, target) })
 	}
 	encoded := func(bytes int) { resize(int64(len(body) + bytes)) }
-	runDataSyncerTargets(targets, userID, server, dataType, body, h.ServerCryptor, h.SuiteRestoreService, sendData, refreshTargets, encoded)
+	decoder := syncDecoder{budget: h.DocumentBudget, owner: owner}
+	return runDataSyncerTargets(targets, userID, server, dataType, body, h.ServerCryptor, h.SuiteRestoreService, decoder, sendData, refreshTargets, encoded)
 }
 
 // syncBytes estimates what a sync push holds at most: the upload, one compressed

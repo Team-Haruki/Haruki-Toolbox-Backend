@@ -37,10 +37,10 @@ MessagePack 各输出策略、provider 派生字段和只读共享约定见 [Mes
 
 ## 维护与验证
 
-两套 Ent 的 JSON 与泛型方法适配通过 `ent/codegen.Modernize` 生成钩子维护，不直接修改生成产物。修改生成规则后运行：
+三套 Ent 的 JSON 与泛型方法适配通过 `ent/codegen.Modernize` 生成钩子维护，不直接修改生成产物。修改生成规则后运行：
 
 ```sh
-go generate ./ent/toolbox ./ent/bot
+go generate ./ent/toolbox ./ent/bot ./ent/idp
 go test -race -count=1 ./...
 ```
 

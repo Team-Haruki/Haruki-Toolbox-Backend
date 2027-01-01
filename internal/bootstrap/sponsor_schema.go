@@ -8,16 +8,16 @@ import (
 )
 
 // checkSponsorDurationSchemaSQL checks the tables and columns of the split
-// sponsor duration model (Afdian orders, manual entries, cached columns).
-// sponsors.afdian_reported_at is the last column of that change.
+// sponsor duration model (Afdian orders, manual entries, cached columns), and
+// the column of the text that the wall shows.
 const checkSponsorDurationSchemaSQL = `
 SELECT to_regclass('public.sponsor_afdian_orders') IS NOT NULL
 	AND to_regclass('public.sponsor_manual_durations') IS NOT NULL
 	AND (
 		SELECT count(*) FROM information_schema.columns
 		WHERE table_schema = 'public' AND table_name = 'sponsors'
-			AND column_name IN ('afdian_expires_at', 'afdian_duration_months', 'afdian_reported_expires_at', 'afdian_reported_at', 'has_duration', 'duration_split_at')
-	) = 6
+			AND column_name IN ('afdian_expires_at', 'afdian_duration_months', 'afdian_reported_expires_at', 'afdian_reported_at', 'has_duration', 'duration_split_at', 'public_message')
+	) = 7
 `
 
 const sponsorDurationMigrationHint = "apply the sponsor duration schema migration (see the operations docs) or enable backend.auto_migrate"
@@ -35,7 +35,7 @@ func validateSponsorDurationSchema(ctx context.Context, client *db.Client) error
 		return fmt.Errorf("inspect sponsor duration schema: %w", err)
 	}
 	if !ok {
-		return fmt.Errorf("sponsor_afdian_orders, sponsor_manual_durations or the sponsors duration columns are missing; %s", sponsorDurationMigrationHint)
+		return fmt.Errorf("sponsor_afdian_orders, sponsor_manual_durations or columns of sponsors are missing; %s", sponsorDurationMigrationHint)
 	}
 	return nil
 }

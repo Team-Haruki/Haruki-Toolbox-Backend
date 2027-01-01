@@ -8,7 +8,7 @@
 | --- | --- |
 | `msgpackcodec.WriteJSON(w, data, options)` | 完整 MessagePack 输入，先校验结构和深度，再逐步输出 JSON；不构建完整对象树 |
 | `msgpackcodec.ValidateMaxDepth(data, maxDepth)` | 只扫描，不构建解码结果；拒绝长度越界和尾部多余字节 |
-| `msgpackcodec.ValidateGenericDecode(data, limits)` | 在结构校验之外检查普通上传解码的 map key，拒绝嵌套 map 的二进制键和任意 map 的复合键；同时统计值数与 map 数，返回规模，超出 `limits` 时返回只含计数的 `*LimitError` |
+| `msgpackcodec.ValidateGenericDecode(data, limits)` | 在结构校验之外检查普通上传解码的 map key，拒绝嵌套 map 的二进制键和任意 map 的复合键，以及时间戳以外的 ext 值（依赖库没有对应的解码器，新版本会把它解成仍指向输入字节的值，而输入用完要还给缓冲池）；同时统计值数与 map 数，返回规模，超出 `limits` 时返回只含计数的 `*LimitError` |
 | `msgpackcodec.DecodeOrdered(data)` | 完整顶层 map 解码，最大深度 512；返回拥有字符串和二进制存储的 OrderedMap |
 | `msgpackcodec.Marshal/MarshalWrite` | 保留 OrderedMap 顺序；普通 Go map 不承诺稳定顺序。MarshalWrite 仍先完整编码再写 |
 | `msgpackcodec.Unmarshal/UnmarshalRead` | 保留有序目的对象与外部库通用目的对象的兼容分支；通用分支处理不可信输入前须显式校验结构，字节切片版的通用分支可能让结果引用输入 |

@@ -37,7 +37,7 @@ const (
 )
 
 const (
-	iosChunkPerOwnerBudget = 128 << 20
+	iosChunkPerOwnerBudget = maxDataChunksSize // as much as one upload may have
 	iosChunkGlobalBudget   = 512 << 20
 	iosChunkMaxUploads     = 4096
 )

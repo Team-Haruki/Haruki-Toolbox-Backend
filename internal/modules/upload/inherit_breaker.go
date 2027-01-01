@@ -39,7 +39,7 @@ func inheritFailureIsUpstreamDegradation(err error) bool {
 	if err == nil {
 		return false
 	}
-	// Timeout/cancellation from a per-call (15s) or the whole-run (90s) deadline: the
+	// Timeout/cancellation from a per-call (15s, 60s for the account data) or the whole-run (90s) deadline: the
 	// upstream hung. This is the dominant degradation signal seen in production
 	// (context deadline exceeded).
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {

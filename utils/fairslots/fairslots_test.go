@@ -384,3 +384,39 @@ func TestEveryShareHasToHaveRoom(t *testing.T) {
 	}
 	release()
 }
+
+// Work that cannot be asked for again keeps its position whatever the others do,
+// and takes none of theirs.
+func TestWaitIsNeverSentAway(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l, open := newLine(t, 2)
+		var wg sync.WaitGroup
+		stayed := 0
+		for range 3 {
+			wg.Go(func() {
+				if release, ok := l.g.Wait(t.Context(), Share{Name: "x", Running: 1, Waiting: 1}); ok {
+					stayed++
+					release()
+				}
+			})
+			synctest.Wait()
+		}
+		l.ask("y/a", "z/b", "z/c")
+		if got := l.refused(); !slices.Equal(got, []string{"z/c"}) || l.g.Waiting() != 5 {
+			t.Errorf("sent away %v; %d wait", got, l.g.Waiting())
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		start := time.Now()
+		if _, ok := l.g.Wait(ctx, Share{Name: "x", Running: 1}); ok || time.Since(start) != time.Second {
+			t.Errorf("admitted %v after %v, want the end of the context", ok, time.Since(start))
+		}
+		open()
+		wg.Wait()
+		l.wg.Wait()
+		if stayed != 3 || len(l.served) != 2 {
+			t.Errorf("%d of 3 stayed, served %v", stayed, l.served)
+		}
+		checkUnused(t, l.g)
+	})
+}

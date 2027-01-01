@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -199,15 +200,17 @@ func acceptHydraConsent(ctx context.Context, apiHelper *harukiAPIHelper.HarukiTo
 	}
 
 	body := buildHydraConsentAcceptBody(hydraConsentAcceptBodyInput{
-		GrantScope:    grantScope,
-		GrantAudience: audience,
-		Remember:      remember,
-		RememberFor:   rememberFor,
-		UserID:        dbUser.ID,
-		SubjectType:   consentReq.Client.SubjectType,
-		UserName:      dbUser.Name,
-		UserEmail:     dbUser.Email,
-		EmailVerified: verifiedEmail != "" && strings.EqualFold(strings.TrimSpace(dbUser.Email), verifiedEmail),
+		GrantScope:       grantScope,
+		GrantAudience:    audience,
+		Remember:         remember,
+		RememberFor:      rememberFor,
+		UserID:           dbUser.ID,
+		SubjectType:      consentReq.Client.SubjectType,
+		UserName:         dbUser.Name,
+		UserEmail:        dbUser.Email,
+		EmailVerified:    verifiedEmail != "" && strings.EqualFold(strings.TrimSpace(dbUser.Email), verifiedEmail),
+		ConsentRequestID: strings.TrimSpace(consentReq.ConsentRequestID),
+		GrantedAt:        time.Now(),
 	})
 	return sendHydraAdminJSON(ctx, hydraConfig, http.MethodPut, "/admin/oauth2/auth/requests/consent/accept", url.Values{"consent_challenge": {consentChallenge}}, body)
 }
@@ -234,18 +237,27 @@ type hydraConsentAcceptBodyInput struct {
 	UserEmail     string
 	EmailVerified bool
 	SubjectType   string
+	// ConsentRequestID and GrantedAt let the token endpoint refuse this consent
+	// after it was withdrawn. A device approval does not travel through the
+	// browser and leaves them empty.
+	ConsentRequestID string
+	GrantedAt        time.Time
 	// Device is nil on the browser consent path.
 	Device *hydraConsentDeviceContext
 }
 
 // buildHydraConsentAcceptBody builds PUT /admin/oauth2/auth/requests/consent/accept,
 // shared by the browser consent endpoints and the device approval chain. The
-// browser path's session.access_token carries only {"uid"} and no context,
-// exactly as before; a device approval adds the flow ID and the device label
-// to the access-token session (visible in introspection ext) and a
-// context.haruki block (visible in the consent session list).
+// browser path's session.access_token names the user and the consent, and it has
+// no context; a device approval adds the flow ID and the device label to the
+// access-token session (visible in introspection ext) and a context.haruki block
+// (visible in the consent session list).
 func buildHydraConsentAcceptBody(input hydraConsentAcceptBodyInput) map[string]any {
 	accessToken := map[string]any{"uid": input.UserID}
+	if !input.GrantedAt.IsZero() {
+		accessToken[harukiOAuth2.ConsentGrantedAtClaim] = input.GrantedAt.UnixMilli()
+		accessToken[harukiOAuth2.ConsentRequestIDClaim] = input.ConsentRequestID
+	}
 	idToken := buildHydraOIDCIDTokenClaims(input.UserID, input.UserName, input.UserEmail, input.EmailVerified, input.GrantScope)
 	if strings.EqualFold(strings.TrimSpace(input.SubjectType), "pairwise") {
 		delete(idToken, "uid")

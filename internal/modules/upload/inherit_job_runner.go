@@ -8,6 +8,7 @@ import (
 	json "encoding/json/v2"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
+	platform "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	harukiSekai "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
@@ -394,7 +395,13 @@ func (s *inheritService) runTransferPhase(rt *jobRuntime, server harukiUtils.Sup
 	if key, err := s.vault.KeyInfo(ctx, job.OwnerUserID); err != nil {
 		return s.failStep(rt, stepExecute, codeStoreUnavailable)
 	} else if key.KeyVersion != conf.keyVersion {
-		conf = confirmation{publicKey: key.PublicKey, keyVersion: key.KeyVersion}
+		conf.publicKey, conf.keyVersion, err = s.vault.VerifiedPublicKey(ctx, job.OwnerUserID)
+		if err != nil {
+			// Without the owner's secret there is no telling whose key it is, and
+			// the code has not been used yet.
+			s.logger.Warnf("Inherit job %s: the vault key changed after the confirmation: %v", job.ID, err)
+			return s.failStep(rt, stepExecute, codeStoreUnavailable)
+		}
 	}
 	if err := s.requireActiveLease(ctx, job); err != nil {
 		return s.failStep(rt, stepExecute, codeJobInterrupted)
@@ -625,8 +632,11 @@ func (s *inheritService) runTransferPhase(rt *jobRuntime, server harukiUtils.Sup
 	defer cancelUpload()
 	if err := s.upload(uploadCtx, job, gameUserID, suite, mysekai); err != nil {
 		failure := codeUploadFailed
-		if errors.Is(err, errUploadOwnershipMismatch) {
+		switch {
+		case errors.Is(err, errUploadOwnershipMismatch):
 			failure = codeUploadForbidden
+		case errors.Is(err, platform.ErrMysekaiPhotoMissing):
+			failure = codeMysekaiPhotoMissing
 		}
 		return s.failStep(rt, stepUpload, failure)
 	}

@@ -56,7 +56,7 @@ func TestGameDataOAuthReadChecksSelectionAndUsesBoundedCache(t *testing.T) {
 	allowedKeys := []string{"isEnabled"}
 	env.apiHelper.RuntimeConfig = runtimeconfig.New(runtimeconfig.Snapshot{AllowedKeys: allowedKeys}, nil)
 	cachePrefix := key + data.PublishedGameDataCacheVersion
-	currentKey := cachePrefix + ":mysekai-full"
+	currentKey := cachePrefix + ":mysekai-shared"
 	env.redis.Set(key, `{"legacy":true}`)
 	env.redis.Set(cachePrefix, `{"legacy":true}`)
 	env.redis.Set(cachePrefix+":a="+data.PublicAllowlistDigest([]string{"isEnabled", "updatedResources"}), `{"isEnabled":true}`)

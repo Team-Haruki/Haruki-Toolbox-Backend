@@ -232,7 +232,8 @@ func DeleteManualDuration(ctx context.Context, db *postgresql.Client, sponsorID 
 	return err
 }
 
-// ManualSponsorInput is the profile of a supporter entered by hand.
+// ManualSponsorInput is the profile of a supporter entered by hand. An admin
+// writes Message for the wall.
 type ManualSponsorInput struct {
 	Name     string
 	Avatar   string
@@ -250,6 +251,7 @@ func CreateManualSponsor(ctx context.Context, db *postgresql.Client, input Manua
 		SetNillableAvatar(stringPointerOrNil(input.Avatar)).
 		SetNillablePlanName(stringPointerOrNil(input.PlanName)).
 		SetNillableMessage(stringPointerOrNil(input.Message)).
+		SetPublicMessage(strings.TrimSpace(input.Message)).
 		SetSource("manual").
 		SetIsActive(false).
 		SetDurationSplitAt(now).

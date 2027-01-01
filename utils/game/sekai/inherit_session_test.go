@@ -332,6 +332,81 @@ func TestCallRedactsInheritIDOnTransportError(t *testing.T) {
 	}
 }
 
+// endsLate begins an answer at once and ends it after wait, the way the game
+// sends megabytes over a slow line.
+func endsLate(t *testing.T, wait time.Duration) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		packed, err := testServerCryptor().Pack(map[string]any{"userId": testUserID}, harukiUtils.SupportedDataUploadServerEN)
+		if err != nil {
+			t.Errorf("pack: %v", err)
+			return
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(packed)))
+		_, _ = w.Write(packed[:1])
+		w.(http.Flusher).Flush()
+		select {
+		case <-time.After(wait):
+			_, _ = w.Write(packed[1:])
+		case <-r.Context().Done():
+		}
+	}
+}
+
+// The answer with the account's data may end later than any other call is
+// allowed to take: giving up on it leaves a transfer that is done and no data.
+// It has an end of its own all the same.
+func TestAccountDataMayEndLaterThanACall(t *testing.T) {
+	const late = 400 * time.Millisecond
+	uid := strconv.FormatInt(testUserID, 10)
+	session := func(t *testing.T, path string, call, download time.Duration) *InheritSession {
+		g, srv := newFakeGame(t)
+		g.override[path] = endsLate(t, late)
+		recordPauses(t, g)
+		s := newTestSession(t, ServerEN, srv.URL, nil)
+		s.userID, s.callTime, s.downloadTime = testUserID, call, download
+		return s
+	}
+	timedOut := func(t *testing.T, err error) {
+		t.Helper()
+		if !errors.Is(err, context.DeadlineExceeded) || APIStatus(err) != 0 {
+			t.Fatalf("error %v, want a request that ran out of time", err)
+		}
+	}
+
+	t.Run("suite", func(t *testing.T) {
+		s := session(t, "/api/suite/user/"+uid, late/4, time.Minute)
+		if _, err := s.FetchSuite(context.Background()); err != nil {
+			t.Fatalf("FetchSuite: %v", err)
+		}
+	})
+	t.Run("mysekai", func(t *testing.T) {
+		s := session(t, "/api/user/"+uid+"/mysekai", late/4, time.Minute)
+		if _, err := s.FetchMysekai(context.Background()); err != nil {
+			t.Fatalf("FetchMysekai: %v", err)
+		}
+	})
+	t.Run("not for ever", func(t *testing.T) {
+		s := session(t, "/api/suite/user/"+uid, late/4, late/4)
+		_, err := s.FetchSuite(context.Background())
+		timedOut(t, err)
+		var retrievalErr *DataRetrievalError
+		if !errors.As(err, &retrievalErr) || retrievalErr.Step != "api_call" {
+			t.Fatalf("FetchSuite = %v, want a retrieval error at api_call", err)
+		}
+	})
+	t.Run("another call", func(t *testing.T) {
+		s := session(t, "/api/user/"+uid+"/auth", late/4, time.Minute)
+		timedOut(t, s.Login(context.Background(), testUserID, testCredential))
+	})
+	t.Run("the caller ends it earlier", func(t *testing.T) {
+		s := session(t, "/api/suite/user/"+uid, time.Minute, time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), late/4)
+		defer cancel()
+		_, err := s.FetchSuite(ctx)
+		timedOut(t, err)
+	})
+}
+
 // After the inherit resolves the game user ID, errors carry a per-process
 // fingerprint instead of it, and every secret the session saw is scrubbed.
 func TestErrorsMaskGameUserIDAndSecrets(t *testing.T) {

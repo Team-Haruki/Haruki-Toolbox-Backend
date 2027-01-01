@@ -226,12 +226,8 @@ func (c *Client) UpsertGameAccountDataGrant(ctx context.Context, ownerUserID, gr
 	switch {
 	case owner == nil:
 		return nil, ErrGameAccountDataGrantOwnerNotFound
-	case grantee == nil:
-		return nil, ErrGameAccountDataGrantGranteeNotFound
 	case owner.Banned:
 		return nil, ErrGameAccountDataGrantOwnerBanned
-	case grantee.Banned:
-		return nil, ErrGameAccountDataGrantGranteeBanned
 	}
 	binding, err := tx.GameAccountBinding.Query().Where(
 		gameaccountbinding.ServerEQ(server),
@@ -247,6 +243,14 @@ func (c *Client) UpsertGameAccountDataGrant(ctx context.Context, ownerUserID, gr
 	}
 	if !binding.Verified {
 		return nil, ErrGameAccountDataGrantBindingUnverified
+	}
+	// Last: whether another user exists or is banned is only for somebody with an
+	// account to share.
+	switch {
+	case grantee == nil:
+		return nil, ErrGameAccountDataGrantGranteeNotFound
+	case grantee.Banned:
+		return nil, ErrGameAccountDataGrantGranteeBanned
 	}
 	existing, err := tx.GameAccountDataGrant.Query().
 		Where(

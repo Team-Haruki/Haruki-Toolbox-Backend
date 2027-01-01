@@ -24,6 +24,7 @@ const (
 	httpStatusOK             = 200
 	httpStatusNotFound       = 404
 	dataSyncerTimeoutSeconds = 30
+	dataSyncerMaxResponse    = 64 << 10
 	defaultAcceptOctetStream = "application/octet-stream"
 	defaultUserAgentName     = "Haruki-Toolbox-Backend/%s"
 )
@@ -46,6 +47,10 @@ type syncTarget struct {
 	checkEnabled      bool
 	checkURL          string
 	restoreSuite      bool
+}
+
+func (t syncTarget) getsRestoredSuite(dataType utils.UploadDataType) bool {
+	return t.sendJSONZstandard && t.restoreSuite && dataType == utils.UploadDataTypeSuite
 }
 
 func buildSyncTargets(
@@ -87,16 +92,6 @@ func buildSyncTargets(
 				restoreSuite:      cfg.RestoreSuiteResona,
 			})
 		}
-		if settings.Suite.AllowLuna {
-			targets = append(targets, syncTarget{
-				url:               cfg.EndpointLuna,
-				secret:            cfg.SecretLuna,
-				sendJSONZstandard: cfg.SendJSONZstandardLuna,
-				checkEnabled:      cfg.CheckEnabledLuna,
-				checkURL:          cfg.CheckURLLuna,
-				restoreSuite:      cfg.RestoreSuiteLuna,
-			})
-		}
 	}
 
 	if (dataType == utils.UploadDataTypeMysekai || dataType == utils.UploadDataTypeMysekaiBirthdayParty) && settings.Mysekai != nil {
@@ -119,15 +114,6 @@ func buildSyncTargets(
 				checkURL:          cfg.CheckURLResona,
 			})
 		}
-		if settings.Mysekai.AllowLuna {
-			targets = append(targets, syncTarget{
-				url:               cfg.EndpointLuna,
-				secret:            cfg.SecretLuna,
-				sendJSONZstandard: cfg.SendJSONZstandardLuna,
-				checkEnabled:      cfg.CheckEnabledLuna,
-				checkURL:          cfg.CheckURLLuna,
-			})
-		}
 	}
 
 	configured := targets[:0]
@@ -147,7 +133,7 @@ func computeProcessingNeeds(targets []syncTarget, dataType utils.UploadDataType)
 		if !target.sendJSONZstandard {
 			continue
 		}
-		if target.restoreSuite && dataType == utils.UploadDataTypeSuite {
+		if target.getsRestoredSuite(dataType) {
 			needsRestored = true
 			continue
 		}
@@ -166,7 +152,7 @@ func chooseSyncPayload(
 	needsProcessed bool,
 	needsRestored bool,
 ) ([]byte, string) {
-	if target.sendJSONZstandard && target.restoreSuite && dataType == utils.UploadDataTypeSuite && needsRestored {
+	if target.getsRestoredSuite(dataType) && needsRestored {
 		return restoredData, utils.HarukiDataSyncerDataFormatJsonZstd
 	}
 	if target.sendJSONZstandard && needsProcessed {

@@ -20,7 +20,7 @@ concurrency:
 jobs:
   go:
     name: Go
-    uses: seiunx-dev/ci-templates/.github/workflows/go-ci.yml@v1
+    uses: seiunx-dev/ci-templates/.github/workflows/go-ci.yml@b2fcb1af035f3efce279b4451f6b98c3cf4194a4 # v1.1.16
     secrets:
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }} # only to pull postgres-image
     with:
@@ -43,7 +43,7 @@ jobs:
   sonar:
     name: Sonar
     needs: [go]
-    uses: seiunx-dev/ci-templates/.github/workflows/sonar.yml@v1
+    uses: seiunx-dev/ci-templates/.github/workflows/sonar.yml@b2fcb1af035f3efce279b4451f6b98c3cf4194a4 # v1.1.16
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
@@ -53,7 +53,7 @@ jobs:
       contents: read
       packages: write
       pull-requests: read
-    uses: seiunx-dev/ci-templates/.github/workflows/docker.yml@9ce637dab44626a8009b99fbca3b6ed34a23b6eb
+    uses: seiunx-dev/ci-templates/.github/workflows/docker.yml@b2fcb1af035f3efce279b4451f6b98c3cf4194a4 # v1.1.16
     secrets:
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     with:
@@ -99,7 +99,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: cmd/inherit-captcha/go.mod
           cache-dependency-path: cmd/inherit-captcha/go.sum
@@ -112,7 +112,7 @@ jobs:
 
   workflows:
     name: Workflow lint
-    uses: seiunx-dev/ci-templates/.github/workflows/actionlint.yml@v1
+    uses: seiunx-dev/ci-templates/.github/workflows/actionlint.yml@b2fcb1af035f3efce279b4451f6b98c3cf4194a4 # v1.1.16
 
   ci-ok:
     name: CI OK # aggregate status for branch protection; not currently enforced
@@ -133,7 +133,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: seiunx-dev/ci-templates/.github/workflows/docker-retag.yml@v1
+    uses: seiunx-dev/ci-templates/.github/workflows/docker-retag.yml@b2fcb1af035f3efce279b4451f6b98c3cf4194a4 # v1.1.16
     with:
       image: ${{ needs.docker.outputs.image }}
       digest: ${{ needs.docker.outputs.digest }}

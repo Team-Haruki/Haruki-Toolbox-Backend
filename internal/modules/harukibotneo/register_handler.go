@@ -8,12 +8,17 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailcode"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/neopg"
 	botUser "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/neopg/user"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
+	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
 	"github.com/gofiber/fiber/v3"
 	"golang.org/x/crypto/bcrypt"
@@ -34,6 +39,10 @@ import (
 // — any client still holding the old one starts failing at once. Callers must
 // treat this response as a one-time secret handoff.
 func handleRegister(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
+	return registerHandler(apiHelper, smtpMailSender(apiHelper))
+}
+
+func registerHandler(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, send mailSender) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		if !apiHelper.BotRegistrationEnabled {
 			return harukiAPIHelper.ErrorForbidden(c, "registration is currently disabled")
@@ -84,8 +93,16 @@ func handleRegister(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber
 		if !valid || challengeID == "" || len(code) != verifyCodeLen {
 			return harukiAPIHelper.ErrorBadRequest(c, "verification code not found or expired")
 		}
+		right := subtle.ConstantTimeCompare([]byte(payload.VerificationCode), []byte(code)) == 1
+		full, err := mailcode.CountGuess(ctx, apiHelper.DBManager.Redis, actorID, right)
+		if err != nil {
+			return harukiAPIHelper.ErrorInternal(c, err, "registration service unavailable")
+		}
+		if full != "" {
+			return respondRateLimited(c, full, "too many verification attempts", apiHelper, mailcode.MissWindow)
+		}
 		attemptKey := apiHelper.DBManager.Redis.KeyBuilder().BuildBotVerifyAttemptKey(challengeID)
-		if subtle.ConstantTimeCompare([]byte(payload.VerificationCode), []byte(code)) != 1 {
+		if !right {
 			limited, err := recordInvalidVerificationAttempt(ctx, apiHelper.DBManager.Redis, attemptKey, codeKey, storedCode)
 			if err != nil {
 				return harukiAPIHelper.ErrorInternal(c, fmt.Errorf("track verification attempts: %w", err), "registration service unavailable")
@@ -137,6 +154,7 @@ func handleRegister(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber
 			botIDStr = strconv.Itoa(existing.BotID)
 			statusCode = fiber.StatusOK
 			message = "credential reset successful"
+			tellAboutReset(send, qqStr, botIDStr)
 		} else {
 			// Generate bot_id for new registration
 			botID, err := generateUniqueBotID(ctx, apiHelper.DBManager.BotDB)
@@ -156,6 +174,11 @@ func handleRegister(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber
 			message = "registration successful"
 		}
 
+		usercore.WriteUserAuditLog(c, apiHelper, "user.bot.credential.issue", harukiAPIHelper.SystemLogResultSuccess, actorID, map[string]any{
+			"botId": botIDStr,
+			"reset": existing != nil,
+		})
+
 		// Sign credential as JWT
 		credentialJWT, err := signCredentialJWT(apiHelper.BotCredentialSignToken, botIDStr, credentialPlain)
 		if err != nil {
@@ -171,6 +194,21 @@ func handleRegister(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber
 		}
 		return harukiAPIHelper.Responses.UpdatedDataResponse(c, statusCode, message, &result)
 	}
+}
+
+// tellAboutReset mails the owner that the credential of their bot was replaced.
+// Whoever had the code may use any Toolbox account, so this goes to the QQ.
+func tellAboutReset(send mailSender, qq, botID string) {
+	at := time.Now()
+	mailnotify.Dispatch(func(context.Context) {
+		message, err := mailtemplate.Render(mailtemplate.BotCredentialReset(botID, at))
+		if err == nil {
+			err = send([]string{qq + "@qq.com"}, message, botMailDisplayName)
+		}
+		if err != nil {
+			harukiLogger.Warnf("Failed to mail about the new credential of bot %s: %v", botID, err)
+		}
+	})
 }
 
 // recordInvalidVerificationAttempt uses one Redis operation to increment and

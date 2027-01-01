@@ -111,7 +111,8 @@ func (env *loginTransactionEnv) serveKratos(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if identity, found := strings.CutPrefix(r.URL.Path, "/admin/identities/"); found {
-		credentials := map[string]any{"password": map[string]any{"type": "password"}}
+		// Kratos makes an entry for security keys with every identity.
+		credentials := map[string]any{"password": map[string]any{"type": "password", "config": map[string]any{}}, "webauthn": map[string]any{"type": "webauthn", "config": map[string]any{}}}
 		if env.secondFactors[identity] {
 			credentials["totp"] = map[string]any{"type": "totp"}
 		}

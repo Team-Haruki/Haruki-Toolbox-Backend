@@ -1,6 +1,7 @@
 package upload
 
 import (
+	"errors"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/nuverserestore"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekaiapi"
@@ -45,7 +46,7 @@ func TestMysekaiJSONSyncUsesConfiguredRegion(t *testing.T) {
 		t.Fatal(err)
 	}
 	sent := 0
-	runDataSyncerTargets([]syncTarget{{url: "unused", sendJSONZstandard: true}}, 42, utils.SupportedDataUploadServerTW, utils.UploadDataTypeMysekai, raw, cryptor, service, func(_ string, _ int64, _ utils.SupportedDataUploadServer, _ utils.UploadDataType, b []byte, format string, _ map[string]string) {
+	runDataSyncerTargets([]syncTarget{{url: "unused", sendJSONZstandard: true}}, 42, utils.SupportedDataUploadServerTW, utils.UploadDataTypeMysekai, raw, cryptor, service, syncDecoder{}, func(_ string, _ int64, _ utils.SupportedDataUploadServer, _ utils.UploadDataType, b []byte, format string, _ map[string]string) {
 		sent++
 		if format != utils.HarukiDataSyncerDataFormatJsonZstd {
 			t.Errorf("unexpected format %s", format)
@@ -81,6 +82,10 @@ func TestNormalMysekaiUploadKeepsOwnershipValidation(t *testing.T) {
 	}
 	if requests != 1 {
 		t.Fatal("account verification skipped")
+	}
+	// Its own error: a transfer job tells the owner to take a photo.
+	if _, err := h.PreHandleData(harvestUpload(), &uid, nil, utils.SupportedDataUploadServerCN, utils.UploadDataTypeMysekai); !errors.Is(err, ErrMysekaiPhotoMissing) {
+		t.Fatalf("without photos: %v", err)
 	}
 	other := int64(43)
 	if _, err := h.PreHandleData(makeData(), &other, nil, utils.SupportedDataUploadServerCN, utils.UploadDataTypeMysekai); err == nil {

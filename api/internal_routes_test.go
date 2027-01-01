@@ -15,6 +15,7 @@ import (
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	uploadModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/upload"
 	userGameBindingsModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usergamebindings"
+	userPasswordResetModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userpasswordreset"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	platformAuthHeader "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/authheader"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/idp"
@@ -48,6 +49,16 @@ func testBotSecurityIngestConfig(t *testing.T) botSecurityModule.IngestConfig {
 	cfg, err := botSecurityModule.ParseIngestConfig(hex.EncodeToString(sum[:]))
 	if err != nil {
 		t.Fatalf("ParseIngestConfig: %v", err)
+	}
+	return cfg
+}
+
+func testRecoveryHookConfig(t *testing.T) userPasswordResetModule.HookConfig {
+	t.Helper()
+	sum := sha256.Sum256([]byte("recovery-hook-route-test-token"))
+	cfg, err := userPasswordResetModule.ParseHookConfig(hex.EncodeToString(sum[:]))
+	if err != nil {
+		t.Fatalf("ParseHookConfig: %v", err)
 	}
 	return cfg
 }
@@ -265,7 +276,7 @@ func TestBindingCheckRouteRegistration(t *testing.T) {
 	}
 }
 
-// What only the identity services call is served on the internal port and
+// What RegisterIdentityRoutes registers is served on the internal port and
 // nowhere else, and the internal port serves nothing else.
 func TestIdentityRoutesOnlyOnTheInternalPort(t *testing.T) {
 	status := func(app *fiber.App, method, path string) int {

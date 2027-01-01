@@ -51,4 +51,7 @@ func TestGrantWriteGuardRequiresCurrentLink(t *testing.T) {
 	request(fiber.StatusBadRequest)
 	db.SocialPlatformInfo.Create().SetUserID("u1").SetPlatform("qq").SetPlatformUserID("123456").SetVerified(true).ExecX(t.Context())
 	request(fiber.StatusNoContent)
+	// The user has been banned since the first check.
+	db.User.UpdateOneID("u1").SetBanned(true).ExecX(t.Context())
+	request(fiber.StatusForbidden)
 }

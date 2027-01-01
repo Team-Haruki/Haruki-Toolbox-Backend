@@ -285,3 +285,32 @@ func TestOptionsDefaultsAndOverrides(t *testing.T) {
 		t.Fatalf("a negative TTL must disable the cache, got %s", got)
 	}
 }
+
+// The token belongs to the configured endpoint, and an answer has a limit.
+func TestProfileCallsStayOnTheEndpointAndAreLimited(t *testing.T) {
+	var reached atomic.Int32
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reached.Add(1)
+		_, _ = w.Write([]byte(`{"user":{}}`))
+	}))
+	defer elsewhere.Close()
+	var answer http.HandlerFunc
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { answer(w, r) }))
+	defer api.Close()
+	client := NewHarukiSekaiAPIClient(api.URL, "token")
+
+	answer = func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL, http.StatusTemporaryRedirect)
+	}
+	if result, _, err := client.GetUserProfile(t.Context(), "1", "jp"); err == nil || result == nil || result.ServerAvailable || reached.Load() != 0 {
+		t.Fatalf("redirect = %+v, %v; another host was asked %d times", result, err, reached.Load())
+	}
+	profile := func(size int) string { return `{"user":"` + strings.Repeat("x", size-len(`{"user":""}`)) + `"}` }
+	for size, want := range map[int]bool{sekaiAPIMaxResponse: true, sekaiAPIMaxResponse + 1: false} {
+		answer = func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(profile(size))) }
+		_, body, err := client.GetUserProfile(t.Context(), "1", "jp")
+		if got := err == nil && len(body) == size; got != want {
+			t.Errorf("a profile of %d bytes: got %d, %v", size, len(body), err)
+		}
+	}
+}

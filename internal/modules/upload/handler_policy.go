@@ -3,6 +3,7 @@ package upload
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
@@ -15,9 +16,12 @@ var (
 	errUploadOwnershipMismatch = errors.New("upload game account ownership mismatch")
 	errUploadOwnerBanned       = errors.New("upload game account owner banned")
 	errUploadCNMysekaiDenied   = errors.New("upload cn mysekai denied")
+	// errUploadDataDeleted refuses an upload that would bring back what was deleted
+	// with the account of its owner. Sending it again changes nothing.
+	errUploadDataDeleted = fmt.Errorf("%w: the stored data of this account was deleted", errUploadOwnershipMismatch)
 )
 
-func ParseGameAccountSetting(ctx context.Context, db *postgresql.Client, server string, gameUserID string, uploadMethod harukiUtils.UploadMethod, userID *string) (bool, *bool, harukiAPIHelper.HarukiToolboxGameAccountPrivacySettings, *bool, *bool, *string, error) {
+func ParseGameAccountSetting(ctx context.Context, db *postgresql.Client, server string, gameUserID string, uploadMethod harukiUtils.UploadMethod, userID *string) (*bool, harukiAPIHelper.HarukiToolboxGameAccountPrivacySettings, *bool, *bool, *string, error) {
 	var settings harukiAPIHelper.HarukiToolboxGameAccountPrivacySettings
 	record, err := db.GameAccountBinding.
 		Query().
@@ -29,9 +33,9 @@ func ParseGameAccountSetting(ctx context.Context, db *postgresql.Client, server 
 		Only(ctx)
 	if err != nil {
 		if postgresql.IsNotFound(err) {
-			return false, nil, settings, nil, nil, nil, nil
+			return nil, settings, nil, nil, nil, nil
 		}
-		return false, nil, settings, nil, nil, nil, err
+		return nil, settings, nil, nil, nil, err
 	}
 	var belongs *bool
 	var allowCNMysekai *bool
@@ -52,7 +56,7 @@ func ParseGameAccountSetting(ctx context.Context, db *postgresql.Client, server 
 		banReason = record.Edges.User.BanReason
 		belongs = deriveUploadOwnership(ownerID, userID, uploadMethod)
 	}
-	return true, belongs, settings, allowCNMysekai, userBanned, banReason, nil
+	return belongs, settings, allowCNMysekai, userBanned, banReason, nil
 }
 
 func validateGameAccountBelonging(belongs *bool) error {
@@ -60,10 +64,6 @@ func validateGameAccountBelonging(belongs *bool) error {
 		return errUploadOwnershipMismatch
 	}
 	return nil
-}
-
-func determinePublicAPIPermission(exists bool, dataType harukiUtils.UploadDataType, settings harukiAPIHelper.HarukiToolboxGameAccountPrivacySettings) bool {
-	return exists && settings.AllowsPublicAPI(dataType)
 }
 
 func validateCNMysekaiAccess(dataType harukiUtils.UploadDataType, server harukiUtils.SupportedDataUploadServer, allowCNMySekai *bool) error {

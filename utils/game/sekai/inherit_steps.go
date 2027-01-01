@@ -11,6 +11,8 @@ import (
 
 	json "encoding/json/v2"
 
+	harukiHttp "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/http"
+
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -39,7 +41,9 @@ func (s *InheritSession) fetchCookies(ctx context.Context) error {
 				return NewAuthError("getCookies", "interrupted before retrying", err)
 			}
 		}
-		status, headers, _, err := s.http.RequestWithHeaders(ctx, "POST", s.region.cookieURL, nil, nil)
+		callCtx, cancel := within(ctx, s.callTime)
+		status, headers, _, err := s.http.RequestWithHeaders(callCtx, "POST", s.region.cookieURL, nil, nil, harukiHttp.AnyHost())
+		cancel()
 		if err != nil {
 			// APIError{0} keeps a hard-down signature host visible to the
 			// circuit breaker's degradation classifier.
@@ -87,7 +91,9 @@ func (s *InheritSession) fetchVersion(ctx context.Context, fresh bool) error {
 				return NewAuthError("parseAppVersion", "interrupted before retrying", err)
 			}
 		}
-		status, _, body, err := s.http.Request(ctx, "GET", s.version, requestHeaders, nil)
+		callCtx, cancel := within(ctx, s.callTime)
+		status, _, body, err := s.http.Request(callCtx, "GET", s.version, requestHeaders, nil, harukiHttp.AnyHost())
+		cancel()
 		if err != nil {
 			lastErr = NewAPIError(s.version, "GET", 0, "request failed", err)
 			continue
