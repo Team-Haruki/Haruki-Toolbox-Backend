@@ -398,7 +398,7 @@ loop:
 
 - **已吸收**：响应里没有 Hydra 多出来的 `Header` 字段；`interval` 至少为 5；验证地址是前端的短地址 `https://haruki.seiunx.com/device`；用户码会被归一化；拒绝会作为 `access_denied`、过期会作为 `expired_token` 交给设备（Hydra 自己做不到）；限流用 429 `temporarily_unavailable` 加 `Retry-After`，不用 `slow_down`。这些都不需要接入方做特殊处理。
 - **`device_code` 不透明**：它是 Toolbox 签发的 `hdc_…`，不是 Hydra 的设备码。只能交给 `/api/oauth2/token`；直接发给 Hydra 的 `/oauth2/token` 只会得到 `invalid_grant`（§12.9）。
-- **`golang.org/x/oauth2`**（v0.37.0）：`DeviceAccessToken` 只在 `authorization_pending` / `slow_down` 时继续，遇到 429、5xx（包括 503）与网络错误立即返回；必须在外层按上面的算法退避，并在 `da.Expiry` 之前用同一个 `da` 再调用（4A.8 的 Go 示例就是这样做的）。`DeviceAuth` 不发送 client secret：保密客户端要自己发表单，或在 `ctx` 里放一个会补 Basic 头的 `*http.Client`。
+- **`golang.org/x/oauth2`**（v0.38.0）：`DeviceAccessToken` 只在 `authorization_pending` / `slow_down` 时继续，遇到 429、5xx（包括 503）与网络错误立即返回；必须在外层按上面的算法退避，并在 `da.Expiry` 之前用同一个 `da` 再调用（4A.8 的 Go 示例就是这样做的）。`DeviceAuth` 不发送 client secret：保密客户端要自己发表单，或在 `ctx` 里放一个会补 Basic 头的 `*http.Client`。
 - **Rust `oauth2` crate**（5.0）：`exchange_device_access_token(…).request_async` 先立即轮询一次再按间隔等待，自己处理 `authorization_pending`、`slow_down` 和网络错误（间隔翻倍，上限用 `set_max_backoff_interval` 设为 60 秒），遇到 503 `temporarily_unavailable`、`server_error` 与非 JSON 的 5xx 立即返回，需要外层退避后用同一个 `details` 再调用。重新调用时 crate 从 `details.interval()` 重新计时，可能多收到一次 `slow_down`，无害。
 - **Python** 没有通行的设备授权库，按 4A.4 的算法自己写（4A.8 的 Python 示例）。
 
@@ -539,7 +539,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 }
 ```
 
-**Go**（`golang.org/x/oauth2` v0.37.0）。下面的函数原样取自后端的真实 Hydra 集成测试（`internal/modules/oauth2/hydra_device_live_test.go`，在 v25.4.0 与 v26.2.0 上运行，并注入一次 503 验证退避），架构测试 `TestIntegrationDocGoSampleMatchesLiveTest` 保证这里与测试代码一致。示例与后端一样用 `encoding/json/v2`（Go 1.27）；改用 `encoding/json` 时把 `json.UnmarshalRead(resp.Body, &profile)` 换成 `json.NewDecoder(resp.Body).Decode(&profile)`：
+**Go**（`golang.org/x/oauth2` v0.38.0）。下面的函数原样取自后端的真实 Hydra 集成测试（`internal/modules/oauth2/hydra_device_live_test.go`，在 v25.4.0 与 v26.2.0 上运行，并注入一次 503 验证退避），架构测试 `TestIntegrationDocGoSampleMatchesLiveTest` 保证这里与测试代码一致。示例与后端一样用 `encoding/json/v2`（Go 1.27）；改用 `encoding/json` 时把 `json.UnmarshalRead(resp.Body, &profile)` 换成 `json.NewDecoder(resp.Body).Decode(&profile)`：
 
 ```go
 import (
