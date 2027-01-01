@@ -33,8 +33,8 @@ func TestIdentityIngressDeploymentContract(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(readRepositoryFile(t, filepath.Join(root, ".github", "workflows", "identity-ingress.yml"))), &workflow); err != nil {
 		t.Fatal(err)
 	}
-	if want := "caddy:" + workflow.Jobs.Live.Env.Version + "-alpine"; ingress.Image != want {
-		t.Errorf("image %q, want %q as in identity-ingress.yml", ingress.Image, want)
+	if want := "caddy:" + workflow.Jobs.Live.Env.Version + "-alpine@sha256:"; !strings.HasPrefix(ingress.Image, want) {
+		t.Errorf("image %q, want %q and its digest, with the version of identity-ingress.yml", ingress.Image, want)
 	}
 	if len(ingress.DependsOn) != 0 {
 		t.Errorf("the ingress has to start whatever the state of the others, but depends on %v", ingress.DependsOn)
