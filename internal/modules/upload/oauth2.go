@@ -11,6 +11,7 @@ import (
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/uploadtrace"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
@@ -113,6 +114,7 @@ func registerOAuth2UploadRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 			harukiOAuth2.ScopeGameDataWrite,
 			dependencies.OAuth2ClientActiveChecker,
 		),
+		noteArrival(dependencies.Traces, uploadtrace.OAuth2Arrived),
 		handleOAuth2Upload(apiHelper, dependencies),
 	)
 }

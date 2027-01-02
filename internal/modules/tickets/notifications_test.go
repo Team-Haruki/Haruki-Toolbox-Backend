@@ -3,13 +3,17 @@ package tickets
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"unsafe"
 
+	platformIdentity "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/identity"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 	harukiSMTP "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/smtp"
@@ -189,6 +193,44 @@ func TestNotifyUserOfAdminReplySendsEscapedMailToCreator(t *testing.T) {
 	}
 	if sender.calls[0].subject != "工单有新回复：TK-4 Question | Haruki 工具箱" {
 		t.Fatalf("subject = %q", sender.calls[0].subject)
+	}
+}
+
+// Support sees what became of a mail about a reply, and nothing of the mail.
+func TestMailsAboutRepliesAreRecorded(t *testing.T) {
+	client := newTicketNotificationTestClient(t)
+	seedTicketNotificationUser(t, client, "creator", "creator@example.com", userSchema.RoleUser, false, false)
+	seedTicketNotificationUser(t, client, "no-address", platformIdentity.UnconfirmedEmail("no-address"), userSchema.RoleUser, false, false)
+	seedTicketNotificationUser(t, client, "admin-1", "admin@example.com", userSchema.RoleAdmin, true, false)
+	client.Ticket.Create().SetTicketID("TK-6").SetCreatorUserID("creator").SetSubject("fixture").ExecX(t.Context())
+	sender := &recordingMailSender{}
+	event := Event{
+		Ticket:     TicketContext{PublicID: "TK-6", CreatorUserID: "creator", Subject: "Private subject"},
+		Message:    "private words",
+		MailSender: sender,
+	}
+	for _, sender.err = range []error{nil, fmt.Errorf("%w: creator@example.com", harukiSMTP.ErrRecipientRefused), errors.New("no reply for creator@example.com")} {
+		NotifyUserOfAdminReply(t.Context(), client, event)
+	}
+	sent := len(sender.calls)
+	event.Ticket.CreatorUserID = "no-address"
+	NotifyUserOfAdminReply(t.Context(), client, event)
+	if sent != 3 || len(sender.calls) != sent {
+		t.Fatalf("mails to %s, and nobody has the last address", sender.recipients())
+	}
+	event.Ticket.CreatorUserID = "creator"
+	NotifyAdminsOfNewTicket(t.Context(), client, event) // is of no interest here
+
+	var got []string
+	for _, entry := range client.SystemLog.Query().Order(systemlog.ByID()).AllX(t.Context()) {
+		if text := entry.String(); strings.Contains(text, "@") || strings.Contains(strings.ToLower(text), "private") || strings.Contains(text, "TK-6") {
+			t.Errorf("the entry tells of the mail: %s", text)
+		}
+		got = append(got, fmt.Sprintf("%s %s %s %s", *entry.TargetID, entry.Action, entry.Result, entry.Metadata["reason"]))
+	}
+	want := []string{"creator mail.ticket_reply success ok", "creator mail.ticket_reply failure mailbox_refused", "creator mail.ticket_reply failure mail_failed"}
+	if !slices.Equal(got, want) {
+		t.Errorf("entries = %q, want %q", got, want)
 	}
 }
 

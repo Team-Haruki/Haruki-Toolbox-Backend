@@ -13,6 +13,7 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	platformIdentity "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/identity"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailcode"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
 	harukiCloudflare "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
@@ -208,6 +209,8 @@ func tooManyRequests(c fiber.Ctx, cache *harukiRedis.HarukiRedisManager, key str
 	return fiber.NewError(fiber.StatusTooManyRequests, message)
 }
 
+// SendEmailHandler mails a code to the mailbox of a QQ number that ownerID wants to
+// bind.
 func SendEmailHandler(c fiber.Ctx, ownerID, email, challengeToken string, helper *harukiAPIHelper.HarukiToolboxRouterHelpers, turnstileVerifier harukiCloudflare.Verifier) error {
 	email = platformIdentity.NormalizeEmail(email)
 	if email == "" || ownerID == "" {
@@ -268,6 +271,7 @@ func SendEmailHandler(c fiber.Ctx, ownerID, email, challengeToken string, helper
 	if err := reconcileEmailState(ctx, cache.Redis, finishEmailChallengeScript, keys, challenge, generation, mode); err != nil {
 		harukiLogger.Warnf("Failed to reconcile the verification email result: %v", err)
 	}
+	mailnotify.Record(ctx, helper.DBManager.DB, ownerID, mailnotify.RecordQQCode, sendErr)
 	if sendErr != nil {
 		harukiLogger.Warnf("Failed to send a verification email: %v", sendErr)
 		return mailFailure(sendErr)

@@ -42,14 +42,14 @@ func registerMCP(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, tokens *
 	apiHelper.Router.Post(MCPPath, refuseBrowsers, requireToken(apiHelper, tokens), handleMCP(agent.handler()))
 }
 
-func newAgentServer(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, config Config, tickets TicketReader, replies TicketReplier, requests *requestService, signIns SignInReader, now func() time.Time) *agentServer {
+func newAgentServer(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, config Config, tickets TicketReader, replies TicketReplier, requests *requestService, identities IdentityReader, now func() time.Time) *agentServer {
 	return &agentServer{
 		limiter:  &limiter{redis: apiHelper.DBManager.Redis},
 		places:   newReadPlaces(),
 		tokens:   &tokenService{db: apiHelper.DBManager.DB, config: config, now: now},
 		tickets:  tickets,
 		replies:  replies,
-		accounts: &accountService{db: apiHelper.DBManager.DB, signIns: signIns, tickets: tickets, officialBotQQ: config.officialBotQQ, now: now},
+		accounts: &accountService{db: apiHelper.DBManager.DB, identities: identities, tickets: tickets, officialBotQQ: config.officialBotQQ, now: now},
 		requests: requests,
 		now:      now,
 		audit: func(ctx context.Context, entry harukiAPIHelper.SystemLogEntry) {

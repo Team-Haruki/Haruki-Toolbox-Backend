@@ -9,6 +9,7 @@ import (
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	iosGen "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api/ios"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/uploadtrace"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/iosscriptcode"
@@ -17,7 +18,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-func handleModuleGeneration(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, endpoints EndpointConfig) fiber.Handler {
+func handleModuleGeneration(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, endpoints EndpointConfig, traces *uploadtrace.Recorder) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		ctx := c.Context()
 		uploadCode := c.Params("upload_code")
@@ -155,6 +156,11 @@ func handleModuleGeneration(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelper
 		if err != nil {
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to generate module")
 		}
+		fetched := uploadtrace.ModuleScriptFetched
+		if mode == iosGen.UploadModeProxy {
+			fetched = uploadtrace.ModuleProxyFetched
+		}
+		traces.Reached(userID, fetched)
 		c.Set("Content-Type", app.ContentType())
 		c.Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", req.FileName()))
 		if mode == iosGen.UploadModeProxy {

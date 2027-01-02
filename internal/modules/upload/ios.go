@@ -13,6 +13,7 @@ import (
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	iosModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api/ios"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/uploadtrace"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/iosscriptcode"
@@ -210,6 +211,7 @@ func handleIOSScriptUploadWithValidation(apiHelper *harukiAPIHelper.HarukiToolbo
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to validate upload code")
 		}
 		toolboxUserID := record.UserID
+		dependencies.Traces.Reached(toolboxUserID, uploadtrace.IOSScriptArrived)
 		if delay := openUploadLimiter.retryAfter(ctx, apiHelper, iosScriptUploadRateBucket(toolboxUserID), now); delay > 0 {
 			return rejectOpenUpload(c, delay)
 		}

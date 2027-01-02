@@ -1228,6 +1228,29 @@ func HasAdminAgentRequestsWith(preds ...predicate.AdminAgentRequest) predicate.U
 	})
 }
 
+// HasUploadTraces applies the HasEdge predicate on the "upload_traces" edge.
+func HasUploadTraces() predicate.User {
+	return predicate.User(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, UploadTracesTable, UploadTracesColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasUploadTracesWith applies the HasEdge predicate on the "upload_traces" edge with a given conditions (other predicates).
+func HasUploadTracesWith(preds ...predicate.UploadTrace) predicate.User {
+	return predicate.User(func(s *sql.Selector) {
+		step := newUploadTracesStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // And groups predicates with the AND operator between them.
 func And(predicates ...predicate.User) predicate.User {
 	return predicate.User(sql.AndPredicates(predicates...))

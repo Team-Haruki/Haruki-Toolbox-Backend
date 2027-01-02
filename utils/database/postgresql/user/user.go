@@ -70,6 +70,8 @@ const (
 	EdgeAdminAgentTokens = "admin_agent_tokens"
 	// EdgeAdminAgentRequests holds the string denoting the admin_agent_requests edge name in mutations.
 	EdgeAdminAgentRequests = "admin_agent_requests"
+	// EdgeUploadTraces holds the string denoting the upload_traces edge name in mutations.
+	EdgeUploadTraces = "upload_traces"
 	// Table holds the table name of the user in the database.
 	Table = "users"
 	// SocialPlatformInfoTable is the table that holds the social_platform_info relation/edge.
@@ -149,6 +151,13 @@ const (
 	AdminAgentRequestsInverseTable = "admin_agent_requests"
 	// AdminAgentRequestsColumn is the table column denoting the admin_agent_requests relation/edge.
 	AdminAgentRequestsColumn = "user_id"
+	// UploadTracesTable is the table that holds the upload_traces relation/edge.
+	UploadTracesTable = "upload_traces"
+	// UploadTracesInverseTable is the table name for the UploadTrace entity.
+	// It exists in this package in order to avoid circular dependency with the "uploadtrace" package.
+	UploadTracesInverseTable = "upload_traces"
+	// UploadTracesColumn is the table column denoting the upload_traces relation/edge.
+	UploadTracesColumn = "user_id"
 )
 
 // Columns holds all SQL columns for user fields.
@@ -496,6 +505,20 @@ func ByAdminAgentRequests(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOptio
 		sqlgraph.OrderByNeighborTerms(s, newAdminAgentRequestsStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
 }
+
+// ByUploadTracesCount orders the results by upload_traces count.
+func ByUploadTracesCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newUploadTracesStep(), opts...)
+	}
+}
+
+// ByUploadTraces orders the results by upload_traces terms.
+func ByUploadTraces(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newUploadTracesStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
 func newSocialPlatformInfoStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
@@ -571,5 +594,12 @@ func newAdminAgentRequestsStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(AdminAgentRequestsInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, AdminAgentRequestsTable, AdminAgentRequestsColumn),
+	)
+}
+func newUploadTracesStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(UploadTracesInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, UploadTracesTable, UploadTracesColumn),
 	)
 }

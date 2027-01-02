@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	api "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/neopg/enttest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
@@ -223,9 +225,11 @@ func TestBotMailLimitsTheUserAndRefundsOnlyUnsentMail(t *testing.T) {
 	t.Cleanup(func() { _ = client.Close() })
 	botDB := enttest.Open(t, "sqlite3", "file:"+t.Name()+"?mode=memory&cache=shared&_fk=1")
 	t.Cleanup(func() { _ = botDB.Close() })
+	db := toolboxtest.Open(t, "sqlite3", "file:"+t.Name()+"-toolbox?mode=memory&cache=shared&_fk=1")
+	t.Cleanup(func() { _ = db.Close() })
 	manager := &harukiRedis.HarukiRedisManager{Redis: client}
 	helper := &api.HarukiToolboxRouterHelpers{
-		DBManager:              &database.HarukiToolboxDBManager{BotDB: botDB, Redis: manager},
+		DBManager:              &database.HarukiToolboxDBManager{DB: db, BotDB: botDB, Redis: manager},
 		BotRegistrationEnabled: true,
 	}
 	var outcome error
@@ -290,6 +294,19 @@ func TestBotMailLimitsTheUserAndRefundsOnlyUnsentMail(t *testing.T) {
 	}
 	server.FastForward(sendMailRateLimitWindow)
 	send(http.StatusOK)
+
+	// Support sees what became of each mail, and nothing of the mail.
+	var reasons []any
+	for _, entry := range db.SystemLog.Query().Order(systemlog.ByID()).AllX(t.Context()) {
+		if entry.Action != mailnotify.RecordBotCode || *entry.TargetID != "owner" || strings.Contains(entry.String(), "@") || strings.Contains(entry.String(), `"10`) {
+			t.Errorf("entry = %v", entry)
+		}
+		reasons = append(reasons, entry.Metadata["reason"])
+	}
+	want := slices.Concat([]any{"mail_failed", "mailbox_refused", "mail_failed"}, slices.Repeat([]any{"ok"}, sendMailActorLimit))
+	if !slices.Equal(reasons, want) {
+		t.Errorf("reasons = %v, want %v", reasons, want)
+	}
 }
 
 // One user cannot use up the allowance of a QQ: its owner still gets a code.

@@ -6,20 +6,21 @@ import (
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	iosGen "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api/ios"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/uploadtrace"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/iosscriptcode"
 
 	"github.com/gofiber/fiber/v3"
 )
 
-func handleScriptGeneration(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, endpoints EndpointConfig) fiber.Handler {
+func handleScriptGeneration(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, endpoints EndpointConfig, traces *uploadtrace.Recorder) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		ctx := c.Context()
 		uploadCode := c.Params("upload_code")
 		if uploadCode == "" {
 			return harukiAPIHelper.ErrorBadRequest(c, "missing upload_code")
 		}
-		_, err := apiHelper.DBManager.DB.IOSScriptCode.Query().
+		record, err := apiHelper.DBManager.DB.IOSScriptCode.Query().
 			Where(iosscriptcode.UploadCodeEQ(uploadCode)).
 			Only(ctx)
 		if err != nil {
@@ -47,6 +48,7 @@ func handleScriptGeneration(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelper
 		}
 		endpoint := endpoints.endpoint(endpointType)
 		script := iosGen.GenerateScript(uploadCode, chunkSizeMB, endpoint, notify)
+		traces.Reached(record.UserID, uploadtrace.ScriptFetched)
 		c.Set("Content-Type", "application/javascript; charset=utf-8")
 		return c.SendString(script)
 	}

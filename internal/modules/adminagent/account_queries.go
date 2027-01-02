@@ -146,10 +146,10 @@ func cleanErrorSQL(column string) string {
 	return fmt.Sprintf("btrim(left(%s, %d))", expression, shownErrorRunes)
 }
 
-// failuresSQL finds the refused uploads that somebody sent, and those of the game
-// accounts that are theirs now, each once. The few that were refused are read one
-// time for all accounts.
-var failuresSQL = `
+// failedOfUsersSQL begins a query about the refused uploads that somebody sent, and
+// those of the game accounts that are theirs now, each once. The few that were
+// refused are read one time for all accounts.
+const failedOfUsersSQL = `
 WITH failed AS MATERIALIZED (
   SELECT id, server, data_type, upload_method, error_code, error_message, upload_time,
          game_user_id, claimed_game_user_id, toolbox_user_id, actor_user_id
@@ -164,7 +164,9 @@ WITH failed AS MATERIALIZED (
   UNION SELECT actor_user_id, id FROM failed WHERE actor_user_id = ANY($1::text[])
   UNION SELECT a.person, f.id FROM accounts a JOIN failed f ON f.server = a.server AND f.game_user_id = a.game_user_id
   UNION SELECT a.person, f.id FROM accounts a JOIN failed f ON f.server = a.server AND f.claimed_game_user_id = a.game_user_id
-), reasons AS (
+)`
+
+var failuresSQL = failedOfUsersSQL + `, reasons AS (
   SELECT t.person, f.server, f.data_type, f.upload_method, f.error_code, ` + cleanErrorSQL("f.error_message") + ` AS error,
          count(*) AS count, max(f.upload_time) AS last
     FROM theirs t JOIN failed f ON f.id = t.id

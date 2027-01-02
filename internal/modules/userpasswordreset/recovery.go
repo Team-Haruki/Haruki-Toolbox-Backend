@@ -13,9 +13,12 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
+	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/redact"
 	harukiSMTP "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/smtp"
 
 	"github.com/google/uuid"
@@ -56,6 +59,10 @@ end
 return {0, 0}
 `
 )
+
+// recordLookupTimeout bounds how long a database without an answer holds up the
+// next recovery mail.
+const recordLookupTimeout = 2 * time.Second
 
 var errMailUnavailable = errors.New("mail is not configured")
 
@@ -150,6 +157,12 @@ func (s *recoveryService) mailToAddress(ctx context.Context, email string) error
 // mail begins a recovery and sends it to email, the current address of the
 // identity. The recovery is on record before the mail leaves.
 func (s *recoveryService) mail(ctx context.Context, identityID, email string) error {
+	err := s.sendRecovery(ctx, identityID, email)
+	s.recordMail(ctx, identityID, err)
+	return err
+}
+
+func (s *recoveryService) sendRecovery(ctx context.Context, identityID, email string) error {
 	recovery, err := s.api.SessionHandler.CreateKratosRecovery(ctx, identityID, recoveryMailLifetime)
 	if err != nil {
 		return err
@@ -162,6 +175,25 @@ func (s *recoveryService) mail(ctx context.Context, identityID, email string) er
 		return err
 	}
 	return s.sendMail(email, message)
+}
+
+// recordMail keeps for support what became of the mail. mail runs in the queue,
+// after the answer to whoever asked for it, so this tells them nothing. Support is
+// asked about Toolbox accounts only: without one there is no entry.
+func (s *recoveryService) recordMail(ctx context.Context, identityID string, failed error) {
+	if s.api.DBManager.DB == nil {
+		return
+	}
+	lookup, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordLookupTimeout)
+	defer cancel()
+	userID, err := s.api.DBManager.DB.User.Query().Where(userSchema.KratosIdentityIDEQ(identityID)).OnlyID(lookup)
+	if err != nil {
+		if !postgresql.IsNotFound(err) {
+			harukiLogger.Warnf("Failed to record a recovery mail: identity=%s err=%s", identityID, redact.Cause(err))
+		}
+		return
+	}
+	mailnotify.Record(ctx, s.api.DBManager.DB, userID, mailnotify.RecordAccountRecovery, failed)
 }
 
 // record keeps that the backend began this recovery, for whom, and where the

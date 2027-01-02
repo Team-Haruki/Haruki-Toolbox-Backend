@@ -84,9 +84,11 @@ type UserEdges struct {
 	AdminAgentTokens []*AdminAgentToken `json:"admin_agent_tokens,omitempty"`
 	// AdminAgentRequests holds the value of the admin_agent_requests edge.
 	AdminAgentRequests []*AdminAgentRequest `json:"admin_agent_requests,omitempty"`
+	// UploadTraces holds the value of the upload_traces edge.
+	UploadTraces []*UploadTrace `json:"upload_traces,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [11]bool
+	loadedTypes [12]bool
 }
 
 // SocialPlatformInfoOrErr returns the SocialPlatformInfo value or an error if the edge
@@ -192,6 +194,15 @@ func (e UserEdges) AdminAgentRequestsOrErr() ([]*AdminAgentRequest, error) {
 		return e.AdminAgentRequests, nil
 	}
 	return nil, &NotLoadedError{edge: "admin_agent_requests"}
+}
+
+// UploadTracesOrErr returns the UploadTraces value or an error if the edge
+// was not loaded in eager-loading.
+func (e UserEdges) UploadTracesOrErr() ([]*UploadTrace, error) {
+	if e.loadedTypes[11] {
+		return e.UploadTraces, nil
+	}
+	return nil, &NotLoadedError{edge: "upload_traces"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -405,6 +416,11 @@ func (_m *User) QueryAdminAgentTokens() *AdminAgentTokenQuery {
 // QueryAdminAgentRequests queries the "admin_agent_requests" edge of the User entity.
 func (_m *User) QueryAdminAgentRequests() *AdminAgentRequestQuery {
 	return NewUserClient(_m.config).QueryAdminAgentRequests(_m)
+}
+
+// QueryUploadTraces queries the "upload_traces" edge of the User entity.
+func (_m *User) QueryUploadTraces() *UploadTraceQuery {
+	return NewUserClient(_m.config).QueryUploadTraces(_m)
 }
 
 // Update returns a builder for updating this User.

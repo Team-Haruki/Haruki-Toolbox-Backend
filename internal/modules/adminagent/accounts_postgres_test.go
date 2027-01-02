@@ -1,6 +1,7 @@
 package adminagent
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -37,13 +38,14 @@ func newPostgresFixture(t *testing.T) *fixture {
 type upload struct {
 	server, account, claimed, owner, actor string
 	kind, code, message                    string
+	method                                 string // the proxy mode of the iOS module if empty
 	ago                                    time.Duration
 	success                                bool
 }
 
 func (f *fixture) upload(u upload) {
 	f.Helper()
-	create := f.db.UploadLog.Create().SetServer(u.server).SetDataType(u.kind).SetUploadMethod("ios_proxy").
+	create := f.db.UploadLog.Create().SetServer(u.server).SetDataType(u.kind).SetUploadMethod(cmp.Or(u.method, "ios_proxy")).
 		SetSuccess(u.success).SetUploadTime(f.now.Add(-u.ago))
 	for value, set := range map[*string]func(string){
 		&u.account: func(v string) { create.SetGameUserID(v) },

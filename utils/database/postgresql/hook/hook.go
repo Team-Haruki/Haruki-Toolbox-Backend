@@ -345,6 +345,18 @@ func (f UploadLogFunc) Mutate(ctx context.Context, m postgresql.Mutation) (postg
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *postgresql.UploadLogMutation", m)
 }
 
+// The UploadTraceFunc type is an adapter to allow the use of ordinary
+// function as UploadTrace mutator.
+type UploadTraceFunc func(context.Context, *postgresql.UploadTraceMutation) (postgresql.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f UploadTraceFunc) Mutate(ctx context.Context, m postgresql.Mutation) (postgresql.Value, error) {
+	if mv, ok := m.(*postgresql.UploadTraceMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *postgresql.UploadTraceMutation", m)
+}
+
 // The UserFunc type is an adapter to allow the use of ordinary
 // function as User mutator.
 type UserFunc func(context.Context, *postgresql.UserMutation) (postgresql.Value, error)

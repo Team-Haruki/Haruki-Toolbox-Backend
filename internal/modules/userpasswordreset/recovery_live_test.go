@@ -57,6 +57,9 @@ type recoveryLive struct {
 	// restart ends Kratos and starts it again with the same database. The
 	// variables win over those of docker-compose.yml.
 	restart func(variables ...string)
+	// sendMails starts what hands the mails of Kratos to the mail server at this
+	// address. Without it they stay queued.
+	sendMails func(mailServer string)
 }
 
 func freeAddress(t *testing.T) string {
@@ -193,6 +196,7 @@ func newRecoveryLive(t *testing.T, breachService ...string) *recoveryLive {
 		breach = map[string]string{"SELFSERVICE_METHODS_PASSWORD_CONFIG_HAVEIBEENPWNED_HOST": breachService[0]}
 	}
 	local := map[string]string{
+		"TZ":  "UTC", // as in its container
 		"DSN": dsn, "SERVE_PUBLIC_HOST": publicHost, "SERVE_PUBLIC_PORT": publicPort, "SERVE_ADMIN_HOST": adminHost, "SERVE_ADMIN_PORT": adminPort,
 		"SERVE_PUBLIC_BASE_URL": live.public + "/", "SERVE_ADMIN_BASE_URL": live.admin + "/",
 		"SELFSERVICE_FLOWS_RECOVERY_AFTER_HOOKS_0_CONFIG_URL": "http://" + live.hook + RecoveryHookPath,
@@ -229,6 +233,10 @@ func newRecoveryLive(t *testing.T, breachService ...string) *recoveryLive {
 			defer resp.Body.Close()
 			return resp.StatusCode == http.StatusOK
 		})
+	}
+	live.sendMails = func(mailServer string) {
+		variables := []string{"COURIER_SMTP_CONNECTION_URI=smtp://" + mailServer + "/?disable_starttls=true", "COURIER_MESSAGE_RETRIES=1"}
+		start(t, slices.Concat(env, variables), kratos, "courier", "watch", "-c", configPath)
 	}
 	live.restart()
 	live.backend.service.api.SessionHandler.ConfigureIdentityProvider("kratos", live.public, live.admin, "", "", true, true, 10*time.Second, live.backend.db)

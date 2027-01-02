@@ -38,11 +38,15 @@ func (f fakeSignIns) KratosSignIn(_ context.Context, identityID string) (*haruki
 	return nil, fmt.Errorf("no answer about %s", identityID)
 }
 
+func (f fakeSignIns) KratosMails(_ context.Context, identityID string, _ int) (string, []harukiAPIHelper.KratosMail, error) {
+	return "", nil, fmt.Errorf("no answer about %s", identityID)
+}
+
 // serveAgent registers the entrance of the agent.
-func (f *fixture) serveAgent(signIns SignInReader) *agentServer {
+func (f *fixture) serveAgent(identities IdentityReader) *agentServer {
 	f.Helper()
 	tickets := ticketsModule.NewService(f.db, nil)
-	agent := newAgentServer(f.helper, f.tokens.config, tickets, ticketsModule.NewAdminReplies(tickets, f.helper.SMTPClient, ticketsModule.NotificationConfig{}), f.requests, signIns, func() time.Time { return f.now })
+	agent := newAgentServer(f.helper, f.tokens.config, tickets, ticketsModule.NewAdminReplies(tickets, f.helper.SMTPClient, ticketsModule.NotificationConfig{}), f.requests, identities, func() time.Time { return f.now })
 	registerMCP(f.helper, f.tokens, agent)
 	return agent
 }
@@ -127,6 +131,8 @@ var toolArguments = map[string]string{
 	"qq_holder":            `{"qq":"10001"}`,
 	"game_account_holder":  `{"server":"jp","gameUserId":"1"}`,
 	"upload_failures":      `{"days":1}`,
+	"upload_trace":         `{"userId":"1"}`,
+	"mail_trace":           `{"userId":"1"}`,
 	"action_request":       `{"type":"set_cn_mysekai_upload","target":{"userId":"1","allow":true},"reason":"asked for it"}`,
 	"action_requests_list": `{}`,
 }

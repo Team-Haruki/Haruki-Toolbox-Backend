@@ -7,6 +7,7 @@ import (
 	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/uploadtrace"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 
 	"github.com/gofiber/fiber/v3"
@@ -94,7 +95,7 @@ func handleHarukiProxyUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 func registerHarukiProxyRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, dependencies Dependencies) {
 	for _, prefix := range []string{"/harukiproxy", "/api/harukiproxy"} {
 		apiHelper.Router.Post(prefix+"/v3/:server/:user_id/:data_type/upload",
-			harukiAPIHelper.NoRequestDeadline, proxyIngress(apiHelper, "3"), requireProxyOAuth2Bearer, proxyOAuthAuthentication(apiHelper, dependencies), validateProxyV3Client(apiHelper, dependencies), handleHarukiProxyUpload(apiHelper, dependencies))
+			harukiAPIHelper.NoRequestDeadline, proxyIngress(apiHelper, "3"), requireProxyOAuth2Bearer, proxyOAuthAuthentication(apiHelper, dependencies), noteArrival(dependencies.Traces, uploadtrace.HarukiProxyArrived), validateProxyV3Client(apiHelper, dependencies), handleHarukiProxyUpload(apiHelper, dependencies))
 		apiHelper.Router.Post(prefix+"/:server/:user_id/:data_type/upload",
 			proxyIngress(apiHelper, "2"), harukiProxySharedKeyRetired)
 	}
