@@ -193,10 +193,7 @@ func TestTicketThatCannotBeJudged(t *testing.T) {
 		"no Redis":         {answerWith(validAnswer), func(_ *testing.T, f fixture) { f.redis = nil }, failLimitsUnchecked, 0},
 		"message not read": {answerWith(validAnswer), func(t *testing.T, f fixture) { f.db.TicketMessage.Delete().ExecX(t.Context()) }, failInternal, 0},
 		"panic":            {answerWith(validAnswer), func(_ *testing.T, f fixture) { f.model = nil }, failInternal, 0},
-		"no time": {func(_ http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
-			<-r.Context().Done()
-		}, func(_ *testing.T, f fixture) { f.model.timeout = 50 * time.Millisecond }, failProviderTimeout, 2},
+		"no time":          {hang, func(_ *testing.T, f fixture) { f.model.timeout = 50 * time.Millisecond }, failProviderTimeout, 2},
 	} {
 		t.Run(strings.ReplaceAll(name, " ", "_"), func(t *testing.T) {
 			f := newFixture(t, openSQLite(t), tc.handler)
@@ -369,10 +366,9 @@ func TestWakeStartsTheWork(t *testing.T) {
 
 func TestShutdownGivesTheTicketBack(t *testing.T) {
 	asked := make(chan struct{})
-	f := newFixture(t, openSQLite(t), func(_ http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
+	f := newFixture(t, openSQLite(t), func(w http.ResponseWriter, r *http.Request) {
 		close(asked)
-		<-r.Context().Done()
+		hang(w, r)
 	})
 	created := f.create(t, "owner", "a", "上传失败")
 	later := f.create(t, "owner", "b", "登录不了")

@@ -41,6 +41,15 @@ func fakeProvider(t testing.TB, handler http.HandlerFunc) (Config, *tls.Config, 
 		&tls.Config{RootCAs: roots}, &calls
 }
 
+// hang waits until the client has given up. It does not return, because the
+// server would then answer 200, and that can still reach a client that is just
+// closing the connection.
+func hang(_ http.ResponseWriter, r *http.Request) {
+	_, _ = io.Copy(io.Discard, r.Body) // or the server does not notice that the client is gone
+	<-r.Context().Done()
+	panic(http.ErrAbortHandler)
+}
+
 func fakeModel(t testing.TB, handler http.HandlerFunc) (*model, *atomic.Int32) {
 	t.Helper()
 	cfg, trust, calls := fakeProvider(t, handler)
@@ -216,10 +225,6 @@ func TestModelSecondTry(t *testing.T) {
 }
 
 func TestModelTimeout(t *testing.T) {
-	hang := func(_ http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body) // or the server does not notice that the client is gone
-		<-r.Context().Done()
-	}
 	m, calls := fakeModel(t, hang)
 	m.timeout = 100 * time.Millisecond
 	if _, _, err := m.complete(t.Context(), "a", "b"); !errors.Is(err, failProviderTimeout) || calls.Load() != 2 {
@@ -239,7 +244,7 @@ func TestModelTimeout(t *testing.T) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		_, _ = io.WriteString(w, `{"choices":`)
 		_ = http.NewResponseController(w).Flush()
-		<-r.Context().Done()
+		hang(w, r)
 	})
 	m.timeout = 100 * time.Millisecond
 	if _, _, err := m.complete(t.Context(), "a", "b"); !errors.Is(err, failProviderTimeout) {
