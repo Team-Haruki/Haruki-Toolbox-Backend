@@ -46,10 +46,14 @@ type fakeHydraAdmin struct {
 	// rememberedSubject, when set, is the user of the login session Hydra
 	// remembers in this browser: the login request has skip=true.
 	rememberedSubject string
+	// failing makes the calls named in it answer with a status.
+	failing map[string]int
 
 	mu     sync.Mutex
 	calls  []string
 	bodies map[string]map[string]any
+	// ended are the login sessions that were deleted, by sid.
+	ended []string
 }
 
 func (f *fakeHydraAdmin) start(t *testing.T) *harukiOAuth2.HydraConfig {
@@ -79,6 +83,10 @@ func (f *fakeHydraAdmin) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json")
+	if status := f.failing[call]; status != 0 {
+		writeFakeHydraJSON(w, status, map[string]any{"error": "error", "error_description": fakeHydraLookupFailDetail})
+		return
+	}
 	switch call {
 	case hydraLoginRequestCall:
 		writeFakeHydraJSON(w, http.StatusOK, map[string]any{
@@ -103,10 +111,9 @@ func (f *fakeHydraAdmin) serve(w http.ResponseWriter, r *http.Request) {
 	case hydraLoginAcceptCall, hydraLoginRejectCall, hydraConsentAcceptCall, hydraConsentRejectCall:
 		writeFakeHydraJSON(w, http.StatusOK, map[string]any{"redirect_to": "https://client.example.com/next"})
 	case hydraLoginEndCall:
-		if r.URL.RawQuery != "sid="+fakeHydraLoginSessionID {
-			writeFakeHydraJSON(w, http.StatusBadRequest, map[string]any{"error": "unexpected query"})
-			return
-		}
+		f.mu.Lock()
+		f.ended = append(f.ended, r.URL.Query().Get("sid"))
+		f.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	case hydraClientLookupCall:
 		if f.clientStatus != 0 && f.clientStatus != http.StatusOK {
@@ -127,6 +134,12 @@ func (f *fakeHydraAdmin) called(call string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Contains(f.calls, call)
+}
+
+func (f *fakeHydraAdmin) endedSessions() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.ended)
 }
 
 func (f *fakeHydraAdmin) body(call string) map[string]any {

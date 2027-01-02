@@ -18,7 +18,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 )
 
-// Every start migrates both databases, and the bot database belongs to another
+// Every start migrates all databases, and the bot database belongs to another
 // service as well. What was added there by hand has to survive a start.
 func TestStartKeepsWhatTheSchemaDoesNotKnow(t *testing.T) {
 	log := logger.NewLogger("Test", "ERROR", nil)
@@ -42,12 +42,21 @@ func TestStartKeepsWhatTheSchemaDoesNotKnow(t *testing.T) {
 			}
 			return err
 		}, nil},
+		{"identity state", "login_records", func(_ *testing.T, cfg harukiConfig.Config, _ *sql.DB) error {
+			resources, owner := &applicationResources{logger: log}, new(Application)
+			err := resources.acquireIdentityStore(cfg, owner)
+			if resources.identitySQLDB != nil {
+				_ = resources.identitySQLDB.Close()
+			}
+			return err
+		}, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var cfg harukiConfig.Config
 			cfg.Backend.AutoMigrate = true
 			cfg.UserSystem.DBType = "postgres"
 			cfg.HarukiBot.DBURL = pgtest.Schema(t, "HARUKI_TEST_UPLOAD_ANALYTICS_DSN")
+			cfg.IDP.DBURL = cfg.HarukiBot.DBURL
 			db, err := sql.Open("postgres", cfg.HarukiBot.DBURL)
 			if err != nil {
 				t.Fatal(err)

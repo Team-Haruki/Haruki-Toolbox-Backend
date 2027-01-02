@@ -99,7 +99,10 @@ scope=openid profile email
 | --- | --- |
 | `prompt=login` | 用户必须在这次授权请求之后登录过一次，已有的登录态不算数 |
 | `max_age=<秒>` | 用户上次登录距今不超过这个秒数，否则要求重新登录；`0` 等同于 `prompt=login` |
+| `acr_values=aal2` | 用户 12 小时内登录时用过第二因素，否则先补上。没有设置第二因素的用户无法继续，会被提示先去设置。只在启用了登录事务的部署上生效 |
 | `prompt=none` | 不要依赖它做静默登录：用户没有可用的登录态，或没有记住过授权时，返回 `login_required` 或 `consent_required` |
+
+用了 `acr_values=aal2` 的应用必须检查 ID Token 的 `acr`：只有值为 `aal2` 才说明第二因素验证过，授权请求里的参数用户可以自己改掉。`acr` 的取值是 `aal1` 或 `aal2`；ID Token 没有 `acr` 时，表示该部署没有启用这项检查。
 
 授权请求用 `GET`，参数全部放在 URL 的查询串里。`prompt` 或 `max_age` 放在 `POST` 表单里不会触发上面的检查：已登录的用户照样通过，`auth_time` 却是刚才；参数全部放在表单里的请求，用户登录后会以 `invalid_client` 失败。
 

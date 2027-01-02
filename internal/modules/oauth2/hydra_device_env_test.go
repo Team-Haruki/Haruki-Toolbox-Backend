@@ -200,7 +200,7 @@ func (f *fakeDeviceHydra) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 // issueCode returns a fresh Hydra device/auth answer, including the stray
-// "Header" member Hydra v25.4.0 serializes.
+// "Header" member Hydra v26.2.0 serializes.
 func (f *fakeDeviceHydra) issueCode() map[string]any {
 	f.mu.Lock()
 	defer f.mu.Unlock()

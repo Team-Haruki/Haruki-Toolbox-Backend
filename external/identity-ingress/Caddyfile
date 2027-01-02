@@ -1,9 +1,10 @@
 # Identity ingress: a small reverse proxy in front of Kratos' public port and
-# Oathkeeper's proxy port. See README.md in this directory. Nothing in
-# docker-compose.yml starts it yet.
+# Oathkeeper's proxy port, and between the identity services and the backend.
+# See README.md in this directory.
 #
-# Everything passes through unchanged. The only rule is the origin check on
-# the Kratos listener. No database, no Redis, no outbound connections.
+# Everything passes through unchanged. The only rules are the origin check on
+# the Kratos listener and the path of the relay. No database, no Redis, no
+# outbound connections.
 {
 	admin {$IDENTITY_INGRESS_ADMIN:localhost:2019}
 	persist_config off
@@ -161,4 +162,18 @@
 
 :{$IDENTITY_INGRESS_OATHKEEPER_PORT:4455} {
 	import passthrough {$IDENTITY_INGRESS_OATHKEEPER_UPSTREAM:oathkeeper:4455}
+}
+
+# Where the identity services send what is meant for the backend: never publish
+# this port. It leads to the backend's own internal port, which serves only
+# these routes, and answers 502 while that one is off.
+:{$IDENTITY_INGRESS_RELAY_PORT:4480} {
+	@identity path /internal/identity/*
+	handle @identity {
+		import passthrough {$IDENTITY_INGRESS_BACKEND_UPSTREAM:backend:16667}
+	}
+	# For the health check of the container. The ingress is healthy whatever the
+	# state of the servers behind it.
+	respond /health 200
+	respond 404
 }

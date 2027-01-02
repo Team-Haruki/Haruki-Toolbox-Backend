@@ -10,6 +10,7 @@ import (
 	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/idp"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
 
@@ -32,6 +33,9 @@ type LoginPolicy struct {
 	// remembered, Hydra sends the browser straight back to the client without
 	// a logout request, and the user stays signed in here.
 	RememberSession bool
+	// Transactions, when set, answers the login page from login transactions.
+	// They check everything EnforceFreshLogin does and more.
+	Transactions *LoginTransactions
 }
 
 const (
@@ -56,12 +60,14 @@ type loginDemand struct {
 	login  bool // prompt=login
 	none   bool // prompt=none: no page may be shown
 	maxAge *time.Duration
+	// secondFactor is acr_values=aal2. Only login transactions check it.
+	secondFactor bool
 }
 
-// parseLoginDemand reads prompt and max_age from the request_url Hydra
-// recorded, as Hydra itself reads them: the first value of each, and a max_age
-// that is no number or negative asks for nothing. Hydra also obeys both in the
-// form of a POST but does not record them, so the docs ask for a GET.
+// parseLoginDemand reads prompt, max_age and acr_values from the request_url
+// Hydra recorded, as Hydra itself reads them: the first value of each, and a
+// max_age that is no number or negative asks for nothing. Hydra also takes them
+// from the form of a POST but does not record them, so the docs ask for a GET.
 func parseLoginDemand(requestURL string) loginDemand {
 	parsed, err := url.Parse(requestURL)
 	if err != nil {
@@ -69,7 +75,11 @@ func parseLoginDemand(requestURL string) loginDemand {
 	}
 	query := parsed.Query()
 	prompt := strings.Fields(query.Get("prompt"))
-	demand := loginDemand{login: slices.Contains(prompt, "login"), none: slices.Contains(prompt, "none")}
+	demand := loginDemand{
+		login:        slices.Contains(prompt, "login"),
+		none:         slices.Contains(prompt, "none"),
+		secondFactor: slices.Contains(strings.Fields(query.Get("acr_values")), idp.SecondFactor),
+	}
 	const maxSeconds = int64(1<<63-1) / int64(time.Second)
 	if seconds, err := strconv.ParseInt(query.Get("max_age"), 10, 64); err == nil && seconds >= 0 && seconds <= maxSeconds {
 		maxAge := time.Duration(seconds) * time.Second
@@ -100,6 +110,9 @@ type loginRequestAnswer struct {
 	// not earlier. The accept is what decides; it checks Kratos itself.
 	FreshLoginRequired bool       `json:"fresh_login_required"`
 	FreshLoginAfter    *time.Time `json:"fresh_login_after,omitzero"`
+	// RedirectTo is where the browser has to go instead of showing the page. A
+	// page that shows itself nevertheless gets there with the accept.
+	RedirectTo string `json:"redirect_to,omitzero"`
 }
 
 // loginFreshness checks sign-in times for the login request endpoints.

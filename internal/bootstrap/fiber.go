@@ -98,6 +98,19 @@ func newFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
 	return app, closeAccessLogFile, nil
 }
 
+// newInternalFiberApp builds the app of backend.internal_port. It is set up like
+// the public one, but every body is small: what takes more is not served there.
+func newInternalFiberApp(cfg harukiConfig.Config) (*fiber.App, func() error, error) {
+	app, closeAccessLogFile, err := newFiberApp(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	app.Server().HeaderReceived = func(*fasthttp.RequestHeader) fasthttp.RequestConfig {
+		return fasthttp.RequestConfig{MaxRequestBodySize: defaultRequestBodyLimit}
+	}
+	return app, closeAccessLogFile, nil
+}
+
 // refuseDotSegments answers a path with a "." or ".." segment as it answers a
 // path that nothing serves. The proxy in front decides by the path as it was
 // sent who may ask for what, and it has no rule for some of our paths at all.
