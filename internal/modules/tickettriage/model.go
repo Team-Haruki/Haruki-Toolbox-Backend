@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"strconv"
@@ -39,6 +40,7 @@ type model struct {
 	apiKey     *string
 	name       string
 	jsonObject bool
+	parameters map[string]any
 	timeout    time.Duration // of one request
 	pause      time.Duration
 	client     *http.Client
@@ -54,6 +56,7 @@ func newModel(cfg Config) *model {
 		apiKey:     cfg.apiKey,
 		name:       cfg.model,
 		jsonObject: cfg.jsonObject,
+		parameters: cfg.parameters,
 		timeout:    cfg.timeout / 2,
 		pause:      retryPause,
 		client: &http.Client{
@@ -84,6 +87,9 @@ func (m *model) complete(ctx context.Context, system, user string) (string, usag
 	return content, used, err
 }
 
+// ownFields are set by request, and cannot be set in the configuration.
+var ownFields = []string{"model", "messages", "response_format", "stream"}
+
 func (m *model) request(system, user string) map[string]any {
 	format := map[string]any{"type": "json_object"}
 	if !m.jsonObject {
@@ -91,16 +97,16 @@ func (m *model) request(system, user string) map[string]any {
 			"name": "ticket_triage", "strict": true, "schema": answerSchema,
 		}}
 	}
-	return map[string]any{
-		"model":           m.name,
-		"temperature":     0,
-		"stream":          false,
-		"response_format": format,
-		"messages": []map[string]string{
-			{"role": "system", "content": system},
-			{"role": "user", "content": user},
-		},
+	request := map[string]any{"temperature": 0}
+	maps.Copy(request, m.parameters)
+	request["model"] = m.name
+	request["stream"] = false
+	request["response_format"] = format
+	request["messages"] = []map[string]string{
+		{"role": "system", "content": system},
+		{"role": "user", "content": user},
 	}
+	return request
 }
 
 // ask makes one request. wait is not zero when another one may have more luck.

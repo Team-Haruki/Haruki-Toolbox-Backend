@@ -506,6 +506,10 @@ type TicketTriageConfig struct {
 	// ResponseFormat is json_schema, or json_object for a model that does not
 	// know the former. The answer is checked just as strictly.
 	ResponseFormat string `yaml:"response_format"`
+	// Parameters are further fields of every request, which only this service
+	// knows. Most models think at length before they answer unless one of them
+	// switches it off.
+	Parameters map[string]any `yaml:"parameters"`
 	// TimeoutSeconds is for one ticket, a second try included. One request gets
 	// half of it.
 	TimeoutSeconds int `yaml:"timeout_seconds"`

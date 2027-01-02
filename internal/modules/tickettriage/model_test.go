@@ -96,6 +96,24 @@ func TestModelRequest(t *testing.T) {
 	}
 }
 
+// The configured fields are added, and cannot replace what the client sets.
+func TestModelRequestParameters(t *testing.T) {
+	var sent map[string]any
+	m, _ := fakeModel(t, func(w http.ResponseWriter, r *http.Request) {
+		if err := json.UnmarshalRead(r.Body, &sent); err != nil {
+			t.Error(err)
+		}
+		_, _ = io.WriteString(w, completion(validAnswer))
+	})
+	m.parameters = map[string]any{"enable_thinking": false, "temperature": 0.1, "model": "other", "stream": true}
+	if _, _, err := m.complete(t.Context(), "instructions", "{}"); err != nil {
+		t.Fatal(err)
+	}
+	if sent["enable_thinking"] != false || sent["temperature"] != 0.1 || sent["model"] != "a-model" || sent["stream"] != false || len(sent) != 6 {
+		t.Errorf("request %v", sent)
+	}
+}
+
 func TestModelResponses(t *testing.T) {
 	answer := func(status int, body string) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) {

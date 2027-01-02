@@ -385,6 +385,10 @@ ticket_triage:
   model: "" # env TICKET_TRIAGE_MODEL
   api_key_file: "" # env TICKET_TRIAGE_API_KEY_FILE; a file with nothing but the API key
   response_format: "json_schema" # env TICKET_TRIAGE_RESPONSE_FORMAT; or json_object, for models without JSON Schema
+  # Further fields of every request that only this service knows. Most models think
+  # at length before they answer, which costs time and money and is not needed
+  # here: look up how to switch it off, for example {enable_thinking: false}.
+  parameters: {} # env TICKET_TRIAGE_PARAMETERS, as a JSON object
   timeout_seconds: 30 # env TICKET_TRIAGE_TIMEOUT_SECONDS; for one ticket, a second try included
   daily_limit: 100 # env TICKET_TRIAGE_DAILY_LIMIT; tickets in 24 hours
   per_user_daily_limit: 5 # env TICKET_TRIAGE_PER_USER_DAILY_LIMIT

@@ -2,6 +2,7 @@ package tickettriage
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,6 +56,8 @@ func TestParseConfig(t *testing.T) {
 		"no model":             func(c *harukiConfig.TicketTriageConfig) { c.Model = " " },
 		"long model":           func(c *harukiConfig.TicketTriageConfig) { c.Model = strings.Repeat("a", 129) },
 		"format":               func(c *harukiConfig.TicketTriageConfig) { c.ResponseFormat = "text" },
+		"own field":            func(c *harukiConfig.TicketTriageConfig) { c.Parameters = map[string]any{"messages": testKey} },
+		"no JSON":              func(c *harukiConfig.TicketTriageConfig) { c.Parameters = map[string]any{"a": math.NaN()} },
 		"no time":              func(c *harukiConfig.TicketTriageConfig) { c.TimeoutSeconds = 0 },
 		"too much time":        func(c *harukiConfig.TicketTriageConfig) { c.TimeoutSeconds = 121 },
 		"no daily limit":       func(c *harukiConfig.TicketTriageConfig) { c.DailyLimit = 0 },

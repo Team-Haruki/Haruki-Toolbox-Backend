@@ -4,10 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
+
+	json "encoding/json/v2"
 
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 )
@@ -29,6 +33,8 @@ type Config struct {
 	apiKey     *string
 	model      string
 	jsonObject bool
+	// parameters are JSON, and none of them is a field that the client sets.
+	parameters map[string]any
 	timeout    time.Duration
 	daily      int
 	perUser    int
@@ -55,6 +61,14 @@ func ParseConfig(settings harukiConfig.TicketTriageConfig) (Config, error) {
 	if settings.ResponseFormat != "json_schema" && settings.ResponseFormat != "json_object" {
 		return Config{}, errors.New("ticket_triage.response_format must be json_schema or json_object")
 	}
+	for name := range settings.Parameters {
+		if slices.Contains(ownFields, name) {
+			return Config{}, fmt.Errorf("ticket_triage.parameters must not contain %s", name)
+		}
+	}
+	if _, err := json.Marshal(settings.Parameters); err != nil {
+		return Config{}, errors.New("ticket_triage.parameters must be what JSON can express")
+	}
 	if settings.TimeoutSeconds < minTimeoutSeconds || settings.TimeoutSeconds > maxTimeoutSeconds {
 		return Config{}, fmt.Errorf("ticket_triage.timeout_seconds must be between %d and %d", minTimeoutSeconds, maxTimeoutSeconds)
 	}
@@ -67,7 +81,8 @@ func ParseConfig(settings harukiConfig.TicketTriageConfig) (Config, error) {
 	}
 	return Config{
 		baseURL: baseURL, apiKey: &key, model: model, jsonObject: settings.ResponseFormat == "json_object",
-		timeout: time.Duration(settings.TimeoutSeconds) * time.Second, daily: settings.DailyLimit, perUser: settings.PerUserDailyLimit,
+		parameters: maps.Clone(settings.Parameters),
+		timeout:    time.Duration(settings.TimeoutSeconds) * time.Second, daily: settings.DailyLimit, perUser: settings.PerUserDailyLimit,
 	}, nil
 }
 

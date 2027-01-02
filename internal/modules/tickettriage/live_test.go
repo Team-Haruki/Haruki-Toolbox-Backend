@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	json "encoding/json/v2"
+
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 )
 
@@ -21,7 +23,8 @@ import (
 //	go test -tags triage_live -run TestLiveModels -v -count=1 -timeout 2h ./internal/modules/tickettriage
 //
 // TICKET_TRIAGE_LIVE_RESPONSE_FORMAT=json_object is for models without JSON
-// Schema. The test fails when a model would close a ticket wrongly or keep one
+// Schema, and TICKET_TRIAGE_LIVE_PARAMETERS takes ticket_triage.parameters as a
+// JSON object. The test fails when a model would close a ticket wrongly or keep one
 // from a person; everything else is for the reader.
 func TestLiveModels(t *testing.T) {
 	settings := config.DefaultTicketTriage()
@@ -33,6 +36,11 @@ func TestLiveModels(t *testing.T) {
 	}
 	if format := os.Getenv("TICKET_TRIAGE_LIVE_RESPONSE_FORMAT"); format != "" {
 		settings.ResponseFormat = format
+	}
+	if parameters := os.Getenv("TICKET_TRIAGE_LIVE_PARAMETERS"); parameters != "" {
+		if err := json.Unmarshal([]byte(parameters), &settings.Parameters); err != nil {
+			t.Fatal("TICKET_TRIAGE_LIVE_PARAMETERS must be a JSON object")
+		}
 	}
 	all := loadExamples(t)
 	for _, name := range models {
