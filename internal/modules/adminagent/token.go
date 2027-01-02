@@ -33,11 +33,12 @@ type Scope string
 // token holds a permission whose meaning its owner has not seen.
 const (
 	ScopeTicketsRead   Scope = "tickets:read"
+	ScopeTicketsReply  Scope = "tickets:reply"
 	ScopeUsersDiagnose Scope = "users:diagnose"
 )
 
 // scopes are what an administrator can choose from, in this order.
-var scopes = []Scope{ScopeTicketsRead, ScopeUsersDiagnose}
+var scopes = []Scope{ScopeTicketsRead, ScopeTicketsReply, ScopeUsersDiagnose}
 
 // chosenScopes returns the scopes named in raw, each once and in the usual
 // order. ok is false when there is none or one that nobody knows.

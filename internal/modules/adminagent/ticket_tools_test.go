@@ -218,12 +218,19 @@ func wantOnlyFromUser(t *testing.T, answer, mark string) {
 func TestTextOfUsersIsMarkedInTickets(t *testing.T) {
 	f := newFixture(t)
 	f.serveAgent(fakeSignIns{})
-	_, token := f.token("root", ScopeTicketsRead)
+	_, token := f.token("root", ScopeTicketsRead, ScopeTicketsReply)
 	const mark = "INJECTED"
 	row := f.ticket("TK-1", "alice", ticket.StatusOpen, 0)
 	row.Update().SetSubject(mark + " subject").SetCategory(mark).ExecX(t.Context())
-	f.message(row, ticketmessage.SenderRoleUser, "alice", mark+" message", 0)
+	last := f.message(row, ticketmessage.SenderRoleUser, "alice", mark+" message", 0)
 	var ignored any
 	wantOnlyFromUser(t, f.read(token, "tickets_list", `{}`, &ignored), mark)
 	wantOnlyFromUser(t, f.read(token, "ticket_get", `{"ticketId":"TK-1"}`, &ignored), mark)
+
+	// The answers about replies repeat nothing of the ticket.
+	replies := []replyInput{{TicketID: "TK-1", ExpectedLastMessageID: strconv.Itoa(last.ID), Text: "x"}}
+	check := f.check(token, replies...)
+	if sent := f.sendBatch(token, check.CheckID, replies...); strings.Contains(fmt.Sprint(check, sent), mark) {
+		t.Errorf("the answers hold the text of a user: %+v, %+v", check, sent)
+	}
 }

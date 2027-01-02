@@ -200,17 +200,36 @@ func (s *tokenService) authenticate(ctx context.Context, token string) (row *pos
 		return nil, refusedUnknown, nil
 	}
 	now := s.now().UTC()
-	switch statusOf(row, now) {
-	case tokenRevoked:
-		return row, refusedRevoked, nil
-	case tokenExpired:
-		return row, refusedExpired, nil
-	}
-	if problem := s.ownerProblem(row.Edges.User); problem != "" {
-		return row, problem, nil
+	if refused := s.refusal(row, now); refused != "" {
+		return row, refused, nil
 	}
 	s.markUsed(ctx, row, now)
 	return row, "", nil
+}
+
+// refusal says why a token may not be used, or "". It has to be loaded with its
+// owner.
+func (s *tokenService) refusal(row *postgresql.AdminAgentToken, now time.Time) string {
+	switch statusOf(row, now) {
+	case tokenRevoked:
+		return refusedRevoked
+	case tokenExpired:
+		return refusedExpired
+	}
+	return s.ownerProblem(row.Edges.User)
+}
+
+// recheck looks again at a token that authenticate has let in, for work that had
+// to wait.
+func (s *tokenService) recheck(ctx context.Context, tokenID string) (refused string, err error) {
+	row, err := s.db.AdminAgentToken.Query().Where(adminagenttoken.IDEQ(tokenID)).WithUser(ownerFields).Only(ctx)
+	if postgresql.IsNotFound(err) {
+		return refusedUnknown, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return s.refusal(row, s.now().UTC()), nil
 }
 
 // markUsed notes the use for the owner to see. Nothing depends on it, so a
