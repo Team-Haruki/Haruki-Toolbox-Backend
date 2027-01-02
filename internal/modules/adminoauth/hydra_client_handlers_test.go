@@ -481,7 +481,7 @@ func TestEnsureKeptPostLogoutRedirectURIsMatch(t *testing.T) {
 	}
 }
 
-// The fake must reject what Hydra v25.4.0 rejects, or revocation bugs pass unnoticed.
+// The fake must reject what Hydra v26.2.0 rejects, or revocation bugs pass unnoticed.
 func TestFakeHydraConsentRevokeMatchesHydra(t *testing.T) {
 	for query, accepted := range map[string]bool{
 		"client=bot-1&all=true":                    false,
@@ -776,7 +776,7 @@ func (f *fakeHydraClients) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// fakeHydraConsentRevokeQueryAccepted mirrors Hydra v25.4.0
+// fakeHydraConsentRevokeQueryAccepted mirrors Hydra v26.2.0
 // consent/handler.go revokeOAuth2ConsentSessions: only consent_request_id alone,
 // subject+client, or subject+all=true are accepted. Everything else, including
 // client+all=true and client alone, gets 400 (T7).
