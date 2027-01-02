@@ -220,6 +220,15 @@ func (b KeyBuilder) BuildTicketNotificationRateKey(userID string) string {
 	return buildKey(KeyPrefixHaruki, "rate-limit", "ticket-notifications", b.hashExactIdentifier("ticket-notification-user", userID))
 }
 
+// BuildTicketTriageKey counts the tickets of all users that were judged.
+func BuildTicketTriageKey() string {
+	return buildKey(KeyPrefixHaruki, KeyModuleRateLimit, "ticket-triage")
+}
+
+func (b KeyBuilder) BuildTicketTriageUserKey(userID string) string {
+	return buildKey(KeyPrefixHaruki, KeyModuleRateLimit, "ticket-triage", b.hashExactIdentifier("ticket-triage-user", userID))
+}
+
 func (b KeyBuilder) BuildPlaylistWriteRateKey(userID string) string {
 	return buildKey(KeyPrefixHaruki, "rate-limit", "playlist-write", b.hashExactIdentifier("playlist-write-user", userID))
 }

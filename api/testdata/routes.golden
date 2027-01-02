@@ -49,8 +49,10 @@ GET /api/admin/system-logs
 GET /api/admin/system-logs/:id
 GET /api/admin/system-logs/export
 GET /api/admin/system-logs/summary
+GET /api/admin/ticket-triage
 GET /api/admin/tickets
 GET /api/admin/tickets/:ticket_id
+GET /api/admin/tickets/:ticket_id/triage
 GET /api/admin/users
 GET /api/admin/users/:target_user_id/activity
 GET /api/admin/users/:target_user_id/authorized-social-platforms
@@ -225,6 +227,7 @@ PUT /api/admin/sponsors/:sponsor_id/manual-durations/:entry_id
 PUT /api/admin/sponsors/toolbox-users/:toolbox_user_id
 PUT /api/admin/tickets/:ticket_id/assign
 PUT /api/admin/tickets/:ticket_id/status
+PUT /api/admin/tickets/:ticket_id/triage/verdict
 PUT /api/admin/users/:target_user_id/allow-cn-mysekai
 PUT /api/admin/users/:target_user_id/authorized-social-platforms/:platform_id
 PUT /api/admin/users/:target_user_id/ban

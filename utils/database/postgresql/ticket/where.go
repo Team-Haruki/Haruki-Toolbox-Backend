@@ -643,6 +643,29 @@ func HasMessagesWith(preds ...predicate.TicketMessage) predicate.Ticket {
 	})
 }
 
+// HasTriage applies the HasEdge predicate on the "triage" edge.
+func HasTriage() predicate.Ticket {
+	return predicate.Ticket(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, TriageTable, TriageColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasTriageWith applies the HasEdge predicate on the "triage" edge with a given conditions (other predicates).
+func HasTriageWith(preds ...predicate.TicketTriage) predicate.Ticket {
+	return predicate.Ticket(func(s *sql.Selector) {
+		step := newTriageStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // And groups predicates with the AND operator between them.
 func And(predicates ...predicate.Ticket) predicate.Ticket {
 	return predicate.Ticket(sql.AndPredicates(predicates...))

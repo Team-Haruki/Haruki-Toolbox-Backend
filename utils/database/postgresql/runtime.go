@@ -30,6 +30,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/tickettriage"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/uploadlog"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 )
@@ -980,6 +981,80 @@ func init() {
 	ticketmessageDescCreatedAt := ticketmessageFields[5].Descriptor()
 	// ticketmessage.DefaultCreatedAt holds the default value on creation for the created_at field.
 	ticketmessage.DefaultCreatedAt = ticketmessageDescCreatedAt.Default.(func() time.Time)
+	tickettriageFields := schema.TicketTriage{}.Fields()
+	_ = tickettriageFields
+	// tickettriageDescTopic is the schema descriptor for topic field.
+	tickettriageDescTopic := tickettriageFields[3].Descriptor()
+	// tickettriage.DefaultTopic holds the default value on creation for the topic field.
+	tickettriage.DefaultTopic = tickettriageDescTopic.Default.(string)
+	// tickettriage.TopicValidator is a validator for the "topic" field. It is called by the builders before save.
+	tickettriage.TopicValidator = tickettriageDescTopic.Validators[0].(func(string) error)
+	// tickettriageDescSummary is the schema descriptor for summary field.
+	tickettriageDescSummary := tickettriageFields[6].Descriptor()
+	// tickettriage.DefaultSummary holds the default value on creation for the summary field.
+	tickettriage.DefaultSummary = tickettriageDescSummary.Default.(string)
+	// tickettriage.SummaryValidator is a validator for the "summary" field. It is called by the builders before save.
+	tickettriage.SummaryValidator = tickettriageDescSummary.Validators[0].(func(string) error)
+	// tickettriageDescLanguage is the schema descriptor for language field.
+	tickettriageDescLanguage := tickettriageFields[7].Descriptor()
+	// tickettriage.DefaultLanguage holds the default value on creation for the language field.
+	tickettriage.DefaultLanguage = tickettriageDescLanguage.Default.(string)
+	// tickettriage.LanguageValidator is a validator for the "language" field. It is called by the builders before save.
+	tickettriage.LanguageValidator = tickettriageDescLanguage.Validators[0].(func(string) error)
+	// tickettriageDescDuplicateOf is the schema descriptor for duplicate_of field.
+	tickettriageDescDuplicateOf := tickettriageFields[8].Descriptor()
+	// tickettriage.DuplicateOfValidator is a validator for the "duplicate_of" field. It is called by the builders before save.
+	tickettriage.DuplicateOfValidator = tickettriageDescDuplicateOf.Validators[0].(func(string) error)
+	// tickettriageDescModel is the schema descriptor for model field.
+	tickettriageDescModel := tickettriageFields[9].Descriptor()
+	// tickettriage.DefaultModel holds the default value on creation for the model field.
+	tickettriage.DefaultModel = tickettriageDescModel.Default.(string)
+	// tickettriage.ModelValidator is a validator for the "model" field. It is called by the builders before save.
+	tickettriage.ModelValidator = tickettriageDescModel.Validators[0].(func(string) error)
+	// tickettriageDescPromptVersion is the schema descriptor for prompt_version field.
+	tickettriageDescPromptVersion := tickettriageFields[10].Descriptor()
+	// tickettriage.DefaultPromptVersion holds the default value on creation for the prompt_version field.
+	tickettriage.DefaultPromptVersion = tickettriageDescPromptVersion.Default.(string)
+	// tickettriage.PromptVersionValidator is a validator for the "prompt_version" field. It is called by the builders before save.
+	tickettriage.PromptVersionValidator = tickettriageDescPromptVersion.Validators[0].(func(string) error)
+	// tickettriageDescErrorCode is the schema descriptor for error_code field.
+	tickettriageDescErrorCode := tickettriageFields[11].Descriptor()
+	// tickettriage.DefaultErrorCode holds the default value on creation for the error_code field.
+	tickettriage.DefaultErrorCode = tickettriageDescErrorCode.Default.(string)
+	// tickettriage.ErrorCodeValidator is a validator for the "error_code" field. It is called by the builders before save.
+	tickettriage.ErrorCodeValidator = tickettriageDescErrorCode.Validators[0].(func(string) error)
+	// tickettriageDescAttempts is the schema descriptor for attempts field.
+	tickettriageDescAttempts := tickettriageFields[12].Descriptor()
+	// tickettriage.DefaultAttempts holds the default value on creation for the attempts field.
+	tickettriage.DefaultAttempts = tickettriageDescAttempts.Default.(int)
+	// tickettriage.AttemptsValidator is a validator for the "attempts" field. It is called by the builders before save.
+	tickettriage.AttemptsValidator = tickettriageDescAttempts.Validators[0].(func(int) error)
+	// tickettriageDescDurationMs is the schema descriptor for duration_ms field.
+	tickettriageDescDurationMs := tickettriageFields[13].Descriptor()
+	// tickettriage.DefaultDurationMs holds the default value on creation for the duration_ms field.
+	tickettriage.DefaultDurationMs = tickettriageDescDurationMs.Default.(int64)
+	// tickettriage.DurationMsValidator is a validator for the "duration_ms" field. It is called by the builders before save.
+	tickettriage.DurationMsValidator = tickettriageDescDurationMs.Validators[0].(func(int64) error)
+	// tickettriageDescPromptTokens is the schema descriptor for prompt_tokens field.
+	tickettriageDescPromptTokens := tickettriageFields[14].Descriptor()
+	// tickettriage.DefaultPromptTokens holds the default value on creation for the prompt_tokens field.
+	tickettriage.DefaultPromptTokens = tickettriageDescPromptTokens.Default.(int)
+	// tickettriage.PromptTokensValidator is a validator for the "prompt_tokens" field. It is called by the builders before save.
+	tickettriage.PromptTokensValidator = tickettriageDescPromptTokens.Validators[0].(func(int) error)
+	// tickettriageDescCompletionTokens is the schema descriptor for completion_tokens field.
+	tickettriageDescCompletionTokens := tickettriageFields[15].Descriptor()
+	// tickettriage.DefaultCompletionTokens holds the default value on creation for the completion_tokens field.
+	tickettriage.DefaultCompletionTokens = tickettriageDescCompletionTokens.Default.(int)
+	// tickettriage.CompletionTokensValidator is a validator for the "completion_tokens" field. It is called by the builders before save.
+	tickettriage.CompletionTokensValidator = tickettriageDescCompletionTokens.Validators[0].(func(int) error)
+	// tickettriageDescCreatedAt is the schema descriptor for created_at field.
+	tickettriageDescCreatedAt := tickettriageFields[16].Descriptor()
+	// tickettriage.DefaultCreatedAt holds the default value on creation for the created_at field.
+	tickettriage.DefaultCreatedAt = tickettriageDescCreatedAt.Default.(func() time.Time)
+	// tickettriageDescVerdictByUserID is the schema descriptor for verdict_by_user_id field.
+	tickettriageDescVerdictByUserID := tickettriageFields[20].Descriptor()
+	// tickettriage.VerdictByUserIDValidator is a validator for the "verdict_by_user_id" field. It is called by the builders before save.
+	tickettriage.VerdictByUserIDValidator = tickettriageDescVerdictByUserID.Validators[0].(func(string) error)
 	uploadlogFields := schema.UploadLog{}.Fields()
 	_ = uploadlogFields
 	// uploadlogDescServer is the schema descriptor for server field.

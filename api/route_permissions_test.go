@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	storyModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/story"
+	ticketTriageModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/tickettriage"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/runtimeconfig"
@@ -105,6 +106,7 @@ var adminRoutesWithoutReauth = []string{
 	"PUT /api/admin/tickets/:ticket_id/assign",
 	"POST /api/admin/tickets/:ticket_id/messages",
 	"PUT /api/admin/tickets/:ticket_id/status",
+	"PUT /api/admin/tickets/:ticket_id/triage/verdict",
 	"PUT /api/admin/users/:target_user_id/allow-cn-mysekai",
 	"PUT /api/admin/users/:target_user_id/ticket-notifications",
 	"POST /api/admin/users/batch-allow-cn-mysekai",
@@ -144,6 +146,7 @@ func newAdminAPI(t *testing.T) *adminAPI {
 		HydraConfig:      harukiOAuth2.NewHydraConfig(harukiOAuth2.HydraConfigOptions{Provider: harukiOAuth2.ProviderHydra, AdminURL: ory.URL}),
 		AdminFrontendURL: adminAPIOrigin,
 		Story:            &storyModule.Service{},
+		TicketTriage:     &ticketTriageModule.Service{},
 	})
 	return &adminAPI{T: t, app: app, db: db, redis: redis}
 }

@@ -309,6 +309,18 @@ func (f TicketMessageFunc) Mutate(ctx context.Context, m postgresql.Mutation) (p
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *postgresql.TicketMessageMutation", m)
 }
 
+// The TicketTriageFunc type is an adapter to allow the use of ordinary
+// function as TicketTriage mutator.
+type TicketTriageFunc func(context.Context, *postgresql.TicketTriageMutation) (postgresql.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f TicketTriageFunc) Mutate(ctx context.Context, m postgresql.Mutation) (postgresql.Value, error) {
+	if mv, ok := m.(*postgresql.TicketTriageMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *postgresql.TicketTriageMutation", m)
+}
+
 // The UploadLogFunc type is an adapter to allow the use of ordinary
 // function as UploadLog mutator.
 type UploadLogFunc func(context.Context, *postgresql.UploadLogMutation) (postgresql.Value, error)

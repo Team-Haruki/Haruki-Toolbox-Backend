@@ -374,6 +374,25 @@ log_retention:
   risk_events_days: 365       # env LOG_RETENTION_RISK_EVENTS_DAYS; open and resolved ones
   bot_security_alerts_days: 365 # env LOG_RETENTION_BOT_SECURITY_ALERTS_DAYS; open ones too
 
+# A language model takes a first look at new tickets and records its suggestion;
+# nothing else happens to a ticket. The runtime setting ticketTriageMode (PUT
+# /api/admin/config/runtime) must be "observe" as well. Subject, category and
+# first message of each new ticket go to the service below, with mail addresses,
+# links, long numbers and what looks like a password or code taken out.
+ticket_triage:
+  enabled: false # env TICKET_TRIAGE_ENABLED; the values below are checked at the start when true
+  base_url: "" # env TICKET_TRIAGE_BASE_URL; OpenAI compatible, https only, without /chat/completions
+  model: "" # env TICKET_TRIAGE_MODEL
+  api_key_file: "" # env TICKET_TRIAGE_API_KEY_FILE; a file with nothing but the API key
+  response_format: "json_schema" # env TICKET_TRIAGE_RESPONSE_FORMAT; or json_object, for models without JSON Schema
+  # Further fields of every request that only this service knows. Most models think
+  # at length before they answer, which costs time and money and is not needed
+  # here: look up how to switch it off, for example {enable_thinking: false}.
+  parameters: {} # env TICKET_TRIAGE_PARAMETERS, as a JSON object
+  timeout_seconds: 30 # env TICKET_TRIAGE_TIMEOUT_SECONDS; for one ticket, a second try included
+  daily_limit: 100 # env TICKET_TRIAGE_DAILY_LIMIT; tickets in 24 hours
+  per_user_daily_limit: 5 # env TICKET_TRIAGE_PER_USER_DAILY_LIMIT
+
 story:
   enabled: false # env STORY_ENABLED; registers /api/misc/story/*
   registry_base_url: "https://sekai-api-cdn.haruki.seiunx.com"

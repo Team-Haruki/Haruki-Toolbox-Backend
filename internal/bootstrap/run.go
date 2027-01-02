@@ -17,11 +17,13 @@ import (
 	sponsorModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/sponsor"
 	storyModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/story"
 	ticketsModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/tickets"
+	ticketTriageModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/tickettriage"
 	uploadModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/upload"
 	userPasswordResetModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userpasswordreset"
 	userProfileModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userprofile"
 	userSocialModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usersocial"
 	userSponsorModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usersponsor"
+	userTicketsModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usertickets"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/avatar"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
@@ -79,6 +81,10 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		return nil, err
 	}
 	if err := validateLogRetentionConfig(cfg); err != nil {
+		return nil, err
+	}
+	ticketTriageConfig, err := ticketTriageModule.ParseConfig(cfg.TicketTriage)
+	if err != nil {
 		return nil, err
 	}
 
@@ -178,6 +184,12 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	inheritVault := newInheritVaultStore(cfg, resources, inheritVaultLogger)
 	deviceFlowLogger := harukiLogger.NewLoggerFromGlobal("OAuth2Device")
 	deviceFlowConfig := newOAuth2DeviceFlowConfig(cfg, deviceFlowLogger)
+	ticketTriage := ticketTriageModule.New(ticketTriageConfig, resources.toolboxClient, resources.redisClient, runtimeConfig, harukiLogger.NewLoggerFromGlobal("TicketTriage"))
+	// A nil service must not become an interface that is not nil.
+	var newTicketTriage userTicketsModule.Triage
+	if ticketTriage != nil {
+		newTicketTriage = ticketTriage
+	}
 	userProfileConfig := userProfileModule.NewConfig(userProfileModule.ConfigOptions{
 		AvatarSaveDir: cfg.UserSystem.AvatarSaveDir,
 		AvatarBaseURL: cfg.UserSystem.AvatarURL,
@@ -248,6 +260,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 			DetailPath:  "/tickets",
 			DisplayName: cfg.UserSystem.SMTP.MailName,
 		},
+		TicketTriage:     newTicketTriage,
 		AdminFrontendURL: cfg.UserSystem.FrontendURL,
 		Story:            storyService,
 		InheritVault:     inheritVault,
@@ -270,6 +283,10 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 	if storyService != nil {
 		waitStory = storyService.Start(schedulerCtx)
 	}
+	waitTicketTriage := func() {}
+	if ticketTriage != nil {
+		waitTicketTriage = ticketTriage.Start(schedulerCtx)
+	}
 	figures := newStatsSources(resources, uploadFanout, application.backgroundTasks)
 	waitStatsSampler := startStatsSampler(schedulerCtx, samplerInterval(cfg.Backend.ProfilingEnabled, cfg.Backend.ProfilingIntervalSeconds), figures, resources.logger)
 	waitDiagnostics := newDiagnostics(cfg.Backend.DiagnosticsPort, runtimeConfig, figures, resources.logger).start(schedulerCtx)
@@ -283,6 +300,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		waitAvatarCleanup()
 		waitLogRetention()
 		waitStory()
+		waitTicketTriage()
 		waitStatsSampler()
 		waitDiagnostics()
 	}

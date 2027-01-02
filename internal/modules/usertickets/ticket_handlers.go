@@ -21,7 +21,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-func handleCreateOwnTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, notificationConfig ticketsModule.NotificationConfig) fiber.Handler {
+func handleCreateOwnTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, notificationConfig ticketsModule.NotificationConfig, triage Triage) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		userID, err := userCoreModule.CurrentUserID(c)
 		if err != nil {
@@ -98,6 +98,7 @@ func handleCreateOwnTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 		}
 		defer notification.Cancel()
 
+		judged := triage != nil && triage.Wanted(c.Context())
 		tx, err := apiHelper.DBManager.DB.Tx(c.Context())
 		if err != nil {
 			reason = "start_transaction_failed"
@@ -134,6 +135,9 @@ func handleCreateOwnTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			reason = "create_ticket_message_failed"
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to create ticket")
 		}
+		if judged {
+			triage.Record(c.Context(), tx, createdTicket.ID)
+		}
 
 		if err := tx.Commit(); err != nil {
 			_ = tx.Rollback()
@@ -141,6 +145,9 @@ func handleCreateOwnTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to create ticket")
 		}
 
+		if judged {
+			triage.Wake()
+		}
 		createdTicketID = ticketID
 		result = harukiAPIHelper.SystemLogResultSuccess
 		reason = "ok"

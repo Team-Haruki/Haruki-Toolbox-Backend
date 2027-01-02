@@ -489,6 +489,34 @@ type Config struct {
 	InternalUpload         InternalUploadConfig         `yaml:"internal_upload"`
 	UploadLimits           UploadLimitsConfig           `yaml:"upload_limits"`
 	LogRetention           LogRetentionConfig           `yaml:"log_retention"`
+	TicketTriage           TicketTriageConfig           `yaml:"ticket_triage"`
+}
+
+// TicketTriageConfig is the language model that takes a first look at new
+// tickets, behind an OpenAI compatible API. It is validated only when Enabled is
+// true; the runtime setting ticketTriageMode must be on as well.
+type TicketTriageConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// BaseURL is the https address that /chat/completions is appended to.
+	BaseURL string `yaml:"base_url"`
+	Model   string `yaml:"model"`
+	// APIKeyFile names the file with the API key, so that the key never sits in
+	// the YAML or the environment itself.
+	APIKeyFile string `yaml:"api_key_file"`
+	// ResponseFormat is json_schema, or json_object for a model that does not
+	// know the former. The answer is checked just as strictly.
+	ResponseFormat string `yaml:"response_format"`
+	// Parameters are further fields of every request, which only this service
+	// knows. Most models think at length before they answer unless one of them
+	// switches it off.
+	Parameters map[string]any `yaml:"parameters"`
+	// TimeoutSeconds is for one ticket, a second try included. One request gets
+	// half of it.
+	TimeoutSeconds int `yaml:"timeout_seconds"`
+	// DailyLimit is how many tickets are judged in 24 hours, PerUserDailyLimit
+	// how many of one person.
+	DailyLimit        int `yaml:"daily_limit"`
+	PerUserDailyLimit int `yaml:"per_user_daily_limit"`
 }
 
 // LogRetentionConfig is how many days the rows of the log tables are kept. A

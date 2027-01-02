@@ -14,6 +14,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/predicate"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/tickettriage"
 )
 
 // TicketUpdate is the builder for updating Ticket entities.
@@ -206,6 +207,25 @@ func (_u *TicketUpdate) AddMessages(v ...*TicketMessage) *TicketUpdate {
 	return _u.AddMessageIDs(ids...)
 }
 
+// SetTriageID sets the "triage" edge to the TicketTriage entity by ID.
+func (_u *TicketUpdate) SetTriageID(id int) *TicketUpdate {
+	_u.mutation.SetTriageID(id)
+	return _u
+}
+
+// SetNillableTriageID sets the "triage" edge to the TicketTriage entity by ID if the given value is not nil.
+func (_u *TicketUpdate) SetNillableTriageID(id *int) *TicketUpdate {
+	if id != nil {
+		_u = _u.SetTriageID(*id)
+	}
+	return _u
+}
+
+// SetTriage sets the "triage" edge to the TicketTriage entity.
+func (_u *TicketUpdate) SetTriage(v *TicketTriage) *TicketUpdate {
+	return _u.SetTriageID(v.ID)
+}
+
 // Mutation returns the TicketMutation object of the builder.
 func (_u *TicketUpdate) Mutation() *TicketMutation {
 	return _u.mutation
@@ -230,6 +250,12 @@ func (_u *TicketUpdate) RemoveMessages(v ...*TicketMessage) *TicketUpdate {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveMessageIDs(ids...)
+}
+
+// ClearTriage clears the "triage" edge to the TicketTriage entity.
+func (_u *TicketUpdate) ClearTriage() *TicketUpdate {
+	_u.mutation.ClearTriage()
+	return _u
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -403,6 +429,35 @@ func (_u *TicketUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(ticketmessage.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.TriageCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   ticket.TriageTable,
+			Columns: []string{ticket.TriageColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(tickettriage.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.TriageIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   ticket.TriageTable,
+			Columns: []string{ticket.TriageColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(tickettriage.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {
@@ -607,6 +662,25 @@ func (_u *TicketUpdateOne) AddMessages(v ...*TicketMessage) *TicketUpdateOne {
 	return _u.AddMessageIDs(ids...)
 }
 
+// SetTriageID sets the "triage" edge to the TicketTriage entity by ID.
+func (_u *TicketUpdateOne) SetTriageID(id int) *TicketUpdateOne {
+	_u.mutation.SetTriageID(id)
+	return _u
+}
+
+// SetNillableTriageID sets the "triage" edge to the TicketTriage entity by ID if the given value is not nil.
+func (_u *TicketUpdateOne) SetNillableTriageID(id *int) *TicketUpdateOne {
+	if id != nil {
+		_u = _u.SetTriageID(*id)
+	}
+	return _u
+}
+
+// SetTriage sets the "triage" edge to the TicketTriage entity.
+func (_u *TicketUpdateOne) SetTriage(v *TicketTriage) *TicketUpdateOne {
+	return _u.SetTriageID(v.ID)
+}
+
 // Mutation returns the TicketMutation object of the builder.
 func (_u *TicketUpdateOne) Mutation() *TicketMutation {
 	return _u.mutation
@@ -631,6 +705,12 @@ func (_u *TicketUpdateOne) RemoveMessages(v ...*TicketMessage) *TicketUpdateOne 
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveMessageIDs(ids...)
+}
+
+// ClearTriage clears the "triage" edge to the TicketTriage entity.
+func (_u *TicketUpdateOne) ClearTriage() *TicketUpdateOne {
+	_u.mutation.ClearTriage()
+	return _u
 }
 
 // Where appends a list predicates to the TicketUpdate builder.
@@ -834,6 +914,35 @@ func (_u *TicketUpdateOne) sqlSave(ctx context.Context) (_node *Ticket, err erro
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(ticketmessage.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.TriageCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   ticket.TriageTable,
+			Columns: []string{ticket.TriageColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(tickettriage.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.TriageIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   ticket.TriageTable,
+			Columns: []string{ticket.TriageColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(tickettriage.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	json "encoding/json/v2"
 )
 
 var envPlaceholderPattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)`)
@@ -53,10 +55,25 @@ func applyEnvOverrides(cfg *Config) error {
 		"LOG_RETENTION_SYSTEM_LOGS_DAYS":         &cfg.LogRetention.SystemLogsDays,
 		"LOG_RETENTION_RISK_EVENTS_DAYS":         &cfg.LogRetention.RiskEventsDays,
 		"LOG_RETENTION_BOT_SECURITY_ALERTS_DAYS": &cfg.LogRetention.BotSecurityAlertsDays,
+
+		"TICKET_TRIAGE_TIMEOUT_SECONDS":      &cfg.TicketTriage.TimeoutSeconds,
+		"TICKET_TRIAGE_DAILY_LIMIT":          &cfg.TicketTriage.DailyLimit,
+		"TICKET_TRIAGE_PER_USER_DAILY_LIMIT": &cfg.TicketTriage.PerUserDailyLimit,
 	} {
 		if err := overrideInt(target, key); err != nil {
 			return err
 		}
+	}
+
+	if err := overrideBool(&cfg.TicketTriage.Enabled, "TICKET_TRIAGE_ENABLED"); err != nil {
+		return err
+	}
+	overrideString(&cfg.TicketTriage.BaseURL, "TICKET_TRIAGE_BASE_URL")
+	overrideString(&cfg.TicketTriage.Model, "TICKET_TRIAGE_MODEL")
+	overrideString(&cfg.TicketTriage.APIKeyFile, "TICKET_TRIAGE_API_KEY_FILE")
+	overrideString(&cfg.TicketTriage.ResponseFormat, "TICKET_TRIAGE_RESPONSE_FORMAT")
+	if err := overrideJSONObject(&cfg.TicketTriage.Parameters, "TICKET_TRIAGE_PARAMETERS"); err != nil {
+		return err
 	}
 
 	overrideString(&cfg.Redis.Host, "REDIS_HOST")
@@ -327,6 +344,23 @@ func overrideBool(target *bool, keys ...string) error {
 	parsed, err := strconv.ParseBool(value)
 	if err != nil {
 		return fmt.Errorf("invalid boolean env %s=%q", firstEnvKey(keys...), value)
+	}
+	*target = parsed
+	return nil
+}
+
+// overrideJSONObject replaces the whole object. An empty value is one without
+// fields.
+func overrideJSONObject(target *map[string]any, keys ...string) error {
+	value, ok := firstEnvValue(keys...)
+	if !ok {
+		return nil
+	}
+	var parsed map[string]any
+	if strings.TrimSpace(value) != "" {
+		if err := json.Unmarshal([]byte(value), &parsed); err != nil || parsed == nil {
+			return fmt.Errorf("invalid env %s: it must be a JSON object", firstEnvKey(keys...))
+		}
 	}
 	*target = parsed
 	return nil

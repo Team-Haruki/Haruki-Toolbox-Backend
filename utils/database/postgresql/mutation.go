@@ -38,6 +38,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/tickettriage"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/uploadlog"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 )
@@ -76,6 +77,7 @@ const (
 	TypeSystemLog                   = "SystemLog"
 	TypeTicket                      = "Ticket"
 	TypeTicketMessage               = "TicketMessage"
+	TypeTicketTriage                = "TicketTriage"
 	TypeUploadLog                   = "UploadLog"
 	TypeUser                        = "User"
 )
@@ -20400,6 +20402,8 @@ type TicketMutation struct {
 	messages          map[int]struct{}
 	removedmessages   map[int]struct{}
 	clearedmessages   bool
+	triage            *int
+	clearedtriage     bool
 	done              bool
 	oldValue          func(context.Context) (*Ticket, error)
 	predicates        []predicate.Ticket
@@ -21005,6 +21009,45 @@ func (m *TicketMutation) ResetMessages() {
 	m.removedmessages = nil
 }
 
+// SetTriageID sets the "triage" edge to the TicketTriage entity by id.
+func (m *TicketMutation) SetTriageID(id int) {
+	m.triage = &id
+}
+
+// ClearTriage clears the "triage" edge to the TicketTriage entity.
+func (m *TicketMutation) ClearTriage() {
+	m.clearedtriage = true
+}
+
+// TriageCleared reports if the "triage" edge to the TicketTriage entity was cleared.
+func (m *TicketMutation) TriageCleared() bool {
+	return m.clearedtriage
+}
+
+// TriageID returns the "triage" edge ID in the mutation.
+func (m *TicketMutation) TriageID() (id int, exists bool) {
+	if m.triage != nil {
+		return *m.triage, true
+	}
+	return
+}
+
+// TriageIDs returns the "triage" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// TriageID instead. It exists only for internal usage by the builders.
+func (m *TicketMutation) TriageIDs() (ids []int) {
+	if id := m.triage; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetTriage resets all changes to the "triage" edge.
+func (m *TicketMutation) ResetTriage() {
+	m.triage = nil
+	m.clearedtriage = false
+}
+
 // Where appends a list predicates to the TicketMutation builder.
 func (m *TicketMutation) Where(ps ...predicate.Ticket) {
 	m.predicates = append(m.predicates, ps...)
@@ -21335,9 +21378,12 @@ func (m *TicketMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *TicketMutation) AddedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 2)
 	if m.messages != nil {
 		edges = append(edges, ticket.EdgeMessages)
+	}
+	if m.triage != nil {
+		edges = append(edges, ticket.EdgeTriage)
 	}
 	return edges
 }
@@ -21352,13 +21398,17 @@ func (m *TicketMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case ticket.EdgeTriage:
+		if id := m.triage; id != nil {
+			return []ent.Value{*id}
+		}
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *TicketMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 2)
 	if m.removedmessages != nil {
 		edges = append(edges, ticket.EdgeMessages)
 	}
@@ -21381,9 +21431,12 @@ func (m *TicketMutation) RemovedIDs(name string) []ent.Value {
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *TicketMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 2)
 	if m.clearedmessages {
 		edges = append(edges, ticket.EdgeMessages)
+	}
+	if m.clearedtriage {
+		edges = append(edges, ticket.EdgeTriage)
 	}
 	return edges
 }
@@ -21394,6 +21447,8 @@ func (m *TicketMutation) EdgeCleared(name string) bool {
 	switch name {
 	case ticket.EdgeMessages:
 		return m.clearedmessages
+	case ticket.EdgeTriage:
+		return m.clearedtriage
 	}
 	return false
 }
@@ -21402,6 +21457,9 @@ func (m *TicketMutation) EdgeCleared(name string) bool {
 // if that edge is not defined in the schema.
 func (m *TicketMutation) ClearEdge(name string) error {
 	switch name {
+	case ticket.EdgeTriage:
+		m.ClearTriage()
+		return nil
 	}
 	return fmt.Errorf("unknown Ticket unique edge %s", name)
 }
@@ -21412,6 +21470,9 @@ func (m *TicketMutation) ResetEdge(name string) error {
 	switch name {
 	case ticket.EdgeMessages:
 		m.ResetMessages()
+		return nil
+	case ticket.EdgeTriage:
+		m.ResetTriage()
 		return nil
 	}
 	return fmt.Errorf("unknown Ticket edge %s", name)
@@ -22090,6 +22151,1827 @@ func (m *TicketMessageMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown TicketMessage edge %s", name)
+}
+
+// TicketTriageMutation represents an operation that mutates the TicketTriage nodes in the graph.
+type TicketTriageMutation struct {
+	config
+	op                    Op
+	typ                   string
+	id                    *int
+	state                 *tickettriage.State
+	mode                  *tickettriage.Mode
+	topic                 *string
+	suggested_action      *tickettriage.SuggestedAction
+	missing_details       *[]string
+	appendmissing_details []string
+	summary               *string
+	language              *string
+	duplicate_of          *string
+	model                 *string
+	prompt_version        *string
+	error_code            *string
+	attempts              *int
+	addattempts           *int
+	duration_ms           *int64
+	addduration_ms        *int64
+	prompt_tokens         *int
+	addprompt_tokens      *int
+	completion_tokens     *int
+	addcompletion_tokens  *int
+	created_at            *time.Time
+	claimed_at            *time.Time
+	decided_at            *time.Time
+	verdict               *tickettriage.Verdict
+	verdict_by_user_id    *string
+	verdict_at            *time.Time
+	clearedFields         map[string]struct{}
+	ticket                *int
+	clearedticket         bool
+	done                  bool
+	oldValue              func(context.Context) (*TicketTriage, error)
+	predicates            []predicate.TicketTriage
+}
+
+var _ ent.Mutation = (*TicketTriageMutation)(nil)
+
+// tickettriageOption allows management of the mutation configuration using functional options.
+type tickettriageOption func(*TicketTriageMutation)
+
+// newTicketTriageMutation creates new mutation for the TicketTriage entity.
+func newTicketTriageMutation(c config, op Op, opts ...tickettriageOption) *TicketTriageMutation {
+	m := &TicketTriageMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeTicketTriage,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withTicketTriageID sets the ID field of the mutation.
+func withTicketTriageID(id int) tickettriageOption {
+	return func(m *TicketTriageMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *TicketTriage
+		)
+		m.oldValue = func(ctx context.Context) (*TicketTriage, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().TicketTriage.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withTicketTriage sets the old TicketTriage of the mutation.
+func withTicketTriage(node *TicketTriage) tickettriageOption {
+	return func(m *TicketTriageMutation) {
+		m.oldValue = func(context.Context) (*TicketTriage, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m TicketTriageMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m TicketTriageMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("postgresql: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *TicketTriageMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *TicketTriageMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().TicketTriage.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTicketID sets the "ticket_id" field.
+func (m *TicketTriageMutation) SetTicketID(i int) {
+	m.ticket = &i
+}
+
+// TicketID returns the value of the "ticket_id" field in the mutation.
+func (m *TicketTriageMutation) TicketID() (r int, exists bool) {
+	v := m.ticket
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTicketID returns the old "ticket_id" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldTicketID(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTicketID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTicketID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTicketID: %w", err)
+	}
+	return oldValue.TicketID, nil
+}
+
+// ResetTicketID resets all changes to the "ticket_id" field.
+func (m *TicketTriageMutation) ResetTicketID() {
+	m.ticket = nil
+}
+
+// SetState sets the "state" field.
+func (m *TicketTriageMutation) SetState(t tickettriage.State) {
+	m.state = &t
+}
+
+// State returns the value of the "state" field in the mutation.
+func (m *TicketTriageMutation) State() (r tickettriage.State, exists bool) {
+	v := m.state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldState returns the old "state" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldState(ctx context.Context) (v tickettriage.State, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldState: %w", err)
+	}
+	return oldValue.State, nil
+}
+
+// ResetState resets all changes to the "state" field.
+func (m *TicketTriageMutation) ResetState() {
+	m.state = nil
+}
+
+// SetMode sets the "mode" field.
+func (m *TicketTriageMutation) SetMode(t tickettriage.Mode) {
+	m.mode = &t
+}
+
+// Mode returns the value of the "mode" field in the mutation.
+func (m *TicketTriageMutation) Mode() (r tickettriage.Mode, exists bool) {
+	v := m.mode
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMode returns the old "mode" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldMode(ctx context.Context) (v tickettriage.Mode, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMode: %w", err)
+	}
+	return oldValue.Mode, nil
+}
+
+// ResetMode resets all changes to the "mode" field.
+func (m *TicketTriageMutation) ResetMode() {
+	m.mode = nil
+}
+
+// SetTopic sets the "topic" field.
+func (m *TicketTriageMutation) SetTopic(s string) {
+	m.topic = &s
+}
+
+// Topic returns the value of the "topic" field in the mutation.
+func (m *TicketTriageMutation) Topic() (r string, exists bool) {
+	v := m.topic
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTopic returns the old "topic" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldTopic(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTopic is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTopic requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTopic: %w", err)
+	}
+	return oldValue.Topic, nil
+}
+
+// ResetTopic resets all changes to the "topic" field.
+func (m *TicketTriageMutation) ResetTopic() {
+	m.topic = nil
+}
+
+// SetSuggestedAction sets the "suggested_action" field.
+func (m *TicketTriageMutation) SetSuggestedAction(ta tickettriage.SuggestedAction) {
+	m.suggested_action = &ta
+}
+
+// SuggestedAction returns the value of the "suggested_action" field in the mutation.
+func (m *TicketTriageMutation) SuggestedAction() (r tickettriage.SuggestedAction, exists bool) {
+	v := m.suggested_action
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSuggestedAction returns the old "suggested_action" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldSuggestedAction(ctx context.Context) (v *tickettriage.SuggestedAction, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSuggestedAction is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSuggestedAction requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSuggestedAction: %w", err)
+	}
+	return oldValue.SuggestedAction, nil
+}
+
+// ClearSuggestedAction clears the value of the "suggested_action" field.
+func (m *TicketTriageMutation) ClearSuggestedAction() {
+	m.suggested_action = nil
+	m.clearedFields[tickettriage.FieldSuggestedAction] = struct{}{}
+}
+
+// SuggestedActionCleared returns if the "suggested_action" field was cleared in this mutation.
+func (m *TicketTriageMutation) SuggestedActionCleared() bool {
+	_, ok := m.clearedFields[tickettriage.FieldSuggestedAction]
+	return ok
+}
+
+// ResetSuggestedAction resets all changes to the "suggested_action" field.
+func (m *TicketTriageMutation) ResetSuggestedAction() {
+	m.suggested_action = nil
+	delete(m.clearedFields, tickettriage.FieldSuggestedAction)
+}
+
+// SetMissingDetails sets the "missing_details" field.
+func (m *TicketTriageMutation) SetMissingDetails(s []string) {
+	m.missing_details = &s
+	m.appendmissing_details = nil
+}
+
+// MissingDetails returns the value of the "missing_details" field in the mutation.
+func (m *TicketTriageMutation) MissingDetails() (r []string, exists bool) {
+	v := m.missing_details
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMissingDetails returns the old "missing_details" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldMissingDetails(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMissingDetails is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMissingDetails requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMissingDetails: %w", err)
+	}
+	return oldValue.MissingDetails, nil
+}
+
+// AppendMissingDetails adds s to the "missing_details" field.
+func (m *TicketTriageMutation) AppendMissingDetails(s []string) {
+	m.appendmissing_details = append(m.appendmissing_details, s...)
+}
+
+// AppendedMissingDetails returns the list of values that were appended to the "missing_details" field in this mutation.
+func (m *TicketTriageMutation) AppendedMissingDetails() ([]string, bool) {
+	if len(m.appendmissing_details) == 0 {
+		return nil, false
+	}
+	return m.appendmissing_details, true
+}
+
+// ClearMissingDetails clears the value of the "missing_details" field.
+func (m *TicketTriageMutation) ClearMissingDetails() {
+	m.missing_details = nil
+	m.appendmissing_details = nil
+	m.clearedFields[tickettriage.FieldMissingDetails] = struct{}{}
+}
+
+// MissingDetailsCleared returns if the "missing_details" field was cleared in this mutation.
+func (m *TicketTriageMutation) MissingDetailsCleared() bool {
+	_, ok := m.clearedFields[tickettriage.FieldMissingDetails]
+	return ok
+}
+
+// ResetMissingDetails resets all changes to the "missing_details" field.
+func (m *TicketTriageMutation) ResetMissingDetails() {
+	m.missing_details = nil
+	m.appendmissing_details = nil
+	delete(m.clearedFields, tickettriage.FieldMissingDetails)
+}
+
+// SetSummary sets the "summary" field.
+func (m *TicketTriageMutation) SetSummary(s string) {
+	m.summary = &s
+}
+
+// Summary returns the value of the "summary" field in the mutation.
+func (m *TicketTriageMutation) Summary() (r string, exists bool) {
+	v := m.summary
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSummary returns the old "summary" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldSummary(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSummary is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSummary requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSummary: %w", err)
+	}
+	return oldValue.Summary, nil
+}
+
+// ResetSummary resets all changes to the "summary" field.
+func (m *TicketTriageMutation) ResetSummary() {
+	m.summary = nil
+}
+
+// SetLanguage sets the "language" field.
+func (m *TicketTriageMutation) SetLanguage(s string) {
+	m.language = &s
+}
+
+// Language returns the value of the "language" field in the mutation.
+func (m *TicketTriageMutation) Language() (r string, exists bool) {
+	v := m.language
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLanguage returns the old "language" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldLanguage(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLanguage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLanguage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLanguage: %w", err)
+	}
+	return oldValue.Language, nil
+}
+
+// ResetLanguage resets all changes to the "language" field.
+func (m *TicketTriageMutation) ResetLanguage() {
+	m.language = nil
+}
+
+// SetDuplicateOf sets the "duplicate_of" field.
+func (m *TicketTriageMutation) SetDuplicateOf(s string) {
+	m.duplicate_of = &s
+}
+
+// DuplicateOf returns the value of the "duplicate_of" field in the mutation.
+func (m *TicketTriageMutation) DuplicateOf() (r string, exists bool) {
+	v := m.duplicate_of
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDuplicateOf returns the old "duplicate_of" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldDuplicateOf(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDuplicateOf is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDuplicateOf requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDuplicateOf: %w", err)
+	}
+	return oldValue.DuplicateOf, nil
+}
+
+// ClearDuplicateOf clears the value of the "duplicate_of" field.
+func (m *TicketTriageMutation) ClearDuplicateOf() {
+	m.duplicate_of = nil
+	m.clearedFields[tickettriage.FieldDuplicateOf] = struct{}{}
+}
+
+// DuplicateOfCleared returns if the "duplicate_of" field was cleared in this mutation.
+func (m *TicketTriageMutation) DuplicateOfCleared() bool {
+	_, ok := m.clearedFields[tickettriage.FieldDuplicateOf]
+	return ok
+}
+
+// ResetDuplicateOf resets all changes to the "duplicate_of" field.
+func (m *TicketTriageMutation) ResetDuplicateOf() {
+	m.duplicate_of = nil
+	delete(m.clearedFields, tickettriage.FieldDuplicateOf)
+}
+
+// SetModel sets the "model" field.
+func (m *TicketTriageMutation) SetModel(s string) {
+	m.model = &s
+}
+
+// Model returns the value of the "model" field in the mutation.
+func (m *TicketTriageMutation) Model() (r string, exists bool) {
+	v := m.model
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModel returns the old "model" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldModel(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModel is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModel requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModel: %w", err)
+	}
+	return oldValue.Model, nil
+}
+
+// ResetModel resets all changes to the "model" field.
+func (m *TicketTriageMutation) ResetModel() {
+	m.model = nil
+}
+
+// SetPromptVersion sets the "prompt_version" field.
+func (m *TicketTriageMutation) SetPromptVersion(s string) {
+	m.prompt_version = &s
+}
+
+// PromptVersion returns the value of the "prompt_version" field in the mutation.
+func (m *TicketTriageMutation) PromptVersion() (r string, exists bool) {
+	v := m.prompt_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPromptVersion returns the old "prompt_version" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldPromptVersion(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPromptVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPromptVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPromptVersion: %w", err)
+	}
+	return oldValue.PromptVersion, nil
+}
+
+// ResetPromptVersion resets all changes to the "prompt_version" field.
+func (m *TicketTriageMutation) ResetPromptVersion() {
+	m.prompt_version = nil
+}
+
+// SetErrorCode sets the "error_code" field.
+func (m *TicketTriageMutation) SetErrorCode(s string) {
+	m.error_code = &s
+}
+
+// ErrorCode returns the value of the "error_code" field in the mutation.
+func (m *TicketTriageMutation) ErrorCode() (r string, exists bool) {
+	v := m.error_code
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldErrorCode returns the old "error_code" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldErrorCode(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldErrorCode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldErrorCode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldErrorCode: %w", err)
+	}
+	return oldValue.ErrorCode, nil
+}
+
+// ResetErrorCode resets all changes to the "error_code" field.
+func (m *TicketTriageMutation) ResetErrorCode() {
+	m.error_code = nil
+}
+
+// SetAttempts sets the "attempts" field.
+func (m *TicketTriageMutation) SetAttempts(i int) {
+	m.attempts = &i
+	m.addattempts = nil
+}
+
+// Attempts returns the value of the "attempts" field in the mutation.
+func (m *TicketTriageMutation) Attempts() (r int, exists bool) {
+	v := m.attempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAttempts returns the old "attempts" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldAttempts(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAttempts is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAttempts requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAttempts: %w", err)
+	}
+	return oldValue.Attempts, nil
+}
+
+// AddAttempts adds i to the "attempts" field.
+func (m *TicketTriageMutation) AddAttempts(i int) {
+	if m.addattempts != nil {
+		*m.addattempts += i
+	} else {
+		m.addattempts = &i
+	}
+}
+
+// AddedAttempts returns the value that was added to the "attempts" field in this mutation.
+func (m *TicketTriageMutation) AddedAttempts() (r int, exists bool) {
+	v := m.addattempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAttempts resets all changes to the "attempts" field.
+func (m *TicketTriageMutation) ResetAttempts() {
+	m.attempts = nil
+	m.addattempts = nil
+}
+
+// SetDurationMs sets the "duration_ms" field.
+func (m *TicketTriageMutation) SetDurationMs(i int64) {
+	m.duration_ms = &i
+	m.addduration_ms = nil
+}
+
+// DurationMs returns the value of the "duration_ms" field in the mutation.
+func (m *TicketTriageMutation) DurationMs() (r int64, exists bool) {
+	v := m.duration_ms
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDurationMs returns the old "duration_ms" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldDurationMs(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDurationMs is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDurationMs requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDurationMs: %w", err)
+	}
+	return oldValue.DurationMs, nil
+}
+
+// AddDurationMs adds i to the "duration_ms" field.
+func (m *TicketTriageMutation) AddDurationMs(i int64) {
+	if m.addduration_ms != nil {
+		*m.addduration_ms += i
+	} else {
+		m.addduration_ms = &i
+	}
+}
+
+// AddedDurationMs returns the value that was added to the "duration_ms" field in this mutation.
+func (m *TicketTriageMutation) AddedDurationMs() (r int64, exists bool) {
+	v := m.addduration_ms
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetDurationMs resets all changes to the "duration_ms" field.
+func (m *TicketTriageMutation) ResetDurationMs() {
+	m.duration_ms = nil
+	m.addduration_ms = nil
+}
+
+// SetPromptTokens sets the "prompt_tokens" field.
+func (m *TicketTriageMutation) SetPromptTokens(i int) {
+	m.prompt_tokens = &i
+	m.addprompt_tokens = nil
+}
+
+// PromptTokens returns the value of the "prompt_tokens" field in the mutation.
+func (m *TicketTriageMutation) PromptTokens() (r int, exists bool) {
+	v := m.prompt_tokens
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPromptTokens returns the old "prompt_tokens" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldPromptTokens(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPromptTokens is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPromptTokens requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPromptTokens: %w", err)
+	}
+	return oldValue.PromptTokens, nil
+}
+
+// AddPromptTokens adds i to the "prompt_tokens" field.
+func (m *TicketTriageMutation) AddPromptTokens(i int) {
+	if m.addprompt_tokens != nil {
+		*m.addprompt_tokens += i
+	} else {
+		m.addprompt_tokens = &i
+	}
+}
+
+// AddedPromptTokens returns the value that was added to the "prompt_tokens" field in this mutation.
+func (m *TicketTriageMutation) AddedPromptTokens() (r int, exists bool) {
+	v := m.addprompt_tokens
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetPromptTokens resets all changes to the "prompt_tokens" field.
+func (m *TicketTriageMutation) ResetPromptTokens() {
+	m.prompt_tokens = nil
+	m.addprompt_tokens = nil
+}
+
+// SetCompletionTokens sets the "completion_tokens" field.
+func (m *TicketTriageMutation) SetCompletionTokens(i int) {
+	m.completion_tokens = &i
+	m.addcompletion_tokens = nil
+}
+
+// CompletionTokens returns the value of the "completion_tokens" field in the mutation.
+func (m *TicketTriageMutation) CompletionTokens() (r int, exists bool) {
+	v := m.completion_tokens
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCompletionTokens returns the old "completion_tokens" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldCompletionTokens(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCompletionTokens is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCompletionTokens requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCompletionTokens: %w", err)
+	}
+	return oldValue.CompletionTokens, nil
+}
+
+// AddCompletionTokens adds i to the "completion_tokens" field.
+func (m *TicketTriageMutation) AddCompletionTokens(i int) {
+	if m.addcompletion_tokens != nil {
+		*m.addcompletion_tokens += i
+	} else {
+		m.addcompletion_tokens = &i
+	}
+}
+
+// AddedCompletionTokens returns the value that was added to the "completion_tokens" field in this mutation.
+func (m *TicketTriageMutation) AddedCompletionTokens() (r int, exists bool) {
+	v := m.addcompletion_tokens
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetCompletionTokens resets all changes to the "completion_tokens" field.
+func (m *TicketTriageMutation) ResetCompletionTokens() {
+	m.completion_tokens = nil
+	m.addcompletion_tokens = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *TicketTriageMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *TicketTriageMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *TicketTriageMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetClaimedAt sets the "claimed_at" field.
+func (m *TicketTriageMutation) SetClaimedAt(t time.Time) {
+	m.claimed_at = &t
+}
+
+// ClaimedAt returns the value of the "claimed_at" field in the mutation.
+func (m *TicketTriageMutation) ClaimedAt() (r time.Time, exists bool) {
+	v := m.claimed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClaimedAt returns the old "claimed_at" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldClaimedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClaimedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClaimedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClaimedAt: %w", err)
+	}
+	return oldValue.ClaimedAt, nil
+}
+
+// ClearClaimedAt clears the value of the "claimed_at" field.
+func (m *TicketTriageMutation) ClearClaimedAt() {
+	m.claimed_at = nil
+	m.clearedFields[tickettriage.FieldClaimedAt] = struct{}{}
+}
+
+// ClaimedAtCleared returns if the "claimed_at" field was cleared in this mutation.
+func (m *TicketTriageMutation) ClaimedAtCleared() bool {
+	_, ok := m.clearedFields[tickettriage.FieldClaimedAt]
+	return ok
+}
+
+// ResetClaimedAt resets all changes to the "claimed_at" field.
+func (m *TicketTriageMutation) ResetClaimedAt() {
+	m.claimed_at = nil
+	delete(m.clearedFields, tickettriage.FieldClaimedAt)
+}
+
+// SetDecidedAt sets the "decided_at" field.
+func (m *TicketTriageMutation) SetDecidedAt(t time.Time) {
+	m.decided_at = &t
+}
+
+// DecidedAt returns the value of the "decided_at" field in the mutation.
+func (m *TicketTriageMutation) DecidedAt() (r time.Time, exists bool) {
+	v := m.decided_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDecidedAt returns the old "decided_at" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldDecidedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDecidedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDecidedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDecidedAt: %w", err)
+	}
+	return oldValue.DecidedAt, nil
+}
+
+// ClearDecidedAt clears the value of the "decided_at" field.
+func (m *TicketTriageMutation) ClearDecidedAt() {
+	m.decided_at = nil
+	m.clearedFields[tickettriage.FieldDecidedAt] = struct{}{}
+}
+
+// DecidedAtCleared returns if the "decided_at" field was cleared in this mutation.
+func (m *TicketTriageMutation) DecidedAtCleared() bool {
+	_, ok := m.clearedFields[tickettriage.FieldDecidedAt]
+	return ok
+}
+
+// ResetDecidedAt resets all changes to the "decided_at" field.
+func (m *TicketTriageMutation) ResetDecidedAt() {
+	m.decided_at = nil
+	delete(m.clearedFields, tickettriage.FieldDecidedAt)
+}
+
+// SetVerdict sets the "verdict" field.
+func (m *TicketTriageMutation) SetVerdict(t tickettriage.Verdict) {
+	m.verdict = &t
+}
+
+// Verdict returns the value of the "verdict" field in the mutation.
+func (m *TicketTriageMutation) Verdict() (r tickettriage.Verdict, exists bool) {
+	v := m.verdict
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVerdict returns the old "verdict" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldVerdict(ctx context.Context) (v *tickettriage.Verdict, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVerdict is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVerdict requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVerdict: %w", err)
+	}
+	return oldValue.Verdict, nil
+}
+
+// ClearVerdict clears the value of the "verdict" field.
+func (m *TicketTriageMutation) ClearVerdict() {
+	m.verdict = nil
+	m.clearedFields[tickettriage.FieldVerdict] = struct{}{}
+}
+
+// VerdictCleared returns if the "verdict" field was cleared in this mutation.
+func (m *TicketTriageMutation) VerdictCleared() bool {
+	_, ok := m.clearedFields[tickettriage.FieldVerdict]
+	return ok
+}
+
+// ResetVerdict resets all changes to the "verdict" field.
+func (m *TicketTriageMutation) ResetVerdict() {
+	m.verdict = nil
+	delete(m.clearedFields, tickettriage.FieldVerdict)
+}
+
+// SetVerdictByUserID sets the "verdict_by_user_id" field.
+func (m *TicketTriageMutation) SetVerdictByUserID(s string) {
+	m.verdict_by_user_id = &s
+}
+
+// VerdictByUserID returns the value of the "verdict_by_user_id" field in the mutation.
+func (m *TicketTriageMutation) VerdictByUserID() (r string, exists bool) {
+	v := m.verdict_by_user_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVerdictByUserID returns the old "verdict_by_user_id" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldVerdictByUserID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVerdictByUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVerdictByUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVerdictByUserID: %w", err)
+	}
+	return oldValue.VerdictByUserID, nil
+}
+
+// ClearVerdictByUserID clears the value of the "verdict_by_user_id" field.
+func (m *TicketTriageMutation) ClearVerdictByUserID() {
+	m.verdict_by_user_id = nil
+	m.clearedFields[tickettriage.FieldVerdictByUserID] = struct{}{}
+}
+
+// VerdictByUserIDCleared returns if the "verdict_by_user_id" field was cleared in this mutation.
+func (m *TicketTriageMutation) VerdictByUserIDCleared() bool {
+	_, ok := m.clearedFields[tickettriage.FieldVerdictByUserID]
+	return ok
+}
+
+// ResetVerdictByUserID resets all changes to the "verdict_by_user_id" field.
+func (m *TicketTriageMutation) ResetVerdictByUserID() {
+	m.verdict_by_user_id = nil
+	delete(m.clearedFields, tickettriage.FieldVerdictByUserID)
+}
+
+// SetVerdictAt sets the "verdict_at" field.
+func (m *TicketTriageMutation) SetVerdictAt(t time.Time) {
+	m.verdict_at = &t
+}
+
+// VerdictAt returns the value of the "verdict_at" field in the mutation.
+func (m *TicketTriageMutation) VerdictAt() (r time.Time, exists bool) {
+	v := m.verdict_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVerdictAt returns the old "verdict_at" field's value of the TicketTriage entity.
+// If the TicketTriage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketTriageMutation) OldVerdictAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVerdictAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVerdictAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVerdictAt: %w", err)
+	}
+	return oldValue.VerdictAt, nil
+}
+
+// ClearVerdictAt clears the value of the "verdict_at" field.
+func (m *TicketTriageMutation) ClearVerdictAt() {
+	m.verdict_at = nil
+	m.clearedFields[tickettriage.FieldVerdictAt] = struct{}{}
+}
+
+// VerdictAtCleared returns if the "verdict_at" field was cleared in this mutation.
+func (m *TicketTriageMutation) VerdictAtCleared() bool {
+	_, ok := m.clearedFields[tickettriage.FieldVerdictAt]
+	return ok
+}
+
+// ResetVerdictAt resets all changes to the "verdict_at" field.
+func (m *TicketTriageMutation) ResetVerdictAt() {
+	m.verdict_at = nil
+	delete(m.clearedFields, tickettriage.FieldVerdictAt)
+}
+
+// ClearTicket clears the "ticket" edge to the Ticket entity.
+func (m *TicketTriageMutation) ClearTicket() {
+	m.clearedticket = true
+	m.clearedFields[tickettriage.FieldTicketID] = struct{}{}
+}
+
+// TicketCleared reports if the "ticket" edge to the Ticket entity was cleared.
+func (m *TicketTriageMutation) TicketCleared() bool {
+	return m.clearedticket
+}
+
+// TicketIDs returns the "ticket" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// TicketID instead. It exists only for internal usage by the builders.
+func (m *TicketTriageMutation) TicketIDs() (ids []int) {
+	if id := m.ticket; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetTicket resets all changes to the "ticket" edge.
+func (m *TicketTriageMutation) ResetTicket() {
+	m.ticket = nil
+	m.clearedticket = false
+}
+
+// Where appends a list predicates to the TicketTriageMutation builder.
+func (m *TicketTriageMutation) Where(ps ...predicate.TicketTriage) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the TicketTriageMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *TicketTriageMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.TicketTriage, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *TicketTriageMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *TicketTriageMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (TicketTriage).
+func (m *TicketTriageMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *TicketTriageMutation) Fields() []string {
+	fields := make([]string, 0, 22)
+	if m.ticket != nil {
+		fields = append(fields, tickettriage.FieldTicketID)
+	}
+	if m.state != nil {
+		fields = append(fields, tickettriage.FieldState)
+	}
+	if m.mode != nil {
+		fields = append(fields, tickettriage.FieldMode)
+	}
+	if m.topic != nil {
+		fields = append(fields, tickettriage.FieldTopic)
+	}
+	if m.suggested_action != nil {
+		fields = append(fields, tickettriage.FieldSuggestedAction)
+	}
+	if m.missing_details != nil {
+		fields = append(fields, tickettriage.FieldMissingDetails)
+	}
+	if m.summary != nil {
+		fields = append(fields, tickettriage.FieldSummary)
+	}
+	if m.language != nil {
+		fields = append(fields, tickettriage.FieldLanguage)
+	}
+	if m.duplicate_of != nil {
+		fields = append(fields, tickettriage.FieldDuplicateOf)
+	}
+	if m.model != nil {
+		fields = append(fields, tickettriage.FieldModel)
+	}
+	if m.prompt_version != nil {
+		fields = append(fields, tickettriage.FieldPromptVersion)
+	}
+	if m.error_code != nil {
+		fields = append(fields, tickettriage.FieldErrorCode)
+	}
+	if m.attempts != nil {
+		fields = append(fields, tickettriage.FieldAttempts)
+	}
+	if m.duration_ms != nil {
+		fields = append(fields, tickettriage.FieldDurationMs)
+	}
+	if m.prompt_tokens != nil {
+		fields = append(fields, tickettriage.FieldPromptTokens)
+	}
+	if m.completion_tokens != nil {
+		fields = append(fields, tickettriage.FieldCompletionTokens)
+	}
+	if m.created_at != nil {
+		fields = append(fields, tickettriage.FieldCreatedAt)
+	}
+	if m.claimed_at != nil {
+		fields = append(fields, tickettriage.FieldClaimedAt)
+	}
+	if m.decided_at != nil {
+		fields = append(fields, tickettriage.FieldDecidedAt)
+	}
+	if m.verdict != nil {
+		fields = append(fields, tickettriage.FieldVerdict)
+	}
+	if m.verdict_by_user_id != nil {
+		fields = append(fields, tickettriage.FieldVerdictByUserID)
+	}
+	if m.verdict_at != nil {
+		fields = append(fields, tickettriage.FieldVerdictAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *TicketTriageMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case tickettriage.FieldTicketID:
+		return m.TicketID()
+	case tickettriage.FieldState:
+		return m.State()
+	case tickettriage.FieldMode:
+		return m.Mode()
+	case tickettriage.FieldTopic:
+		return m.Topic()
+	case tickettriage.FieldSuggestedAction:
+		return m.SuggestedAction()
+	case tickettriage.FieldMissingDetails:
+		return m.MissingDetails()
+	case tickettriage.FieldSummary:
+		return m.Summary()
+	case tickettriage.FieldLanguage:
+		return m.Language()
+	case tickettriage.FieldDuplicateOf:
+		return m.DuplicateOf()
+	case tickettriage.FieldModel:
+		return m.Model()
+	case tickettriage.FieldPromptVersion:
+		return m.PromptVersion()
+	case tickettriage.FieldErrorCode:
+		return m.ErrorCode()
+	case tickettriage.FieldAttempts:
+		return m.Attempts()
+	case tickettriage.FieldDurationMs:
+		return m.DurationMs()
+	case tickettriage.FieldPromptTokens:
+		return m.PromptTokens()
+	case tickettriage.FieldCompletionTokens:
+		return m.CompletionTokens()
+	case tickettriage.FieldCreatedAt:
+		return m.CreatedAt()
+	case tickettriage.FieldClaimedAt:
+		return m.ClaimedAt()
+	case tickettriage.FieldDecidedAt:
+		return m.DecidedAt()
+	case tickettriage.FieldVerdict:
+		return m.Verdict()
+	case tickettriage.FieldVerdictByUserID:
+		return m.VerdictByUserID()
+	case tickettriage.FieldVerdictAt:
+		return m.VerdictAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *TicketTriageMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case tickettriage.FieldTicketID:
+		return m.OldTicketID(ctx)
+	case tickettriage.FieldState:
+		return m.OldState(ctx)
+	case tickettriage.FieldMode:
+		return m.OldMode(ctx)
+	case tickettriage.FieldTopic:
+		return m.OldTopic(ctx)
+	case tickettriage.FieldSuggestedAction:
+		return m.OldSuggestedAction(ctx)
+	case tickettriage.FieldMissingDetails:
+		return m.OldMissingDetails(ctx)
+	case tickettriage.FieldSummary:
+		return m.OldSummary(ctx)
+	case tickettriage.FieldLanguage:
+		return m.OldLanguage(ctx)
+	case tickettriage.FieldDuplicateOf:
+		return m.OldDuplicateOf(ctx)
+	case tickettriage.FieldModel:
+		return m.OldModel(ctx)
+	case tickettriage.FieldPromptVersion:
+		return m.OldPromptVersion(ctx)
+	case tickettriage.FieldErrorCode:
+		return m.OldErrorCode(ctx)
+	case tickettriage.FieldAttempts:
+		return m.OldAttempts(ctx)
+	case tickettriage.FieldDurationMs:
+		return m.OldDurationMs(ctx)
+	case tickettriage.FieldPromptTokens:
+		return m.OldPromptTokens(ctx)
+	case tickettriage.FieldCompletionTokens:
+		return m.OldCompletionTokens(ctx)
+	case tickettriage.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case tickettriage.FieldClaimedAt:
+		return m.OldClaimedAt(ctx)
+	case tickettriage.FieldDecidedAt:
+		return m.OldDecidedAt(ctx)
+	case tickettriage.FieldVerdict:
+		return m.OldVerdict(ctx)
+	case tickettriage.FieldVerdictByUserID:
+		return m.OldVerdictByUserID(ctx)
+	case tickettriage.FieldVerdictAt:
+		return m.OldVerdictAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown TicketTriage field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *TicketTriageMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case tickettriage.FieldTicketID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTicketID(v)
+		return nil
+	case tickettriage.FieldState:
+		v, ok := value.(tickettriage.State)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetState(v)
+		return nil
+	case tickettriage.FieldMode:
+		v, ok := value.(tickettriage.Mode)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMode(v)
+		return nil
+	case tickettriage.FieldTopic:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTopic(v)
+		return nil
+	case tickettriage.FieldSuggestedAction:
+		v, ok := value.(tickettriage.SuggestedAction)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSuggestedAction(v)
+		return nil
+	case tickettriage.FieldMissingDetails:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMissingDetails(v)
+		return nil
+	case tickettriage.FieldSummary:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSummary(v)
+		return nil
+	case tickettriage.FieldLanguage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLanguage(v)
+		return nil
+	case tickettriage.FieldDuplicateOf:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDuplicateOf(v)
+		return nil
+	case tickettriage.FieldModel:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModel(v)
+		return nil
+	case tickettriage.FieldPromptVersion:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPromptVersion(v)
+		return nil
+	case tickettriage.FieldErrorCode:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetErrorCode(v)
+		return nil
+	case tickettriage.FieldAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAttempts(v)
+		return nil
+	case tickettriage.FieldDurationMs:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDurationMs(v)
+		return nil
+	case tickettriage.FieldPromptTokens:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPromptTokens(v)
+		return nil
+	case tickettriage.FieldCompletionTokens:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCompletionTokens(v)
+		return nil
+	case tickettriage.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case tickettriage.FieldClaimedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClaimedAt(v)
+		return nil
+	case tickettriage.FieldDecidedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDecidedAt(v)
+		return nil
+	case tickettriage.FieldVerdict:
+		v, ok := value.(tickettriage.Verdict)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVerdict(v)
+		return nil
+	case tickettriage.FieldVerdictByUserID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVerdictByUserID(v)
+		return nil
+	case tickettriage.FieldVerdictAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVerdictAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown TicketTriage field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *TicketTriageMutation) AddedFields() []string {
+	var fields []string
+	if m.addattempts != nil {
+		fields = append(fields, tickettriage.FieldAttempts)
+	}
+	if m.addduration_ms != nil {
+		fields = append(fields, tickettriage.FieldDurationMs)
+	}
+	if m.addprompt_tokens != nil {
+		fields = append(fields, tickettriage.FieldPromptTokens)
+	}
+	if m.addcompletion_tokens != nil {
+		fields = append(fields, tickettriage.FieldCompletionTokens)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *TicketTriageMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case tickettriage.FieldAttempts:
+		return m.AddedAttempts()
+	case tickettriage.FieldDurationMs:
+		return m.AddedDurationMs()
+	case tickettriage.FieldPromptTokens:
+		return m.AddedPromptTokens()
+	case tickettriage.FieldCompletionTokens:
+		return m.AddedCompletionTokens()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *TicketTriageMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case tickettriage.FieldAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAttempts(v)
+		return nil
+	case tickettriage.FieldDurationMs:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddDurationMs(v)
+		return nil
+	case tickettriage.FieldPromptTokens:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPromptTokens(v)
+		return nil
+	case tickettriage.FieldCompletionTokens:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddCompletionTokens(v)
+		return nil
+	}
+	return fmt.Errorf("unknown TicketTriage numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *TicketTriageMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(tickettriage.FieldSuggestedAction) {
+		fields = append(fields, tickettriage.FieldSuggestedAction)
+	}
+	if m.FieldCleared(tickettriage.FieldMissingDetails) {
+		fields = append(fields, tickettriage.FieldMissingDetails)
+	}
+	if m.FieldCleared(tickettriage.FieldDuplicateOf) {
+		fields = append(fields, tickettriage.FieldDuplicateOf)
+	}
+	if m.FieldCleared(tickettriage.FieldClaimedAt) {
+		fields = append(fields, tickettriage.FieldClaimedAt)
+	}
+	if m.FieldCleared(tickettriage.FieldDecidedAt) {
+		fields = append(fields, tickettriage.FieldDecidedAt)
+	}
+	if m.FieldCleared(tickettriage.FieldVerdict) {
+		fields = append(fields, tickettriage.FieldVerdict)
+	}
+	if m.FieldCleared(tickettriage.FieldVerdictByUserID) {
+		fields = append(fields, tickettriage.FieldVerdictByUserID)
+	}
+	if m.FieldCleared(tickettriage.FieldVerdictAt) {
+		fields = append(fields, tickettriage.FieldVerdictAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *TicketTriageMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *TicketTriageMutation) ClearField(name string) error {
+	switch name {
+	case tickettriage.FieldSuggestedAction:
+		m.ClearSuggestedAction()
+		return nil
+	case tickettriage.FieldMissingDetails:
+		m.ClearMissingDetails()
+		return nil
+	case tickettriage.FieldDuplicateOf:
+		m.ClearDuplicateOf()
+		return nil
+	case tickettriage.FieldClaimedAt:
+		m.ClearClaimedAt()
+		return nil
+	case tickettriage.FieldDecidedAt:
+		m.ClearDecidedAt()
+		return nil
+	case tickettriage.FieldVerdict:
+		m.ClearVerdict()
+		return nil
+	case tickettriage.FieldVerdictByUserID:
+		m.ClearVerdictByUserID()
+		return nil
+	case tickettriage.FieldVerdictAt:
+		m.ClearVerdictAt()
+		return nil
+	}
+	return fmt.Errorf("unknown TicketTriage nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *TicketTriageMutation) ResetField(name string) error {
+	switch name {
+	case tickettriage.FieldTicketID:
+		m.ResetTicketID()
+		return nil
+	case tickettriage.FieldState:
+		m.ResetState()
+		return nil
+	case tickettriage.FieldMode:
+		m.ResetMode()
+		return nil
+	case tickettriage.FieldTopic:
+		m.ResetTopic()
+		return nil
+	case tickettriage.FieldSuggestedAction:
+		m.ResetSuggestedAction()
+		return nil
+	case tickettriage.FieldMissingDetails:
+		m.ResetMissingDetails()
+		return nil
+	case tickettriage.FieldSummary:
+		m.ResetSummary()
+		return nil
+	case tickettriage.FieldLanguage:
+		m.ResetLanguage()
+		return nil
+	case tickettriage.FieldDuplicateOf:
+		m.ResetDuplicateOf()
+		return nil
+	case tickettriage.FieldModel:
+		m.ResetModel()
+		return nil
+	case tickettriage.FieldPromptVersion:
+		m.ResetPromptVersion()
+		return nil
+	case tickettriage.FieldErrorCode:
+		m.ResetErrorCode()
+		return nil
+	case tickettriage.FieldAttempts:
+		m.ResetAttempts()
+		return nil
+	case tickettriage.FieldDurationMs:
+		m.ResetDurationMs()
+		return nil
+	case tickettriage.FieldPromptTokens:
+		m.ResetPromptTokens()
+		return nil
+	case tickettriage.FieldCompletionTokens:
+		m.ResetCompletionTokens()
+		return nil
+	case tickettriage.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case tickettriage.FieldClaimedAt:
+		m.ResetClaimedAt()
+		return nil
+	case tickettriage.FieldDecidedAt:
+		m.ResetDecidedAt()
+		return nil
+	case tickettriage.FieldVerdict:
+		m.ResetVerdict()
+		return nil
+	case tickettriage.FieldVerdictByUserID:
+		m.ResetVerdictByUserID()
+		return nil
+	case tickettriage.FieldVerdictAt:
+		m.ResetVerdictAt()
+		return nil
+	}
+	return fmt.Errorf("unknown TicketTriage field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *TicketTriageMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.ticket != nil {
+		edges = append(edges, tickettriage.EdgeTicket)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *TicketTriageMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case tickettriage.EdgeTicket:
+		if id := m.ticket; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *TicketTriageMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *TicketTriageMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *TicketTriageMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedticket {
+		edges = append(edges, tickettriage.EdgeTicket)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *TicketTriageMutation) EdgeCleared(name string) bool {
+	switch name {
+	case tickettriage.EdgeTicket:
+		return m.clearedticket
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *TicketTriageMutation) ClearEdge(name string) error {
+	switch name {
+	case tickettriage.EdgeTicket:
+		m.ClearTicket()
+		return nil
+	}
+	return fmt.Errorf("unknown TicketTriage unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *TicketTriageMutation) ResetEdge(name string) error {
+	switch name {
+	case tickettriage.EdgeTicket:
+		m.ResetTicket()
+		return nil
+	}
+	return fmt.Errorf("unknown TicketTriage edge %s", name)
 }
 
 // UploadLogMutation represents an operation that mutates the UploadLog nodes in the graph.

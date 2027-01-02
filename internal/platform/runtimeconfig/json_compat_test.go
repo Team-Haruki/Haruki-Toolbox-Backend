@@ -212,3 +212,38 @@ func TestDiagnosticsSwitch(t *testing.T) {
 		}
 	}
 }
+
+func TestTicketTriageMode(t *testing.T) {
+	for stored, want := range map[string]TicketTriageMode{
+		`{}`:                                TicketTriageOff,
+		`{"ticketTriageMode":""}`:           TicketTriageOff,
+		`{"ticketTriageMode":"off"}`:        TicketTriageOff,
+		`{"ticketTriageMode":"observe"}`:    TicketTriageObserve,
+		`{"ticketTriageMode":"auto"}`:       TicketTriageAuto,
+		`{"ticketTriageMode":"Observe"}`:    TicketTriageOff,
+		`{"ticketTriageMode":"everything"}`: TicketTriageOff,
+	} {
+		var snapshot Snapshot
+		if err := unmarshalSnapshot([]byte(stored), &snapshot); err != nil || snapshot.TicketTriage() != want {
+			t.Errorf("%s is %q, %v; want %q", stored, snapshot.TicketTriage(), err, want)
+		}
+	}
+	if encoded, err := marshalSnapshot(Snapshot{}); err != nil || bytes.Contains(encoded, []byte("ticketTriageMode")) {
+		t.Errorf("a missing field is written: %s, %v", encoded, err)
+	}
+	store, _ := newRuntimeConfigRedisStore(t)
+	service := New(Snapshot{PrivateAPIToken: "seed"}, store)
+	for _, mode := range []TicketTriageMode{TicketTriageObserve, TicketTriageOff} {
+		if err := service.Update(t.Context(), Update{TicketTriageMode: &mode}); err != nil {
+			t.Fatal(err)
+		}
+		agent := "agent"
+		if err := service.Update(t.Context(), Update{PrivateAPIUserAgent: &agent}); err != nil {
+			t.Fatal(err)
+		}
+		current, err := New(Snapshot{}, store).Current(t.Context())
+		if err != nil || current.TicketTriageMode != mode || current.PrivateAPIToken != "seed" {
+			t.Errorf("stored %q, read %+v, %v", mode, current, err)
+		}
+	}
+}

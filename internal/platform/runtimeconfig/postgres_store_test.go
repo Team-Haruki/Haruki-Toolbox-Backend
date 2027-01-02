@@ -132,17 +132,17 @@ func TestPostgresRuntimeStorePreservesDependencyErrorsAndAtomicUpdates(t *testin
 	}
 
 	store := &postgresStore{db: db}
-	keys, enabled := []string{"userCards"}, true
-	update := Update{AllowedKeys: &keys, OAuth2DeviceFlowEnabled: &enabled, DiagnosticsEnabled: &enabled}
+	keys, enabled, mode := []string{"userCards"}, true, TicketTriageObserve
+	update := Update{AllowedKeys: &keys, OAuth2DeviceFlowEnabled: &enabled, DiagnosticsEnabled: &enabled, TicketTriageMode: &mode}
 	match := &runtimePatchMatch{wantKeys: keys[0]}
 	mock.ExpectQuery("UPDATE runtime_configurations").WithArgs(1, match).WillReturnError(outage)
 	if _, err := store.Apply(t.Context(), update, Snapshot{}); !errors.Is(err, outage) {
 		t.Fatalf("settings write did not surface database outage: %v", err)
 	}
 	mock.ExpectQuery("UPDATE runtime_configurations").WithArgs(1, match).
-		WillReturnRows(sqlmock.NewRows([]string{"snapshot"}).AddRow(`{"publicApiAllowedKeys":["userCards"],"oauth2DeviceFlowEnabled":true,"diagnosticsEnabled":true,"privateApiToken":"existing-fixture"}`))
+		WillReturnRows(sqlmock.NewRows([]string{"snapshot"}).AddRow(`{"publicApiAllowedKeys":["userCards"],"oauth2DeviceFlowEnabled":true,"diagnosticsEnabled":true,"ticketTriageMode":"observe","privateApiToken":"existing-fixture"}`))
 	got, err := store.Apply(t.Context(), update, Snapshot{})
-	if err != nil || !got.OAuth2DeviceFlowSwitchOn() || !got.DiagnosticsSwitchOn() || !slices.Equal(got.AllowedKeys, keys) || got.PrivateAPIToken != "existing-fixture" {
+	if err != nil || !got.OAuth2DeviceFlowSwitchOn() || !got.DiagnosticsSwitchOn() || got.TicketTriage() != mode || !slices.Equal(got.AllowedKeys, keys) || got.PrivateAPIToken != "existing-fixture" {
 		t.Fatalf("partial update did not return the committed settings: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -159,5 +159,6 @@ func (m *runtimePatchMatch) Match(value driver.Value) bool {
 	}
 	var patch Snapshot
 	return unmarshalSnapshot([]byte(raw), &patch) == nil && patch.OAuth2DeviceFlowSwitchOn() && patch.DiagnosticsSwitchOn() &&
+		patch.TicketTriageMode == TicketTriageObserve &&
 		slices.Equal(patch.AllowedKeys, []string{m.wantKeys})
 }

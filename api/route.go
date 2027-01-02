@@ -70,8 +70,10 @@ type Dependencies struct {
 	AfdianOAuth               userSponsorModule.OAuthConfig
 	MiscAssets                miscModule.AssetsConfig
 	TicketNotifications       ticketsModule.NotificationConfig
-	HydraConfig               *harukiOAuth2.HydraConfig
-	AdminFrontendURL          string
+	// TicketTriage is nil when ticket_triage.enabled is false.
+	TicketTriage     userTicketsModule.Triage
+	HydraConfig      *harukiOAuth2.HydraConfig
+	AdminFrontendURL string
 	// OAuth2DeviceFlow is the startup device-flow configuration; RegisterRoutes
 	// adds the runtime switch to it.
 	OAuth2DeviceFlow  oauth2Module.DeviceFlowConfig
@@ -184,7 +186,7 @@ func registerAdminRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 	adminGroup := adminCoreModule.AdminRootGroup(apiHelper)
 	adminGroup.Use(adminCoreModule.RequireTrustedBrowserOrigin(dependencies.AdminFrontendURL))
 	requireReauth := adminModule.RequireRecentAdminReauth(apiHelper)
-	adminModule.RegisterAdminRoutes(apiHelper, adminGroup)
+	adminModule.RegisterAdminRoutes(apiHelper, adminGroup, dependencies.TicketTriage != nil)
 	adminUsersModule.RegisterAdminUserRoutes(apiHelper, adminGroup, dependencies.HydraConfig, dependencies.UserDataBuilder, requireReauth, dependencies.UserProfileConfig.AvatarSaveDir())
 	adminContentModule.RegisterAdminContentRoutes(apiHelper, adminGroup)
 	adminGameBindingsModule.RegisterAdminGlobalGameAccountBindingRoutes(apiHelper, adminGroup, requireReauth)
@@ -194,6 +196,9 @@ func registerAdminRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 	adminSyslogModule.RegisterAdminSystemLogRoutes(apiHelper, adminGroup)
 	adminStatsModule.RegisterAdminStatisticsRoutes(apiHelper, adminGroup)
 	adminTicketsModule.RegisterAdminTicketRoutes(apiHelper, adminGroup, dependencies.TicketNotifications)
+	if dependencies.TicketTriage != nil {
+		adminTicketsModule.RegisterAdminTicketTriageRoutes(apiHelper, adminGroup)
+	}
 	botSecurityModule.RegisterAdminRoutes(apiHelper, adminGroup, botSecurityModule.AdminRouteOptions{})
 	storyModule.RegisterAdminRoutes(apiHelper, adminGroup, dependencies.Story)
 }
@@ -211,6 +216,6 @@ func registerUserRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, d
 	userSocialModule.RegisterUserSocialRoutes(apiHelper, dependencies.TurnstileVerifier, dependencies.SocialBotVerify)
 	userGameBindingsModule.RegisterUserGameAccountBindingRoutes(apiHelper)
 	userActivityModule.RegisterUserActivityLogRoutes(apiHelper)
-	userTicketsModule.RegisterUserTicketRoutes(apiHelper, dependencies.TicketNotifications)
+	userTicketsModule.RegisterUserTicketRoutes(apiHelper, dependencies.TicketNotifications, dependencies.TicketTriage)
 	userPlaylistsModule.RegisterUserPlaylistRoutes(apiHelper)
 }

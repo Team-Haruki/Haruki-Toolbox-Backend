@@ -3,6 +3,7 @@ package admin
 import (
 	"bytes"
 	json "encoding/json/v2"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,10 +12,13 @@ import (
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
+	_ "github.com/mattn/go-sqlite3"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -132,7 +136,7 @@ func TestHandleUpdateRuntimeConfig(t *testing.T) {
 	helper.SetAllowedKeys([]string{"old-key"})
 
 	app := fiber.New()
-	app.Put("/", handleUpdateRuntimeConfig(helper))
+	app.Put("/", handleUpdateRuntimeConfig(helper, true))
 
 	payload := map[string]any{
 		"publicApiAllowedKeys": []string{" key-a ", "key-b"},
@@ -173,8 +177,9 @@ func TestHandleUpdateRuntimeConfig(t *testing.T) {
 }
 
 type runtimeConfigTestView struct {
-	OAuth2DeviceFlowEnabled *bool `json:"oauth2DeviceFlowEnabled"`
-	DiagnosticsEnabled      *bool `json:"diagnosticsEnabled"`
+	OAuth2DeviceFlowEnabled *bool  `json:"oauth2DeviceFlowEnabled"`
+	DiagnosticsEnabled      *bool  `json:"diagnosticsEnabled"`
+	TicketTriageMode        string `json:"ticketTriageMode"`
 }
 
 // decodeRuntimeConfigResponse returns updatedData; a nil switch means the
@@ -194,8 +199,8 @@ func TestHandleUpdateRuntimeConfigDiagnosticsSwitch(t *testing.T) {
 	helper, redisManager := newAdminConfigRedisHelper(t)
 	other := &harukiAPIHelper.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{Redis: redisManager}}
 	app := fiber.New()
-	app.Put("/", handleUpdateRuntimeConfig(helper))
-	app.Get("/", handleGetRuntimeConfig(helper))
+	app.Put("/", handleUpdateRuntimeConfig(helper, true))
+	app.Get("/", handleGetRuntimeConfig(helper, true))
 	// Omitting the field keeps the switch; before the first change it is off.
 	for _, tc := range []struct {
 		method, body string
@@ -222,13 +227,71 @@ func TestHandleUpdateRuntimeConfigDiagnosticsSwitch(t *testing.T) {
 	}
 }
 
+func TestHandleUpdateRuntimeConfigTicketTriageMode(t *testing.T) {
+	helper, redisManager := newAdminConfigRedisHelper(t)
+	db := enttest.Open(t, "sqlite3", "file:"+t.Name()+"?mode=memory&cache=shared&_fk=1")
+	defer db.Close()
+	helper.DBManager.DB = db
+	other := &harukiAPIHelper.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{Redis: redisManager}}
+	app := fiber.New()
+	app.Put("/", handleUpdateRuntimeConfig(helper, true))
+	app.Get("/", handleGetRuntimeConfig(helper, true))
+	// Omitting the field keeps the mode; before the first change it is off. The
+	// audit log has the new mode, or why it was refused.
+	for _, tc := range []struct {
+		method, body string
+		status       int
+		want         string
+		audit        string
+	}{
+		{http.MethodGet, "", fiber.StatusOK, "off", ""},
+		{http.MethodPut, `{"ticketTriageMode":"observe"}`, fiber.StatusOK, "observe", `"ticketTriageMode":"observe"`},
+		{http.MethodPut, `{"privateApiUserAgent":"agent"}`, fiber.StatusOK, "observe", `"updatedWebhookFlag":false`},
+		{http.MethodPut, `{"ticketTriageMode":"auto"}`, fiber.StatusBadRequest, "observe", "invalid_ticket_triage_mode"},
+		{http.MethodPut, `{"ticketTriageMode":"Observe"}`, fiber.StatusBadRequest, "observe", "invalid_ticket_triage_mode"},
+		{http.MethodPut, `{"ticketTriageMode":"","webhookEnabled":true}`, fiber.StatusBadRequest, "observe", "invalid_ticket_triage_mode"},
+		{http.MethodPut, `{"ticketTriageMode":"off"}`, fiber.StatusOK, "off", `"ticketTriageMode":"off"`},
+	} {
+		before := db.SystemLog.Query().CountX(t.Context())
+		req := httptest.NewRequest(tc.method, "/", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != tc.status {
+			t.Errorf("%s %s answered %d, want %d", tc.method, tc.body, resp.StatusCode, tc.status)
+		}
+		if got := decodeRuntimeConfigResponse(t, resp).TicketTriageMode; resp.StatusCode == fiber.StatusOK && got != tc.want {
+			t.Errorf("%s %s answered the mode %q, want %q", tc.method, tc.body, got, tc.want)
+		}
+		if snapshot, err := other.CurrentRuntimeConfig(t.Context()); err != nil || string(snapshot.TicketTriage()) != tc.want {
+			t.Errorf("after %s %s another instance sees %q, %v", tc.method, tc.body, snapshot.TicketTriage(), err)
+		}
+		logs := db.SystemLog.Query().Order(systemlog.ByID()).Offset(before).AllX(t.Context())
+		if tc.audit == "" {
+			if len(logs) != 0 {
+				t.Errorf("%s wrote %d audit rows", tc.method, len(logs))
+			}
+			continue
+		}
+		if len(logs) != 1 {
+			t.Errorf("%s %s wrote %d audit rows, want 1", tc.method, tc.body, len(logs))
+			continue
+		}
+		if metadata, err := json.Marshal(logs[0].Metadata); err != nil || !strings.Contains(string(metadata), tc.audit) {
+			t.Errorf("%s %s: audit metadata %s, %v; want %s", tc.method, tc.body, metadata, err, tc.audit)
+		}
+	}
+}
+
 func TestHandleUpdateRuntimeConfigDeviceFlowSwitch(t *testing.T) {
 	helper, redisManager := newAdminConfigRedisHelper(t)
 	other := &harukiAPIHelper.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{Redis: redisManager}}
 
 	app := fiber.New()
-	app.Put("/", handleUpdateRuntimeConfig(helper))
-	app.Get("/", handleGetRuntimeConfig(helper))
+	app.Put("/", handleUpdateRuntimeConfig(helper, true))
+	app.Get("/", handleGetRuntimeConfig(helper, true))
 	put := func(body string) runtimeConfigTestView {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPut, "/", bytes.NewReader([]byte(body)))
@@ -338,7 +401,7 @@ func TestHandleUpdateRuntimeConfigPropagatesAcrossHelpers(t *testing.T) {
 	}
 
 	app := fiber.New()
-	app.Put("/", handleUpdateRuntimeConfig(helper1))
+	app.Put("/", handleUpdateRuntimeConfig(helper1, true))
 
 	body, err := json.Marshal(map[string]any{
 		"publicApiAllowedKeys": []string{"shared-key"},
@@ -364,5 +427,37 @@ func TestHandleUpdateRuntimeConfigPropagatesAcrossHelpers(t *testing.T) {
 	keys := helper2.GetAllowedKeys()
 	if len(keys) != 1 || keys[0] != "shared-key" {
 		t.Fatalf("helper2 public api keys = %#v, want [shared-key]", keys)
+	}
+}
+
+// Without ticket_triage.enabled the page has nothing to show a switch for, and
+// whoever sets it all the same learns that it does nothing.
+func TestRuntimeConfigWithoutTicketTriage(t *testing.T) {
+	helper, _ := newAdminConfigRedisHelper(t)
+	app := fiber.New()
+	app.Put("/", handleUpdateRuntimeConfig(helper, false))
+	app.Get("/", handleGetRuntimeConfig(helper, false))
+	for _, tc := range []struct {
+		method, body string
+		status       int
+	}{
+		{http.MethodGet, "", fiber.StatusOK},
+		{http.MethodPut, `{"ticketTriageMode":"observe"}`, fiber.StatusBadRequest},
+		{http.MethodPut, `{"privateApiUserAgent":"agent"}`, fiber.StatusOK},
+	} {
+		req := httptest.NewRequest(tc.method, "/", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil || resp.StatusCode != tc.status || strings.Contains(string(answer), `"ticketTriageMode"`) {
+			t.Errorf("%s %s answered %d %s, %v", tc.method, tc.body, resp.StatusCode, answer, err)
+		}
+	}
+	if snapshot, err := helper.CurrentRuntimeConfig(t.Context()); err != nil || snapshot.TicketTriageMode != "" {
+		t.Errorf("the mode %q was stored, %v", snapshot.TicketTriageMode, err)
 	}
 }

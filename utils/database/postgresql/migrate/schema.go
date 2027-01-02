@@ -865,6 +865,53 @@ var (
 			},
 		},
 	}
+	// TicketTriagesColumns holds the columns for the "ticket_triages" table.
+	TicketTriagesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "state", Type: field.TypeEnum, Enums: []string{"pending", "done", "failed"}, Default: "pending"},
+		{Name: "mode", Type: field.TypeEnum, Enums: []string{"observe", "auto"}},
+		{Name: "topic", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "suggested_action", Type: field.TypeEnum, Nullable: true, Enums: []string{"human", "answer", "ask", "close"}},
+		{Name: "missing_details", Type: field.TypeJSON, Nullable: true},
+		{Name: "summary", Type: field.TypeString, Size: 200, Default: ""},
+		{Name: "language", Type: field.TypeString, Size: 16, Default: ""},
+		{Name: "duplicate_of", Type: field.TypeString, Nullable: true, Size: 64},
+		{Name: "model", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "prompt_version", Type: field.TypeString, Size: 32, Default: ""},
+		{Name: "error_code", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "attempts", Type: field.TypeInt, Default: 0},
+		{Name: "duration_ms", Type: field.TypeInt64, Default: 0},
+		{Name: "prompt_tokens", Type: field.TypeInt, Default: 0},
+		{Name: "completion_tokens", Type: field.TypeInt, Default: 0},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "claimed_at", Type: field.TypeTime, Nullable: true},
+		{Name: "decided_at", Type: field.TypeTime, Nullable: true},
+		{Name: "verdict", Type: field.TypeEnum, Nullable: true, Enums: []string{"right", "wrong"}},
+		{Name: "verdict_by_user_id", Type: field.TypeString, Nullable: true, Size: 64},
+		{Name: "verdict_at", Type: field.TypeTime, Nullable: true},
+		{Name: "ticket_id", Type: field.TypeInt, Unique: true},
+	}
+	// TicketTriagesTable holds the schema information for the "ticket_triages" table.
+	TicketTriagesTable = &schema.Table{
+		Name:       "ticket_triages",
+		Columns:    TicketTriagesColumns,
+		PrimaryKey: []*schema.Column{TicketTriagesColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "ticket_triages_tickets_triage",
+				Columns:    []*schema.Column{TicketTriagesColumns[22]},
+				RefColumns: []*schema.Column{TicketsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "tickettriage_state_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{TicketTriagesColumns[1], TicketTriagesColumns[16]},
+			},
+		},
+	}
 	// UploadLogsColumns holds the columns for the "upload_logs" table.
 	UploadLogsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -1024,6 +1071,7 @@ var (
 		SystemLogsTable,
 		TicketsTable,
 		TicketMessagesTable,
+		TicketTriagesTable,
 		UploadLogsTable,
 		UsersTable,
 	}
@@ -1095,5 +1143,9 @@ func init() {
 	TicketMessagesTable.ForeignKeys[0].RefTable = TicketsTable
 	TicketMessagesTable.Annotation = &entsql.Annotation{
 		Table: "ticket_messages",
+	}
+	TicketTriagesTable.ForeignKeys[0].RefTable = TicketsTable
+	TicketTriagesTable.Annotation = &entsql.Annotation{
+		Table: "ticket_triages",
 	}
 }

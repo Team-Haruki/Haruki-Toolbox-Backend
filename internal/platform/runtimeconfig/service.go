@@ -25,7 +25,21 @@ type Update struct {
 	OAuth2DeviceFlowEnabled *bool
 	// DiagnosticsEnabled opens and closes the diagnostics listener.
 	DiagnosticsEnabled *bool
+	// TicketTriageMode says what becomes of the first look at new tickets.
+	TicketTriageMode *TicketTriageMode
 }
+
+// TicketTriageMode says whether a new ticket is judged, and what follows.
+type TicketTriageMode string
+
+const (
+	TicketTriageOff TicketTriageMode = "off"
+	// TicketTriageObserve judges new tickets and only records the result.
+	TicketTriageObserve TicketTriageMode = "observe"
+	// TicketTriageAuto is for acting on the result as well. Nothing does so yet:
+	// it is the same as TicketTriageObserve, and cannot be chosen.
+	TicketTriageAuto TicketTriageMode = "auto"
+)
 
 // Snapshot is the persisted runtime configuration contract. Its JSON field
 // names match the legacy Redis payload imported during the offline cutover.
@@ -43,6 +57,9 @@ type Snapshot struct {
 	OAuth2DeviceFlowEnabled *bool `json:"oauth2DeviceFlowEnabled,omitzero"`
 	// DiagnosticsEnabled nil means OFF as well.
 	DiagnosticsEnabled *bool `json:"diagnosticsEnabled,omitzero"`
+	// TicketTriageMode keeps what is stored, also a mode of a newer version. Ask
+	// TicketTriage which one is in effect.
+	TicketTriageMode TicketTriageMode `json:"ticketTriageMode,omitzero"`
 }
 
 // Store distributes mutable settings between backend instances.
@@ -217,6 +234,9 @@ func applyUpdate(snapshot *Snapshot, update Update) {
 	if update.DiagnosticsEnabled != nil {
 		snapshot.DiagnosticsEnabled = new(*update.DiagnosticsEnabled)
 	}
+	if update.TicketTriageMode != nil {
+		snapshot.TicketTriageMode = *update.TicketTriageMode
+	}
 }
 
 // OAuth2DeviceFlowSwitchOn reports the runtime device-flow switch; a missing
@@ -229,6 +249,16 @@ func (s Snapshot) OAuth2DeviceFlowSwitchOn() bool {
 // field is off.
 func (s Snapshot) DiagnosticsSwitchOn() bool {
 	return s.DiagnosticsEnabled != nil && *s.DiagnosticsEnabled
+}
+
+// TicketTriage returns the mode in effect; a missing or unknown one is off.
+func (s Snapshot) TicketTriage() TicketTriageMode {
+	switch s.TicketTriageMode {
+	case TicketTriageObserve, TicketTriageAuto:
+		return s.TicketTriageMode
+	default:
+		return TicketTriageOff
+	}
 }
 
 func cloneSnapshot(snapshot Snapshot) Snapshot {

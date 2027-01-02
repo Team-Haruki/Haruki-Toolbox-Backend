@@ -39,6 +39,8 @@ const (
 	FieldMetadata = "metadata"
 	// EdgeMessages holds the string denoting the messages edge name in mutations.
 	EdgeMessages = "messages"
+	// EdgeTriage holds the string denoting the triage edge name in mutations.
+	EdgeTriage = "triage"
 	// Table holds the table name of the ticket in the database.
 	Table = "tickets"
 	// MessagesTable is the table that holds the messages relation/edge.
@@ -48,6 +50,13 @@ const (
 	MessagesInverseTable = "ticket_messages"
 	// MessagesColumn is the table column denoting the messages relation/edge.
 	MessagesColumn = "ticket_id"
+	// TriageTable is the table that holds the triage relation/edge.
+	TriageTable = "ticket_triages"
+	// TriageInverseTable is the table name for the TicketTriage entity.
+	// It exists in this package in order to avoid circular dependency with the "tickettriage" package.
+	TriageInverseTable = "ticket_triages"
+	// TriageColumn is the table column denoting the triage relation/edge.
+	TriageColumn = "ticket_id"
 )
 
 // Columns holds all SQL columns for ticket fields.
@@ -223,10 +232,24 @@ func ByMessages(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
 		sqlgraph.OrderByNeighborTerms(s, newMessagesStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
 }
+
+// ByTriageField orders the results by triage field.
+func ByTriageField(field string, opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newTriageStep(), sql.OrderByField(field, opts...))
+	}
+}
 func newMessagesStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(MessagesInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, MessagesTable, MessagesColumn),
+	)
+}
+func newTriageStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(TriageInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2O, false, TriageTable, TriageColumn),
 	)
 }
