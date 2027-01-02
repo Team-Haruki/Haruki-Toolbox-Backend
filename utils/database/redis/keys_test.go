@@ -80,6 +80,16 @@ func TestBuildKeys(t *testing.T) {
 			want: "haruki:admin:agent:request:" + keys.hashExactIdentifier("admin-agent-owner", "1234567890"),
 		},
 		{
+			name: "agent replies",
+			got:  keys.BuildAdminAgentReplyKey("hour", "1234567890"),
+			want: "haruki:admin:agent:reply:hour:" + keys.hashExactIdentifier("admin-agent-owner", "1234567890"),
+		},
+		{
+			name: "agent batch",
+			got:  keys.BuildAdminAgentBatchKey("token-id", "check-id"),
+			want: "haruki:admin:agent:batch:token-id:" + keys.hashExactIdentifier("admin-agent-check", "check-id"),
+		},
+		{
 			name: "game account verify",
 			got:  BuildGameAccountVerifyKey("u1", "jp", "123"),
 			want: "haruki:game-account:verify:u1:jp:123",

@@ -31,22 +31,24 @@ var mcpOptions = mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, 
 
 // RegisterAgentRoutes registers the entrance of the support agent. Without
 // somebody who may have tokens there is none.
-func RegisterAgentRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, config Config, tickets TicketReader) {
+func RegisterAgentRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, config Config, tickets TicketReader, replies TicketReplier) {
 	if !config.Enabled() {
 		return
 	}
-	registerMCP(apiHelper, newTokenService(apiHelper, config), newAgentServer(apiHelper, config, newRequestService(apiHelper), tickets, apiHelper.SessionHandler, time.Now))
+	registerMCP(apiHelper, newTokenService(apiHelper, config), newAgentServer(apiHelper, config, tickets, replies, newRequestService(apiHelper), apiHelper.SessionHandler, time.Now))
 }
 
 func registerMCP(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, tokens *tokenService, agent *agentServer) {
 	apiHelper.Router.Post(MCPPath, refuseBrowsers, requireToken(apiHelper, tokens), handleMCP(agent.handler()))
 }
 
-func newAgentServer(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, config Config, requests *requestService, tickets TicketReader, signIns SignInReader, now func() time.Time) *agentServer {
+func newAgentServer(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, config Config, tickets TicketReader, replies TicketReplier, requests *requestService, signIns SignInReader, now func() time.Time) *agentServer {
 	return &agentServer{
 		limiter:  &limiter{redis: apiHelper.DBManager.Redis},
 		places:   newReadPlaces(),
+		tokens:   &tokenService{db: apiHelper.DBManager.DB, config: config, now: now},
 		tickets:  tickets,
+		replies:  replies,
 		accounts: &accountService{db: apiHelper.DBManager.DB, signIns: signIns, tickets: tickets, officialBotQQ: config.officialBotQQ, now: now},
 		requests: requests,
 		now:      now,

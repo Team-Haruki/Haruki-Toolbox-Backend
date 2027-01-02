@@ -75,6 +75,20 @@ func (_c *TicketMessageCreate) SetNillableInternal(v *bool) *TicketMessageCreate
 	return _c
 }
 
+// SetViaAgent sets the "via_agent" field.
+func (_c *TicketMessageCreate) SetViaAgent(v bool) *TicketMessageCreate {
+	_c.mutation.SetViaAgent(v)
+	return _c
+}
+
+// SetNillableViaAgent sets the "via_agent" field if the given value is not nil.
+func (_c *TicketMessageCreate) SetNillableViaAgent(v *bool) *TicketMessageCreate {
+	if v != nil {
+		_c.SetViaAgent(*v)
+	}
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *TicketMessageCreate) SetCreatedAt(v time.Time) *TicketMessageCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -137,6 +151,10 @@ func (_c *TicketMessageCreate) defaults() {
 		v := ticketmessage.DefaultInternal
 		_c.mutation.SetInternal(v)
 	}
+	if _, ok := _c.mutation.ViaAgent(); !ok {
+		v := ticketmessage.DefaultViaAgent
+		_c.mutation.SetViaAgent(v)
+	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := ticketmessage.DefaultCreatedAt()
 		_c.mutation.SetCreatedAt(v)
@@ -171,6 +189,9 @@ func (_c *TicketMessageCreate) check() error {
 	}
 	if _, ok := _c.mutation.Internal(); !ok {
 		return &ValidationError{Name: "internal", err: errors.New(`postgresql: missing required field "TicketMessage.internal"`)}
+	}
+	if _, ok := _c.mutation.ViaAgent(); !ok {
+		return &ValidationError{Name: "via_agent", err: errors.New(`postgresql: missing required field "TicketMessage.via_agent"`)}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`postgresql: missing required field "TicketMessage.created_at"`)}
@@ -219,6 +240,10 @@ func (_c *TicketMessageCreate) createSpec() (*TicketMessage, *sqlgraph.CreateSpe
 	if value, ok := _c.mutation.Internal(); ok {
 		_spec.SetField(ticketmessage.FieldInternal, field.TypeBool, value)
 		_node.Internal = value
+	}
+	if value, ok := _c.mutation.ViaAgent(); ok {
+		_spec.SetField(ticketmessage.FieldViaAgent, field.TypeBool, value)
+		_node.ViaAgent = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(ticketmessage.FieldCreatedAt, field.TypeTime, value)

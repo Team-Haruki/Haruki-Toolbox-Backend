@@ -1,14 +1,12 @@
 package admintickets
 
 import (
-	"context"
 	"errors"
 	"strings"
 
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	ticketsModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/tickets"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
-	platformMailNotify "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
 	platformPagination "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/pagination"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
@@ -157,18 +155,12 @@ func handleAdminAppendTicketMessage(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			return adminCoreModule.RespondFiberOrInternal(c, err, "failed to authorize ticket")
 		}
 
-		var notification *platformMailNotify.Reservation
-		if !payload.Internal && apiHelper.SMTPClient != nil {
-			notification = platformMailNotify.ReserveTicket()
-			if notification == nil {
+		savedMessage, _, err := ticketsModule.NewAdminReplies(ticketsModule.NewService(apiHelper.DBManager.DB, adminNow), apiHelper.SMTPClient, notificationConfig).
+			Reply(c.Context(), row, adminCoreModule.TicketReply{ActorUserID: actorUserID, ActorRole: actorRole, Message: message, Internal: payload.Internal})
+		if err != nil {
+			if errors.Is(err, ticketsModule.ErrMailQueueFull) {
 				return c.SendStatus(fiber.StatusServiceUnavailable)
 			}
-			defer notification.Cancel()
-		}
-
-		savedMessage, status, err := ticketsModule.NewService(apiHelper.DBManager.DB, adminNow).
-			AppendAdminMessage(c.Context(), row, actorUserID, actorRole, message, payload.Internal)
-		if err != nil {
 			if postgresql.IsNotFound(err) {
 				return harukiAPIHelper.ErrorNotFound(c, "ticket not found")
 			}
@@ -178,22 +170,12 @@ func handleAdminAppendTicketMessage(apiHelper *harukiAPIHelper.HarukiToolboxRout
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to append ticket message")
 		}
 
-		if notification != nil {
-			// Notify off the request path: the send result was always discarded
-			// (log-only). BuildEvent clones every request-derived string, so the
-			// event is safe to read after this handler returns.
-			event := ticketsModule.BuildEvent(row, actorUserID, message, apiHelper.SMTPClient, notificationConfig)
-			event.Ticket.Status = status
-			notification.Send(func(ctx context.Context) {
-				ticketsModule.NotifyUserOfAdminReply(ctx, apiHelper.DBManager.DB, event)
-			})
-		}
 		userNameByUserID, err := loadAdminTicketUserNames(c.Context(), apiHelper.DBManager.DB, collectAdminTicketMessageSenderUserIDs([]*postgresql.TicketMessage{savedMessage}))
 		if err != nil {
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket users")
 		}
 		items := buildAdminTicketMessageItems([]*postgresql.TicketMessage{savedMessage}, userNameByUserID)
-		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionTicketMessageAppend, adminAuditTargetTypeTicket, row.TicketID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
+		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminCoreModule.AuditTicketReply, adminCoreModule.AuditTargetTicket, row.TicketID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
 			"internal": payload.Internal,
 		})
 		return harukiAPIHelper.Responses.SuccessResponse(c, "message added", &items[0])
@@ -251,7 +233,7 @@ func handleAdminUpdateTicketStatus(apiHelper *harukiAPIHelper.HarukiToolboxRoute
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket users")
 		}
 		resp := buildAdminTicketListItem(updated, userNameByUserID)
-		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionTicketStatusUpdate, adminAuditTargetTypeTicket, updated.TicketID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
+		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminCoreModule.AuditTicketStatus, adminCoreModule.AuditTargetTicket, updated.TicketID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
 			"status": statusValue,
 		})
 		return harukiAPIHelper.Responses.SuccessResponse(c, "ticket status updated", &resp)
@@ -361,7 +343,7 @@ func handleAdminAssignTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query ticket users")
 		}
 		resp := buildAdminTicketListItem(updated, userNameByUserID)
-		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionTicketAssign, adminAuditTargetTypeTicket, updated.TicketID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
+		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionTicketAssign, adminCoreModule.AuditTargetTicket, updated.TicketID, harukiAPIHelper.SystemLogResultSuccess, map[string]any{
 			"assigneeAdminID": assignee,
 		})
 		return harukiAPIHelper.Responses.SuccessResponse(c, "ticket assignment updated", &resp)

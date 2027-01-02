@@ -58,12 +58,11 @@ type actionRequestsListAnswer struct {
 }
 
 func (s *agentServer) addRequestTools(server *mcp.Server) {
-	notDestructive := false
-	addTool(s, server, "action_request",
-		"Proposes one change to an account. It changes nothing: the administrator sees the proposal in the admin pages and approves or rejects it within 72 hours. "+
-			"clear_qq_binding {userId, qq} also removes all bot grants of the user. delete_bot_grant {userId, grantId} removes one. reassign_game_account {server, gameUserId, fromUserId, toUserId} moves a game account to another user. "+
-			"unbind_game_account {server, gameUserId, userId} removes its binding. set_cn_mysekai_upload {userId, allow} switches uploads of CN MySekai data. Up to 20 a day, one at a time for the same target.",
-		mcp.ToolAnnotations{DestructiveHint: &notDestructive}, ScopeRequestsCreate,
+	no := false
+	addTool(s, server, &mcp.Tool{Name: "action_request", Annotations: &mcp.ToolAnnotations{DestructiveHint: &no, OpenWorldHint: &no}, Description: "Proposes one change to an account. It changes nothing: the administrator sees the proposal in the admin pages and approves or rejects it within 72 hours. " +
+		"clear_qq_binding {userId, qq} also removes all bot grants of the user. delete_bot_grant {userId, grantId} removes one. reassign_game_account {server, gameUserId, fromUserId, toUserId} moves a game account to another user. " +
+		"unbind_game_account {server, gameUserId, userId} removes its binding. set_cn_mysekai_upload {userId, allow} switches uploads of CN MySekai data. Up to 20 a day, one at a time for the same target.",
+	}, ScopeRequestsCreate,
 		func(in actionRequestInput) map[string]any {
 			if !validTarget(adminagentrequest.Type(in.Type), in.Target) {
 				return nil

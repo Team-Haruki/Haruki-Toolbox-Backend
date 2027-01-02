@@ -63,6 +63,23 @@ end
 return count
 `
 
+	// Looking at all counters before any is changed keeps a refusal from using
+	// them up. ARGV holds the amount, then the limit and the window of each.
+	redisTakeFromAllScript = `
+local amount = tonumber(ARGV[1])
+for i = 1, #KEYS do
+  local current = tonumber(redis.call('GET', KEYS[i]) or '0')
+  if current + amount > tonumber(ARGV[2 * i]) then return {i} end
+end
+local counts = {0}
+for i = 1, #KEYS do
+  local count = redis.call('INCRBY', KEYS[i], amount)
+  if count == amount then redis.call('PEXPIRE', KEYS[i], ARGV[2 * i + 1]) end
+  counts[#counts + 1] = count
+end
+return counts
+`
+
 	redisGiveBackScript = `
 if tonumber(redis.call('GET', KEYS[1]) or '0') > 0 then
   return redis.call('DECR', KEYS[1])
@@ -355,6 +372,36 @@ func (r *HarukiRedisManager) IncrementWithTTL(ctx context.Context, key string, t
 		return 0, err
 	}
 	return result, nil
+}
+
+// Counter allows Limit within a window that starts with the first use.
+type Counter struct {
+	Key    string
+	Limit  int
+	Window time.Duration
+}
+
+// TakeFromAll takes amount from every counter, or from none when one of them has
+// less left. limited is the index of the first such counter, or -1 along with the
+// new counts.
+func (r *HarukiRedisManager) TakeFromAll(ctx context.Context, amount int, counters ...Counter) (limited int, counts []int64, err error) {
+	keys := make([]string, 0, len(counters))
+	args := []any{amount}
+	for _, counter := range counters {
+		keys = append(keys, counter.Key)
+		args = append(args, counter.Limit, counter.Window.Milliseconds())
+	}
+	values, err := r.Redis.Eval(ctx, redisTakeFromAllScript, keys, args...).Int64Slice()
+	if err != nil {
+		return 0, nil, err
+	}
+	switch {
+	case len(values) == 1 && values[0] >= 1 && int(values[0]) <= len(counters):
+		return int(values[0]) - 1, nil, nil
+	case len(values) == len(counters)+1 && values[0] == 0:
+		return -1, values[1:], nil
+	}
+	return 0, nil, fmt.Errorf("unexpected answer of %d values about %d counters", len(values), len(counters))
 }
 
 // GiveBack takes one back from a counter of IncrementWithTTL, whose window stays

@@ -13,6 +13,7 @@ import (
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	ticketsModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/tickets"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/codec/jsoncodec"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
@@ -20,6 +21,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
+	harukiSMTP "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/smtp"
 
 	"github.com/gofiber/fiber/v3"
 	_ "github.com/mattn/go-sqlite3"
@@ -564,6 +566,31 @@ func requestAdminTicketView(t *testing.T, app *fiber.App, method, path, body str
 	return raw
 }
 
+func TestTicketDetailTellsWhatASupportAgentWrote(t *testing.T) {
+	helper := newAdminTicketVisibilityTestHelper(t)
+	seedAdminTicketVisibilityUser(t, helper, "admin", adminCoreModule.RoleAdmin)
+	seedAdminTicketVisibilityUser(t, helper, "creator", adminCoreModule.RoleUser)
+	seedAdminTicketVisibilityTicket(t, helper, "visible", "creator", time.Now().UTC())
+	row := helper.DBManager.DB.Ticket.Query().OnlyX(t.Context())
+	helper.DBManager.DB.TicketMessage.Create().SetTicketID(row.ID).SetSenderRole(ticketmessage.SenderRoleAdmin).SetSenderUserID("admin").
+		SetMessage("by the agent").SetViaAgent(true).ExecX(t.Context())
+	app := newAdminTicketVisibilityTestApp("admin", adminCoreModule.RoleAdmin)
+	app.Get("/tickets/:ticket_id", handleAdminGetTicketDetail(helper))
+	app.Post("/tickets/:ticket_id/messages", handleAdminAppendTicketMessage(helper, ticketsModule.NotificationConfig{}))
+	if answer := requestAdminTicketView(t, app, http.MethodPost, "/tickets/visible/messages", `{"message":"by hand"}`, http.StatusOK); !strings.Contains(string(answer), `"viaAgent":false`) {
+		t.Errorf("a reply by hand answers %s", answer)
+	}
+	var body struct {
+		UpdatedData adminTicketDetailResponse `json:"updatedData"`
+	}
+	if err := json.Unmarshal(requestAdminTicketView(t, app, http.MethodGet, "/tickets/visible", "", http.StatusOK), &body); err != nil {
+		t.Fatal(err)
+	}
+	if got := body.UpdatedData.Messages; len(got) != 2 || !got[0].ViaAgent || got[0].SenderUserID != "admin" || got[1].ViaAgent {
+		t.Fatalf("messages = %+v", got)
+	}
+}
+
 func TestOrdinaryAdminCanReplyAndResolveVisibleTicket(t *testing.T) {
 	helper := newAdminTicketVisibilityTestHelper(t)
 	seedAdminTicketVisibilityUser(t, helper, "admin", adminCoreModule.RoleAdmin)
@@ -591,6 +618,25 @@ func TestOrdinaryAdminCanReplyAndResolveVisibleTicket(t *testing.T) {
 	if row.Status != ticket.StatusResolved || row.QueryMessages().CountX(t.Context()) != 2 {
 		t.Fatal("ordinary support could not update and reply to a visible ticket")
 	}
+}
+
+// An error that can be tried again, and no reply that nobody is told of.
+func TestAdminReplyNeedsAPlaceInTheMailQueue(t *testing.T) {
+	helper := newAdminTicketVisibilityTestHelper(t)
+	helper.SMTPClient = new(harukiSMTP.HarukiSMTPClient)
+	seedAdminTicketVisibilityUser(t, helper, "admin", adminCoreModule.RoleAdmin)
+	seedAdminTicketVisibilityUser(t, helper, "creator", adminCoreModule.RoleUser)
+	seedAdminTicketVisibilityTicket(t, helper, "open", "creator", time.Now().UTC())
+	app := newAdminTicketVisibilityTestApp("admin", adminCoreModule.RoleAdmin)
+	app.Post("/tickets/:ticket_id/messages", handleAdminAppendTicketMessage(helper, ticketsModule.NotificationConfig{}))
+	for place := mailnotify.ReserveTicket(); place != nil; place = mailnotify.ReserveTicket() {
+		defer place.Cancel()
+	}
+	requestAdminTicketView(t, app, http.MethodPost, "/tickets/open/messages", `{"message":"an answer"}`, http.StatusServiceUnavailable)
+	if n := helper.DBManager.DB.TicketMessage.Query().CountX(t.Context()); n != 0 {
+		t.Fatalf("%d replies without a mail", n)
+	}
+	requestAdminTicketView(t, app, http.MethodPost, "/tickets/open/messages", `{"message":"a note","internal":true}`, http.StatusOK)
 }
 
 func TestAdminReplyLimitCountsCharacters(t *testing.T) {
