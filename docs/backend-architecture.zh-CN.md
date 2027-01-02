@@ -281,6 +281,28 @@ alternate route（统计、审计、风险、OAuth、工单等），并为普通
 并且是 5–10 位数字的 `@qq.com` 地址才算数；否则回 400，照常寄验证码。QQ 号只属于工具箱，不写进 Kratos 的身份。审计的
 `method` 是 `account_email` 或 `mail_code`。
 
+QQ 号已经绑在另一个工具箱账号上时（多半是本人登录不了的旧账号），寄到该 QQ 邮箱的验证码足以把它换过来，不必找管理员
+（`internal/modules/usersocial/social_qq_link.go`）。一个验证码，两次请求：第一次照常核对，回答 409
+`QQ binding already exists`，`updatedData` 里带 `code` 和 `canMove`；`canMove` 为 `true` 时，用户确认后在同一个请求里加上
+`"confirmMove": true` 再发一次，就会转移。被拒绝的请求不用掉验证码，也不延长它的有效期。
+
+| `code` | `canMove` | 含义 |
+| --- | --- | --- |
+| `qq_bound_elsewhere` | `true` | 带 `confirmMove` 再发一次即可转移 |
+| `qq_move_needs_code` | `false` | 用了 `useAccountEmail`：旧的确认只能说明号码已被绑定，转移需要新寄的验证码 |
+| `qq_unlink_first` | `false` | 当前账号已绑定别的社交账号，先解绑 |
+| `qq_move_needs_admin` | `false` | 只能由管理员处理，请用户提交工单 |
+
+- 原账号被封禁、原账号是管理员、这个号码 30 天内转移过（`social_platform_infos.moved_at`），都是 `qq_move_needs_admin`。是哪一种
+  不告诉用户，只写在审计的 `moveRefusal` 里；用户自己的活动页不显示它，也不显示 `previousOwnerUserID`。
+- 转移同时持有双方的用户锁，拿到锁以后重查操作者的封禁、号码的属主及其封禁与角色。属主用一次 `UPDATE` 更换，任何时刻都恰好有一个
+  账号持有这个号码。30 天从转移算起，记在绑定那一行上：新主人自己解绑以后，号码就是没有绑定的号码，谁有验证码都可以绑定。
+- 原账号的社交授权（QQ 查询授权）只在绑定存在时有效，和自己解绑时一样在同一事务里删除。双方的游戏账号、数据授权、已上传的数据和
+  其他设置都不动。
+- 双方各写一条审计：新账号是 `user.social_platform.qq.verify`（`reason: moved`），原账号是
+  `user.social_platform.qq.moved_away`，后者不含操作者的任何信息，管理员凭相同的请求 ID 找到前者。原账号的邮箱收到一封通知：
+  发送队列已满时不转移（503，验证码仍可用），转移以后寄不出去则不影响结果。
+
 Bot 凭据每次签发都写审计 `user.bot.credential.issue`（`reset` 表示是否替换了原有凭据）；替换时另给该 QQ 邮箱寄通知。
 
 ### 上传限额

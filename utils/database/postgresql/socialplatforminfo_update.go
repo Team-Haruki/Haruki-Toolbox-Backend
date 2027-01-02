@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
@@ -81,6 +82,26 @@ func (_u *SocialPlatformInfoUpdate) SetNillableUserSocialPlatformInfo(v *string)
 	if v != nil {
 		_u.SetUserSocialPlatformInfo(*v)
 	}
+	return _u
+}
+
+// SetMovedAt sets the "moved_at" field.
+func (_u *SocialPlatformInfoUpdate) SetMovedAt(v time.Time) *SocialPlatformInfoUpdate {
+	_u.mutation.SetMovedAt(v)
+	return _u
+}
+
+// SetNillableMovedAt sets the "moved_at" field if the given value is not nil.
+func (_u *SocialPlatformInfoUpdate) SetNillableMovedAt(v *time.Time) *SocialPlatformInfoUpdate {
+	if v != nil {
+		_u.SetMovedAt(*v)
+	}
+	return _u
+}
+
+// ClearMovedAt clears the value of the "moved_at" field.
+func (_u *SocialPlatformInfoUpdate) ClearMovedAt() *SocialPlatformInfoUpdate {
+	_u.mutation.ClearMovedAt()
 	return _u
 }
 
@@ -161,6 +182,12 @@ func (_u *SocialPlatformInfoUpdate) sqlSave(ctx context.Context) (_node int, err
 	}
 	if value, ok := _u.mutation.Verified(); ok {
 		_spec.SetField(socialplatforminfo.FieldVerified, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.MovedAt(); ok {
+		_spec.SetField(socialplatforminfo.FieldMovedAt, field.TypeTime, value)
+	}
+	if _u.mutation.MovedAtCleared() {
+		_spec.ClearField(socialplatforminfo.FieldMovedAt, field.TypeTime)
 	}
 	if _u.mutation.UserCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -264,6 +291,26 @@ func (_u *SocialPlatformInfoUpdateOne) SetNillableUserSocialPlatformInfo(v *stri
 	if v != nil {
 		_u.SetUserSocialPlatformInfo(*v)
 	}
+	return _u
+}
+
+// SetMovedAt sets the "moved_at" field.
+func (_u *SocialPlatformInfoUpdateOne) SetMovedAt(v time.Time) *SocialPlatformInfoUpdateOne {
+	_u.mutation.SetMovedAt(v)
+	return _u
+}
+
+// SetNillableMovedAt sets the "moved_at" field if the given value is not nil.
+func (_u *SocialPlatformInfoUpdateOne) SetNillableMovedAt(v *time.Time) *SocialPlatformInfoUpdateOne {
+	if v != nil {
+		_u.SetMovedAt(*v)
+	}
+	return _u
+}
+
+// ClearMovedAt clears the value of the "moved_at" field.
+func (_u *SocialPlatformInfoUpdateOne) ClearMovedAt() *SocialPlatformInfoUpdateOne {
+	_u.mutation.ClearMovedAt()
 	return _u
 }
 
@@ -374,6 +421,12 @@ func (_u *SocialPlatformInfoUpdateOne) sqlSave(ctx context.Context) (_node *Soci
 	}
 	if value, ok := _u.mutation.Verified(); ok {
 		_spec.SetField(socialplatforminfo.FieldVerified, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.MovedAt(); ok {
+		_spec.SetField(socialplatforminfo.FieldMovedAt, field.TypeTime, value)
+	}
+	if _u.mutation.MovedAtCleared() {
+		_spec.ClearField(socialplatforminfo.FieldMovedAt, field.TypeTime)
 	}
 	if _u.mutation.UserCleared() {
 		edge := &sqlgraph.EdgeSpec{

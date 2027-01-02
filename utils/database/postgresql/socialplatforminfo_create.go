@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
@@ -49,6 +50,20 @@ func (_c *SocialPlatformInfoCreate) SetNillableVerified(v *bool) *SocialPlatform
 // SetUserSocialPlatformInfo sets the "user_social_platform_info" field.
 func (_c *SocialPlatformInfoCreate) SetUserSocialPlatformInfo(v string) *SocialPlatformInfoCreate {
 	_c.mutation.SetUserSocialPlatformInfo(v)
+	return _c
+}
+
+// SetMovedAt sets the "moved_at" field.
+func (_c *SocialPlatformInfoCreate) SetMovedAt(v time.Time) *SocialPlatformInfoCreate {
+	_c.mutation.SetMovedAt(v)
+	return _c
+}
+
+// SetNillableMovedAt sets the "moved_at" field if the given value is not nil.
+func (_c *SocialPlatformInfoCreate) SetNillableMovedAt(v *time.Time) *SocialPlatformInfoCreate {
+	if v != nil {
+		_c.SetMovedAt(*v)
+	}
 	return _c
 }
 
@@ -158,6 +173,10 @@ func (_c *SocialPlatformInfoCreate) createSpec() (*SocialPlatformInfo, *sqlgraph
 	if value, ok := _c.mutation.Verified(); ok {
 		_spec.SetField(socialplatforminfo.FieldVerified, field.TypeBool, value)
 		_node.Verified = value
+	}
+	if value, ok := _c.mutation.MovedAt(); ok {
+		_spec.SetField(socialplatforminfo.FieldMovedAt, field.TypeTime, value)
+		_node.MovedAt = &value
 	}
 	if nodes := _c.mutation.UserIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

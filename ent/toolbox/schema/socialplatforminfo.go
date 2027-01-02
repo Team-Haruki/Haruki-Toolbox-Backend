@@ -17,6 +17,9 @@ func (SocialPlatformInfo) Fields() []ent.Field {
 		field.String("platform_user_id"),
 		field.Bool("verified").Default(false),
 		field.String("user_social_platform_info"),
+		// When the number last moved from one account to another with a mailed
+		// code. Has to stay nullable: an earlier version inserts rows without it.
+		field.Time("moved_at").Optional().Nillable(),
 	}
 }
 

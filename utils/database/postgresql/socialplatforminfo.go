@@ -5,6 +5,7 @@ package postgresql
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
@@ -25,6 +26,8 @@ type SocialPlatformInfo struct {
 	Verified bool `json:"verified,omitzero"`
 	// UserSocialPlatformInfo holds the value of the "user_social_platform_info" field.
 	UserSocialPlatformInfo string `json:"user_social_platform_info,omitempty"`
+	// MovedAt holds the value of the "moved_at" field.
+	MovedAt *time.Time `json:"moved_at,omitzero"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the SocialPlatformInfoQuery when eager-loading is set.
 	Edges        SocialPlatformInfoEdges `json:"edges"`
@@ -62,6 +65,8 @@ func (*SocialPlatformInfo) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullInt64)
 		case socialplatforminfo.FieldPlatform, socialplatforminfo.FieldPlatformUserID, socialplatforminfo.FieldUserSocialPlatformInfo:
 			values[i] = new(sql.NullString)
+		case socialplatforminfo.FieldMovedAt:
+			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -106,6 +111,13 @@ func (_m *SocialPlatformInfo) assignValues(columns []string, values []any) error
 				return fmt.Errorf("unexpected type %T for field user_social_platform_info", values[i])
 			} else if value.Valid {
 				_m.UserSocialPlatformInfo = value.String
+			}
+		case socialplatforminfo.FieldMovedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field moved_at", values[i])
+			} else if value.Valid {
+				_m.MovedAt = new(time.Time)
+				*_m.MovedAt = value.Time
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -159,6 +171,11 @@ func (_m *SocialPlatformInfo) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("user_social_platform_info=")
 	builder.WriteString(_m.UserSocialPlatformInfo)
+	builder.WriteString(", ")
+	if v := _m.MovedAt; v != nil {
+		builder.WriteString("moved_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
 	builder.WriteByte(')')
 	return builder.String()
 }

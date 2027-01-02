@@ -3,6 +3,7 @@ package useractivity
 import (
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -228,6 +229,10 @@ func sanitizeOwnActivityMetadataValue(key string, value any) any {
 	}
 }
 
+// administratorsOnlyMetadata is about the account of somebody else: who had what
+// the user has now, and why it cannot move to the user.
+var administratorsOnlyMetadata = []string{"previousOwnerUserID", "moveRefusal"}
+
 func sanitizeOwnActivityMetadataMap(metadata map[string]any) map[string]any {
 	if len(metadata) == 0 {
 		return nil
@@ -235,7 +240,7 @@ func sanitizeOwnActivityMetadataMap(metadata map[string]any) map[string]any {
 
 	out := make(map[string]any, len(metadata))
 	for key, value := range metadata {
-		if key == "previousOwnerUserID" { // somebody else's ID, for administrators
+		if slices.Contains(administratorsOnlyMetadata, key) {
 			continue
 		}
 		out[key] = sanitizeOwnActivityMetadataValue(key, value)

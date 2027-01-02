@@ -3,6 +3,8 @@
 package socialplatforminfo
 
 import (
+	"time"
+
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/predicate"
@@ -71,6 +73,11 @@ func Verified(v bool) predicate.SocialPlatformInfo {
 // UserSocialPlatformInfo applies equality check predicate on the "user_social_platform_info" field. It's identical to UserSocialPlatformInfoEQ.
 func UserSocialPlatformInfo(v string) predicate.SocialPlatformInfo {
 	return predicate.SocialPlatformInfo(sql.FieldEQ(FieldUserSocialPlatformInfo, v))
+}
+
+// MovedAt applies equality check predicate on the "moved_at" field. It's identical to MovedAtEQ.
+func MovedAt(v time.Time) predicate.SocialPlatformInfo {
+	return predicate.SocialPlatformInfo(sql.FieldEQ(FieldMovedAt, v))
 }
 
 // PlatformEQ applies the EQ predicate on the "platform" field.
@@ -276,6 +283,56 @@ func UserSocialPlatformInfoEqualFold(v string) predicate.SocialPlatformInfo {
 // UserSocialPlatformInfoContainsFold applies the ContainsFold predicate on the "user_social_platform_info" field.
 func UserSocialPlatformInfoContainsFold(v string) predicate.SocialPlatformInfo {
 	return predicate.SocialPlatformInfo(sql.FieldContainsFold(FieldUserSocialPlatformInfo, v))
+}
+
+// MovedAtEQ applies the EQ predicate on the "moved_at" field.
+func MovedAtEQ(v time.Time) predicate.SocialPlatformInfo {
+	return predicate.SocialPlatformInfo(sql.FieldEQ(FieldMovedAt, v))
+}
+
+// MovedAtNEQ applies the NEQ predicate on the "moved_at" field.
+func MovedAtNEQ(v time.Time) predicate.SocialPlatformInfo {
+	return predicate.SocialPlatformInfo(sql.FieldNEQ(FieldMovedAt, v))
+}
+
+// MovedAtIn applies the In predicate on the "moved_at" field.
+func MovedAtIn(vs ...time.Time) predicate.SocialPlatformInfo {
+	return predicate.SocialPlatformInfo(sql.FieldIn(FieldMovedAt, vs...))
+}
+
+// MovedAtNotIn applies the NotIn predicate on the "moved_at" field.
+func MovedAtNotIn(vs ...time.Time) predicate.SocialPlatformInfo {
+	return predicate.SocialPlatformInfo(sql.FieldNotIn(FieldMovedAt, vs...))
+}
+
+// MovedAtGT applies the GT predicate on the "moved_at" field.
+func MovedAtGT(v time.Time) predicate.SocialPlatformInfo {
+	return predicate.SocialPlatformInfo(sql.FieldGT(FieldMovedAt, v))
+}
+
+// MovedAtGTE applies the GTE predicate on the "moved_at" field.
+func MovedAtGTE(v time.Time) predicate.SocialPlatformInfo {
+	return predicate.SocialPlatformInfo(sql.FieldGTE(FieldMovedAt, v))
+}
+
+// MovedAtLT applies the LT predicate on the "moved_at" field.
+func MovedAtLT(v time.Time) predicate.SocialPlatformInfo {
+	return predicate.SocialPlatformInfo(sql.FieldLT(FieldMovedAt, v))
+}
+
+// MovedAtLTE applies the LTE predicate on the "moved_at" field.
+func MovedAtLTE(v time.Time) predicate.SocialPlatformInfo {
+	return predicate.SocialPlatformInfo(sql.FieldLTE(FieldMovedAt, v))
+}
+
+// MovedAtIsNil applies the IsNil predicate on the "moved_at" field.
+func MovedAtIsNil() predicate.SocialPlatformInfo {
+	return predicate.SocialPlatformInfo(sql.FieldIsNull(FieldMovedAt))
+}
+
+// MovedAtNotNil applies the NotNil predicate on the "moved_at" field.
+func MovedAtNotNil() predicate.SocialPlatformInfo {
+	return predicate.SocialPlatformInfo(sql.FieldNotNull(FieldMovedAt))
 }
 
 // HasUser applies the HasEdge predicate on the "user" edge.

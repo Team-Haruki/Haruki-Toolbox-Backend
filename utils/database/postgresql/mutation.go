@@ -13201,6 +13201,7 @@ type SocialPlatformInfoMutation struct {
 	platform         *string
 	platform_user_id *string
 	verified         *bool
+	moved_at         *time.Time
 	clearedFields    map[string]struct{}
 	user             *string
 	cleareduser      bool
@@ -13451,6 +13452,55 @@ func (m *SocialPlatformInfoMutation) ResetUserSocialPlatformInfo() {
 	m.user = nil
 }
 
+// SetMovedAt sets the "moved_at" field.
+func (m *SocialPlatformInfoMutation) SetMovedAt(t time.Time) {
+	m.moved_at = &t
+}
+
+// MovedAt returns the value of the "moved_at" field in the mutation.
+func (m *SocialPlatformInfoMutation) MovedAt() (r time.Time, exists bool) {
+	v := m.moved_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMovedAt returns the old "moved_at" field's value of the SocialPlatformInfo entity.
+// If the SocialPlatformInfo object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SocialPlatformInfoMutation) OldMovedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMovedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMovedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMovedAt: %w", err)
+	}
+	return oldValue.MovedAt, nil
+}
+
+// ClearMovedAt clears the value of the "moved_at" field.
+func (m *SocialPlatformInfoMutation) ClearMovedAt() {
+	m.moved_at = nil
+	m.clearedFields[socialplatforminfo.FieldMovedAt] = struct{}{}
+}
+
+// MovedAtCleared returns if the "moved_at" field was cleared in this mutation.
+func (m *SocialPlatformInfoMutation) MovedAtCleared() bool {
+	_, ok := m.clearedFields[socialplatforminfo.FieldMovedAt]
+	return ok
+}
+
+// ResetMovedAt resets all changes to the "moved_at" field.
+func (m *SocialPlatformInfoMutation) ResetMovedAt() {
+	m.moved_at = nil
+	delete(m.clearedFields, socialplatforminfo.FieldMovedAt)
+}
+
 // SetUserID sets the "user" edge to the User entity by id.
 func (m *SocialPlatformInfoMutation) SetUserID(id string) {
 	m.user = &id
@@ -13525,7 +13575,7 @@ func (m *SocialPlatformInfoMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SocialPlatformInfoMutation) Fields() []string {
-	fields := make([]string, 0, 4)
+	fields := make([]string, 0, 5)
 	if m.platform != nil {
 		fields = append(fields, socialplatforminfo.FieldPlatform)
 	}
@@ -13537,6 +13587,9 @@ func (m *SocialPlatformInfoMutation) Fields() []string {
 	}
 	if m.user != nil {
 		fields = append(fields, socialplatforminfo.FieldUserSocialPlatformInfo)
+	}
+	if m.moved_at != nil {
+		fields = append(fields, socialplatforminfo.FieldMovedAt)
 	}
 	return fields
 }
@@ -13554,6 +13607,8 @@ func (m *SocialPlatformInfoMutation) Field(name string) (ent.Value, bool) {
 		return m.Verified()
 	case socialplatforminfo.FieldUserSocialPlatformInfo:
 		return m.UserSocialPlatformInfo()
+	case socialplatforminfo.FieldMovedAt:
+		return m.MovedAt()
 	}
 	return nil, false
 }
@@ -13571,6 +13626,8 @@ func (m *SocialPlatformInfoMutation) OldField(ctx context.Context, name string) 
 		return m.OldVerified(ctx)
 	case socialplatforminfo.FieldUserSocialPlatformInfo:
 		return m.OldUserSocialPlatformInfo(ctx)
+	case socialplatforminfo.FieldMovedAt:
+		return m.OldMovedAt(ctx)
 	}
 	return nil, fmt.Errorf("unknown SocialPlatformInfo field %s", name)
 }
@@ -13608,6 +13665,13 @@ func (m *SocialPlatformInfoMutation) SetField(name string, value ent.Value) erro
 		}
 		m.SetUserSocialPlatformInfo(v)
 		return nil
+	case socialplatforminfo.FieldMovedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMovedAt(v)
+		return nil
 	}
 	return fmt.Errorf("unknown SocialPlatformInfo field %s", name)
 }
@@ -13637,7 +13701,11 @@ func (m *SocialPlatformInfoMutation) AddField(name string, value ent.Value) erro
 // ClearedFields returns all nullable fields that were cleared during this
 // mutation.
 func (m *SocialPlatformInfoMutation) ClearedFields() []string {
-	return nil
+	var fields []string
+	if m.FieldCleared(socialplatforminfo.FieldMovedAt) {
+		fields = append(fields, socialplatforminfo.FieldMovedAt)
+	}
+	return fields
 }
 
 // FieldCleared returns a boolean indicating if a field with the given name was
@@ -13650,6 +13718,11 @@ func (m *SocialPlatformInfoMutation) FieldCleared(name string) bool {
 // ClearField clears the value of the field with the given name. It returns an
 // error if the field is not defined in the schema.
 func (m *SocialPlatformInfoMutation) ClearField(name string) error {
+	switch name {
+	case socialplatforminfo.FieldMovedAt:
+		m.ClearMovedAt()
+		return nil
+	}
 	return fmt.Errorf("unknown SocialPlatformInfo nullable field %s", name)
 }
 
@@ -13668,6 +13741,9 @@ func (m *SocialPlatformInfoMutation) ResetField(name string) error {
 		return nil
 	case socialplatforminfo.FieldUserSocialPlatformInfo:
 		m.ResetUserSocialPlatformInfo()
+		return nil
+	case socialplatforminfo.FieldMovedAt:
+		m.ResetMovedAt()
 		return nil
 	}
 	return fmt.Errorf("unknown SocialPlatformInfo field %s", name)

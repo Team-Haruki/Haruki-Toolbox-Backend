@@ -559,6 +559,7 @@ var (
 		{Name: "platform", Type: field.TypeString},
 		{Name: "platform_user_id", Type: field.TypeString},
 		{Name: "verified", Type: field.TypeBool, Default: false},
+		{Name: "moved_at", Type: field.TypeTime, Nullable: true},
 		{Name: "user_social_platform_info", Type: field.TypeString, Unique: true},
 	}
 	// SocialPlatformInfosTable holds the schema information for the "social_platform_infos" table.
@@ -569,7 +570,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "social_platform_infos_users_social_platform_info",
-				Columns:    []*schema.Column{SocialPlatformInfosColumns[4]},
+				Columns:    []*schema.Column{SocialPlatformInfosColumns[5]},
 				RefColumns: []*schema.Column{UsersColumns[0]},
 				OnDelete:   schema.Cascade,
 			},

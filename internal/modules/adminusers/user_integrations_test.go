@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -398,5 +399,36 @@ func TestAdminSocialGrantLimitsKeepLegacyEntriesOutOfResponse(t *testing.T) {
 	check(http.MethodPut, "/member/1", `{"platform":"qq","userId":"a","comment":"`+strings.Repeat("字", 400)+`"}`, "", http.StatusBadRequest)
 	if !strings.Contains(check(http.MethodGet, "/member", "", "", http.StatusOK), "visible fixture") {
 		t.Fatal("rejected requests modified the existing grant")
+	}
+}
+
+// The time of a move belongs to the QQ number, not to the user.
+func TestAdminChangeOfTheNumberForgetsItsMove(t *testing.T) {
+	helper := newAdminUserTicketNotificationTestHelper(t)
+	seedAdminUserTicketNotificationTestUser(t, helper, "admin", "Admin", "admin@example.test", roleAdmin, false, false)
+	seedAdminUserTicketNotificationTestUser(t, helper, "member", "Member", "member@example.test", roleUser, false, false)
+	link := helper.DBManager.DB.SocialPlatformInfo.Create().SetUserID("member").SetPlatform("qq").SetPlatformUserID("123456").
+		SetVerified(true).SetMovedAt(time.Now()).SaveX(t.Context())
+	app := fiber.New()
+	app.Put("/:target_user_id", func(c fiber.Ctx) error {
+		c.Locals("userID", "admin")
+		c.Locals("userRole", roleAdmin)
+		return c.Next()
+	}, handleUpsertUserSocialPlatform(helper))
+	for _, tc := range []struct {
+		number string
+		kept   bool
+	}{{"123456", true}, {"654321", false}} {
+		req := httptest.NewRequest(http.MethodPut, "/member", strings.NewReader(`{"platform":"qq","userId":"`+tc.number+`","verified":true}`))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		row := helper.DBManager.DB.SocialPlatformInfo.GetX(t.Context(), link.ID)
+		if resp.StatusCode != http.StatusOK || row.PlatformUserID != tc.number || (row.MovedAt != nil) != tc.kept {
+			t.Errorf("%s: %d, stored %v", tc.number, resp.StatusCode, row)
+		}
 	}
 }

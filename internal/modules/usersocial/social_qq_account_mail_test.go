@@ -122,8 +122,9 @@ func TestAccountEmailLinksItsQQNumber(t *testing.T) {
 				c.Locals("identityID", "identity-1")
 				return c.Next()
 			}, handleVerifyQQMail(helper))
-			// The number in the request counts for nothing.
-			req := httptest.NewRequest(http.MethodPost, "/verify", strings.NewReader(`{"useAccountEmail":true,"qq":"999999","oneTimePassword":"000000"}`))
+			// The number in the request counts for nothing, and neither does the
+			// confirmation: without a new code no number moves.
+			req := httptest.NewRequest(http.MethodPost, "/verify", strings.NewReader(`{"useAccountEmail":true,"qq":"999999","oneTimePassword":"000000","confirmMove":true}`))
 			req.Header.Set("Content-Type", "application/json")
 			resp, err := app.Test(req)
 			if err != nil {
@@ -133,6 +134,14 @@ func TestAccountEmailLinksItsQQNumber(t *testing.T) {
 			_ = resp.Body.Close()
 			if resp.StatusCode != tc.want || tc.want == http.StatusOK && !strings.Contains(string(body), `"userId":"123456"`) {
 				t.Fatalf("%d %s, want %d", resp.StatusCode, body, tc.want)
+			}
+			if tc.taken != "" {
+				if !strings.Contains(string(body), `"message":"QQ binding already exists","updatedData":{"code":"qq_move_needs_code","canMove":false}`) {
+					t.Errorf("a taken number: %s", body)
+				}
+				if owner := db.SocialPlatformInfo.Query().Where(socialplatforminfo.PlatformUserIDEQ(tc.taken)).OnlyX(ctx).UserSocialPlatformInfo; owner != "other" {
+					t.Errorf("the number belongs to %s now", owner)
+				}
 			}
 			var links []string
 			for _, row := range db.SocialPlatformInfo.Query().Where(socialplatforminfo.UserSocialPlatformInfoEQ("owner")).AllX(ctx) {

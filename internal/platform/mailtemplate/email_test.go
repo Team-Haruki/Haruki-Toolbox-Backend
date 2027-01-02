@@ -27,6 +27,7 @@ func sampleEmails() []sampleEmail {
 		{"bot-credential-reset", "HarukiBot NEO 凭据已重置（通知 QQ 主人）", BotCredentialReset("48203951", sampleTime), []string{"HarukiBot NEO", "48203951", "原来的凭据已失效", "再次重置凭据", "2026-10-31 14:05:09（北京时间）"}},
 		{"game-account-transferred", "游戏账号绑定已转移（通知原绑定者）", GameAccountTransferred("jp", "7105938261048204", sampleTime), []string{"JP", "7105938261048204", "2026-10-31 14:05:09（北京时间）"}},
 		{"game-account-moved-by-admin", "游戏账号绑定已由管理员转移（通知原绑定者）", GameAccountMovedByAdmin("jp", "7105938261048204", sampleTime), []string{"管理员", "JP", "7105938261048204", "2026-10-31 14:05:09（北京时间）"}},
+		{"qq-moved", "QQ 绑定已转移（通知原绑定者）", QQMoved("1234567890", sampleTime), []string{"12******90", "另一个工具箱账号", "如果您设置过 QQ 查询授权", "您绑定的游戏账号", "没有变化", "通过工单联系管理员", "2026-10-31 14:05:09（北京时间）"}},
 		{"account-email-changed", "账号邮箱已更改（发到原邮箱）", AccountEmailChanged(sampleTime, false), []string{"改用另一个邮箱", "其他设备都会退出登录", "联系管理员", "2026-10-31 14:05:09（北京时间）"}},
 		{"account-sign-in-method-changed", "登录方式已更改（一小时内的最后一封）", AccountSignInMethodChanged("通行密钥", sampleTime, true), []string{"通行密钥", "更改密码", "不再逐一发送邮件", "2026-10-31 14:05:09（北京时间）"}},
 		{"account-email-changed-by-admin", "账号邮箱已由管理员更改（发到原邮箱）", AccountEmailChangedByAdmin(sampleTime), []string{"管理员", "2026-10-31 14:05:09（北京时间）"}},
@@ -213,6 +214,24 @@ func TestTicketSubjectIsTruncated(t *testing.T) {
 	}
 	if e.Details[1].Value != long {
 		t.Fatal("details must keep the full ticket subject")
+	}
+}
+
+func TestMovedQQIsMaskedAndHasNothingToClick(t *testing.T) {
+	for qq, want := range map[string]string{
+		"1234567890": "12******90", "12345678": "12****78", "1234567": "1*****7", "12345": "1***5", "12": "**", "1": "*",
+	} {
+		email := QQMoved(qq, sampleTime)
+		msg, err := Render(email)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if email.Details[0].Value != want || len(qq) > 2 && strings.Contains(msg.Text+msg.HTML, qq) {
+			t.Errorf("%s is shown as %s, want %s", qq, email.Details[0].Value, want)
+		}
+		if links := strings.Count(msg.HTML, "href="); email.Action != nil || links != 1 || !strings.Contains(msg.HTML, `href="`+SiteURL+`"`) {
+			t.Errorf("the mail has %d links, not only the one of every footer", links)
+		}
 	}
 }
 
