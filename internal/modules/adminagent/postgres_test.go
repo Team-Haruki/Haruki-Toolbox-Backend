@@ -147,7 +147,7 @@ func TestSimultaneousCallsSendABatchOnce(t *testing.T) {
 		}
 		helper := &harukiAPIHelper.HarukiToolboxRouterHelpers{Router: app, DBManager: &database.HarukiToolboxDBManager{DB: db, Redis: f.helper.DBManager.Redis}}
 		replies := eagerReplies{ticketsModule.NewAdminReplies(ticketsModule.NewService(db, nil), nil, ticketsModule.NotificationConfig{})}
-		registerMCP(helper, newTokenService(helper, f.tokens.config), newAgentServer(helper, f.tokens.config, nil, replies, nil, time.Now))
+		registerMCP(helper, newTokenService(helper, f.tokens.config), newAgentServer(helper, f.tokens.config, nil, replies, nil, nil, time.Now))
 	}
 	body := toolCallBody("ticket_replies_send", document(t, repliesSendInput{CheckID: f.check(token, batch...).CheckID, Replies: batch}))
 

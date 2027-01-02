@@ -55,6 +55,11 @@ func (s Service) AgentTicket(ctx context.Context, actorRole, ticketID string) (r
 	return row, next != 0, nil
 }
 
+// AgentTicketIDs returns those of the ticket IDs that exist.
+func (s Service) AgentTicketIDs(ctx context.Context, actorRole string, ticketIDs []string) ([]string, error) {
+	return s.agentTickets(actorRole).Where(ticket.TicketIDIn(ticketIDs...)).Select(ticket.FieldTicketID).Strings(ctx)
+}
+
 // AgentTicketsOf returns the tickets these users have opened, the newest first.
 func (s Service) AgentTicketsOf(ctx context.Context, actorRole string, creatorIDs []string) ([]*postgresql.Ticket, error) {
 	return s.agentTickets(actorRole).

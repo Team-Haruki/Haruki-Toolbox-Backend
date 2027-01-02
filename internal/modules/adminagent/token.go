@@ -35,10 +35,12 @@ const (
 	ScopeTicketsRead   Scope = "tickets:read"
 	ScopeTicketsReply  Scope = "tickets:reply"
 	ScopeUsersDiagnose Scope = "users:diagnose"
+	// ScopeRequestsCreate lets the agent propose changes. Nothing lets it decide.
+	ScopeRequestsCreate Scope = "requests:create"
 )
 
 // scopes are what an administrator can choose from, in this order.
-var scopes = []Scope{ScopeTicketsRead, ScopeTicketsReply, ScopeUsersDiagnose}
+var scopes = []Scope{ScopeTicketsRead, ScopeTicketsReply, ScopeUsersDiagnose, ScopeRequestsCreate}
 
 // chosenScopes returns the scopes named in raw, each once and in the usual
 // order. ok is false when there is none or one that nobody knows.

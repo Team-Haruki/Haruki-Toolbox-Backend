@@ -41,7 +41,7 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | `utils/{http,smtp,cloudflare,logger,background,perfstats,perfdebug,redact}` | 网络、邮件、外部适配、日志、日志脱敏与运行期基础设施 |
 | `utils/circuitbreaker` | 按 key（通常是游戏服务器）独立计数的上游熔断器，供引继上传与 SekaiAPI 资料查询使用 |
 | `internal/platform/inheritvault` | 引继码保险库：用户密钥对的生成、包裹与迁移，凭据与引继码的密封、Redis 暂存与回填，回收器 |
-| `internal/platform/logretention` | `upload_logs`、`system_logs`、`risk_events`、`bot_security_alerts` 的保留期：每天小批量删除过期的行，同一时间只有一个实例执行；天数在 `log_retention`，0 表示永久保留 |
+| `internal/platform/logretention` | `upload_logs`、`system_logs`、`risk_events`、`bot_security_alerts` 与 `admin_agent_requests`（沿用 `system_logs` 的天数）的保留期：每天小批量删除过期的行，同一时间只有一个实例执行；天数在 `log_retention`，0 表示永久保留 |
 
 ### 引继任务与保险库的代码落点
 
@@ -85,9 +85,15 @@ RFC 8628 设备授权集中在 `internal/modules/oauth2`，不另建模块；行
 
 `internal/modules/adminagent` 让名单内的超级管理员给自己电脑上的客服代理（AI 程序）一个短期令牌。`service.go` 保管并校验令牌，不依赖 Fiber；`token_handlers.go` 是管理端页面使用的接口；`authenticate.go` 是代理请求的入口检查；`audit.go` 写审计日志，同一个令牌反复被拒绝时写一条风险事件。配置是 `admin_agent`（`config/types.go`），没有开启时不注册任何路由，开启却没有写名单时拒绝启动。
 
-代理经 `POST /api/agent/mcp` 使用工具，除回复工单外都是只读的。`mcp_route.go` 把 Fiber 请求转给 MCP 官方库（它只认 `net/http`），请求体上限 256 KiB，带 `Origin` 的请求一律拒绝；`mcp_server.go` 在每次调用前计数并核对权限（同一属主同时最多执行两个，其余排队），之后写一条审计日志，只记被查询的 ID；`ticket_tools.go` 与 `account_tools.go` 定义工具的输入和回答，`accounts.go` 与 `account_queries.go` 是账号诊断的查询。读工单由 `tickets` 模块的 `agent_reads.go` 完成，经 `TicketReader` 在 `api/` 注入。拒绝上传的错误信息在 PostgreSQL 里先去掉网址、地址、引号内的文字和长数字再分组，同一组正则须在 PostgreSQL 与 Go 里含义相同（`TestErrorPatterns`）。
+代理经 `POST /api/agent/mcp` 使用工具，只有 `ticket_replies_send` 与 `action_request` 会写入。`mcp_route.go` 把 Fiber 请求转给 MCP 官方库（它只认 `net/http`），请求体上限 256 KiB，带 `Origin` 的请求一律拒绝；`mcp_server.go` 在每次调用前计数并核对权限（同一属主同时最多执行两个，其余排队），之后写一条审计日志，只记被查询的 ID；`ticket_tools.go` 与 `account_tools.go` 定义工具的输入和回答，`accounts.go` 与 `account_queries.go` 是账号诊断的查询。读工单由 `tickets` 模块的 `agent_reads.go` 完成，经 `TicketReader` 在 `api/` 注入。拒绝上传的错误信息在 PostgreSQL 里先去掉网址、地址、引号内的文字和长数字再分组，同一组正则须在 PostgreSQL 与 Go 里含义相同（`TestErrorPatterns`）。
 
 回复工单分两步（`reply_tools.go`）：`ticket_replies_check` 说明每条回复会怎样，并给出 `checkId`；`ticket_replies_send` 在 30 分钟内凭它和同样的回复全文发送。Redis 里只存这一批的摘要和各工单当时的状态，发送后存结果，同一个 `checkId` 再次提交得到第一次的结果；中途中断的一批，结果是 `unknown`，由代理读工单确认。最后一条消息或状态已和检查时不同的工单，结果是 `changed`，不发送。同一属主的各批依次执行。写入由 `tickets` 模块的 `AdminReplies`（`admin_replies.go`）完成，后台页面的回复也经过它：先在邮件队列里占位，占不到就不写；回复与状态在同一个事务里提交。两边共用的类型与错误在 `admincore/ticket_replies.go`，经 `TicketReplier` 在 `api/` 注入。代理写的消息带 `ticket_messages.via_agent`，管理端工单详情以 `viaAgent` 返回，用户端接口不返回。回复数量按属主每小时和每天限制（`limits.go`），没有发出的不计。
+
+需要改动账号时，代理只能提交申请，由令牌的属主在管理端批准或拒绝。`request_tools.go` 是代理提交与查看申请的工具，`request_handlers.go` 是管理端接口，`requests.go` 负责保存、批准与执行，`present_state.go` 读取申请涉及的账号的现状，供提交时核对、列表显示和批准时再次比较；一页申请的查询次数固定，与条数无关。
+
+- 同一个对象同时只有一条待处理的申请，由 `pending_target` 列的唯一约束保证，申请结束时清空。申请 72 小时后过期，过期按 `expires_at` 计算，没有定时任务改写状态。
+- 批准时先锁住涉及的账号，现状与申请不一致就以 `changed` 结束，什么都不改；一致才执行。改动与申请的结束在同一个事务里，而结束的语句以「仍在等待」为条件，所以一条申请只会执行一次，也不会只写入一半。为此 `gamebindings` 的 `Transfer` 与 `Unbind` 接受要在同一事务里完成的写入。
+- 审计日志、通知邮件和缓存清理在提交之后进行，与管理端页面相同。执行失败时申请以 `failed` 结束；无法确认结果时返回不带错误码的 500，以申请自身的状态为准。
 
 ## 2. 依赖方向
 

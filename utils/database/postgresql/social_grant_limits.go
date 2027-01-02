@@ -57,6 +57,15 @@ func (c *Client) ClearSocialLinkAndGrants(ctx context.Context, userID string) (l
 		return 0, 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if links, grants, err = tx.ClearSocialLinkAndGrants(ctx, userID); err != nil {
+		return 0, 0, err
+	}
+	return links, grants, tx.Commit()
+}
+
+// ClearSocialLinkAndGrants is that of the client as a part of a transaction that
+// holds more.
+func (tx *Tx) ClearSocialLinkAndGrants(ctx context.Context, userID string) (links, grants int, err error) {
 	links, err = tx.SocialPlatformInfo.Delete().Where(socialplatforminfo.UserSocialPlatformInfoEQ(userID)).Exec(ctx)
 	if err != nil {
 		return 0, 0, err
@@ -65,5 +74,13 @@ func (c *Client) ClearSocialLinkAndGrants(ctx context.Context, userID string) (l
 	if err != nil {
 		return 0, 0, err
 	}
-	return links, grants, tx.Commit()
+	return links, grants, nil
+}
+
+// DeleteSocialGrant removes the delegation in one slot of the user, and returns
+// how many there were. The caller holds the user's mutation lock.
+func (c *Client) DeleteSocialGrant(ctx context.Context, userID string, platformID int) (int, error) {
+	return c.AuthorizeSocialPlatformInfo.Delete().
+		Where(authorizesocialplatforminfo.UserIDEQ(userID), authorizesocialplatforminfo.PlatformIDEQ(platformID)).
+		Exec(ctx)
 }

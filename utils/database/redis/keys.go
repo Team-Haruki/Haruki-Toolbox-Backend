@@ -350,6 +350,12 @@ func (b KeyBuilder) BuildAdminAgentReadKey(userID string) string {
 	return buildKey(KeyPrefixHaruki, "admin", "agent", "read", b.hashExactIdentifier("admin-agent-owner", userID))
 }
 
+// BuildAdminAgentRequestKey counts the changes that the support agent proposes to
+// one administrator.
+func (b KeyBuilder) BuildAdminAgentRequestKey(userID string) string {
+	return buildKey(KeyPrefixHaruki, "admin", "agent", "request", b.hashExactIdentifier("admin-agent-owner", userID))
+}
+
 // BuildAdminAgentReplyKey counts the replies to tickets that the support agent
 // sends for one administrator in one window.
 func (b KeyBuilder) BuildAdminAgentReplyKey(window, userID string) string {

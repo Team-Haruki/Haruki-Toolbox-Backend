@@ -11,11 +11,14 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 )
 
-// The reads of one administrator, over all of their tokens: a second token must
-// not double what can be read.
+// The calls of one administrator, over all of their tokens: a second token must
+// not double what can be read or proposed.
 const (
 	readLimit       = 120
 	readLimitWindow = time.Minute
+
+	requestLimit       = 20
+	requestLimitWindow = 24 * time.Hour
 )
 
 // The replies of one administrator, over all of their tokens.
@@ -40,20 +43,28 @@ type limiter struct {
 	redis *harukiRedis.HarukiRedisManager
 }
 
-// take counts one read. retryAfter is not zero when it is one too many.
-func (l *limiter) take(ctx context.Context, ownerID string) (remaining int, retryAfter time.Duration, err error) {
+func (l *limiter) takeRead(ctx context.Context, ownerID string) (remaining int, retryAfter time.Duration, err error) {
+	return l.take(ctx, l.redis.KeyBuilder().BuildAdminAgentReadKey(ownerID), readLimit, readLimitWindow)
+}
+
+func (l *limiter) takeRequest(ctx context.Context, ownerID string) (retryAfter time.Duration, err error) {
+	_, retryAfter, err = l.take(ctx, l.redis.KeyBuilder().BuildAdminAgentRequestKey(ownerID), requestLimit, requestLimitWindow)
+	return retryAfter, err
+}
+
+// take counts one call. retryAfter is not zero when it is one too many.
+func (l *limiter) take(ctx context.Context, key string, limit int, window time.Duration) (remaining int, retryAfter time.Duration, err error) {
 	if l.redis == nil || l.redis.Redis == nil {
 		return 0, 0, errNoCounter
 	}
-	key := l.redis.KeyBuilder().BuildAdminAgentReadKey(ownerID)
-	count, err := l.redis.IncrementWithTTL(ctx, key, readLimitWindow)
+	count, err := l.redis.IncrementWithTTL(ctx, key, window)
 	if err != nil {
 		return 0, 0, err
 	}
-	if count <= readLimit {
-		return readLimit - int(count), 0, nil
+	if count <= int64(limit) {
+		return limit - int(count), 0, nil
 	}
-	return 0, l.timeLeft(ctx, key, readLimitWindow), nil
+	return 0, l.timeLeft(ctx, key, window), nil
 }
 
 // timeLeft is when the window of a counter ends, or the whole window when nobody

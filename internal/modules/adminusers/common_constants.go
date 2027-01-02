@@ -1,12 +1,14 @@
 package adminusers
 
+import adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
+
 const (
 	contentTypeApplicationJSON           = "application/json"
 	contentTypeApplicationFormURLEncoded = "application/x-www-form-urlencoded"
 )
 
 const (
-	adminAuditTargetTypeUser = "user"
+	adminAuditTargetTypeUser = adminCoreModule.AuditTargetTypeUser
 )
 
 const (
@@ -30,13 +32,13 @@ const (
 	adminAuditActionUserGameBindingUpsert = "admin.user.game_account_binding.upsert"
 	adminAuditActionUserGameBindingDelete = "admin.user.game_account_binding.delete"
 	adminAuditActionUserEmailUpdate       = "admin.user.email.update"
-	adminAuditActionUserAllowCNUpdate     = "admin.user.allow_cn_mysekai.update"
+	adminAuditActionUserAllowCNUpdate     = adminCoreModule.AuditActionUserAllowCNMysekaiUpdate
 	adminAuditActionUserSocialGet         = "admin.user.social_platform.get"
 	adminAuditActionUserSocialUpsert      = "admin.user.social_platform.upsert"
-	adminAuditActionUserSocialClear       = "admin.user.social_platform.clear"
+	adminAuditActionUserSocialClear       = adminCoreModule.AuditActionUserSocialClear
 	adminAuditActionUserAuthorizedList    = "admin.user.authorized_social_platforms.list"
 	adminAuditActionUserAuthorizedUpsert  = "admin.user.authorized_social_platform.upsert"
-	adminAuditActionUserAuthorizedDelete  = "admin.user.authorized_social_platform.delete"
+	adminAuditActionUserAuthorizedDelete  = adminCoreModule.AuditActionUserAuthorizedSocialDelete
 	adminAuditActionUserIOSCodeRegenerate = "admin.user.ios_upload_code.regenerate"
 	adminAuditActionUserIOSCodeClear      = "admin.user.ios_upload_code.clear"
 )

@@ -62,7 +62,7 @@ func TestCreateTokenRefusesBadRequests(t *testing.T) {
 		`{"name":"x","scopes":["tickets:read","nothing"]}`, `{"name":"   ","scopes":["tickets:read"]}`,
 		`{"name":"a\nb","scopes":["tickets:read"]}`, `{"name":"a\u202eb","scopes":["tickets:read"]}`,
 		`{"name":"` + strings.Repeat("字", 65) + `","scopes":["tickets:read"]}`,
-		`{"name":"x","scopes":["requests:create"]}`, // it has no tool yet
+		`{"name":"x","scopes":["requests:approve"]}`, // no token can decide
 	}
 	for _, body := range bodies {
 		resp, data := f.admin("root", http.MethodPost, "/tokens", body)
@@ -164,7 +164,7 @@ func TestListTokens(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("items = %q\nwant    %q", got, want)
 	}
-	if data["maxActive"] != 2.0 || data["lifetimeDays"] != 7.0 || fmt.Sprint(data["scopes"]) != "[tickets:read tickets:reply users:diagnose]" {
+	if data["maxActive"] != 2.0 || data["lifetimeDays"] != 7.0 || fmt.Sprint(data["scopes"]) != "[tickets:read tickets:reply users:diagnose requests:create]" {
 		t.Fatalf("data = %v", data)
 	}
 	if _, data := f.admin("second", http.MethodGet, "/tokens", ""); len(data["items"].([]any)) != 1 {

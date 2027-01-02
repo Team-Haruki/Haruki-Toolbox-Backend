@@ -42,7 +42,7 @@ func (f fakeSignIns) KratosSignIn(_ context.Context, identityID string) (*haruki
 func (f *fixture) serveAgent(signIns SignInReader) *agentServer {
 	f.Helper()
 	tickets := ticketsModule.NewService(f.db, nil)
-	agent := newAgentServer(f.helper, f.tokens.config, tickets, ticketsModule.NewAdminReplies(tickets, f.helper.SMTPClient, ticketsModule.NotificationConfig{}), signIns, func() time.Time { return f.now })
+	agent := newAgentServer(f.helper, f.tokens.config, tickets, ticketsModule.NewAdminReplies(tickets, f.helper.SMTPClient, ticketsModule.NotificationConfig{}), f.requests, signIns, func() time.Time { return f.now })
 	registerMCP(f.helper, f.tokens, agent)
 	return agent
 }
@@ -127,6 +127,8 @@ var toolArguments = map[string]string{
 	"qq_holder":            `{"qq":"10001"}`,
 	"game_account_holder":  `{"server":"jp","gameUserId":"1"}`,
 	"upload_failures":      `{"days":1}`,
+	"action_request":       `{"type":"set_cn_mysekai_upload","target":{"userId":"1","allow":true},"reason":"asked for it"}`,
+	"action_requests_list": `{}`,
 }
 
 // A client of the official library, over a real connection.
@@ -173,13 +175,17 @@ func TestOfficialClient(t *testing.T) {
 		if tool.Annotations == nil || tool.Description == "" {
 			t.Fatalf("%s has no annotations or no description", tool.Name)
 		}
-		if tool.Name == "ticket_replies_send" {
-			// What makes clients ask the person every time.
-			if hints := tool.Annotations; hints.ReadOnlyHint || hints.DestructiveHint == nil || !*hints.DestructiveHint || tool.Meta["anthropic/requiresUserInteraction"] != true {
-				t.Errorf("%s: %+v, %v", tool.Name, hints, tool.Meta)
-			}
-		} else if !tool.Annotations.ReadOnlyHint || len(tool.Meta) != 0 {
-			t.Errorf("%s is not marked as a read: %+v, %v", tool.Name, tool.Annotations, tool.Meta)
+		hints, asks := tool.Annotations, tool.Meta["anthropic/requiresUserInteraction"] == true
+		destroys := hints.DestructiveHint == nil || *hints.DestructiveHint
+		right := hints.ReadOnlyHint && len(tool.Meta) == 0
+		switch tool.Name {
+		case "ticket_replies_send": // what makes clients ask the person every time
+			right = !hints.ReadOnlyHint && destroys && asks
+		case "action_request": // it writes, and nothing is lost by it
+			right = !hints.ReadOnlyHint && !destroys && len(tool.Meta) == 0
+		}
+		if !right {
+			t.Errorf("%s has the hints %+v, %v", tool.Name, hints, tool.Meta)
 		}
 	}
 	want := make([]string, 0, len(toolArguments))
@@ -319,7 +325,8 @@ func TestToolsNeedTheirScope(t *testing.T) {
 	_, tickets := f.token("root", ScopeTicketsRead)
 	_, diagnose := f.token("root", ScopeUsersDiagnose)
 	_, reply := f.token("second", ScopeTicketsReply)
-	tokens := map[Scope]string{ScopeTicketsRead: tickets, ScopeUsersDiagnose: diagnose, ScopeTicketsReply: reply}
+	_, propose := f.token("second", ScopeRequestsCreate)
+	tokens := map[Scope]string{ScopeTicketsRead: tickets, ScopeUsersDiagnose: diagnose, ScopeTicketsReply: reply, ScopeRequestsCreate: propose}
 	refusals := 0
 	for tool, arguments := range toolArguments {
 		scope, known := agent.scopes[tool]

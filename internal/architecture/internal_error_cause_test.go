@@ -25,6 +25,7 @@ var madeHere = map[string]string{
 	"internal/platform/api/data/fetch_postgres.go readFailed":       "takes the cause",
 
 	// The answer has a body of its own.
+	"internal/modules/adminagent/request_handlers.go handleApproveRequest":           "SetErrorCause",
 	"internal/modules/oauth2/hydra_device_authorization.go respondDeviceServerError": "takes the cause",
 	"internal/modules/sponsor/route.go handleAfdianCallback":                         "SetErrorCause",
 

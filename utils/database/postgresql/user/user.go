@@ -68,6 +68,8 @@ const (
 	EdgePlaylists = "playlists"
 	// EdgeAdminAgentTokens holds the string denoting the admin_agent_tokens edge name in mutations.
 	EdgeAdminAgentTokens = "admin_agent_tokens"
+	// EdgeAdminAgentRequests holds the string denoting the admin_agent_requests edge name in mutations.
+	EdgeAdminAgentRequests = "admin_agent_requests"
 	// Table holds the table name of the user in the database.
 	Table = "users"
 	// SocialPlatformInfoTable is the table that holds the social_platform_info relation/edge.
@@ -140,6 +142,13 @@ const (
 	AdminAgentTokensInverseTable = "admin_agent_tokens"
 	// AdminAgentTokensColumn is the table column denoting the admin_agent_tokens relation/edge.
 	AdminAgentTokensColumn = "user_id"
+	// AdminAgentRequestsTable is the table that holds the admin_agent_requests relation/edge.
+	AdminAgentRequestsTable = "admin_agent_requests"
+	// AdminAgentRequestsInverseTable is the table name for the AdminAgentRequest entity.
+	// It exists in this package in order to avoid circular dependency with the "adminagentrequest" package.
+	AdminAgentRequestsInverseTable = "admin_agent_requests"
+	// AdminAgentRequestsColumn is the table column denoting the admin_agent_requests relation/edge.
+	AdminAgentRequestsColumn = "user_id"
 )
 
 // Columns holds all SQL columns for user fields.
@@ -473,6 +482,20 @@ func ByAdminAgentTokens(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption 
 		sqlgraph.OrderByNeighborTerms(s, newAdminAgentTokensStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
 }
+
+// ByAdminAgentRequestsCount orders the results by admin_agent_requests count.
+func ByAdminAgentRequestsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newAdminAgentRequestsStep(), opts...)
+	}
+}
+
+// ByAdminAgentRequests orders the results by admin_agent_requests terms.
+func ByAdminAgentRequests(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newAdminAgentRequestsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
 func newSocialPlatformInfoStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
@@ -541,5 +564,12 @@ func newAdminAgentTokensStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(AdminAgentTokensInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, AdminAgentTokensTable, AdminAgentTokensColumn),
+	)
+}
+func newAdminAgentRequestsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(AdminAgentRequestsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, AdminAgentRequestsTable, AdminAgentRequestsColumn),
 	)
 }

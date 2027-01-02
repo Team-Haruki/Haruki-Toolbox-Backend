@@ -1205,6 +1205,29 @@ func HasAdminAgentTokensWith(preds ...predicate.AdminAgentToken) predicate.User 
 	})
 }
 
+// HasAdminAgentRequests applies the HasEdge predicate on the "admin_agent_requests" edge.
+func HasAdminAgentRequests() predicate.User {
+	return predicate.User(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, AdminAgentRequestsTable, AdminAgentRequestsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasAdminAgentRequestsWith applies the HasEdge predicate on the "admin_agent_requests" edge with a given conditions (other predicates).
+func HasAdminAgentRequestsWith(preds ...predicate.AdminAgentRequest) predicate.User {
+	return predicate.User(func(s *sql.Selector) {
+		step := newAdminAgentRequestsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // And groups predicates with the AND operator between them.
 func And(predicates ...predicate.User) predicate.User {
 	return predicate.User(sql.AndPredicates(predicates...))

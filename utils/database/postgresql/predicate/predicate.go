@@ -6,6 +6,9 @@ import (
 	"entgo.io/ent/dialect/sql"
 )
 
+// AdminAgentRequest is the predicate function for adminagentrequest builders.
+type AdminAgentRequest func(*sql.Selector)
+
 // AdminAgentToken is the predicate function for adminagenttoken builders.
 type AdminAgentToken func(*sql.Selector)
 

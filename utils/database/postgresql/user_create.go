@@ -10,6 +10,7 @@ import (
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/adminagentrequest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/adminagenttoken"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
@@ -419,6 +420,21 @@ func (_c *UserCreate) AddAdminAgentTokens(v ...*AdminAgentToken) *UserCreate {
 	return _c.AddAdminAgentTokenIDs(ids...)
 }
 
+// AddAdminAgentRequestIDs adds the "admin_agent_requests" edge to the AdminAgentRequest entity by IDs.
+func (_c *UserCreate) AddAdminAgentRequestIDs(ids ...int) *UserCreate {
+	_c.mutation.AddAdminAgentRequestIDs(ids...)
+	return _c
+}
+
+// AddAdminAgentRequests adds the "admin_agent_requests" edges to the AdminAgentRequest entity.
+func (_c *UserCreate) AddAdminAgentRequests(v ...*AdminAgentRequest) *UserCreate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddAdminAgentRequestIDs(ids...)
+}
+
 // Mutation returns the UserMutation object of the builder.
 func (_c *UserCreate) Mutation() *UserMutation {
 	return _c.mutation
@@ -778,6 +794,22 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(adminagenttoken.FieldID, field.TypeString),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.AdminAgentRequestsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AdminAgentRequestsTable,
+			Columns: []string{user.AdminAgentRequestsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(adminagentrequest.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

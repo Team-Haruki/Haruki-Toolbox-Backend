@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/adminagentrequest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/adminagenttoken"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/botsecurityalert"
@@ -39,6 +40,74 @@ import (
 // (default values, validators, hooks and policies) and stitches it
 // to their package variables.
 func init() {
+	adminagentrequestFields := schema.AdminAgentRequest{}.Fields()
+	_ = adminagentrequestFields
+	// adminagentrequestDescUserID is the schema descriptor for user_id field.
+	adminagentrequestDescUserID := adminagentrequestFields[0].Descriptor()
+	// adminagentrequest.UserIDValidator is a validator for the "user_id" field. It is called by the builders before save.
+	adminagentrequest.UserIDValidator = adminagentrequestDescUserID.Validators[0].(func(string) error)
+	// adminagentrequestDescTokenID is the schema descriptor for token_id field.
+	adminagentrequestDescTokenID := adminagentrequestFields[1].Descriptor()
+	// adminagentrequest.TokenIDValidator is a validator for the "token_id" field. It is called by the builders before save.
+	adminagentrequest.TokenIDValidator = func() func(string) error {
+		validators := adminagentrequestDescTokenID.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(token_id string) error {
+			for _, fn := range fns {
+				if err := fn(token_id); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// adminagentrequestDescTokenName is the schema descriptor for token_name field.
+	adminagentrequestDescTokenName := adminagentrequestFields[2].Descriptor()
+	// adminagentrequest.TokenNameValidator is a validator for the "token_name" field. It is called by the builders before save.
+	adminagentrequest.TokenNameValidator = func() func(string) error {
+		validators := adminagentrequestDescTokenName.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(token_name string) error {
+			for _, fn := range fns {
+				if err := fn(token_name); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// adminagentrequestDescReason is the schema descriptor for reason field.
+	adminagentrequestDescReason := adminagentrequestFields[5].Descriptor()
+	// adminagentrequest.ReasonValidator is a validator for the "reason" field. It is called by the builders before save.
+	adminagentrequest.ReasonValidator = func() func(string) error {
+		validators := adminagentrequestDescReason.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(reason string) error {
+			for _, fn := range fns {
+				if err := fn(reason); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// adminagentrequestDescEvidence is the schema descriptor for evidence field.
+	adminagentrequestDescEvidence := adminagentrequestFields[6].Descriptor()
+	// adminagentrequest.EvidenceValidator is a validator for the "evidence" field. It is called by the builders before save.
+	adminagentrequest.EvidenceValidator = adminagentrequestDescEvidence.Validators[0].(func(string) error)
+	// adminagentrequestDescNote is the schema descriptor for note field.
+	adminagentrequestDescNote := adminagentrequestFields[10].Descriptor()
+	// adminagentrequest.NoteValidator is a validator for the "note" field. It is called by the builders before save.
+	adminagentrequest.NoteValidator = adminagentrequestDescNote.Validators[0].(func(string) error)
 	adminagenttokenFields := schema.AdminAgentToken{}.Fields()
 	_ = adminagenttokenFields
 	// adminagenttokenDescUserID is the schema descriptor for user_id field.

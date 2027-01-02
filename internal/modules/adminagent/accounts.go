@@ -118,6 +118,8 @@ const (
 )
 
 type grantItem struct {
+	// GrantID is for action_request. A user has one of each number.
+	GrantID  string `json:"grantId"`
 	Platform string `json:"platform"`
 	// Problem is official_bot, empty, incomplete_qid or null.
 	Problem  *string    `json:"problem"`

@@ -19,7 +19,12 @@ const (
 	auditTokenRevoke = "admin.agent.token.revoke"
 	auditTokenRefuse = "admin.agent.token.refuse"
 
-	auditTargetToken = "admin_agent_token"
+	auditRequestCreate  = "admin.agent.request.create"
+	auditRequestApprove = "admin.agent.request.approve"
+	auditRequestReject  = "admin.agent.request.reject"
+
+	auditTargetToken   = "admin_agent_token"
+	auditTargetRequest = "admin_agent_request"
 )
 
 const (
@@ -35,6 +40,22 @@ const (
 // is the owner of the token.
 func viaAgent(row *postgresql.AdminAgentToken) map[string]any {
 	return map[string]any{"tokenId": row.ID, "tokenName": row.Name}
+}
+
+// viaRequest marks an audit entry as coming from a request of the agent.
+func viaRequest(row *postgresql.AdminAgentRequest) map[string]any {
+	return map[string]any{
+		"viaAgent":       map[string]any{"tokenId": row.TokenID, "tokenName": row.TokenName},
+		"agentRequestID": row.ID,
+	}
+}
+
+// requestMetadata is for the entries about a request itself. The texts of the
+// agent stay in the request.
+func requestMetadata(row *postgresql.AdminAgentRequest) map[string]any {
+	metadata := viaRequest(row)
+	metadata["type"], metadata["target"] = row.Type, row.Target.AdminAgentTarget
+	return metadata
 }
 
 // actAsOwner makes the owner of the token the actor of the audit entries of this

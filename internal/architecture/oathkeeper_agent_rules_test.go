@@ -41,8 +41,12 @@ func TestOathkeeperAgentRule(t *testing.T) {
 		}
 	}
 
-	// The tokens of the agent are made where a session is needed.
-	for _, path := range []string{"/api/admin/agent/tokens", "/api/admin/agent/tokens/1"} {
+	// The tokens of the agent are made, and its requests decided, where a session
+	// is needed.
+	for _, path := range []string{
+		"/api/admin/agent/tokens", "/api/admin/agent/tokens/1",
+		"/api/admin/agent/requests", "/api/admin/agent/requests/1/approve", "/api/admin/agent/requests/1/reject",
+	} {
 		for _, method := range []string{"GET", "POST", "DELETE"} {
 			if got := matchingOathkeeperRules(rules, method, "https://toolbox.example.com"+path); len(got) != 1 || got[0].ID != "haruki-protected-admin" {
 				t.Errorf("%s %s: matched %v", method, path, oathkeeperRuleIDs(got))
