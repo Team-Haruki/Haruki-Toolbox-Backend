@@ -7,6 +7,7 @@ import (
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/fairslots"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
@@ -83,6 +84,7 @@ func sendMailHandler(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, send
 			err = send([]string{email}, msg, botMailDisplayName)
 			notSent = errors.Is(err, harukiSMTP.ErrMessageNotAccepted)
 		}
+		mailnotify.Record(ctx, apiHelper.DBManager.DB, actorID, mailnotify.RecordBotCode, err)
 		if err != nil {
 			// Without a reply from the mail server the message may have gone
 			// out. Its code then stays valid and the mail counts.

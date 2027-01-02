@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -270,6 +271,7 @@ func TestOwnActivityLogsHideSponsorAdminNoteWithoutWritingMoreLogs(t *testing.T)
 	db.SystemLog.Create().SetEventTime(eventTime).SetAction("admin.sponsor.toolbox_access.update").SetActorType("admin").
 		SetTargetType("user").SetTargetID("owner").SetMetadata(map[string]any{"note": "private fixture note", "status": "granted"}).ExecX(t.Context())
 	db.SystemLog.Create().SetEventTime(eventTime).SetAction("other.account.activity").SetActorUserID("other").ExecX(t.Context())
+	mailnotify.Record(t.Context(), db, "owner", mailnotify.RecordAccountRecovery, nil) // is for support
 	app := fiber.New()
 	app.Get("/:toolbox_user_id", func(c fiber.Ctx) error {
 		c.Locals("userID", "owner")
@@ -286,10 +288,10 @@ func TestOwnActivityLogsHideSponsorAdminNoteWithoutWritingMoreLogs(t *testing.T)
 	}
 	got := string(body)
 	if !strings.Contains(got, "admin.sponsor.toolbox_access.update") || strings.Contains(got, "private fixture note") ||
-		strings.Contains(got, "other.account.activity") {
+		strings.Contains(got, "other.account.activity") || strings.Contains(got, mailnotify.RecordPrefix) {
 		t.Fatalf("unexpected activity projection: %s", got)
 	}
-	if count := db.SystemLog.Query().CountX(t.Context()); count != 2 {
+	if count := db.SystemLog.Query().CountX(t.Context()); count != 3 {
 		t.Fatalf("activity read created more audit rows: %d", count)
 	}
 }

@@ -9,6 +9,7 @@ import (
 
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
 	platformPagination "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/pagination"
 	platformTime "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/timeutil"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
@@ -295,6 +296,7 @@ func handleListOwnActivityLogs(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 				systemlog.And(
 					systemlog.TargetTypeEQ("user"),
 					systemlog.TargetIDEQ(authUserID),
+					systemlog.Not(systemlog.ActionHasPrefix(mailnotify.RecordPrefix)),
 				),
 			),
 		)

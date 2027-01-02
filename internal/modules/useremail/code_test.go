@@ -15,13 +15,16 @@ import (
 	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
 	harukiCloudflare "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/smtp"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
+	_ "github.com/mattn/go-sqlite3"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -389,6 +392,9 @@ func TestUndeliveredEmailChallengeAndReservationAreReleased(t *testing.T) {
 		smtpAttempt <- err
 	}()
 	helper.SMTPClient = &smtp.HarukiSMTPClient{Addr: listener.Addr().String(), From: "noreply@example.test", Timeout: 3 * time.Second}
+	db := enttest.Open(t, "sqlite3", "file:"+t.Name()+"?mode=memory&cache=shared&_fk=1")
+	t.Cleanup(func() { _ = db.Close() })
+	helper.DBManager.DB = db
 	ipKeys := make(chan string, 1)
 	app := fiber.New()
 	app.Post("/", func(c fiber.Ctx) error {
@@ -405,6 +411,11 @@ func TestUndeliveredEmailChallengeAndReservationAreReleased(t *testing.T) {
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil || resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(raw), "failed to send verification email") {
 		t.Fatalf("request did not report a delivery failure, status %d, read error %v", resp.StatusCode, err)
+	}
+	// Support sees that it failed, and nothing of the mail.
+	entry := db.SystemLog.Query().OnlyX(ctx)
+	if entry.Action != mailnotify.RecordQQCode || *entry.TargetID != owner || entry.Metadata["reason"] != mailnotify.ReasonFailed || strings.Contains(entry.String(), "123456") {
+		t.Errorf("entry = %v", entry)
 	}
 	select {
 	case err := <-smtpAttempt:

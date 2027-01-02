@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	platformIdentity "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/identity"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailnotify"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
@@ -81,11 +82,12 @@ func NotifyUserOfAdminReply(ctx context.Context, db *postgresql.Client, event Ev
 		return
 	}
 
-	email := platformIdentity.NormalizeEmail(recipient.Email)
+	email := platformIdentity.NormalizeEmail(platformIdentity.ConfirmedEmail(recipient.Email))
 	if email == "" || !strings.Contains(email, "@") {
 		return
 	}
-	sendTicketMail(ctx, event, []string{email}, mailtemplate.TicketAdminReplied)
+	failed := sendTicketMail(ctx, event, []string{email}, mailtemplate.TicketAdminReplied)
+	mailnotify.Record(ctx, db, recipient.ID, mailnotify.RecordTicketReply, failed)
 }
 
 func notifyAdmins(ctx context.Context, db *postgresql.Client, event Event, kind mailtemplate.TicketEvent) {
@@ -125,7 +127,7 @@ func notifyAdmins(ctx context.Context, db *postgresql.Client, event Event, kind 
 	if len(recipients) == 0 {
 		return
 	}
-	sendTicketMail(ctx, event, recipients, kind)
+	_ = sendTicketMail(ctx, event, recipients, kind) // it logs its errors
 }
 
 func normalizeRecipientEmails(rows []*postgresql.User) []string {
@@ -150,26 +152,28 @@ func normalizeRecipientEmails(rows []*postgresql.User) []string {
 
 // sendTicketMail sends every recipient a mail of their own. That keeps the
 // addresses of the administrators from each other, and an address that the mail
-// server refuses does not cost the others their mail.
-func sendTicketMail(ctx context.Context, event Event, recipients []string, kind mailtemplate.TicketEvent) {
+// server refuses does not cost the others their mail. It returns the last error.
+func sendTicketMail(ctx context.Context, event Event, recipients []string, kind mailtemplate.TicketEvent) (failed error) {
 	if len(recipients) == 0 || event.MailSender == nil {
-		return
+		return nil
 	}
 
 	msg, err := mailtemplate.Render(buildTicketMail(event, kind))
 	if err != nil {
 		harukiLogger.Warnf("Failed to render ticket notification mail for ticket %s: %v", event.Ticket.PublicID, err)
-		return
+		return err
 	}
 	for i, recipient := range recipients {
 		if err := ctx.Err(); err != nil {
 			harukiLogger.Warnf("Gave up ticket notification mails for ticket %s after %d of %d recipients: %v", event.Ticket.PublicID, i, len(recipients), err)
-			return
+			return err
 		}
 		if err := event.MailSender.SendMessage([]string{recipient}, msg, strings.TrimSpace(event.DisplayName)); err != nil {
 			harukiLogger.Warnf("Failed to send ticket notification mail for ticket %s to recipient %d of %d: %v", event.Ticket.PublicID, i+1, len(recipients), err)
+			failed = err
 		}
 	}
+	return failed
 }
 
 // BuildEvent clones every request-derived string it stores. Events are sent by
