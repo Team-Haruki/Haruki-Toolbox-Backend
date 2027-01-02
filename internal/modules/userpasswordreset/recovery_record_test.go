@@ -47,6 +47,7 @@ func TestRecoveryMailsAreRecorded(t *testing.T) {
 		test.mailErr.Store(&sendErr)
 		status, header, body := test.begin(email)
 		header.Del("X-Request-Id")
+		header.Del("Date") // the second may end between two answers
 		answers = append(answers, fmt.Sprint(status, header, body))
 	}
 	refused := fmt.Errorf("%w: 550 <owner@example.com>", harukiSMTP.ErrRecipientRefused)

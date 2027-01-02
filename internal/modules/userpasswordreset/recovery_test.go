@@ -236,6 +236,9 @@ func newRecoveryTest(t *testing.T) *recoveryTest {
 	t.Cleanup(server.Close)
 	test.db = enttest.Open(t, "sqlite3", fmt.Sprintf("file:%s?mode=memory&cache=shared&_fk=1", strings.ReplaceAll(t.Name(), "/", "_")))
 	t.Cleanup(func() { _ = test.db.Close() })
+	// SQLite refuses to write a table twice at once: the audit entry of a request
+	// and the entry of its mail.
+	test.db.SQLDB().SetMaxOpenConns(1)
 	test.db.User.Create().SetID("1000000001").SetName("owner").SetEmail("owner@example.com").SetKratosIdentityID(owner).ExecX(t.Context())
 
 	client := goredis.NewClient(&goredis.Options{Addr: test.redis.Addr(), MaxRetries: -1})
