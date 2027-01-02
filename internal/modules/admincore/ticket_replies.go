@@ -25,15 +25,16 @@ type TicketReply struct {
 	// Status is set together with the reply. "" leaves the ticket waiting for the
 	// user, or closed if it is.
 	Status ticket.Status
-	// ExpectedLastMessageID refuses the reply once the ticket has another last
-	// message. 0 is for any.
+	// ExpectedLastMessageID and ExpectedStatus refuse the reply once the ticket has
+	// others. 0 and "" are for any.
 	ExpectedLastMessageID int
+	ExpectedStatus        ticket.Status
 	// ViaAgent marks what a support agent writes for the administrator.
 	ViaAgent bool
 }
 
 var (
-	ErrTicketChanged      = errors.New("the ticket has another last message")
+	ErrTicketChanged      = errors.New("the ticket has another last message or status")
 	ErrTicketReplyInvalid = errors.New("the reply cannot be sent")
 	// ErrTicketReplyUnknown is the only error after which the reply may be there.
 	ErrTicketReplyUnknown = errors.New("it is not known whether the reply was stored")

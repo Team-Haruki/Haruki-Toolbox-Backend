@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"io"
+	"net"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
+	harukiSMTP "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/smtp"
 
 	"github.com/gofiber/fiber/v3"
 	_ "github.com/lib/pq"
@@ -118,12 +120,12 @@ func TestOlderVersionsWriteTicketMessages(t *testing.T) {
 	}
 }
 
-// eagerReplies reply whatever the last message of the ticket is, and take a while.
+// eagerReplies reply whatever has become of the ticket, and take a while.
 type eagerReplies struct{ TicketReplier }
 
 func (r eagerReplies) SendAgentReply(ctx context.Context, ticketID string, reply adminCoreModule.TicketReply) (*postgresql.TicketMessage, ticket.Status, error) {
 	time.Sleep(20 * time.Millisecond)
-	reply.ExpectedLastMessageID = 0
+	reply.ExpectedLastMessageID, reply.ExpectedStatus = 0, ""
 	return r.TicketReplier.SendAgentReply(ctx, ticketID, reply)
 }
 
@@ -234,5 +236,62 @@ func TestAReplyThatWaitsForTheTicketSeesItsNewMessage(t *testing.T) {
 	}
 	if n := len(f.agentMessages(batch[0].TicketID)); n != 0 || f.status(batch[0].TicketID) != ticket.StatusPendingAdmin {
 		t.Fatalf("%d replies, status %q", n, f.status(batch[0].TicketID))
+	}
+}
+
+// Users close their tickets without writing a message.
+func TestATicketClosedSinceTheCheckGetsNoReply(t *testing.T) {
+	f := newPostgresFixture(t)
+	mails := make(chan struct{}, 8)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+			mails <- struct{}{}
+		}
+	}()
+	f.helper.SMTPClient = &harukiSMTP.HarukiSMTPClient{Addr: listener.Addr().String(), From: "toolbox@example.test", Timeout: 5 * time.Second}
+	f.serveAgent(fakeSignIns{})
+	_, token := f.token("root", ScopeTicketsReply)
+	batch := f.questions(3)
+	batch[1].Status = "resolved"
+	id := f.check(token, batch...).CheckID
+	for _, reply := range batch[:2] {
+		row := f.db.Ticket.Query().Where(ticket.TicketID(reply.TicketID)).OnlyX(t.Context())
+		if _, err := ticketsModule.NewService(f.db, nil).Close(t.Context(), row); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sent := f.sendBatch(token, id, batch...)
+	if !slices.Equal(results(sent.Replies), []string{"changed", "changed", "sent"}) {
+		t.Errorf("sent = %+v", sent)
+	}
+	for _, reply := range batch[:2] {
+		if n := f.db.TicketMessage.Query().Where(ticketmessage.HasTicketWith(ticket.TicketID(reply.TicketID))).CountX(t.Context()); n != 1 || f.status(reply.TicketID) != ticket.StatusClosed {
+			t.Errorf("%s has %d messages and the status %q", reply.TicketID, n, f.status(reply.TicketID))
+		}
+	}
+	if used, _ := f.redis.Get(f.helper.DBManager.Redis.KeyBuilder().BuildAdminAgentReplyKey("hour", "root")); used != "1" {
+		t.Errorf("%s replies counted, want 1", used)
+	}
+	// The mail of the last reply is the only one.
+	select {
+	case <-mails:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no mail for the reply that was sent")
+	}
+	select {
+	case <-mails:
+		t.Error("a mail for a reply that was not sent")
+	case <-time.After(300 * time.Millisecond):
 	}
 }

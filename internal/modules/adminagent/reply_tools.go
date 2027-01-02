@@ -102,14 +102,14 @@ type repliesSendAnswer struct {
 
 func (s *agentServer) addReplyTools(server *mcp.Server) {
 	addReadTool(s, server, "ticket_replies_check",
-		"Checks replies to support tickets and sends nothing. Says for each what would happen: ready, changed (the ticket has another last message: read it again) or not_found. The checkId is needed to send exactly these replies within 30 minutes.",
+		"Checks replies to support tickets and sends nothing. Says for each what would happen: ready, changed (the ticket has another last message: read it again) or not_found. The checkId is needed to send exactly these replies within 30 minutes, to tickets that still have the status shown here.",
 		ScopeTicketsReply,
 		func(in repliesCheckInput) map[string]any { return askedTickets(in.Replies) },
 		s.checkReplies)
 	yes := true
 	addTool(s, server, &mcp.Tool{
 		Name:        "ticket_replies_send",
-		Description: "Sends replies that ticket_replies_check has just checked, as the administrator and by mail to each user. This cannot be undone. Results: sent, changed, not_found, failed (nothing was written) or unknown (it may have been written: read the ticket). A checkId is carried out once: the same call again only returns the first results.",
+		Description: "Sends replies that ticket_replies_check has just checked, as the administrator and by mail to each user. This cannot be undone. Results: sent, changed (another last message or status than at the check), not_found, failed (nothing was written) or unknown (it may have been written: read the ticket). A checkId is carried out once: the same call again only returns the first results.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: &yes, OpenWorldHint: &yes},
 		// Claude Code then asks the person every time, whatever they have allowed.
 		Meta: mcp.Meta{"anthropic/requiresUserInteraction": true},
@@ -175,6 +175,9 @@ func hidden(r rune) bool {
 type batch struct {
 	// Content is the SHA-256 of the replies.
 	Content string `json:"content"`
+	// Statuses are those of the tickets when they were checked, in the order of the
+	// replies: what a person agreed to is a reply to a ticket in this state.
+	Statuses []ticket.Status `json:"statuses"`
 	// Replies are the results, as soon as somebody has begun to send.
 	Replies []sentReply `json:"replies,omitempty"`
 }
@@ -196,6 +199,7 @@ func (s *agentServer) checkReplies(ctx context.Context, who *caller, in repliesC
 		return nil, err
 	}
 	answer := repliesCheckAnswer{CheckID: uuid.NewString(), ValidForSeconds: int(batchCheckedFor.Seconds())}
+	known := batch{Content: contentOf(in.Replies)}
 	for i, reply := range replies {
 		ticketID := in.Replies[i].TicketID
 		now, after, err := s.replies.CheckAgentReply(ctx, ticketID, reply)
@@ -212,10 +216,11 @@ func (s *agentServer) checkReplies(ctx context.Context, who *caller, in repliesC
 			return nil, fmt.Errorf("check a reply: %w", err)
 		}
 		answer.Replies = append(answer.Replies, checked)
+		known.Statuses = append(known.Statuses, now)
 	}
 	redis := s.limiter.redis
 	key := redis.KeyBuilder().BuildAdminAgentBatchKey(who.token.ID, answer.CheckID)
-	if err := redis.SetCache(ctx, key, batch{Content: contentOf(in.Replies)}.encode(), batchCheckedFor); err != nil {
+	if err := redis.SetCache(ctx, key, known.encode(), batchCheckedFor); err != nil {
 		return nil, &toolError{Code: toolErrorUnavailable}
 	}
 	return answer, nil
@@ -285,6 +290,7 @@ func (s *agentServer) sendReplies(ctx context.Context, who *caller, in repliesSe
 
 	unsent := 0
 	for i, reply := range replies {
+		reply.ExpectedStatus = known.Statuses[i]
 		known.Replies[i] = s.sendReply(ctx, who, in.Replies[i].TicketID, reply)
 		if result := known.Replies[i].Result; result != replySent && result != replyUnknown {
 			unsent++

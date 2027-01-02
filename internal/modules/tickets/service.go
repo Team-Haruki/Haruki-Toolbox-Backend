@@ -108,7 +108,7 @@ func (s Service) AppendAdminMessage(ctx context.Context, row *postgresql.Ticket,
 		rollback()
 		return nil, "", err
 	}
-	if err := checkLastMessage(ctx, tx.Client(), current, reply); err != nil {
+	if err := checkExpected(ctx, tx.Client(), current, reply); err != nil {
 		rollback()
 		return nil, "", err
 	}
@@ -158,9 +158,12 @@ func statusAfter(current ticket.Status, reply adminCoreModule.TicketReply) ticke
 	return ticket.StatusPendingUser
 }
 
-// checkLastMessage returns ErrTicketChanged when the reply was written for another
+// checkExpected returns ErrTicketChanged when the reply was written for another
 // state of the ticket.
-func checkLastMessage(ctx context.Context, db *postgresql.Client, row *postgresql.Ticket, reply adminCoreModule.TicketReply) error {
+func checkExpected(ctx context.Context, db *postgresql.Client, row *postgresql.Ticket, reply adminCoreModule.TicketReply) error {
+	if reply.ExpectedStatus != "" && row.Status != reply.ExpectedStatus {
+		return adminCoreModule.ErrTicketChanged
+	}
 	if reply.ExpectedLastMessageID == 0 {
 		return nil
 	}

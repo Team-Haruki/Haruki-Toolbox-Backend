@@ -74,7 +74,7 @@ func (r AdminReplies) CheckAgentReply(ctx context.Context, ticketID string, repl
 	if err != nil {
 		return "", "", err
 	}
-	if err := checkLastMessage(ctx, r.db, row, reply); err != nil {
+	if err := checkExpected(ctx, r.db, row, reply); err != nil {
 		return row.Status, "", err
 	}
 	if after = statusAfter(row.Status, reply); after == "" {

@@ -246,11 +246,12 @@ func TestACheckedBatchIsSentOnce(t *testing.T) {
 	batch := f.questions(2)
 	id := f.check(token, batch...).CheckID
 	first := f.sendBatch(token, id, batch...)
-	// Without them the tickets are as they were checked: nothing but the checkId
+	// This makes the tickets what they were at the check: nothing but the checkId
 	// stops a second sending now.
 	if n := f.db.TicketMessage.Delete().Where(ticketmessage.ViaAgent(true)).ExecX(t.Context()); n != len(batch) {
 		t.Fatalf("%d replies were sent", n)
 	}
+	f.db.Ticket.Update().SetStatus(ticket.StatusPendingAdmin).ExecX(t.Context())
 	f.redis.FastForward(batchSentFor - time.Second)
 	again := f.sendBatch(token, id, batch...)
 	if !again.Repeated || !slices.Equal(again.Replies, first.Replies) || !slices.Equal(results(first.Replies), []string{"sent", "sent"}) {
