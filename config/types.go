@@ -512,7 +512,8 @@ type LogRetentionConfig struct {
 	// SystemLogsUploadDays is for the system_logs rows of uploads (action
 	// user.upload.*), which mostly repeat a row of upload_logs.
 	SystemLogsUploadDays int `yaml:"system_logs_upload_days"`
-	// SystemLogsDays is for all other system_logs rows.
+	// SystemLogsDays is for all other system_logs rows, and for what support
+	// agents have proposed (admin_agent_requests).
 	SystemLogsDays int `yaml:"system_logs_days"`
 	RiskEventsDays int `yaml:"risk_events_days"`
 	// BotSecurityAlertsDays is for alerts of every status, open ones included.

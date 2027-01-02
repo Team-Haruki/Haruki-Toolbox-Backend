@@ -10,6 +10,7 @@ import (
 	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/mailtemplate"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
@@ -40,6 +41,10 @@ type fixture struct {
 	helper *harukiAPIHelper.HarukiToolboxRouterHelpers
 	tokens *tokenService
 	now    time.Time
+
+	requests *requestService
+	// mailed are the notices to users.
+	mailed []string
 }
 
 // newFixture has the super administrators root and second, who may have tokens,
@@ -74,6 +79,15 @@ func newFixtureWith(t *testing.T, db *postgresql.Client) *fixture {
 	f.tokens = newTokenService(f.helper, config)
 	f.tokens.now = func() time.Time { return f.now }
 
+	f.requests = newRequestService(f.helper)
+	f.requests.now = func() time.Time { return f.now }
+	f.requests.mail = func(userID, address string, email mailtemplate.Email) {
+		if _, err := mailtemplate.Render(email); err != nil {
+			t.Errorf("the notice cannot be sent: %v", err)
+		}
+		f.mailed = append(f.mailed, userID+" "+address)
+	}
+
 	asUser := func(c fiber.Ctx) error {
 		user, err := db.User.Get(c.Context(), strings.Clone(c.Get(sessionHeader)))
 		if err != nil {
@@ -87,6 +101,9 @@ func newFixtureWith(t *testing.T, db *postgresql.Client) *fixture {
 	admin.Get("/tokens", handleListTokens(f.tokens))
 	admin.Post("/tokens", handleCreateToken(f.helper, f.tokens))
 	admin.Delete("/tokens/:token_id", handleRevokeToken(f.helper, f.tokens))
+	admin.Get("/requests", handleListRequests(f.requests))
+	admin.Post("/requests/:request_id/approve", handleApproveRequest(f.helper, f.requests))
+	admin.Post("/requests/:request_id/reject", handleRejectRequest(f.helper, f.requests))
 	return f
 }
 

@@ -15,6 +15,7 @@ import (
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/adminagentrequest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/adminagenttoken"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/botsecurityalert"
@@ -50,6 +51,8 @@ type Client struct {
 	config
 	// Schema is the client for creating, migrating and dropping schema.
 	Schema *migrate.Schema
+	// AdminAgentRequest is the client for interacting with the AdminAgentRequest builders.
+	AdminAgentRequest *AdminAgentRequestClient
 	// AdminAgentToken is the client for interacting with the AdminAgentToken builders.
 	AdminAgentToken *AdminAgentTokenClient
 	// AuthorizeSocialPlatformInfo is the client for interacting with the AuthorizeSocialPlatformInfo builders.
@@ -117,6 +120,7 @@ func NewClient(opts ...Option) *Client {
 
 func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
+	c.AdminAgentRequest = NewAdminAgentRequestClient(c.config)
 	c.AdminAgentToken = NewAdminAgentTokenClient(c.config)
 	c.AuthorizeSocialPlatformInfo = NewAuthorizeSocialPlatformInfoClient(c.config)
 	c.BotSecurityAlert = NewBotSecurityAlertClient(c.config)
@@ -237,6 +241,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	return &Tx{
 		ctx:                         ctx,
 		config:                      cfg,
+		AdminAgentRequest:           NewAdminAgentRequestClient(cfg),
 		AdminAgentToken:             NewAdminAgentTokenClient(cfg),
 		AuthorizeSocialPlatformInfo: NewAuthorizeSocialPlatformInfoClient(cfg),
 		BotSecurityAlert:            NewBotSecurityAlertClient(cfg),
@@ -284,6 +289,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	return &Tx{
 		ctx:                         ctx,
 		config:                      cfg,
+		AdminAgentRequest:           NewAdminAgentRequestClient(cfg),
 		AdminAgentToken:             NewAdminAgentTokenClient(cfg),
 		AuthorizeSocialPlatformInfo: NewAuthorizeSocialPlatformInfoClient(cfg),
 		BotSecurityAlert:            NewBotSecurityAlertClient(cfg),
@@ -318,7 +324,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 // Debug returns a new debug-client. It's used to get verbose logging on specific operations.
 //
 //	client.Debug().
-//		AdminAgentToken.
+//		AdminAgentRequest.
 //		Query().
 //		Count(ctx)
 func (c *Client) Debug() *Client {
@@ -341,9 +347,9 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.AdminAgentToken, c.AuthorizeSocialPlatformInfo, c.BotSecurityAlert,
-		c.FriendLink, c.GameAccountBinding, c.GameAccountDataGrant, c.Group,
-		c.GroupList, c.IOSScriptCode, c.InheritVaultEntry, c.InheritVaultKey,
+		c.AdminAgentRequest, c.AdminAgentToken, c.AuthorizeSocialPlatformInfo,
+		c.BotSecurityAlert, c.FriendLink, c.GameAccountBinding, c.GameAccountDataGrant,
+		c.Group, c.GroupList, c.IOSScriptCode, c.InheritVaultEntry, c.InheritVaultKey,
 		c.InheritVaultTombstone, c.OAuth2ClientWebhookEndpoint, c.Playlist,
 		c.PlaylistItem, c.RiskEvent, c.RiskRule, c.RuntimeConfiguration,
 		c.SocialPlatformInfo, c.Sponsor, c.SponsorAfdianOrder, c.SponsorManualDuration,
@@ -358,9 +364,9 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.AdminAgentToken, c.AuthorizeSocialPlatformInfo, c.BotSecurityAlert,
-		c.FriendLink, c.GameAccountBinding, c.GameAccountDataGrant, c.Group,
-		c.GroupList, c.IOSScriptCode, c.InheritVaultEntry, c.InheritVaultKey,
+		c.AdminAgentRequest, c.AdminAgentToken, c.AuthorizeSocialPlatformInfo,
+		c.BotSecurityAlert, c.FriendLink, c.GameAccountBinding, c.GameAccountDataGrant,
+		c.Group, c.GroupList, c.IOSScriptCode, c.InheritVaultEntry, c.InheritVaultKey,
 		c.InheritVaultTombstone, c.OAuth2ClientWebhookEndpoint, c.Playlist,
 		c.PlaylistItem, c.RiskEvent, c.RiskRule, c.RuntimeConfiguration,
 		c.SocialPlatformInfo, c.Sponsor, c.SponsorAfdianOrder, c.SponsorManualDuration,
@@ -374,6 +380,8 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 // Mutate implements the ent.Mutator interface.
 func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 	switch m := m.(type) {
+	case *AdminAgentRequestMutation:
+		return c.AdminAgentRequest.mutate(ctx, m)
 	case *AdminAgentTokenMutation:
 		return c.AdminAgentToken.mutate(ctx, m)
 	case *AuthorizeSocialPlatformInfoMutation:
@@ -432,6 +440,155 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.User.mutate(ctx, m)
 	default:
 		return nil, fmt.Errorf("postgresql: unknown mutation type %T", m)
+	}
+}
+
+// AdminAgentRequestClient is a client for the AdminAgentRequest schema.
+type AdminAgentRequestClient struct {
+	config
+}
+
+// NewAdminAgentRequestClient returns a client for the AdminAgentRequest from the given config.
+func NewAdminAgentRequestClient(c config) *AdminAgentRequestClient {
+	return &AdminAgentRequestClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `adminagentrequest.Hooks(f(g(h())))`.
+func (c *AdminAgentRequestClient) Use(hooks ...Hook) {
+	c.hooks.AdminAgentRequest = append(c.hooks.AdminAgentRequest, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `adminagentrequest.Intercept(f(g(h())))`.
+func (c *AdminAgentRequestClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AdminAgentRequest = append(c.inters.AdminAgentRequest, interceptors...)
+}
+
+// Create returns a builder for creating a AdminAgentRequest entity.
+func (c *AdminAgentRequestClient) Create() *AdminAgentRequestCreate {
+	mutation := newAdminAgentRequestMutation(c.config, OpCreate)
+	return &AdminAgentRequestCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AdminAgentRequest entities.
+func (c *AdminAgentRequestClient) CreateBulk(builders ...*AdminAgentRequestCreate) *AdminAgentRequestCreateBulk {
+	return &AdminAgentRequestCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AdminAgentRequestClient) MapCreateBulk(slice any, setFunc func(*AdminAgentRequestCreate, int)) *AdminAgentRequestCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AdminAgentRequestCreateBulk{err: fmt.Errorf("calling to AdminAgentRequestClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AdminAgentRequestCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AdminAgentRequestCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AdminAgentRequest.
+func (c *AdminAgentRequestClient) Update() *AdminAgentRequestUpdate {
+	mutation := newAdminAgentRequestMutation(c.config, OpUpdate)
+	return &AdminAgentRequestUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AdminAgentRequestClient) UpdateOne(_m *AdminAgentRequest) *AdminAgentRequestUpdateOne {
+	mutation := newAdminAgentRequestMutation(c.config, OpUpdateOne, withAdminAgentRequest(_m))
+	return &AdminAgentRequestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AdminAgentRequestClient) UpdateOneID(id int) *AdminAgentRequestUpdateOne {
+	mutation := newAdminAgentRequestMutation(c.config, OpUpdateOne, withAdminAgentRequestID(id))
+	return &AdminAgentRequestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AdminAgentRequest.
+func (c *AdminAgentRequestClient) Delete() *AdminAgentRequestDelete {
+	mutation := newAdminAgentRequestMutation(c.config, OpDelete)
+	return &AdminAgentRequestDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AdminAgentRequestClient) DeleteOne(_m *AdminAgentRequest) *AdminAgentRequestDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AdminAgentRequestClient) DeleteOneID(id int) *AdminAgentRequestDeleteOne {
+	builder := c.Delete().Where(adminagentrequest.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AdminAgentRequestDeleteOne{builder}
+}
+
+// Query returns a query builder for AdminAgentRequest.
+func (c *AdminAgentRequestClient) Query() *AdminAgentRequestQuery {
+	return &AdminAgentRequestQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAdminAgentRequest},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AdminAgentRequest entity by its id.
+func (c *AdminAgentRequestClient) Get(ctx context.Context, id int) (*AdminAgentRequest, error) {
+	return c.Query().Where(adminagentrequest.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AdminAgentRequestClient) GetX(ctx context.Context, id int) *AdminAgentRequest {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryUser queries the user edge of a AdminAgentRequest.
+func (c *AdminAgentRequestClient) QueryUser(_m *AdminAgentRequest) *UserQuery {
+	query := (&UserClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(adminagentrequest.Table, adminagentrequest.FieldID, id),
+			sqlgraph.To(user.Table, user.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, adminagentrequest.UserTable, adminagentrequest.UserColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *AdminAgentRequestClient) Hooks() []Hook {
+	return c.hooks.AdminAgentRequest
+}
+
+// Interceptors returns the client interceptors.
+func (c *AdminAgentRequestClient) Interceptors() []Interceptor {
+	return c.inters.AdminAgentRequest
+}
+
+func (c *AdminAgentRequestClient) mutate(ctx context.Context, m *AdminAgentRequestMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AdminAgentRequestCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AdminAgentRequestUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AdminAgentRequestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AdminAgentRequestDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("postgresql: unknown AdminAgentRequest mutation op: %q", m.Op())
 	}
 }
 
@@ -4550,6 +4707,22 @@ func (c *UserClient) QueryAdminAgentTokens(_m *User) *AdminAgentTokenQuery {
 	return query
 }
 
+// QueryAdminAgentRequests queries the admin_agent_requests edge of a User.
+func (c *UserClient) QueryAdminAgentRequests(_m *User) *AdminAgentRequestQuery {
+	query := (&AdminAgentRequestClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, id),
+			sqlgraph.To(adminagentrequest.Table, adminagentrequest.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.AdminAgentRequestsTable, user.AdminAgentRequestsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // Hooks returns the client hooks.
 func (c *UserClient) Hooks() []Hook {
 	return c.hooks.User
@@ -4578,21 +4751,21 @@ func (c *UserClient) mutate(ctx context.Context, m *UserMutation) (Value, error)
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		AdminAgentToken, AuthorizeSocialPlatformInfo, BotSecurityAlert, FriendLink,
-		GameAccountBinding, GameAccountDataGrant, Group, GroupList, IOSScriptCode,
-		InheritVaultEntry, InheritVaultKey, InheritVaultTombstone,
-		OAuth2ClientWebhookEndpoint, Playlist, PlaylistItem, RiskEvent, RiskRule,
-		RuntimeConfiguration, SocialPlatformInfo, Sponsor, SponsorAfdianOrder,
-		SponsorManualDuration, StoryTranslation, SystemLog, Ticket, TicketMessage,
-		UploadLog, User []ent.Hook
+		AdminAgentRequest, AdminAgentToken, AuthorizeSocialPlatformInfo,
+		BotSecurityAlert, FriendLink, GameAccountBinding, GameAccountDataGrant, Group,
+		GroupList, IOSScriptCode, InheritVaultEntry, InheritVaultKey,
+		InheritVaultTombstone, OAuth2ClientWebhookEndpoint, Playlist, PlaylistItem,
+		RiskEvent, RiskRule, RuntimeConfiguration, SocialPlatformInfo, Sponsor,
+		SponsorAfdianOrder, SponsorManualDuration, StoryTranslation, SystemLog, Ticket,
+		TicketMessage, UploadLog, User []ent.Hook
 	}
 	inters struct {
-		AdminAgentToken, AuthorizeSocialPlatformInfo, BotSecurityAlert, FriendLink,
-		GameAccountBinding, GameAccountDataGrant, Group, GroupList, IOSScriptCode,
-		InheritVaultEntry, InheritVaultKey, InheritVaultTombstone,
-		OAuth2ClientWebhookEndpoint, Playlist, PlaylistItem, RiskEvent, RiskRule,
-		RuntimeConfiguration, SocialPlatformInfo, Sponsor, SponsorAfdianOrder,
-		SponsorManualDuration, StoryTranslation, SystemLog, Ticket, TicketMessage,
-		UploadLog, User []ent.Interceptor
+		AdminAgentRequest, AdminAgentToken, AuthorizeSocialPlatformInfo,
+		BotSecurityAlert, FriendLink, GameAccountBinding, GameAccountDataGrant, Group,
+		GroupList, IOSScriptCode, InheritVaultEntry, InheritVaultKey,
+		InheritVaultTombstone, OAuth2ClientWebhookEndpoint, Playlist, PlaylistItem,
+		RiskEvent, RiskRule, RuntimeConfiguration, SocialPlatformInfo, Sponsor,
+		SponsorAfdianOrder, SponsorManualDuration, StoryTranslation, SystemLog, Ticket,
+		TicketMessage, UploadLog, User []ent.Interceptor
 	}
 )

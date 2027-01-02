@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/adminagentrequest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/adminagenttoken"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/botsecurityalert"
@@ -52,6 +53,7 @@ const (
 	OpUpdateOne = ent.OpUpdateOne
 
 	// Node types.
+	TypeAdminAgentRequest           = "AdminAgentRequest"
 	TypeAdminAgentToken             = "AdminAgentToken"
 	TypeAuthorizeSocialPlatformInfo = "AuthorizeSocialPlatformInfo"
 	TypeBotSecurityAlert            = "BotSecurityAlert"
@@ -81,6 +83,1256 @@ const (
 	TypeUploadLog                   = "UploadLog"
 	TypeUser                        = "User"
 )
+
+// AdminAgentRequestMutation represents an operation that mutates the AdminAgentRequest nodes in the graph.
+type AdminAgentRequestMutation struct {
+	config
+	op               Op
+	typ              string
+	id               *int
+	token_id         *string
+	token_name       *string
+	_type            *adminagentrequest.Type
+	target           *schema.AdminAgentRequestTarget
+	reason           *string
+	evidence         *string
+	ticket_ids       *[]string
+	appendticket_ids []string
+	state            *adminagentrequest.State
+	result_reason    *adminagentrequest.ResultReason
+	note             *string
+	pending_target   *string
+	created_at       *time.Time
+	expires_at       *time.Time
+	decided_at       *time.Time
+	clearedFields    map[string]struct{}
+	user             *string
+	cleareduser      bool
+	done             bool
+	oldValue         func(context.Context) (*AdminAgentRequest, error)
+	predicates       []predicate.AdminAgentRequest
+}
+
+var _ ent.Mutation = (*AdminAgentRequestMutation)(nil)
+
+// adminagentrequestOption allows management of the mutation configuration using functional options.
+type adminagentrequestOption func(*AdminAgentRequestMutation)
+
+// newAdminAgentRequestMutation creates new mutation for the AdminAgentRequest entity.
+func newAdminAgentRequestMutation(c config, op Op, opts ...adminagentrequestOption) *AdminAgentRequestMutation {
+	m := &AdminAgentRequestMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAdminAgentRequest,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAdminAgentRequestID sets the ID field of the mutation.
+func withAdminAgentRequestID(id int) adminagentrequestOption {
+	return func(m *AdminAgentRequestMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AdminAgentRequest
+		)
+		m.oldValue = func(ctx context.Context) (*AdminAgentRequest, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AdminAgentRequest.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAdminAgentRequest sets the old AdminAgentRequest of the mutation.
+func withAdminAgentRequest(node *AdminAgentRequest) adminagentrequestOption {
+	return func(m *AdminAgentRequestMutation) {
+		m.oldValue = func(context.Context) (*AdminAgentRequest, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AdminAgentRequestMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AdminAgentRequestMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("postgresql: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AdminAgentRequestMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AdminAgentRequestMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AdminAgentRequest.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetUserID sets the "user_id" field.
+func (m *AdminAgentRequestMutation) SetUserID(s string) {
+	m.user = &s
+}
+
+// UserID returns the value of the "user_id" field in the mutation.
+func (m *AdminAgentRequestMutation) UserID() (r string, exists bool) {
+	v := m.user
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUserID returns the old "user_id" field's value of the AdminAgentRequest entity.
+// If the AdminAgentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAgentRequestMutation) OldUserID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUserID: %w", err)
+	}
+	return oldValue.UserID, nil
+}
+
+// ResetUserID resets all changes to the "user_id" field.
+func (m *AdminAgentRequestMutation) ResetUserID() {
+	m.user = nil
+}
+
+// SetTokenID sets the "token_id" field.
+func (m *AdminAgentRequestMutation) SetTokenID(s string) {
+	m.token_id = &s
+}
+
+// TokenID returns the value of the "token_id" field in the mutation.
+func (m *AdminAgentRequestMutation) TokenID() (r string, exists bool) {
+	v := m.token_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTokenID returns the old "token_id" field's value of the AdminAgentRequest entity.
+// If the AdminAgentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAgentRequestMutation) OldTokenID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTokenID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTokenID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTokenID: %w", err)
+	}
+	return oldValue.TokenID, nil
+}
+
+// ResetTokenID resets all changes to the "token_id" field.
+func (m *AdminAgentRequestMutation) ResetTokenID() {
+	m.token_id = nil
+}
+
+// SetTokenName sets the "token_name" field.
+func (m *AdminAgentRequestMutation) SetTokenName(s string) {
+	m.token_name = &s
+}
+
+// TokenName returns the value of the "token_name" field in the mutation.
+func (m *AdminAgentRequestMutation) TokenName() (r string, exists bool) {
+	v := m.token_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTokenName returns the old "token_name" field's value of the AdminAgentRequest entity.
+// If the AdminAgentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAgentRequestMutation) OldTokenName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTokenName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTokenName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTokenName: %w", err)
+	}
+	return oldValue.TokenName, nil
+}
+
+// ResetTokenName resets all changes to the "token_name" field.
+func (m *AdminAgentRequestMutation) ResetTokenName() {
+	m.token_name = nil
+}
+
+// SetType sets the "type" field.
+func (m *AdminAgentRequestMutation) SetType(a adminagentrequest.Type) {
+	m._type = &a
+}
+
+// GetType returns the value of the "type" field in the mutation.
+func (m *AdminAgentRequestMutation) GetType() (r adminagentrequest.Type, exists bool) {
+	v := m._type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldType returns the old "type" field's value of the AdminAgentRequest entity.
+// If the AdminAgentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAgentRequestMutation) OldType(ctx context.Context) (v adminagentrequest.Type, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldType: %w", err)
+	}
+	return oldValue.Type, nil
+}
+
+// ResetType resets all changes to the "type" field.
+func (m *AdminAgentRequestMutation) ResetType() {
+	m._type = nil
+}
+
+// SetTarget sets the "target" field.
+func (m *AdminAgentRequestMutation) SetTarget(sart schema.AdminAgentRequestTarget) {
+	m.target = &sart
+}
+
+// Target returns the value of the "target" field in the mutation.
+func (m *AdminAgentRequestMutation) Target() (r schema.AdminAgentRequestTarget, exists bool) {
+	v := m.target
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTarget returns the old "target" field's value of the AdminAgentRequest entity.
+// If the AdminAgentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAgentRequestMutation) OldTarget(ctx context.Context) (v schema.AdminAgentRequestTarget, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTarget is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTarget requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTarget: %w", err)
+	}
+	return oldValue.Target, nil
+}
+
+// ResetTarget resets all changes to the "target" field.
+func (m *AdminAgentRequestMutation) ResetTarget() {
+	m.target = nil
+}
+
+// SetReason sets the "reason" field.
+func (m *AdminAgentRequestMutation) SetReason(s string) {
+	m.reason = &s
+}
+
+// Reason returns the value of the "reason" field in the mutation.
+func (m *AdminAgentRequestMutation) Reason() (r string, exists bool) {
+	v := m.reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReason returns the old "reason" field's value of the AdminAgentRequest entity.
+// If the AdminAgentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAgentRequestMutation) OldReason(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReason: %w", err)
+	}
+	return oldValue.Reason, nil
+}
+
+// ResetReason resets all changes to the "reason" field.
+func (m *AdminAgentRequestMutation) ResetReason() {
+	m.reason = nil
+}
+
+// SetEvidence sets the "evidence" field.
+func (m *AdminAgentRequestMutation) SetEvidence(s string) {
+	m.evidence = &s
+}
+
+// Evidence returns the value of the "evidence" field in the mutation.
+func (m *AdminAgentRequestMutation) Evidence() (r string, exists bool) {
+	v := m.evidence
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEvidence returns the old "evidence" field's value of the AdminAgentRequest entity.
+// If the AdminAgentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAgentRequestMutation) OldEvidence(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEvidence is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEvidence requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEvidence: %w", err)
+	}
+	return oldValue.Evidence, nil
+}
+
+// ClearEvidence clears the value of the "evidence" field.
+func (m *AdminAgentRequestMutation) ClearEvidence() {
+	m.evidence = nil
+	m.clearedFields[adminagentrequest.FieldEvidence] = struct{}{}
+}
+
+// EvidenceCleared returns if the "evidence" field was cleared in this mutation.
+func (m *AdminAgentRequestMutation) EvidenceCleared() bool {
+	_, ok := m.clearedFields[adminagentrequest.FieldEvidence]
+	return ok
+}
+
+// ResetEvidence resets all changes to the "evidence" field.
+func (m *AdminAgentRequestMutation) ResetEvidence() {
+	m.evidence = nil
+	delete(m.clearedFields, adminagentrequest.FieldEvidence)
+}
+
+// SetTicketIds sets the "ticket_ids" field.
+func (m *AdminAgentRequestMutation) SetTicketIds(s []string) {
+	m.ticket_ids = &s
+	m.appendticket_ids = nil
+}
+
+// TicketIds returns the value of the "ticket_ids" field in the mutation.
+func (m *AdminAgentRequestMutation) TicketIds() (r []string, exists bool) {
+	v := m.ticket_ids
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTicketIds returns the old "ticket_ids" field's value of the AdminAgentRequest entity.
+// If the AdminAgentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAgentRequestMutation) OldTicketIds(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTicketIds is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTicketIds requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTicketIds: %w", err)
+	}
+	return oldValue.TicketIds, nil
+}
+
+// AppendTicketIds adds s to the "ticket_ids" field.
+func (m *AdminAgentRequestMutation) AppendTicketIds(s []string) {
+	m.appendticket_ids = append(m.appendticket_ids, s...)
+}
+
+// AppendedTicketIds returns the list of values that were appended to the "ticket_ids" field in this mutation.
+func (m *AdminAgentRequestMutation) AppendedTicketIds() ([]string, bool) {
+	if len(m.appendticket_ids) == 0 {
+		return nil, false
+	}
+	return m.appendticket_ids, true
+}
+
+// ResetTicketIds resets all changes to the "ticket_ids" field.
+func (m *AdminAgentRequestMutation) ResetTicketIds() {
+	m.ticket_ids = nil
+	m.appendticket_ids = nil
+}
+
+// SetState sets the "state" field.
+func (m *AdminAgentRequestMutation) SetState(a adminagentrequest.State) {
+	m.state = &a
+}
+
+// State returns the value of the "state" field in the mutation.
+func (m *AdminAgentRequestMutation) State() (r adminagentrequest.State, exists bool) {
+	v := m.state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldState returns the old "state" field's value of the AdminAgentRequest entity.
+// If the AdminAgentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAgentRequestMutation) OldState(ctx context.Context) (v adminagentrequest.State, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldState: %w", err)
+	}
+	return oldValue.State, nil
+}
+
+// ResetState resets all changes to the "state" field.
+func (m *AdminAgentRequestMutation) ResetState() {
+	m.state = nil
+}
+
+// SetResultReason sets the "result_reason" field.
+func (m *AdminAgentRequestMutation) SetResultReason(ar adminagentrequest.ResultReason) {
+	m.result_reason = &ar
+}
+
+// ResultReason returns the value of the "result_reason" field in the mutation.
+func (m *AdminAgentRequestMutation) ResultReason() (r adminagentrequest.ResultReason, exists bool) {
+	v := m.result_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResultReason returns the old "result_reason" field's value of the AdminAgentRequest entity.
+// If the AdminAgentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAgentRequestMutation) OldResultReason(ctx context.Context) (v *adminagentrequest.ResultReason, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResultReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResultReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResultReason: %w", err)
+	}
+	return oldValue.ResultReason, nil
+}
+
+// ClearResultReason clears the value of the "result_reason" field.
+func (m *AdminAgentRequestMutation) ClearResultReason() {
+	m.result_reason = nil
+	m.clearedFields[adminagentrequest.FieldResultReason] = struct{}{}
+}
+
+// ResultReasonCleared returns if the "result_reason" field was cleared in this mutation.
+func (m *AdminAgentRequestMutation) ResultReasonCleared() bool {
+	_, ok := m.clearedFields[adminagentrequest.FieldResultReason]
+	return ok
+}
+
+// ResetResultReason resets all changes to the "result_reason" field.
+func (m *AdminAgentRequestMutation) ResetResultReason() {
+	m.result_reason = nil
+	delete(m.clearedFields, adminagentrequest.FieldResultReason)
+}
+
+// SetNote sets the "note" field.
+func (m *AdminAgentRequestMutation) SetNote(s string) {
+	m.note = &s
+}
+
+// Note returns the value of the "note" field in the mutation.
+func (m *AdminAgentRequestMutation) Note() (r string, exists bool) {
+	v := m.note
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNote returns the old "note" field's value of the AdminAgentRequest entity.
+// If the AdminAgentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAgentRequestMutation) OldNote(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNote is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNote requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNote: %w", err)
+	}
+	return oldValue.Note, nil
+}
+
+// ClearNote clears the value of the "note" field.
+func (m *AdminAgentRequestMutation) ClearNote() {
+	m.note = nil
+	m.clearedFields[adminagentrequest.FieldNote] = struct{}{}
+}
+
+// NoteCleared returns if the "note" field was cleared in this mutation.
+func (m *AdminAgentRequestMutation) NoteCleared() bool {
+	_, ok := m.clearedFields[adminagentrequest.FieldNote]
+	return ok
+}
+
+// ResetNote resets all changes to the "note" field.
+func (m *AdminAgentRequestMutation) ResetNote() {
+	m.note = nil
+	delete(m.clearedFields, adminagentrequest.FieldNote)
+}
+
+// SetPendingTarget sets the "pending_target" field.
+func (m *AdminAgentRequestMutation) SetPendingTarget(s string) {
+	m.pending_target = &s
+}
+
+// PendingTarget returns the value of the "pending_target" field in the mutation.
+func (m *AdminAgentRequestMutation) PendingTarget() (r string, exists bool) {
+	v := m.pending_target
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPendingTarget returns the old "pending_target" field's value of the AdminAgentRequest entity.
+// If the AdminAgentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAgentRequestMutation) OldPendingTarget(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPendingTarget is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPendingTarget requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPendingTarget: %w", err)
+	}
+	return oldValue.PendingTarget, nil
+}
+
+// ClearPendingTarget clears the value of the "pending_target" field.
+func (m *AdminAgentRequestMutation) ClearPendingTarget() {
+	m.pending_target = nil
+	m.clearedFields[adminagentrequest.FieldPendingTarget] = struct{}{}
+}
+
+// PendingTargetCleared returns if the "pending_target" field was cleared in this mutation.
+func (m *AdminAgentRequestMutation) PendingTargetCleared() bool {
+	_, ok := m.clearedFields[adminagentrequest.FieldPendingTarget]
+	return ok
+}
+
+// ResetPendingTarget resets all changes to the "pending_target" field.
+func (m *AdminAgentRequestMutation) ResetPendingTarget() {
+	m.pending_target = nil
+	delete(m.clearedFields, adminagentrequest.FieldPendingTarget)
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AdminAgentRequestMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AdminAgentRequestMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AdminAgentRequest entity.
+// If the AdminAgentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAgentRequestMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AdminAgentRequestMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (m *AdminAgentRequestMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *AdminAgentRequestMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the AdminAgentRequest entity.
+// If the AdminAgentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAgentRequestMutation) OldExpiresAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *AdminAgentRequestMutation) ResetExpiresAt() {
+	m.expires_at = nil
+}
+
+// SetDecidedAt sets the "decided_at" field.
+func (m *AdminAgentRequestMutation) SetDecidedAt(t time.Time) {
+	m.decided_at = &t
+}
+
+// DecidedAt returns the value of the "decided_at" field in the mutation.
+func (m *AdminAgentRequestMutation) DecidedAt() (r time.Time, exists bool) {
+	v := m.decided_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDecidedAt returns the old "decided_at" field's value of the AdminAgentRequest entity.
+// If the AdminAgentRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAgentRequestMutation) OldDecidedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDecidedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDecidedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDecidedAt: %w", err)
+	}
+	return oldValue.DecidedAt, nil
+}
+
+// ClearDecidedAt clears the value of the "decided_at" field.
+func (m *AdminAgentRequestMutation) ClearDecidedAt() {
+	m.decided_at = nil
+	m.clearedFields[adminagentrequest.FieldDecidedAt] = struct{}{}
+}
+
+// DecidedAtCleared returns if the "decided_at" field was cleared in this mutation.
+func (m *AdminAgentRequestMutation) DecidedAtCleared() bool {
+	_, ok := m.clearedFields[adminagentrequest.FieldDecidedAt]
+	return ok
+}
+
+// ResetDecidedAt resets all changes to the "decided_at" field.
+func (m *AdminAgentRequestMutation) ResetDecidedAt() {
+	m.decided_at = nil
+	delete(m.clearedFields, adminagentrequest.FieldDecidedAt)
+}
+
+// ClearUser clears the "user" edge to the User entity.
+func (m *AdminAgentRequestMutation) ClearUser() {
+	m.cleareduser = true
+	m.clearedFields[adminagentrequest.FieldUserID] = struct{}{}
+}
+
+// UserCleared reports if the "user" edge to the User entity was cleared.
+func (m *AdminAgentRequestMutation) UserCleared() bool {
+	return m.cleareduser
+}
+
+// UserIDs returns the "user" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// UserID instead. It exists only for internal usage by the builders.
+func (m *AdminAgentRequestMutation) UserIDs() (ids []string) {
+	if id := m.user; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetUser resets all changes to the "user" edge.
+func (m *AdminAgentRequestMutation) ResetUser() {
+	m.user = nil
+	m.cleareduser = false
+}
+
+// Where appends a list predicates to the AdminAgentRequestMutation builder.
+func (m *AdminAgentRequestMutation) Where(ps ...predicate.AdminAgentRequest) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AdminAgentRequestMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AdminAgentRequestMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AdminAgentRequest, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AdminAgentRequestMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AdminAgentRequestMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AdminAgentRequest).
+func (m *AdminAgentRequestMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AdminAgentRequestMutation) Fields() []string {
+	fields := make([]string, 0, 15)
+	if m.user != nil {
+		fields = append(fields, adminagentrequest.FieldUserID)
+	}
+	if m.token_id != nil {
+		fields = append(fields, adminagentrequest.FieldTokenID)
+	}
+	if m.token_name != nil {
+		fields = append(fields, adminagentrequest.FieldTokenName)
+	}
+	if m._type != nil {
+		fields = append(fields, adminagentrequest.FieldType)
+	}
+	if m.target != nil {
+		fields = append(fields, adminagentrequest.FieldTarget)
+	}
+	if m.reason != nil {
+		fields = append(fields, adminagentrequest.FieldReason)
+	}
+	if m.evidence != nil {
+		fields = append(fields, adminagentrequest.FieldEvidence)
+	}
+	if m.ticket_ids != nil {
+		fields = append(fields, adminagentrequest.FieldTicketIds)
+	}
+	if m.state != nil {
+		fields = append(fields, adminagentrequest.FieldState)
+	}
+	if m.result_reason != nil {
+		fields = append(fields, adminagentrequest.FieldResultReason)
+	}
+	if m.note != nil {
+		fields = append(fields, adminagentrequest.FieldNote)
+	}
+	if m.pending_target != nil {
+		fields = append(fields, adminagentrequest.FieldPendingTarget)
+	}
+	if m.created_at != nil {
+		fields = append(fields, adminagentrequest.FieldCreatedAt)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, adminagentrequest.FieldExpiresAt)
+	}
+	if m.decided_at != nil {
+		fields = append(fields, adminagentrequest.FieldDecidedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AdminAgentRequestMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case adminagentrequest.FieldUserID:
+		return m.UserID()
+	case adminagentrequest.FieldTokenID:
+		return m.TokenID()
+	case adminagentrequest.FieldTokenName:
+		return m.TokenName()
+	case adminagentrequest.FieldType:
+		return m.GetType()
+	case adminagentrequest.FieldTarget:
+		return m.Target()
+	case adminagentrequest.FieldReason:
+		return m.Reason()
+	case adminagentrequest.FieldEvidence:
+		return m.Evidence()
+	case adminagentrequest.FieldTicketIds:
+		return m.TicketIds()
+	case adminagentrequest.FieldState:
+		return m.State()
+	case adminagentrequest.FieldResultReason:
+		return m.ResultReason()
+	case adminagentrequest.FieldNote:
+		return m.Note()
+	case adminagentrequest.FieldPendingTarget:
+		return m.PendingTarget()
+	case adminagentrequest.FieldCreatedAt:
+		return m.CreatedAt()
+	case adminagentrequest.FieldExpiresAt:
+		return m.ExpiresAt()
+	case adminagentrequest.FieldDecidedAt:
+		return m.DecidedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AdminAgentRequestMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case adminagentrequest.FieldUserID:
+		return m.OldUserID(ctx)
+	case adminagentrequest.FieldTokenID:
+		return m.OldTokenID(ctx)
+	case adminagentrequest.FieldTokenName:
+		return m.OldTokenName(ctx)
+	case adminagentrequest.FieldType:
+		return m.OldType(ctx)
+	case adminagentrequest.FieldTarget:
+		return m.OldTarget(ctx)
+	case adminagentrequest.FieldReason:
+		return m.OldReason(ctx)
+	case adminagentrequest.FieldEvidence:
+		return m.OldEvidence(ctx)
+	case adminagentrequest.FieldTicketIds:
+		return m.OldTicketIds(ctx)
+	case adminagentrequest.FieldState:
+		return m.OldState(ctx)
+	case adminagentrequest.FieldResultReason:
+		return m.OldResultReason(ctx)
+	case adminagentrequest.FieldNote:
+		return m.OldNote(ctx)
+	case adminagentrequest.FieldPendingTarget:
+		return m.OldPendingTarget(ctx)
+	case adminagentrequest.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case adminagentrequest.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
+	case adminagentrequest.FieldDecidedAt:
+		return m.OldDecidedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown AdminAgentRequest field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AdminAgentRequestMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case adminagentrequest.FieldUserID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUserID(v)
+		return nil
+	case adminagentrequest.FieldTokenID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTokenID(v)
+		return nil
+	case adminagentrequest.FieldTokenName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTokenName(v)
+		return nil
+	case adminagentrequest.FieldType:
+		v, ok := value.(adminagentrequest.Type)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetType(v)
+		return nil
+	case adminagentrequest.FieldTarget:
+		v, ok := value.(schema.AdminAgentRequestTarget)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTarget(v)
+		return nil
+	case adminagentrequest.FieldReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReason(v)
+		return nil
+	case adminagentrequest.FieldEvidence:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEvidence(v)
+		return nil
+	case adminagentrequest.FieldTicketIds:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTicketIds(v)
+		return nil
+	case adminagentrequest.FieldState:
+		v, ok := value.(adminagentrequest.State)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetState(v)
+		return nil
+	case adminagentrequest.FieldResultReason:
+		v, ok := value.(adminagentrequest.ResultReason)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResultReason(v)
+		return nil
+	case adminagentrequest.FieldNote:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNote(v)
+		return nil
+	case adminagentrequest.FieldPendingTarget:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPendingTarget(v)
+		return nil
+	case adminagentrequest.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case adminagentrequest.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
+		return nil
+	case adminagentrequest.FieldDecidedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDecidedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AdminAgentRequest field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AdminAgentRequestMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AdminAgentRequestMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AdminAgentRequestMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown AdminAgentRequest numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AdminAgentRequestMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(adminagentrequest.FieldEvidence) {
+		fields = append(fields, adminagentrequest.FieldEvidence)
+	}
+	if m.FieldCleared(adminagentrequest.FieldResultReason) {
+		fields = append(fields, adminagentrequest.FieldResultReason)
+	}
+	if m.FieldCleared(adminagentrequest.FieldNote) {
+		fields = append(fields, adminagentrequest.FieldNote)
+	}
+	if m.FieldCleared(adminagentrequest.FieldPendingTarget) {
+		fields = append(fields, adminagentrequest.FieldPendingTarget)
+	}
+	if m.FieldCleared(adminagentrequest.FieldDecidedAt) {
+		fields = append(fields, adminagentrequest.FieldDecidedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AdminAgentRequestMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AdminAgentRequestMutation) ClearField(name string) error {
+	switch name {
+	case adminagentrequest.FieldEvidence:
+		m.ClearEvidence()
+		return nil
+	case adminagentrequest.FieldResultReason:
+		m.ClearResultReason()
+		return nil
+	case adminagentrequest.FieldNote:
+		m.ClearNote()
+		return nil
+	case adminagentrequest.FieldPendingTarget:
+		m.ClearPendingTarget()
+		return nil
+	case adminagentrequest.FieldDecidedAt:
+		m.ClearDecidedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AdminAgentRequest nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AdminAgentRequestMutation) ResetField(name string) error {
+	switch name {
+	case adminagentrequest.FieldUserID:
+		m.ResetUserID()
+		return nil
+	case adminagentrequest.FieldTokenID:
+		m.ResetTokenID()
+		return nil
+	case adminagentrequest.FieldTokenName:
+		m.ResetTokenName()
+		return nil
+	case adminagentrequest.FieldType:
+		m.ResetType()
+		return nil
+	case adminagentrequest.FieldTarget:
+		m.ResetTarget()
+		return nil
+	case adminagentrequest.FieldReason:
+		m.ResetReason()
+		return nil
+	case adminagentrequest.FieldEvidence:
+		m.ResetEvidence()
+		return nil
+	case adminagentrequest.FieldTicketIds:
+		m.ResetTicketIds()
+		return nil
+	case adminagentrequest.FieldState:
+		m.ResetState()
+		return nil
+	case adminagentrequest.FieldResultReason:
+		m.ResetResultReason()
+		return nil
+	case adminagentrequest.FieldNote:
+		m.ResetNote()
+		return nil
+	case adminagentrequest.FieldPendingTarget:
+		m.ResetPendingTarget()
+		return nil
+	case adminagentrequest.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case adminagentrequest.FieldExpiresAt:
+		m.ResetExpiresAt()
+		return nil
+	case adminagentrequest.FieldDecidedAt:
+		m.ResetDecidedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AdminAgentRequest field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AdminAgentRequestMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.user != nil {
+		edges = append(edges, adminagentrequest.EdgeUser)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AdminAgentRequestMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case adminagentrequest.EdgeUser:
+		if id := m.user; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AdminAgentRequestMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AdminAgentRequestMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AdminAgentRequestMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.cleareduser {
+		edges = append(edges, adminagentrequest.EdgeUser)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AdminAgentRequestMutation) EdgeCleared(name string) bool {
+	switch name {
+	case adminagentrequest.EdgeUser:
+		return m.cleareduser
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AdminAgentRequestMutation) ClearEdge(name string) error {
+	switch name {
+	case adminagentrequest.EdgeUser:
+		m.ClearUser()
+		return nil
+	}
+	return fmt.Errorf("unknown AdminAgentRequest unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AdminAgentRequestMutation) ResetEdge(name string) error {
+	switch name {
+	case adminagentrequest.EdgeUser:
+		m.ResetUser()
+		return nil
+	}
+	return fmt.Errorf("unknown AdminAgentRequest edge %s", name)
+}
 
 // AdminAgentTokenMutation represents an operation that mutates the AdminAgentToken nodes in the graph.
 type AdminAgentTokenMutation struct {
@@ -25514,6 +26766,9 @@ type UserMutation struct {
 	admin_agent_tokens                       map[string]struct{}
 	removedadmin_agent_tokens                map[string]struct{}
 	clearedadmin_agent_tokens                bool
+	admin_agent_requests                     map[int]struct{}
+	removedadmin_agent_requests              map[int]struct{}
+	clearedadmin_agent_requests              bool
 	done                                     bool
 	oldValue                                 func(context.Context) (*User, error)
 	predicates                               []predicate.User
@@ -26873,6 +28128,60 @@ func (m *UserMutation) ResetAdminAgentTokens() {
 	m.removedadmin_agent_tokens = nil
 }
 
+// AddAdminAgentRequestIDs adds the "admin_agent_requests" edge to the AdminAgentRequest entity by ids.
+func (m *UserMutation) AddAdminAgentRequestIDs(ids ...int) {
+	if m.admin_agent_requests == nil {
+		m.admin_agent_requests = make(map[int]struct{})
+	}
+	for i := range ids {
+		m.admin_agent_requests[ids[i]] = struct{}{}
+	}
+}
+
+// ClearAdminAgentRequests clears the "admin_agent_requests" edge to the AdminAgentRequest entity.
+func (m *UserMutation) ClearAdminAgentRequests() {
+	m.clearedadmin_agent_requests = true
+}
+
+// AdminAgentRequestsCleared reports if the "admin_agent_requests" edge to the AdminAgentRequest entity was cleared.
+func (m *UserMutation) AdminAgentRequestsCleared() bool {
+	return m.clearedadmin_agent_requests
+}
+
+// RemoveAdminAgentRequestIDs removes the "admin_agent_requests" edge to the AdminAgentRequest entity by IDs.
+func (m *UserMutation) RemoveAdminAgentRequestIDs(ids ...int) {
+	if m.removedadmin_agent_requests == nil {
+		m.removedadmin_agent_requests = make(map[int]struct{})
+	}
+	for i := range ids {
+		delete(m.admin_agent_requests, ids[i])
+		m.removedadmin_agent_requests[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedAdminAgentRequests returns the removed IDs of the "admin_agent_requests" edge to the AdminAgentRequest entity.
+func (m *UserMutation) RemovedAdminAgentRequestsIDs() (ids []int) {
+	for id := range m.removedadmin_agent_requests {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// AdminAgentRequestsIDs returns the "admin_agent_requests" edge IDs in the mutation.
+func (m *UserMutation) AdminAgentRequestsIDs() (ids []int) {
+	for id := range m.admin_agent_requests {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetAdminAgentRequests resets all changes to the "admin_agent_requests" edge.
+func (m *UserMutation) ResetAdminAgentRequests() {
+	m.admin_agent_requests = nil
+	m.clearedadmin_agent_requests = false
+	m.removedadmin_agent_requests = nil
+}
+
 // Where appends a list predicates to the UserMutation builder.
 func (m *UserMutation) Where(ps ...predicate.User) {
 	m.predicates = append(m.predicates, ps...)
@@ -27347,7 +28656,7 @@ func (m *UserMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *UserMutation) AddedEdges() []string {
-	edges := make([]string, 0, 10)
+	edges := make([]string, 0, 11)
 	if m.social_platform_info != nil {
 		edges = append(edges, user.EdgeSocialPlatformInfo)
 	}
@@ -27377,6 +28686,9 @@ func (m *UserMutation) AddedEdges() []string {
 	}
 	if m.admin_agent_tokens != nil {
 		edges = append(edges, user.EdgeAdminAgentTokens)
+	}
+	if m.admin_agent_requests != nil {
+		edges = append(edges, user.EdgeAdminAgentRequests)
 	}
 	return edges
 }
@@ -27439,13 +28751,19 @@ func (m *UserMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case user.EdgeAdminAgentRequests:
+		ids := make([]ent.Value, 0, len(m.admin_agent_requests))
+		for id := range m.admin_agent_requests {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *UserMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 10)
+	edges := make([]string, 0, 11)
 	if m.removedauthorized_social_platforms != nil {
 		edges = append(edges, user.EdgeAuthorizedSocialPlatforms)
 	}
@@ -27466,6 +28784,9 @@ func (m *UserMutation) RemovedEdges() []string {
 	}
 	if m.removedadmin_agent_tokens != nil {
 		edges = append(edges, user.EdgeAdminAgentTokens)
+	}
+	if m.removedadmin_agent_requests != nil {
+		edges = append(edges, user.EdgeAdminAgentRequests)
 	}
 	return edges
 }
@@ -27516,13 +28837,19 @@ func (m *UserMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case user.EdgeAdminAgentRequests:
+		ids := make([]ent.Value, 0, len(m.removedadmin_agent_requests))
+		for id := range m.removedadmin_agent_requests {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *UserMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 10)
+	edges := make([]string, 0, 11)
 	if m.clearedsocial_platform_info {
 		edges = append(edges, user.EdgeSocialPlatformInfo)
 	}
@@ -27553,6 +28880,9 @@ func (m *UserMutation) ClearedEdges() []string {
 	if m.clearedadmin_agent_tokens {
 		edges = append(edges, user.EdgeAdminAgentTokens)
 	}
+	if m.clearedadmin_agent_requests {
+		edges = append(edges, user.EdgeAdminAgentRequests)
+	}
 	return edges
 }
 
@@ -27580,6 +28910,8 @@ func (m *UserMutation) EdgeCleared(name string) bool {
 		return m.clearedplaylists
 	case user.EdgeAdminAgentTokens:
 		return m.clearedadmin_agent_tokens
+	case user.EdgeAdminAgentRequests:
+		return m.clearedadmin_agent_requests
 	}
 	return false
 }
@@ -27634,6 +28966,9 @@ func (m *UserMutation) ResetEdge(name string) error {
 		return nil
 	case user.EdgeAdminAgentTokens:
 		m.ResetAdminAgentTokens()
+		return nil
+	case user.EdgeAdminAgentRequests:
+		m.ResetAdminAgentRequests()
 		return nil
 	}
 	return fmt.Errorf("unknown User edge %s", name)

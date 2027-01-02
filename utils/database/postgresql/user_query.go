@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/adminagentrequest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/adminagenttoken"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
@@ -42,6 +43,7 @@ type UserQuery struct {
 	withInheritVaultEntries           *InheritVaultEntryQuery
 	withPlaylists                     *PlaylistQuery
 	withAdminAgentTokens              *AdminAgentTokenQuery
+	withAdminAgentRequests            *AdminAgentRequestQuery
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -298,6 +300,28 @@ func (_q *UserQuery) QueryAdminAgentTokens() *AdminAgentTokenQuery {
 	return query
 }
 
+// QueryAdminAgentRequests chains the current query on the "admin_agent_requests" edge.
+func (_q *UserQuery) QueryAdminAgentRequests() *AdminAgentRequestQuery {
+	query := (&AdminAgentRequestClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, selector),
+			sqlgraph.To(adminagentrequest.Table, adminagentrequest.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.AdminAgentRequestsTable, user.AdminAgentRequestsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
 // First returns the first User entity from the query.
 // Returns a *NotFoundError when no User was found.
 func (_q *UserQuery) First(ctx context.Context) (*User, error) {
@@ -500,6 +524,7 @@ func (_q *UserQuery) Clone() *UserQuery {
 		withInheritVaultEntries:           _q.withInheritVaultEntries.Clone(),
 		withPlaylists:                     _q.withPlaylists.Clone(),
 		withAdminAgentTokens:              _q.withAdminAgentTokens.Clone(),
+		withAdminAgentRequests:            _q.withAdminAgentRequests.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -616,6 +641,17 @@ func (_q *UserQuery) WithAdminAgentTokens(opts ...func(*AdminAgentTokenQuery)) *
 	return _q
 }
 
+// WithAdminAgentRequests tells the query-builder to eager-load the nodes that are connected to
+// the "admin_agent_requests" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *UserQuery) WithAdminAgentRequests(opts ...func(*AdminAgentRequestQuery)) *UserQuery {
+	query := (&AdminAgentRequestClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withAdminAgentRequests = query
+	return _q
+}
+
 // GroupBy is used to group vertices by one or more fields/columns.
 // It is often used with aggregate functions, like: count, max, mean, min, sum.
 //
@@ -694,7 +730,7 @@ func (_q *UserQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*User, e
 	var (
 		nodes       = []*User{}
 		_spec       = _q.querySpec()
-		loadedTypes = [10]bool{
+		loadedTypes = [11]bool{
 			_q.withSocialPlatformInfo != nil,
 			_q.withAuthorizedSocialPlatforms != nil,
 			_q.withGameAccountBindings != nil,
@@ -705,6 +741,7 @@ func (_q *UserQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*User, e
 			_q.withInheritVaultEntries != nil,
 			_q.withPlaylists != nil,
 			_q.withAdminAgentTokens != nil,
+			_q.withAdminAgentRequests != nil,
 		}
 	)
 	_spec.ScanValues = func(columns []string) ([]any, error) {
@@ -799,6 +836,15 @@ func (_q *UserQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*User, e
 		if err := _q.loadAdminAgentTokens(ctx, query, nodes,
 			func(n *User) { n.Edges.AdminAgentTokens = []*AdminAgentToken{} },
 			func(n *User, e *AdminAgentToken) { n.Edges.AdminAgentTokens = append(n.Edges.AdminAgentTokens, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withAdminAgentRequests; query != nil {
+		if err := _q.loadAdminAgentRequests(ctx, query, nodes,
+			func(n *User) { n.Edges.AdminAgentRequests = []*AdminAgentRequest{} },
+			func(n *User, e *AdminAgentRequest) {
+				n.Edges.AdminAgentRequests = append(n.Edges.AdminAgentRequests, e)
+			}); err != nil {
 			return nil, err
 		}
 	}
@@ -1082,6 +1128,36 @@ func (_q *UserQuery) loadAdminAgentTokens(ctx context.Context, query *AdminAgent
 	}
 	query.Where(predicate.AdminAgentToken(func(s *sql.Selector) {
 		s.Where(sql.InValues(s.C(user.AdminAgentTokensColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.UserID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "user_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *UserQuery) loadAdminAgentRequests(ctx context.Context, query *AdminAgentRequestQuery, nodes []*User, init func(*User), assign func(*User, *AdminAgentRequest)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[string]*User)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(adminagentrequest.FieldUserID)
+	}
+	query.Where(predicate.AdminAgentRequest(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(user.AdminAgentRequestsColumn), fks...))
 	}))
 	neighbors, err := query.All(ctx)
 	if err != nil {

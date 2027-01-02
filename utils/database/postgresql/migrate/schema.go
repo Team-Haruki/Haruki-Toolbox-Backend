@@ -9,6 +9,51 @@ import (
 )
 
 var (
+	// AdminAgentRequestsColumns holds the columns for the "admin_agent_requests" table.
+	AdminAgentRequestsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "token_id", Type: field.TypeString, Size: 36},
+		{Name: "token_name", Type: field.TypeString, Size: 64},
+		{Name: "type", Type: field.TypeEnum, Enums: []string{"clear_qq_binding", "delete_bot_grant", "reassign_game_account", "unbind_game_account", "set_cn_mysekai_upload"}},
+		{Name: "target", Type: field.TypeJSON},
+		{Name: "reason", Type: field.TypeString, Size: 500},
+		{Name: "evidence", Type: field.TypeString, Nullable: true, Size: 2000},
+		{Name: "ticket_ids", Type: field.TypeJSON},
+		{Name: "state", Type: field.TypeEnum, Enums: []string{"pending", "done", "rejected", "expired", "changed", "failed"}, Default: "pending"},
+		{Name: "result_reason", Type: field.TypeEnum, Nullable: true, Enums: []string{"target_gone", "value_changed", "user_unavailable", "internal_error"}},
+		{Name: "note", Type: field.TypeString, Nullable: true, Size: 500},
+		{Name: "pending_target", Type: field.TypeString, Unique: true, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "expires_at", Type: field.TypeTime},
+		{Name: "decided_at", Type: field.TypeTime, Nullable: true},
+		{Name: "user_id", Type: field.TypeString},
+	}
+	// AdminAgentRequestsTable holds the schema information for the "admin_agent_requests" table.
+	AdminAgentRequestsTable = &schema.Table{
+		Name:       "admin_agent_requests",
+		Columns:    AdminAgentRequestsColumns,
+		PrimaryKey: []*schema.Column{AdminAgentRequestsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "admin_agent_requests_users_admin_agent_requests",
+				Columns:    []*schema.Column{AdminAgentRequestsColumns[15]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "adminagentrequest_user_id_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{AdminAgentRequestsColumns[15], AdminAgentRequestsColumns[12]},
+			},
+			{
+				Name:    "adminagentrequest_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{AdminAgentRequestsColumns[12]},
+			},
+		},
+	}
 	// AdminAgentTokensColumns holds the columns for the "admin_agent_tokens" table.
 	AdminAgentTokensColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, Size: 36},
@@ -1032,6 +1077,7 @@ var (
 	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
+		AdminAgentRequestsTable,
 		AdminAgentTokensTable,
 		AuthorizeSocialPlatformInfosTable,
 		BotSecurityAlertsTable,
@@ -1064,6 +1110,10 @@ var (
 )
 
 func init() {
+	AdminAgentRequestsTable.ForeignKeys[0].RefTable = UsersTable
+	AdminAgentRequestsTable.Annotation = &entsql.Annotation{
+		Table: "admin_agent_requests",
+	}
 	AdminAgentTokensTable.ForeignKeys[0].RefTable = UsersTable
 	AdminAgentTokensTable.Annotation = &entsql.Annotation{
 		Table: "admin_agent_tokens",

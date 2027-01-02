@@ -41,7 +41,7 @@ func (f fakeSignIns) KratosSignIn(_ context.Context, identityID string) (*haruki
 // serveAgent registers the entrance of the agent.
 func (f *fixture) serveAgent(signIns SignInReader) *agentServer {
 	f.Helper()
-	agent := newAgentServer(f.helper, f.tokens.config, ticketsModule.NewService(f.db, nil), signIns, func() time.Time { return f.now })
+	agent := newAgentServer(f.helper, f.tokens.config, f.requests, ticketsModule.NewService(f.db, nil), signIns, func() time.Time { return f.now })
 	registerMCP(f.helper, f.tokens, agent)
 	return agent
 }
@@ -124,6 +124,9 @@ var toolArguments = map[string]string{
 	"qq_holder":           `{"qq":"10001"}`,
 	"game_account_holder": `{"server":"jp","gameUserId":"1"}`,
 	"upload_failures":     `{"days":1}`,
+
+	"action_request":       `{"type":"set_cn_mysekai_upload","target":{"userId":"1","allow":true},"reason":"asked for it"}`,
+	"action_requests_list": `{}`,
 }
 
 // A client of the official library, over a real connection.
@@ -167,8 +170,10 @@ func TestOfficialClient(t *testing.T) {
 	var names []string
 	for _, tool := range list.Tools {
 		names = append(names, tool.Name)
-		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint || tool.Description == "" {
-			t.Errorf("%s is not marked as a read: %+v", tool.Name, tool.Annotations)
+		// Only one of them writes, and nothing is lost by it.
+		if hints := tool.Annotations; hints == nil || hints.ReadOnlyHint == (tool.Name == "action_request") || tool.Description == "" ||
+			!hints.ReadOnlyHint && (hints.DestructiveHint == nil || *hints.DestructiveHint) {
+			t.Errorf("%s has the hints %+v", tool.Name, tool.Annotations)
 		}
 	}
 	want := make([]string, 0, len(toolArguments))
@@ -307,7 +312,8 @@ func TestToolsNeedTheirScope(t *testing.T) {
 	agent := f.serveAgent(fakeSignIns{})
 	_, tickets := f.token("root", ScopeTicketsRead)
 	_, diagnose := f.token("root", ScopeUsersDiagnose)
-	tokens := map[Scope]string{ScopeTicketsRead: tickets, ScopeUsersDiagnose: diagnose}
+	_, propose := f.token("second", ScopeRequestsCreate)
+	tokens := map[Scope]string{ScopeTicketsRead: tickets, ScopeUsersDiagnose: diagnose, ScopeRequestsCreate: propose}
 	refusals := 0
 	for tool, arguments := range toolArguments {
 		scope, known := agent.scopes[tool]
@@ -334,7 +340,7 @@ func TestToolsNeedTheirScope(t *testing.T) {
 			audited++
 		}
 	}
-	if audited != refusals || refusals != len(toolArguments)-1 {
+	if audited != refusals || refusals != (len(tokens)-1)*(len(toolArguments)-1) {
 		t.Fatalf("%d refusals, %d of them audited", refusals, audited)
 	}
 }
@@ -425,7 +431,7 @@ func TestReadLimit(t *testing.T) {
 func TestNoReadsWithoutTheCounter(t *testing.T) {
 	f := newFixture(t)
 	f.serveAgent(fakeSignIns{})
-	_, token := f.token("root", ScopeTicketsRead, ScopeUsersDiagnose)
+	_, token := f.token("root", scopes...)
 	f.redis.Close()
 	for tool, arguments := range toolArguments {
 		f.wantError(token, tool, arguments, toolErrorUnavailable)

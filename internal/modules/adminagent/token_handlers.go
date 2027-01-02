@@ -18,6 +18,10 @@ const (
 	codeAgentNotAllowed   = "agent_not_allowed"
 	codeTokenNotFound     = "token_not_found"
 	codeTokenLimitReached = "token_limit_reached"
+	codeRequestNotFound   = "request_not_found"
+	codeRequestNotPending = "request_not_pending"
+	codeRequestChanged    = "request_changed"
+	codeRequestFailed     = "request_failed"
 )
 
 type problem struct {
@@ -67,8 +71,9 @@ func itemOf(row *postgresql.AdminAgentToken, now time.Time) tokenItem {
 	return item
 }
 
-// RegisterAdminRoutes registers the pages of the administrator for the tokens.
-// Without somebody who may have tokens there are no such routes.
+// RegisterAdminRoutes registers the pages of the administrator for the tokens and
+// for what the agent proposes. Without somebody who may have tokens there are no
+// such routes.
 func RegisterAdminRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, adminGroup fiber.Router, config Config, requireReauth fiber.Handler) {
 	if !config.Enabled() {
 		return
@@ -78,6 +83,10 @@ func RegisterAdminRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 	agent.Get("/tokens", handleListTokens(tokens))
 	agent.Post("/tokens", requireReauth, handleCreateToken(apiHelper, tokens))
 	agent.Delete("/tokens/:token_id", handleRevokeToken(apiHelper, tokens))
+	requests := newRequestService(apiHelper)
+	agent.Get("/requests", handleListRequests(requests))
+	agent.Post("/requests/:request_id/approve", requireReauth, handleApproveRequest(apiHelper, requests))
+	agent.Post("/requests/:request_id/reject", handleRejectRequest(apiHelper, requests))
 }
 
 func newTokenService(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, config Config) *tokenService {

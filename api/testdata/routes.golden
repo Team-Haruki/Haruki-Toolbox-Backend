@@ -23,6 +23,7 @@ DELETE /api/user/:toolbox_user_id/playlists/:pid
 DELETE /api/user/:toolbox_user_id/playlists/:pid/items/:music_id
 DELETE /api/user/:toolbox_user_id/social-platform/clear
 DELETE /internal/mysekai-birthday-monitors/:subscription_id
+GET /api/admin/agent/requests
 GET /api/admin/agent/tokens
 GET /api/admin/bot-security/alerts
 GET /api/admin/bot-security/summary
@@ -117,6 +118,8 @@ PATCH /api/admin/bot-security/alerts/:alert_id
 PATCH /api/user/:toolbox_user_id/game-account/:server/:game_user_id
 PATCH /api/user/:toolbox_user_id/playlists/:pid
 PATCH /api/user/:toolbox_user_id/playlists/:pid/items/:music_id
+POST /api/admin/agent/requests/:request_id/approve
+POST /api/admin/agent/requests/:request_id/reject
 POST /api/admin/agent/tokens
 POST /api/admin/config/game-data-cache/purge
 POST /api/admin/content/friend-groups

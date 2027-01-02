@@ -12,6 +12,8 @@ import (
 // Tx is a transactional client that is created by calling Client.Tx().
 type Tx struct {
 	config
+	// AdminAgentRequest is the client for interacting with the AdminAgentRequest builders.
+	AdminAgentRequest *AdminAgentRequestClient
 	// AdminAgentToken is the client for interacting with the AdminAgentToken builders.
 	AdminAgentToken *AdminAgentTokenClient
 	// AuthorizeSocialPlatformInfo is the client for interacting with the AuthorizeSocialPlatformInfo builders.
@@ -199,6 +201,7 @@ func (tx *Tx) Client() *Client {
 }
 
 func (tx *Tx) init() {
+	tx.AdminAgentRequest = NewAdminAgentRequestClient(tx.config)
 	tx.AdminAgentToken = NewAdminAgentTokenClient(tx.config)
 	tx.AuthorizeSocialPlatformInfo = NewAuthorizeSocialPlatformInfoClient(tx.config)
 	tx.BotSecurityAlert = NewBotSecurityAlertClient(tx.config)
@@ -236,7 +239,7 @@ func (tx *Tx) init() {
 // of them in order to commit or rollback the transaction.
 //
 // If a closed transaction is embedded in one of the generated entities, and the entity
-// applies a query, for example: AdminAgentToken.QueryXXX(), the query will be executed
+// applies a query, for example: AdminAgentRequest.QueryXXX(), the query will be executed
 // through the driver which created this transaction.
 //
 // Note that txDriver is not goroutine safe.

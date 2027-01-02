@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/redact"
 
 	"github.com/lib/pq"
@@ -15,9 +17,13 @@ import (
 
 var errNeedsPostgres = errors.New("this query needs PostgreSQL")
 
-// each runs a query and scans every row.
 func (s *accountService) each(ctx context.Context, scan func(*sql.Rows) error, query string, args ...any) error {
-	db := s.db.PostgresSQLDB()
+	return eachRow(ctx, s.db, scan, query, args...)
+}
+
+// eachRow runs a query and scans every row.
+func eachRow(ctx context.Context, client *postgresql.Client, scan func(*sql.Rows) error, query string, args ...any) error {
+	db := client.PostgresSQLDB()
 	if db == nil {
 		return errNeedsPostgres
 	}
@@ -37,7 +43,7 @@ func (s *accountService) each(ctx context.Context, scan func(*sql.Rows) error, q
 // An ID of a grant is whatever somebody typed, and old ones may have any length,
 // so only its beginning leaves the database.
 const grantsSQL = `
-SELECT user_id, platform, left(platform_user_id, 12), char_length(platform_user_id),
+SELECT user_id, platform_id, platform, left(platform_user_id, 12), char_length(platform_user_id),
        btrim(platform_user_id) = '', btrim(platform_user_id)
          = ANY($2::text[])
   FROM authorize_social_platform_infos
@@ -55,10 +61,11 @@ func (s *accountService) grantsOf(ctx context.Context, userIDs []string) (map[st
 		var userID, platform, id string
 		var length int
 		var empty, bot bool
-		if err := rows.Scan(&userID, &platform, &id, &length, &empty, &bot); err != nil {
+		var slot int
+		if err := rows.Scan(&userID, &slot, &platform, &id, &length, &empty, &bot); err != nil {
 			return err
 		}
-		item := grantItem{Platform: knownPlatform(platform), FromUser: idFromUser{ID: shortID(id, length)}}
+		item := grantItem{GrantID: strconv.Itoa(slot), Platform: knownPlatform(platform), FromUser: idFromUser{ID: shortID(id, length)}}
 		problem := ""
 		switch {
 		case bot:

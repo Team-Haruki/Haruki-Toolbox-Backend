@@ -82,9 +82,11 @@ type UserEdges struct {
 	Playlists []*Playlist `json:"playlists,omitempty"`
 	// AdminAgentTokens holds the value of the admin_agent_tokens edge.
 	AdminAgentTokens []*AdminAgentToken `json:"admin_agent_tokens,omitempty"`
+	// AdminAgentRequests holds the value of the admin_agent_requests edge.
+	AdminAgentRequests []*AdminAgentRequest `json:"admin_agent_requests,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [10]bool
+	loadedTypes [11]bool
 }
 
 // SocialPlatformInfoOrErr returns the SocialPlatformInfo value or an error if the edge
@@ -181,6 +183,15 @@ func (e UserEdges) AdminAgentTokensOrErr() ([]*AdminAgentToken, error) {
 		return e.AdminAgentTokens, nil
 	}
 	return nil, &NotLoadedError{edge: "admin_agent_tokens"}
+}
+
+// AdminAgentRequestsOrErr returns the AdminAgentRequests value or an error if the edge
+// was not loaded in eager-loading.
+func (e UserEdges) AdminAgentRequestsOrErr() ([]*AdminAgentRequest, error) {
+	if e.loadedTypes[10] {
+		return e.AdminAgentRequests, nil
+	}
+	return nil, &NotLoadedError{edge: "admin_agent_requests"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -389,6 +400,11 @@ func (_m *User) QueryPlaylists() *PlaylistQuery {
 // QueryAdminAgentTokens queries the "admin_agent_tokens" edge of the User entity.
 func (_m *User) QueryAdminAgentTokens() *AdminAgentTokenQuery {
 	return NewUserClient(_m.config).QueryAdminAgentTokens(_m)
+}
+
+// QueryAdminAgentRequests queries the "admin_agent_requests" edge of the User entity.
+func (_m *User) QueryAdminAgentRequests() *AdminAgentRequestQuery {
+	return NewUserClient(_m.config).QueryAdminAgentRequests(_m)
 }
 
 // Update returns a builder for updating this User.

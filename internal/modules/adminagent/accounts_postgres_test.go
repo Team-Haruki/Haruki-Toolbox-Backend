@@ -143,9 +143,9 @@ func TestDiagnose(t *testing.T) {
 		if grant.Problem != nil {
 			problem = *grant.Problem
 		}
-		grants = append(grants, grant.Platform+" "+grant.FromUser.ID+" "+problem)
+		grants = append(grants, grant.GrantID+" "+grant.Platform+" "+grant.FromUser.ID+" "+problem)
 	}
-	if want := []string{"qq 1000000009 -", "qqbot " + officialBot + " official_bot", "qqbot   empty", "qqbot 1234567 incomplete_qid", "qqbot 012345… -", "discord 123456789012 -"}; !slices.Equal(grants, want) {
+	if want := []string{"1 qq 1000000009 -", "2 qqbot " + officialBot + " official_bot", "3 qqbot   empty", "4 qqbot 1234567 incomplete_qid", "5 qqbot 012345… -", "6 discord 123456789012 -"}; !slices.Equal(grants, want) {
 		t.Errorf("grants = %q\nwant     %q", grants, want)
 	}
 	if len(alice.GameAccounts) != 2 || alice.GameAccounts[0].Server != "cn" || len(alice.GameAccounts[0].LastSuccess) != 0 || alice.GameAccounts[0].Verified {

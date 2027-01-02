@@ -9,6 +9,18 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 )
 
+// The AdminAgentRequestFunc type is an adapter to allow the use of ordinary
+// function as AdminAgentRequest mutator.
+type AdminAgentRequestFunc func(context.Context, *postgresql.AdminAgentRequestMutation) (postgresql.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AdminAgentRequestFunc) Mutate(ctx context.Context, m postgresql.Mutation) (postgresql.Value, error) {
+	if mv, ok := m.(*postgresql.AdminAgentRequestMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *postgresql.AdminAgentRequestMutation", m)
+}
+
 // The AdminAgentTokenFunc type is an adapter to allow the use of ordinary
 // function as AdminAgentToken mutator.
 type AdminAgentTokenFunc func(context.Context, *postgresql.AdminAgentTokenMutation) (postgresql.Value, error)

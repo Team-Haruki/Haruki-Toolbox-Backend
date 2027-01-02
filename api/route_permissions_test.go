@@ -33,6 +33,7 @@ import (
 // or cannot be undone, needs the password of the administrator within the last
 // minutes (RequireRecentAdminReauth), so that a session alone is not enough.
 var adminRoutesWithReauth = []string{
+	"POST /api/admin/agent/requests/:request_id/approve",
 	"POST /api/admin/agent/tokens",
 	"POST /api/admin/config/game-data-cache/purge",
 	"PUT /api/admin/config/public-api-keys",
@@ -83,6 +84,7 @@ var adminRoutesWithoutReauth = []string{
 	"POST /api/admin/users/batch-unban",
 
 	// Everything else.
+	"POST /api/admin/agent/requests/:request_id/reject", // changes nothing but the request
 	"DELETE /api/admin/agent/tokens/:token_id",
 	"PATCH /api/admin/bot-security/alerts/:alert_id",
 	"POST /api/admin/content/friend-groups",

@@ -27,6 +27,8 @@ type TicketReader interface {
 	// AgentTicket returns a ticket with its latest messages in their order, and
 	// whether there are older ones.
 	AgentTicket(ctx context.Context, actorRole, ticketID string) (row *postgresql.Ticket, older bool, err error)
+	// AgentTicketIDs returns those of the ticket IDs that exist.
+	AgentTicketIDs(ctx context.Context, actorRole string, ticketIDs []string) ([]string, error)
 	// AgentTicketsOf returns what these users have opened, the newest first.
 	AgentTicketsOf(ctx context.Context, actorRole string, creatorIDs []string) ([]*postgresql.Ticket, error)
 }
