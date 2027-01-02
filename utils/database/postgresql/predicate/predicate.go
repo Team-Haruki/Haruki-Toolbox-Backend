@@ -81,6 +81,9 @@ type Ticket func(*sql.Selector)
 // TicketMessage is the predicate function for ticketmessage builders.
 type TicketMessage func(*sql.Selector)
 
+// TicketTriage is the predicate function for tickettriage builders.
+type TicketTriage func(*sql.Selector)
+
 // UploadLog is the predicate function for uploadlog builders.
 type UploadLog func(*sql.Selector)
 

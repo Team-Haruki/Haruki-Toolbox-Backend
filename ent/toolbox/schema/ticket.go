@@ -35,6 +35,9 @@ func (Ticket) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.To("messages", TicketMessage.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("triage", TicketTriage.Type).
+			Unique().
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/predicate"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/tickettriage"
 )
 
 // TicketQuery is the builder for querying Ticket entities.
@@ -25,6 +26,7 @@ type TicketQuery struct {
 	inters       []Interceptor
 	predicates   []predicate.Ticket
 	withMessages *TicketMessageQuery
+	withTriage   *TicketTriageQuery
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -76,6 +78,28 @@ func (_q *TicketQuery) QueryMessages() *TicketMessageQuery {
 			sqlgraph.From(ticket.Table, ticket.FieldID, selector),
 			sqlgraph.To(ticketmessage.Table, ticketmessage.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, ticket.MessagesTable, ticket.MessagesColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryTriage chains the current query on the "triage" edge.
+func (_q *TicketQuery) QueryTriage() *TicketTriageQuery {
+	query := (&TicketTriageClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(ticket.Table, ticket.FieldID, selector),
+			sqlgraph.To(tickettriage.Table, tickettriage.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, ticket.TriageTable, ticket.TriageColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -276,6 +300,7 @@ func (_q *TicketQuery) Clone() *TicketQuery {
 		inters:       append([]Interceptor{}, _q.inters...),
 		predicates:   append([]predicate.Ticket{}, _q.predicates...),
 		withMessages: _q.withMessages.Clone(),
+		withTriage:   _q.withTriage.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -290,6 +315,17 @@ func (_q *TicketQuery) WithMessages(opts ...func(*TicketMessageQuery)) *TicketQu
 		opt(query)
 	}
 	_q.withMessages = query
+	return _q
+}
+
+// WithTriage tells the query-builder to eager-load the nodes that are connected to
+// the "triage" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *TicketQuery) WithTriage(opts ...func(*TicketTriageQuery)) *TicketQuery {
+	query := (&TicketTriageClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withTriage = query
 	return _q
 }
 
@@ -371,8 +407,9 @@ func (_q *TicketQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Ticke
 	var (
 		nodes       = []*Ticket{}
 		_spec       = _q.querySpec()
-		loadedTypes = [1]bool{
+		loadedTypes = [2]bool{
 			_q.withMessages != nil,
+			_q.withTriage != nil,
 		}
 	)
 	_spec.ScanValues = func(columns []string) ([]any, error) {
@@ -400,6 +437,12 @@ func (_q *TicketQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Ticke
 			return nil, err
 		}
 	}
+	if query := _q.withTriage; query != nil {
+		if err := _q.loadTriage(ctx, query, nodes, nil,
+			func(n *Ticket, e *TicketTriage) { n.Edges.Triage = e }); err != nil {
+			return nil, err
+		}
+	}
 	return nodes, nil
 }
 
@@ -418,6 +461,33 @@ func (_q *TicketQuery) loadMessages(ctx context.Context, query *TicketMessageQue
 	}
 	query.Where(predicate.TicketMessage(func(s *sql.Selector) {
 		s.Where(sql.InValues(s.C(ticket.MessagesColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.TicketID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "ticket_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *TicketQuery) loadTriage(ctx context.Context, query *TicketTriageQuery, nodes []*Ticket, init func(*Ticket), assign func(*Ticket, *TicketTriage)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[int]*Ticket)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(tickettriage.FieldTicketID)
+	}
+	query.Where(predicate.TicketTriage(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(ticket.TriageColumn), fks...))
 	}))
 	neighbors, err := query.All(ctx)
 	if err != nil {

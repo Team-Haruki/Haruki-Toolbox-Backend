@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/tickettriage"
 )
 
 // TicketCreate is the builder for creating a Ticket entity.
@@ -156,6 +157,25 @@ func (_c *TicketCreate) AddMessages(v ...*TicketMessage) *TicketCreate {
 		ids[i] = v[i].ID
 	}
 	return _c.AddMessageIDs(ids...)
+}
+
+// SetTriageID sets the "triage" edge to the TicketTriage entity by ID.
+func (_c *TicketCreate) SetTriageID(id int) *TicketCreate {
+	_c.mutation.SetTriageID(id)
+	return _c
+}
+
+// SetNillableTriageID sets the "triage" edge to the TicketTriage entity by ID if the given value is not nil.
+func (_c *TicketCreate) SetNillableTriageID(id *int) *TicketCreate {
+	if id != nil {
+		_c = _c.SetTriageID(*id)
+	}
+	return _c
+}
+
+// SetTriage sets the "triage" edge to the TicketTriage entity.
+func (_c *TicketCreate) SetTriage(v *TicketTriage) *TicketCreate {
+	return _c.SetTriageID(v.ID)
 }
 
 // Mutation returns the TicketMutation object of the builder.
@@ -348,6 +368,22 @@ func (_c *TicketCreate) createSpec() (*Ticket, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(ticketmessage.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.TriageIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   ticket.TriageTable,
+			Columns: []string{ticket.TriageColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(tickettriage.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

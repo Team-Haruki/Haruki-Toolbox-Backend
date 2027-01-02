@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/tickettriage"
 )
 
 // Ticket is the model entity for the Ticket schema.
@@ -50,9 +51,11 @@ type Ticket struct {
 type TicketEdges struct {
 	// Messages holds the value of the messages edge.
 	Messages []*TicketMessage `json:"messages,omitempty"`
+	// Triage holds the value of the triage edge.
+	Triage *TicketTriage `json:"triage,omitzero"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [1]bool
+	loadedTypes [2]bool
 }
 
 // MessagesOrErr returns the Messages value or an error if the edge
@@ -62,6 +65,17 @@ func (e TicketEdges) MessagesOrErr() ([]*TicketMessage, error) {
 		return e.Messages, nil
 	}
 	return nil, &NotLoadedError{edge: "messages"}
+}
+
+// TriageOrErr returns the Triage value or an error if the edge
+// was not loaded in eager-loading, or loaded but was not found.
+func (e TicketEdges) TriageOrErr() (*TicketTriage, error) {
+	if e.Triage != nil {
+		return e.Triage, nil
+	} else if e.loadedTypes[1] {
+		return nil, &NotFoundError{label: tickettriage.Label}
+	}
+	return nil, &NotLoadedError{edge: "triage"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -185,6 +199,11 @@ func (_m *Ticket) Value(name string) (ent.Value, error) {
 // QueryMessages queries the "messages" edge of the Ticket entity.
 func (_m *Ticket) QueryMessages() *TicketMessageQuery {
 	return NewTicketClient(_m.config).QueryMessages(_m)
+}
+
+// QueryTriage queries the "triage" edge of the Ticket entity.
+func (_m *Ticket) QueryTriage() *TicketTriageQuery {
+	return NewTicketClient(_m.config).QueryTriage(_m)
 }
 
 // Update returns a builder for updating this Ticket.

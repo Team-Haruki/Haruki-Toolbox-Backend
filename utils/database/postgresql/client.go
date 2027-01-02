@@ -40,6 +40,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/tickettriage"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/uploadlog"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 )
@@ -99,6 +100,8 @@ type Client struct {
 	Ticket *TicketClient
 	// TicketMessage is the client for interacting with the TicketMessage builders.
 	TicketMessage *TicketMessageClient
+	// TicketTriage is the client for interacting with the TicketTriage builders.
+	TicketTriage *TicketTriageClient
 	// UploadLog is the client for interacting with the UploadLog builders.
 	UploadLog *UploadLogClient
 	// User is the client for interacting with the User builders.
@@ -139,6 +142,7 @@ func (c *Client) init() {
 	c.SystemLog = NewSystemLogClient(c.config)
 	c.Ticket = NewTicketClient(c.config)
 	c.TicketMessage = NewTicketMessageClient(c.config)
+	c.TicketTriage = NewTicketTriageClient(c.config)
 	c.UploadLog = NewUploadLogClient(c.config)
 	c.User = NewUserClient(c.config)
 }
@@ -258,6 +262,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		SystemLog:                   NewSystemLogClient(cfg),
 		Ticket:                      NewTicketClient(cfg),
 		TicketMessage:               NewTicketMessageClient(cfg),
+		TicketTriage:                NewTicketTriageClient(cfg),
 		UploadLog:                   NewUploadLogClient(cfg),
 		User:                        NewUserClient(cfg),
 	}, nil
@@ -304,6 +309,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		SystemLog:                   NewSystemLogClient(cfg),
 		Ticket:                      NewTicketClient(cfg),
 		TicketMessage:               NewTicketMessageClient(cfg),
+		TicketTriage:                NewTicketTriageClient(cfg),
 		UploadLog:                   NewUploadLogClient(cfg),
 		User:                        NewUserClient(cfg),
 	}, nil
@@ -341,8 +347,8 @@ func (c *Client) Use(hooks ...Hook) {
 		c.InheritVaultTombstone, c.OAuth2ClientWebhookEndpoint, c.Playlist,
 		c.PlaylistItem, c.RiskEvent, c.RiskRule, c.RuntimeConfiguration,
 		c.SocialPlatformInfo, c.Sponsor, c.SponsorAfdianOrder, c.SponsorManualDuration,
-		c.StoryTranslation, c.SystemLog, c.Ticket, c.TicketMessage, c.UploadLog,
-		c.User,
+		c.StoryTranslation, c.SystemLog, c.Ticket, c.TicketMessage, c.TicketTriage,
+		c.UploadLog, c.User,
 	} {
 		n.Use(hooks...)
 	}
@@ -358,8 +364,8 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.InheritVaultTombstone, c.OAuth2ClientWebhookEndpoint, c.Playlist,
 		c.PlaylistItem, c.RiskEvent, c.RiskRule, c.RuntimeConfiguration,
 		c.SocialPlatformInfo, c.Sponsor, c.SponsorAfdianOrder, c.SponsorManualDuration,
-		c.StoryTranslation, c.SystemLog, c.Ticket, c.TicketMessage, c.UploadLog,
-		c.User,
+		c.StoryTranslation, c.SystemLog, c.Ticket, c.TicketMessage, c.TicketTriage,
+		c.UploadLog, c.User,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -418,6 +424,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Ticket.mutate(ctx, m)
 	case *TicketMessageMutation:
 		return c.TicketMessage.mutate(ctx, m)
+	case *TicketTriageMutation:
+		return c.TicketTriage.mutate(ctx, m)
 	case *UploadLogMutation:
 		return c.UploadLog.mutate(ctx, m)
 	case *UserMutation:
@@ -3818,6 +3826,22 @@ func (c *TicketClient) QueryMessages(_m *Ticket) *TicketMessageQuery {
 	return query
 }
 
+// QueryTriage queries the triage edge of a Ticket.
+func (c *TicketClient) QueryTriage(_m *Ticket) *TicketTriageQuery {
+	query := (&TicketTriageClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(ticket.Table, ticket.FieldID, id),
+			sqlgraph.To(tickettriage.Table, tickettriage.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, ticket.TriageTable, ticket.TriageColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // Hooks returns the client hooks.
 func (c *TicketClient) Hooks() []Hook {
 	return c.hooks.Ticket
@@ -3989,6 +4013,155 @@ func (c *TicketMessageClient) mutate(ctx context.Context, m *TicketMessageMutati
 		return (&TicketMessageDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("postgresql: unknown TicketMessage mutation op: %q", m.Op())
+	}
+}
+
+// TicketTriageClient is a client for the TicketTriage schema.
+type TicketTriageClient struct {
+	config
+}
+
+// NewTicketTriageClient returns a client for the TicketTriage from the given config.
+func NewTicketTriageClient(c config) *TicketTriageClient {
+	return &TicketTriageClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `tickettriage.Hooks(f(g(h())))`.
+func (c *TicketTriageClient) Use(hooks ...Hook) {
+	c.hooks.TicketTriage = append(c.hooks.TicketTriage, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `tickettriage.Intercept(f(g(h())))`.
+func (c *TicketTriageClient) Intercept(interceptors ...Interceptor) {
+	c.inters.TicketTriage = append(c.inters.TicketTriage, interceptors...)
+}
+
+// Create returns a builder for creating a TicketTriage entity.
+func (c *TicketTriageClient) Create() *TicketTriageCreate {
+	mutation := newTicketTriageMutation(c.config, OpCreate)
+	return &TicketTriageCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of TicketTriage entities.
+func (c *TicketTriageClient) CreateBulk(builders ...*TicketTriageCreate) *TicketTriageCreateBulk {
+	return &TicketTriageCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *TicketTriageClient) MapCreateBulk(slice any, setFunc func(*TicketTriageCreate, int)) *TicketTriageCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &TicketTriageCreateBulk{err: fmt.Errorf("calling to TicketTriageClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*TicketTriageCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &TicketTriageCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for TicketTriage.
+func (c *TicketTriageClient) Update() *TicketTriageUpdate {
+	mutation := newTicketTriageMutation(c.config, OpUpdate)
+	return &TicketTriageUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *TicketTriageClient) UpdateOne(_m *TicketTriage) *TicketTriageUpdateOne {
+	mutation := newTicketTriageMutation(c.config, OpUpdateOne, withTicketTriage(_m))
+	return &TicketTriageUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *TicketTriageClient) UpdateOneID(id int) *TicketTriageUpdateOne {
+	mutation := newTicketTriageMutation(c.config, OpUpdateOne, withTicketTriageID(id))
+	return &TicketTriageUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for TicketTriage.
+func (c *TicketTriageClient) Delete() *TicketTriageDelete {
+	mutation := newTicketTriageMutation(c.config, OpDelete)
+	return &TicketTriageDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *TicketTriageClient) DeleteOne(_m *TicketTriage) *TicketTriageDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *TicketTriageClient) DeleteOneID(id int) *TicketTriageDeleteOne {
+	builder := c.Delete().Where(tickettriage.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &TicketTriageDeleteOne{builder}
+}
+
+// Query returns a query builder for TicketTriage.
+func (c *TicketTriageClient) Query() *TicketTriageQuery {
+	return &TicketTriageQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeTicketTriage},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a TicketTriage entity by its id.
+func (c *TicketTriageClient) Get(ctx context.Context, id int) (*TicketTriage, error) {
+	return c.Query().Where(tickettriage.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *TicketTriageClient) GetX(ctx context.Context, id int) *TicketTriage {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryTicket queries the ticket edge of a TicketTriage.
+func (c *TicketTriageClient) QueryTicket(_m *TicketTriage) *TicketQuery {
+	query := (&TicketClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(tickettriage.Table, tickettriage.FieldID, id),
+			sqlgraph.To(ticket.Table, ticket.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, true, tickettriage.TicketTable, tickettriage.TicketColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *TicketTriageClient) Hooks() []Hook {
+	return c.hooks.TicketTriage
+}
+
+// Interceptors returns the client interceptors.
+func (c *TicketTriageClient) Interceptors() []Interceptor {
+	return c.inters.TicketTriage
+}
+
+func (c *TicketTriageClient) mutate(ctx context.Context, m *TicketTriageMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&TicketTriageCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&TicketTriageUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&TicketTriageUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&TicketTriageDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("postgresql: unknown TicketTriage mutation op: %q", m.Op())
 	}
 }
 
@@ -4410,7 +4583,7 @@ type (
 		InheritVaultKey, InheritVaultTombstone, OAuth2ClientWebhookEndpoint, Playlist,
 		PlaylistItem, RiskEvent, RiskRule, RuntimeConfiguration, SocialPlatformInfo,
 		Sponsor, SponsorAfdianOrder, SponsorManualDuration, StoryTranslation,
-		SystemLog, Ticket, TicketMessage, UploadLog, User []ent.Hook
+		SystemLog, Ticket, TicketMessage, TicketTriage, UploadLog, User []ent.Hook
 	}
 	inters struct {
 		AuthorizeSocialPlatformInfo, BotSecurityAlert, FriendLink, GameAccountBinding,
@@ -4418,6 +4591,7 @@ type (
 		InheritVaultKey, InheritVaultTombstone, OAuth2ClientWebhookEndpoint, Playlist,
 		PlaylistItem, RiskEvent, RiskRule, RuntimeConfiguration, SocialPlatformInfo,
 		Sponsor, SponsorAfdianOrder, SponsorManualDuration, StoryTranslation,
-		SystemLog, Ticket, TicketMessage, UploadLog, User []ent.Interceptor
+		SystemLog, Ticket, TicketMessage, TicketTriage, UploadLog,
+		User []ent.Interceptor
 	}
 )

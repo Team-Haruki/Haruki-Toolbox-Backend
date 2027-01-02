@@ -18,6 +18,7 @@ func TestTypedTextLimitsCountCharacters(t *testing.T) {
 		{Ticket{}, "subject", 200},
 		{Ticket{}, "category", 64},
 		{TicketMessage{}, "message", 4000},
+		{TicketTriage{}, "summary", 200},
 		{FriendLink{}, "name", 100},
 		{FriendLink{}, "description", 300},
 		{FriendLink{}, "avatar", 500},
