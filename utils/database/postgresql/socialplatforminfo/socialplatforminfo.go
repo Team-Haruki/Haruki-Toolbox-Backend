@@ -20,6 +20,8 @@ const (
 	FieldVerified = "verified"
 	// FieldUserSocialPlatformInfo holds the string denoting the user_social_platform_info field in the database.
 	FieldUserSocialPlatformInfo = "user_social_platform_info"
+	// FieldMovedAt holds the string denoting the moved_at field in the database.
+	FieldMovedAt = "moved_at"
 	// EdgeUser holds the string denoting the user edge name in mutations.
 	EdgeUser = "user"
 	// Table holds the table name of the socialplatforminfo in the database.
@@ -40,6 +42,7 @@ var Columns = []string{
 	FieldPlatformUserID,
 	FieldVerified,
 	FieldUserSocialPlatformInfo,
+	FieldMovedAt,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -83,6 +86,11 @@ func ByVerified(opts ...sql.OrderTermOption) OrderOption {
 // ByUserSocialPlatformInfo orders the results by the user_social_platform_info field.
 func ByUserSocialPlatformInfo(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldUserSocialPlatformInfo, opts...).ToFunc()
+}
+
+// ByMovedAt orders the results by the moved_at field.
+func ByMovedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldMovedAt, opts...).ToFunc()
 }
 
 // ByUserField orders the results by user field.

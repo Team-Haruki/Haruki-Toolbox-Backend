@@ -143,6 +143,7 @@ func TestSanitizeOwnActivityMetadataMap(t *testing.T) {
 		"normal":       "ok",
 
 		"previousOwnerUserID": "somebody-else",
+		"moveRefusal":         "previous_owner_banned",
 		"nested": map[string]any{
 			"previousOwnerUserID": "somebody-else",
 
@@ -176,6 +177,9 @@ func TestSanitizeOwnActivityMetadataMap(t *testing.T) {
 	}
 	if _, has := got["previousOwnerUserID"]; has || nested["previousOwnerUserID"] != nil {
 		t.Fatalf("the previous owner is shown: %#v", got)
+	}
+	if _, has := got["moveRefusal"]; has {
+		t.Fatalf("the state of somebody else's account is shown: %#v", got)
 	}
 	if nested["note"] != "nested-ok" {
 		t.Fatalf("nested.note should stay unchanged, got %#v", nested["note"])

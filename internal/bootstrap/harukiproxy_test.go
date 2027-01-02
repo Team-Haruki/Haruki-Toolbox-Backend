@@ -111,6 +111,23 @@ func TestFriendGroupLinkSchemaValidation(t *testing.T) {
 	}
 }
 
+func TestSocialLinkSchemaValidation(t *testing.T) {
+	for _, present := range []bool{true, false} {
+		client, mock := newBootstrapSQLMockClient(t)
+		expectSchemaExistsQuery(mock, checkSocialLinkMovedAtColumnSQL, present)
+		err := validateSocialLinkSchema(t.Context(), client)
+		if (err == nil) != present {
+			t.Fatalf("present=%v: %v", present, err)
+		}
+		if err != nil {
+			assertSchemaHint(t, err, "social_platform_infos.moved_at", "nullable timestamptz")
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestSponsorDurationSchemaValidation(t *testing.T) {
 	for _, present := range []bool{true, false} {
 		client, mock := newBootstrapSQLMockClient(t)

@@ -1,7 +1,6 @@
 package usersocial
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"time"
@@ -10,17 +9,11 @@ import (
 	userEmailModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/useremail"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiCloudflare "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
 
 	"github.com/gofiber/fiber/v3"
 )
 
-var (
-	errQQOwnedByAnotherUser = errors.New("QQ binding already exists")
-	errQQReplacement        = errors.New("unlink the existing social account before binding a different QQ number")
-	errQQNotFromAccount     = errors.New("the account email does not confirm a QQ number, verify with a code")
-)
+var errQQNotFromAccount = errors.New("the account email does not confirm a QQ number, verify with a code")
 
 // accountEmailMaxAge is how long the confirmation of an account's address also
 // proves its QQ number. A number can change hands later, and the mailbox with it.
@@ -55,12 +48,10 @@ func handleVerifyQQMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) f
 			return harukiAPIHelper.ErrorUnauthorized(c, "user not authenticated")
 		}
 		result := harukiAPIHelper.SystemLogResultFailure
-		reason, method := "unknown", "mail_code"
+		reason, metadata := "unknown", map[string]any{"method": "mail_code"}
 		defer func() {
-			userCoreModule.WriteUserAuditLog(c, apiHelper, "user.social_platform.qq.verify", result, userID, map[string]any{
-				"reason": reason,
-				"method": method,
-			})
+			metadata["reason"] = reason
+			userCoreModule.WriteUserAuditLog(c, apiHelper, "user.social_platform.qq.verify", result, userID, metadata)
 		}()
 
 		var req harukiAPIHelper.VerifyQQMailPayload
@@ -68,8 +59,9 @@ func handleVerifyQQMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) f
 			reason = "invalid_payload"
 			return harukiAPIHelper.ErrorBadRequest(c, "invalid request body")
 		}
+		var moved *movedQQ
 		if req.UseAccountEmail {
-			method = "account_email"
+			metadata["method"] = "account_email"
 			req.QQ, err = qqOfAccountEmail(c, apiHelper, time.Now())
 			if errors.Is(err, errQQNotFromAccount) {
 				reason = "account_email_not_usable"
@@ -79,20 +71,38 @@ func handleVerifyQQMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) f
 				reason = "get_account_email_failed"
 				return harukiAPIHelper.ErrorInternal(c, err, "failed to read the account email")
 			}
-			err = verifyOwnedQQBinding(ctx, apiHelper.DBManager.DB, userID, req.QQ)
+			_, err = linkQQ(ctx, apiHelper, userID, req.QQ, false)
+			if taken, ok := errors.AsType[*qqTakenError](err); ok {
+				// The address may have been confirmed months ago. It is enough to hear
+				// that the number is taken; the rest is for those who have a new code.
+				taken.code = codeQQMoveNeedsCode
+			}
 		} else {
 			req.QQ = strings.TrimSpace(req.QQ)
 			if !validQQMailID(req.QQ) {
 				reason = "invalid_payload"
 				return harukiAPIHelper.ErrorBadRequest(c, "invalid QQ number")
 			}
-			err = userEmailModule.VerifyEmailHandler(c, userID, req.QQ+"@qq.com", req.OneTimePassword, apiHelper, func() error {
-				return verifyOwnedQQBinding(ctx, apiHelper.DBManager.DB, userID, req.QQ)
+			// A refusal leaves the code usable until it expires, so the request that
+			// confirms a move comes with the same one.
+			err = userEmailModule.VerifyEmailHandler(c, userID, req.QQ+"@qq.com", req.OneTimePassword, apiHelper, func() (err error) {
+				moved, err = linkQQ(ctx, apiHelper, userID, req.QQ, req.ConfirmMove)
+				return err
 			})
 		}
-		if errors.Is(err, errQQOwnedByAnotherUser) {
+		if taken, ok := errors.AsType[*qqTakenError](err); ok {
 			reason = "social_platform_conflict"
-			return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, errQQOwnedByAnotherUser.Error(), nil)
+			if taken.needsAdmin != "" {
+				metadata["moveRefusal"] = taken.needsAdmin // hidden on the activity page
+			}
+			return harukiAPIHelper.Responses.UpdatedDataResponse(c, fiber.StatusConflict, taken.Error(), &qqTakenData{
+				Code:    taken.code,
+				CanMove: taken.code == codeQQBoundElsewhere,
+			})
+		}
+		if errors.Is(err, errNoticeQueueFull) {
+			reason = "notification_queue_full"
+			return harukiAPIHelper.ErrorServiceUnavailable(c, err.Error())
 		}
 		if errors.Is(err, errQQReplacement) {
 			reason = "existing_social_link"
@@ -117,6 +127,11 @@ func handleVerifyQQMail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) f
 		}
 		result = harukiAPIHelper.SystemLogResultSuccess
 		reason = "ok"
+		if moved != nil {
+			reason = "moved"
+			metadata["previousOwnerUserID"] = moved.previousOwner // hidden on the activity page
+			writeQQMovedAway(c, apiHelper, moved)
+		}
 		return harukiAPIHelper.Responses.SuccessResponse(c, "social platform verified", &ud)
 	}
 }
@@ -146,47 +161,6 @@ func qqOfAccountEmail(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRoute
 func qqOfMailbox(email string) (string, bool) {
 	qq, ok := strings.CutSuffix(email, "@qq.com")
 	return qq, ok && len(qq) >= 5 && len(qq) <= 10 && validQQMailID(qq)
-}
-
-func verifyOwnedQQBinding(ctx context.Context, db *postgresql.Client, userID, qq string) error {
-	release, err := userCoreModule.LockUser(ctx, db, userID)
-	if err != nil {
-		return err
-	}
-	defer release()
-
-	const platform = string(harukiAPIHelper.SocialPlatformQQ)
-	query := db.SocialPlatformInfo.Query().Where(socialplatforminfo.PlatformEQ(platform), socialplatforminfo.PlatformUserIDEQ(qq))
-	row, err := query.Clone().Only(ctx)
-	if postgresql.IsNotFound(err) {
-		linked, err := db.SocialPlatformInfo.Query().Where(socialplatforminfo.UserSocialPlatformInfoEQ(userID)).Exist(ctx)
-		if err != nil {
-			return err
-		}
-		if linked {
-			return errQQReplacement
-		}
-		err = db.SocialPlatformInfo.Create().SetPlatform(platform).SetPlatformUserID(qq).SetVerified(true).SetUserID(userID).Exec(ctx)
-		if postgresql.IsConstraintError(err) {
-			other, lookupErr := query.Where(socialplatforminfo.UserSocialPlatformInfoNEQ(userID)).Exist(ctx)
-			if lookupErr == nil && other {
-				return errQQOwnedByAnotherUser
-			}
-		}
-		return err
-	}
-	if err != nil {
-		return err
-	}
-	if row.UserSocialPlatformInfo != userID {
-		return errQQOwnedByAnotherUser
-	}
-	if row.Verified {
-		return nil
-	}
-	return db.SocialPlatformInfo.UpdateOneID(row.ID).
-		Where(socialplatforminfo.UserSocialPlatformInfoEQ(userID), socialplatforminfo.PlatformEQ(platform), socialplatforminfo.PlatformUserIDEQ(qq)).
-		SetVerified(true).Exec(ctx)
 }
 
 func validQQMailID(id string) bool {

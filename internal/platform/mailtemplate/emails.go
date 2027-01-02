@@ -130,6 +130,38 @@ func GameAccountMovedByAdmin(server, gameUserID string, at time.Time) Email {
 	}
 }
 
+// QQMoved tells the previous owner that somebody who reads the mailbox of their
+// QQ number moved the binding to another Toolbox account. Their own mailbox can
+// be a different one, so the number is masked, and there is nothing to click.
+func QQMoved(qq string, at time.Time) Email {
+	return Email{
+		Subject: subject("QQ 绑定已转移"),
+		Title:   "您的 QQ 绑定已转移",
+		Intro: []string{
+			"您的 Haruki 工具箱账号绑定的 QQ 号，已通过寄到该 QQ 邮箱的验证码转移到另一个工具箱账号。您的工具箱账号不再绑定该 QQ 号；如果您设置过 QQ 查询授权，它们依附于该绑定，也已一并删除。",
+			"您绑定的游戏账号、已上传的数据、游戏账号数据授权和登录方式都没有变化。",
+		},
+		Details: []Detail{
+			{Label: "QQ 号", Value: maskQQ(strings.TrimSpace(qq))},
+			{Label: "时间", Value: FormatTime(at)},
+		},
+		Notice: "如果这不是您本人的操作，请尽快更改该 QQ 号的密码，确认没有其他人能查看它的邮箱，并通过工单联系管理员。",
+	}
+}
+
+// maskQQ keeps enough of a QQ number for its owner to know it again. Every
+// number has at least five digits.
+func maskQQ(qq string) string {
+	keep := 2
+	if len(qq) < 8 {
+		keep = 1
+	}
+	if len(qq) <= 2*keep {
+		return strings.Repeat("*", len(qq))
+	}
+	return qq[:keep] + strings.Repeat("*", len(qq)-2*keep) + qq[len(qq)-keep:]
+}
+
 // AccountEmailChangedByAdmin goes to the address an account used before an
 // administrator changed it. It does not name the new address: whoever reads
 // this mailbox may no longer be the account's owner.

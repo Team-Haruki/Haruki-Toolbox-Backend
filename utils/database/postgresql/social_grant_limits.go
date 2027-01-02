@@ -2,7 +2,9 @@ package postgresql
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 	"unicode/utf8"
 
 	"entgo.io/ent/dialect"
@@ -66,4 +68,39 @@ func (c *Client) ClearSocialLinkAndGrants(ctx context.Context, userID string) (l
 		return 0, 0, err
 	}
 	return links, grants, tx.Commit()
+}
+
+// MoveSocialLink gives the link to the user to, who has none, and removes the
+// delegations of the user who had it, like ClearSocialLinkAndGrants: they are
+// only valid together with the link. It is one transaction and one change of the
+// row, so the account at the platform belongs to exactly one user all the time.
+// It returns how many delegations there were. The caller holds the mutation
+// locks of both users and has read the link under them.
+func (c *Client) MoveSocialLink(ctx context.Context, link *SocialPlatformInfo, to string, at time.Time) (grants int, err error) {
+	from := link.UserSocialPlatformInfo
+	tx, err := c.Tx(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	moved, err := tx.SocialPlatformInfo.Update().
+		Where(
+			socialplatforminfo.IDEQ(link.ID),
+			socialplatforminfo.PlatformEQ(link.Platform),
+			socialplatforminfo.PlatformUserIDEQ(link.PlatformUserID),
+			socialplatforminfo.UserSocialPlatformInfoEQ(from),
+		).
+		SetUserID(to).SetVerified(true).SetMovedAt(at).
+		Save(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if moved != 1 {
+		return 0, errors.New("the social link changed although its owner was locked")
+	}
+	grants, err = tx.AuthorizeSocialPlatformInfo.Delete().Where(authorizesocialplatforminfo.UserIDEQ(from)).Exec(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return grants, tx.Commit()
 }

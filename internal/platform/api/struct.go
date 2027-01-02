@@ -39,11 +39,13 @@ type SendQQMailPayload struct {
 
 // VerifyQQMailPayload has a QQ number and the code mailed to its mailbox. With
 // UseAccountEmail both are left out: the verified address of the account names
-// the number and proves it.
+// the number and proves it. ConfirmMove takes the number from another account that
+// has it, which only a code can do.
 type VerifyQQMailPayload struct {
 	QQ              string `json:"qq"`
 	OneTimePassword string `json:"oneTimePassword"`
 	UseAccountEmail bool   `json:"useAccountEmail,omitzero"`
+	ConfirmMove     bool   `json:"confirmMove,omitzero"`
 }
 
 type UpdateProfilePayload struct {

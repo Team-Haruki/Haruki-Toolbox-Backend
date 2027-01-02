@@ -86,11 +86,14 @@ func handleUpsertUserSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolboxRout
 
 		created := false
 		if existing != nil {
-			if _, err := existing.Update().
+			update := existing.Update().
 				SetPlatform(payload.Platform).
 				SetPlatformUserID(payload.UserID).
-				SetVerified(*payload.Verified).
-				Save(c.Context()); err != nil {
+				SetVerified(*payload.Verified)
+			if existing.Platform != payload.Platform || existing.PlatformUserID != payload.UserID {
+				update.ClearMovedAt() // that was the number before
+			}
+			if _, err := update.Save(c.Context()); err != nil {
 				if postgresql.IsConstraintError(err) {
 					adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonSocialPlatformConflict, nil))
 					return harukiAPIHelper.Responses.UpdatedDataResponse[string](c, fiber.StatusConflict, "social platform conflict", nil)

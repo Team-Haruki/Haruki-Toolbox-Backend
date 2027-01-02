@@ -173,6 +173,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
 - **OAuth2 bearer。** introspection 固定 `access_token` 类型，拒绝已禁用 client 的 token，禁用 client 时要真正吊销其 token/consent（不只改 metadata）。
 - **公开响应/枚举。** 公开端点不暴露付费金额、PII、凭据；错误信息或时序不得区分「不存在」与「无权限」。
 - **找回账号只认后端发起的。** 登记（flow、identity 与收件邮箱三者一致）是唯一依据，flow 自带的字段不算；查不到、查不了或后端没有回答都算拒绝。`recovery.after.hooks` 里询问后端的一项必须在 `revoke_active_sessions` 之前。recovery flow ID 与验证码同等保密，只出现在发给账号邮箱的邮件里，不进响应、日志、错误信息和 Redis 键名；与账号是否存在有关的操作都在回答之后进行。邮箱从未验证过的账号在登录找回的人之前先移除全部原有登录方式，移除不了就拒绝；已验证的账号保留全部登录方式。
+- **QQ 号只凭刚寄到它邮箱的验证码换账号。** 只经 `usersocial` 的 `linkQQ`：必须有这次寄出的验证码和用户的明确确认，账号邮箱的旧确认（`useAccountEmail`）不算；同时持有双方的用户锁，并在锁内重查操作者的封禁、号码的属主及其封禁与角色。原账号被封禁、是管理员，或号码 30 天内转移过时只能由管理员处理。回答、原账号的审计和邮件都不得透露对方是谁，也不说是哪一种拒绝；需要给管理员看的写进审计，键名加入 `useractivity` 的 `administratorsOnlyMetadata`，用户自己的活动页才不会显示。
 - **引继执行不可重来。** `Execute` 可能已到达游戏时，引继码就可能已作废：发送前必须先把 `code_state=unknown` 写进任务记录并进入停机排空的临界区，之后任何失败都不得声称「引继码仍然有效」（`docs/inherit-jobs.md`）。
 - **goroutine 不得裸跑。** recover 只对自己所在的 goroutine 有效，一个漏网的 panic 会结束整个进程，包括进行中的引继；新 goroutine 经 `utils/background` 的 `Guard` 系列或任务组启动。
 - **请求的 context 有期限，并在请求结束时取消。** 需要更长时间或自行限时的路由在注册处用 `RequestDeadline` / `NoRequestDeadline` 声明；响应之后继续的工作使用自己的 context，期限已过也要完成的收尾用 `CleanupContext`（`docs/backend-architecture.zh-CN.md` §3「请求期限」）。
