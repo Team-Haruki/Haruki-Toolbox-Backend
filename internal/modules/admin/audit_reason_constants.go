@@ -92,6 +92,7 @@ const (
 	adminFailureReasonInvalidRole                          = "invalid_role"
 	adminFailureReasonInvalidServer                        = "invalid_server"
 	adminFailureReasonInvalidTargetUser                    = "invalid_target_user"
+	adminFailureReasonInvalidTicketTriageMode              = "invalid_ticket_triage_mode"
 	adminFailureReasonInvalidUserIds                       = "invalid_user_ids"
 	adminFailureReasonIosUploadCodeConflict                = "ios_upload_code_conflict"
 	adminFailureReasonListSessionsFailed                   = "list_sessions_failed"

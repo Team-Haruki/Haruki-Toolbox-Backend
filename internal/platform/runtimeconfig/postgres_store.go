@@ -90,6 +90,9 @@ func (s *postgresStore) Apply(ctx context.Context, update Update, _ Snapshot) (S
 	if update.DiagnosticsEnabled != nil {
 		patch["diagnosticsEnabled"] = *update.DiagnosticsEnabled
 	}
+	if update.TicketTriageMode != nil {
+		patch["ticketTriageMode"] = *update.TicketTriageMode
+	}
 	encoded, err := json.Marshal(patch)
 	if err != nil {
 		return Snapshot{}, err

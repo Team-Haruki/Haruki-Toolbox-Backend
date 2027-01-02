@@ -7,6 +7,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	platformRuntimeConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/runtimeconfig"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 
 	"github.com/gofiber/fiber/v3"
@@ -29,6 +30,8 @@ type runtimeConfigPayload struct {
 	OAuth2DeviceFlowEnabled *bool `json:"oauth2DeviceFlowEnabled,omitzero"`
 	// DiagnosticsEnabled opens or closes the diagnostics listener; omitted keeps it.
 	DiagnosticsEnabled *bool `json:"diagnosticsEnabled,omitzero"`
+	// TicketTriageMode is off or observe; omitted keeps it.
+	TicketTriageMode *string `json:"ticketTriageMode,omitzero"`
 }
 
 type runtimeConfigResponse struct {
@@ -41,6 +44,9 @@ type runtimeConfigResponse struct {
 	OAuth2DeviceFlowEnabled bool `json:"oauth2DeviceFlowEnabled"`
 	// DiagnosticsEnabled is the switch as well, not whether the listener is open.
 	DiagnosticsEnabled bool `json:"diagnosticsEnabled"`
+	// TicketTriageMode is the mode in effect: a missing field is off. Without
+	// ticket_triage.enabled in the startup configuration no mode does anything.
+	TicketTriageMode string `json:"ticketTriageMode"`
 }
 
 func sanitizePublicAPIAllowedKeys(keys []string) ([]string, error) {
@@ -77,6 +83,22 @@ func sanitizeOptionalRuntimeSecret(raw *string, fieldName string) (*string, erro
 	return &out, nil
 }
 
+// parseTicketTriageMode refuses TicketTriageAuto: nothing acts on a judgement
+// yet, and an administrator who chose it would believe otherwise.
+func parseTicketTriageMode(raw *string) (*platformRuntimeConfig.TicketTriageMode, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	switch mode := platformRuntimeConfig.TicketTriageMode(*raw); mode {
+	case platformRuntimeConfig.TicketTriageOff, platformRuntimeConfig.TicketTriageObserve:
+		return &mode, nil
+	case platformRuntimeConfig.TicketTriageAuto:
+		return nil, fiber.NewError(fiber.StatusBadRequest, "ticketTriageMode auto is not available yet")
+	default:
+		return nil, fiber.NewError(fiber.StatusBadRequest, "ticketTriageMode must be off or observe")
+	}
+}
+
 func buildRuntimeConfigResponse(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) runtimeConfigResponse {
 	privateAPIToken, privateAPIUserAgent := apiHelper.GetPrivateAPIAuth()
 	// On an error this is the last known snapshot, as for the values above.
@@ -90,6 +112,7 @@ func buildRuntimeConfigResponse(ctx context.Context, apiHelper *harukiAPIHelper.
 		WebhookEnabled:            apiHelper.GetWebhookEnabled(),
 		OAuth2DeviceFlowEnabled:   apiHelper.GetOAuth2DeviceFlowEnabled(),
 		DiagnosticsEnabled:        snapshot.DiagnosticsSwitchOn(),
+		TicketTriageMode:          string(snapshot.TicketTriage()),
 	}
 }
 
@@ -195,6 +218,11 @@ func handleUpdateRuntimeConfig(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 		if privateAPIToken != nil {
 			update.PrivateAPIToken = privateAPIToken
 		}
+		update.TicketTriageMode, err = parseTicketTriageMode(payload.TicketTriageMode)
+		if err != nil {
+			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionConfigRuntimeUpdate, adminAuditTargetTypeConfig, "runtime", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonInvalidTicketTriageMode, nil))
+			return respondFiberOrBadRequest(c, err, "invalid ticketTriageMode")
+		}
 		if payload.PrivateAPIUserAgent != nil {
 			privateAPIUserAgent := strings.TrimSpace(*payload.PrivateAPIUserAgent)
 			update.PrivateAPIUserAgent = &privateAPIUserAgent
@@ -230,6 +258,9 @@ func handleUpdateRuntimeConfig(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 		}
 		if payload.DiagnosticsEnabled != nil {
 			auditMetadata["diagnosticsEnabled"] = *payload.DiagnosticsEnabled
+		}
+		if update.TicketTriageMode != nil {
+			auditMetadata["ticketTriageMode"] = string(*update.TicketTriageMode)
 		}
 		adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionConfigRuntimeUpdate, adminAuditTargetTypeConfig, "runtime", harukiAPIHelper.SystemLogResultSuccess, auditMetadata)
 		return harukiAPIHelper.Responses.SuccessResponse(c, "runtime config updated", &resp)
