@@ -24,6 +24,8 @@ const (
 	FieldComment = "comment"
 	// FieldAllowFastVerification holds the string denoting the allow_fast_verification field in the database.
 	FieldAllowFastVerification = "allow_fast_verification"
+	// FieldConfirmation holds the string denoting the confirmation field in the database.
+	FieldConfirmation = "confirmation"
 	// EdgeUser holds the string denoting the user edge name in mutations.
 	EdgeUser = "user"
 	// Table holds the table name of the authorizesocialplatforminfo in the database.
@@ -46,6 +48,7 @@ var Columns = []string{
 	FieldPlatformID,
 	FieldComment,
 	FieldAllowFastVerification,
+	FieldConfirmation,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).

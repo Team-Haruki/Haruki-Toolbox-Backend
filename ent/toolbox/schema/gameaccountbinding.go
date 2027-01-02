@@ -32,6 +32,8 @@ func (GameAccountBinding) Fields() []ent.Field {
 func (GameAccountBinding) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.From("user", User.Type).Ref("game_account_bindings").Unique(),
+		edge.To("connection_accounts", ConnectionAccount.Type).
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

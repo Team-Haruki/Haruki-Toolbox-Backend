@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/connection"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountdatagrant"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/inheritvaultentry"
@@ -374,6 +375,21 @@ func (_u *UserUpdate) AddAuthorizedSocialPlatforms(v ...*AuthorizeSocialPlatform
 	return _u.AddAuthorizedSocialPlatformIDs(ids...)
 }
 
+// AddConnectionIDs adds the "connections" edge to the Connection entity by IDs.
+func (_u *UserUpdate) AddConnectionIDs(ids ...int) *UserUpdate {
+	_u.mutation.AddConnectionIDs(ids...)
+	return _u
+}
+
+// AddConnections adds the "connections" edges to the Connection entity.
+func (_u *UserUpdate) AddConnections(v ...*Connection) *UserUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddConnectionIDs(ids...)
+}
+
 // AddGameAccountBindingIDs adds the "game_account_bindings" edge to the GameAccountBinding entity by IDs.
 func (_u *UserUpdate) AddGameAccountBindingIDs(ids ...int) *UserUpdate {
 	_u.mutation.AddGameAccountBindingIDs(ids...)
@@ -517,6 +533,27 @@ func (_u *UserUpdate) RemoveAuthorizedSocialPlatforms(v ...*AuthorizeSocialPlatf
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveAuthorizedSocialPlatformIDs(ids...)
+}
+
+// ClearConnections clears all "connections" edges to the Connection entity.
+func (_u *UserUpdate) ClearConnections() *UserUpdate {
+	_u.mutation.ClearConnections()
+	return _u
+}
+
+// RemoveConnectionIDs removes the "connections" edge to Connection entities by IDs.
+func (_u *UserUpdate) RemoveConnectionIDs(ids ...int) *UserUpdate {
+	_u.mutation.RemoveConnectionIDs(ids...)
+	return _u
+}
+
+// RemoveConnections removes "connections" edges to Connection entities.
+func (_u *UserUpdate) RemoveConnections(v ...*Connection) *UserUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveConnectionIDs(ids...)
 }
 
 // ClearGameAccountBindings clears all "game_account_bindings" edges to the GameAccountBinding entity.
@@ -856,6 +893,51 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(authorizesocialplatforminfo.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.ConnectionsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.ConnectionsTable,
+			Columns: []string{user.ConnectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(connection.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedConnectionsIDs(); len(nodes) > 0 && !_u.mutation.ConnectionsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.ConnectionsTable,
+			Columns: []string{user.ConnectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(connection.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.ConnectionsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.ConnectionsTable,
+			Columns: []string{user.ConnectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(connection.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {
@@ -1504,6 +1586,21 @@ func (_u *UserUpdateOne) AddAuthorizedSocialPlatforms(v ...*AuthorizeSocialPlatf
 	return _u.AddAuthorizedSocialPlatformIDs(ids...)
 }
 
+// AddConnectionIDs adds the "connections" edge to the Connection entity by IDs.
+func (_u *UserUpdateOne) AddConnectionIDs(ids ...int) *UserUpdateOne {
+	_u.mutation.AddConnectionIDs(ids...)
+	return _u
+}
+
+// AddConnections adds the "connections" edges to the Connection entity.
+func (_u *UserUpdateOne) AddConnections(v ...*Connection) *UserUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddConnectionIDs(ids...)
+}
+
 // AddGameAccountBindingIDs adds the "game_account_bindings" edge to the GameAccountBinding entity by IDs.
 func (_u *UserUpdateOne) AddGameAccountBindingIDs(ids ...int) *UserUpdateOne {
 	_u.mutation.AddGameAccountBindingIDs(ids...)
@@ -1647,6 +1744,27 @@ func (_u *UserUpdateOne) RemoveAuthorizedSocialPlatforms(v ...*AuthorizeSocialPl
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveAuthorizedSocialPlatformIDs(ids...)
+}
+
+// ClearConnections clears all "connections" edges to the Connection entity.
+func (_u *UserUpdateOne) ClearConnections() *UserUpdateOne {
+	_u.mutation.ClearConnections()
+	return _u
+}
+
+// RemoveConnectionIDs removes the "connections" edge to Connection entities by IDs.
+func (_u *UserUpdateOne) RemoveConnectionIDs(ids ...int) *UserUpdateOne {
+	_u.mutation.RemoveConnectionIDs(ids...)
+	return _u
+}
+
+// RemoveConnections removes "connections" edges to Connection entities.
+func (_u *UserUpdateOne) RemoveConnections(v ...*Connection) *UserUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveConnectionIDs(ids...)
 }
 
 // ClearGameAccountBindings clears all "game_account_bindings" edges to the GameAccountBinding entity.
@@ -2016,6 +2134,51 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(authorizesocialplatforminfo.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.ConnectionsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.ConnectionsTable,
+			Columns: []string{user.ConnectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(connection.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedConnectionsIDs(); len(nodes) > 0 && !_u.mutation.ConnectionsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.ConnectionsTable,
+			Columns: []string{user.ConnectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(connection.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.ConnectionsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.ConnectionsTable,
+			Columns: []string{user.ConnectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(connection.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

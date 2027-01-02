@@ -175,6 +175,50 @@ func AccountSignInMethodChanged(method string, at time.Time, last bool) Email {
 	})
 }
 
+// ConnectionDetails says who was connected and what they can see. QQ is empty
+// for the user of a bot, whose name is then BotName.
+type ConnectionDetails struct {
+	QQ, BotName string
+	AllAccounts bool
+	Accounts    int
+	DataTypes   []string
+}
+
+// ConnectionAdded follows a new connection, or one that may see more than
+// before. It says how to end it, which a new password does not do.
+func ConnectionAdded(d ConnectionDetails, at time.Time, last bool) Email {
+	who := "QQ " + d.QQ
+	if d.QQ == "" {
+		who = "QQ 官方机器人"
+		if name := strings.TrimSpace(d.BotName); name != "" {
+			who += "「" + name + "」"
+		}
+	}
+	accounts := "全部游戏账号，包括以后绑定的"
+	if !d.AllAccounts {
+		accounts = fmt.Sprintf("选中的 %d 个游戏账号", d.Accounts)
+	}
+	names := map[string]string{"suite": "Suite", "mysekai": "MySekai"}
+	var kinds []string
+	for _, kind := range d.DataTypes {
+		if name := names[kind]; name != "" {
+			kinds = append(kinds, name)
+		}
+	}
+	return accountChanged(last, Email{
+		Subject: subject("新的数据连接"),
+		Title:   "有新的连接可以查看您的数据",
+		Intro:   []string{"您的 Haruki 工具箱账号刚刚允许下面的聊天身份通过 HarukiBot 查看游戏数据，或扩大了它可以查看的范围。"},
+		Details: nonEmptyDetails(
+			Detail{Label: "连接", Value: who},
+			Detail{Label: "游戏账号", Value: accounts},
+			Detail{Label: "数据", Value: strings.Join(kinds, "、")},
+			Detail{Label: "时间", Value: FormatTime(at)},
+		),
+		Notice: "如果这不是您本人的操作，请立即打开工具箱，在「HarukiBot 数据授权」中取消这个连接，并更改密码。只更改密码不会取消连接。",
+	})
+}
+
 func accountChanged(last bool, email Email) Email {
 	if last {
 		email.Outro = []string{noMoreChangeMails}

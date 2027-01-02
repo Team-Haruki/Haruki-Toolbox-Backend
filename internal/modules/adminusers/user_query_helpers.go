@@ -9,6 +9,7 @@ import (
 	platformTime "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/timeutil"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/connection"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 
@@ -96,6 +97,7 @@ func applyAdminUserQueryFilters(query *postgresql.UserQuery, filters *adminUserQ
 			userSchema.EmailContainsFold(filters.Query),
 			userSchema.HasSocialPlatformInfoWith(socialplatforminfo.PlatformUserIDContainsFold(filters.Query)),
 			userSchema.HasAuthorizedSocialPlatformsWith(authorizesocialplatforminfo.PlatformUserIDContainsFold(filters.Query)),
+			userSchema.HasConnectionsWith(connection.RevokedAtIsNil(), connection.PlatformUserIDContainsFold(filters.Query)),
 		))
 	}
 	if filters.Role != "" {

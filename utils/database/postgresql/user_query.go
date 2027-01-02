@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/connection"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountdatagrant"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/inheritvaultentry"
@@ -33,6 +34,7 @@ type UserQuery struct {
 	predicates                        []predicate.User
 	withSocialPlatformInfo            *SocialPlatformInfoQuery
 	withAuthorizedSocialPlatforms     *AuthorizeSocialPlatformInfoQuery
+	withConnections                   *ConnectionQuery
 	withGameAccountBindings           *GameAccountBindingQuery
 	withGameAccountDataGrantsOwned    *GameAccountDataGrantQuery
 	withGameAccountDataGrantsReceived *GameAccountDataGrantQuery
@@ -113,6 +115,28 @@ func (_q *UserQuery) QueryAuthorizedSocialPlatforms() *AuthorizeSocialPlatformIn
 			sqlgraph.From(user.Table, user.FieldID, selector),
 			sqlgraph.To(authorizesocialplatforminfo.Table, authorizesocialplatforminfo.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, user.AuthorizedSocialPlatformsTable, user.AuthorizedSocialPlatformsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryConnections chains the current query on the "connections" edge.
+func (_q *UserQuery) QueryConnections() *ConnectionQuery {
+	query := (&ConnectionClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, selector),
+			sqlgraph.To(connection.Table, connection.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.ConnectionsTable, user.ConnectionsColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -468,6 +492,7 @@ func (_q *UserQuery) Clone() *UserQuery {
 		predicates:                        append([]predicate.User{}, _q.predicates...),
 		withSocialPlatformInfo:            _q.withSocialPlatformInfo.Clone(),
 		withAuthorizedSocialPlatforms:     _q.withAuthorizedSocialPlatforms.Clone(),
+		withConnections:                   _q.withConnections.Clone(),
 		withGameAccountBindings:           _q.withGameAccountBindings.Clone(),
 		withGameAccountDataGrantsOwned:    _q.withGameAccountDataGrantsOwned.Clone(),
 		withGameAccountDataGrantsReceived: _q.withGameAccountDataGrantsReceived.Clone(),
@@ -500,6 +525,17 @@ func (_q *UserQuery) WithAuthorizedSocialPlatforms(opts ...func(*AuthorizeSocial
 		opt(query)
 	}
 	_q.withAuthorizedSocialPlatforms = query
+	return _q
+}
+
+// WithConnections tells the query-builder to eager-load the nodes that are connected to
+// the "connections" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *UserQuery) WithConnections(opts ...func(*ConnectionQuery)) *UserQuery {
+	query := (&ConnectionClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withConnections = query
 	return _q
 }
 
@@ -658,9 +694,10 @@ func (_q *UserQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*User, e
 	var (
 		nodes       = []*User{}
 		_spec       = _q.querySpec()
-		loadedTypes = [9]bool{
+		loadedTypes = [10]bool{
 			_q.withSocialPlatformInfo != nil,
 			_q.withAuthorizedSocialPlatforms != nil,
+			_q.withConnections != nil,
 			_q.withGameAccountBindings != nil,
 			_q.withGameAccountDataGrantsOwned != nil,
 			_q.withGameAccountDataGrantsReceived != nil,
@@ -700,6 +737,13 @@ func (_q *UserQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*User, e
 			func(n *User, e *AuthorizeSocialPlatformInfo) {
 				n.Edges.AuthorizedSocialPlatforms = append(n.Edges.AuthorizedSocialPlatforms, e)
 			}); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withConnections; query != nil {
+		if err := _q.loadConnections(ctx, query, nodes,
+			func(n *User) { n.Edges.Connections = []*Connection{} },
+			func(n *User, e *Connection) { n.Edges.Connections = append(n.Edges.Connections, e) }); err != nil {
 			return nil, err
 		}
 	}
@@ -803,6 +847,36 @@ func (_q *UserQuery) loadAuthorizedSocialPlatforms(ctx context.Context, query *A
 	}
 	query.Where(predicate.AuthorizeSocialPlatformInfo(func(s *sql.Selector) {
 		s.Where(sql.InValues(s.C(user.AuthorizedSocialPlatformsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.UserID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "user_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *UserQuery) loadConnections(ctx context.Context, query *ConnectionQuery, nodes []*User, init func(*User), assign func(*User, *Connection)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[string]*User)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(connection.FieldUserID)
+	}
+	query.Where(predicate.Connection(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(user.ConnectionsColumn), fks...))
 	}))
 	neighbors, err := query.All(ctx)
 	if err != nil {

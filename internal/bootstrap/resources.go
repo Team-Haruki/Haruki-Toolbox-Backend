@@ -207,6 +207,10 @@ func prepareToolboxDatabase(cfg harukiConfig.Config, entClient *dbManager.Client
 		cancelUploadSchema()
 		return err
 	}
+	if err := validateConnectionsSchema(uploadSchemaCtx, entClient); err != nil {
+		cancelUploadSchema()
+		return err
+	}
 	if strings.TrimSpace(cfg.InheritVault.MasterKeyFile) != "" {
 		if _, err := entClient.InheritVaultTombstone.Query().Limit(1).IDs(uploadSchemaCtx); err != nil {
 			cancelUploadSchema()

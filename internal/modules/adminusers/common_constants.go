@@ -34,6 +34,8 @@ const (
 	adminAuditActionUserSocialGet         = "admin.user.social_platform.get"
 	adminAuditActionUserSocialUpsert      = "admin.user.social_platform.upsert"
 	adminAuditActionUserSocialClear       = "admin.user.social_platform.clear"
+	adminAuditActionUserConnectionsList   = "admin.user.connections.list"
+	adminAuditActionUserConnectionRevoke  = "admin.user.connections.revoke"
 	adminAuditActionUserAuthorizedList    = "admin.user.authorized_social_platforms.list"
 	adminAuditActionUserAuthorizedUpsert  = "admin.user.authorized_social_platform.upsert"
 	adminAuditActionUserAuthorizedDelete  = "admin.user.authorized_social_platform.delete"

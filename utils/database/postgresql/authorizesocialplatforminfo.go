@@ -3,11 +3,13 @@
 package postgresql
 
 import (
+	json "encoding/json/v2"
 	"fmt"
 	"strings"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 )
@@ -29,6 +31,8 @@ type AuthorizeSocialPlatformInfo struct {
 	Comment string `json:"comment,omitempty"`
 	// AllowFastVerification holds the value of the "allow_fast_verification" field.
 	AllowFastVerification bool `json:"allow_fast_verification,omitzero"`
+	// Confirmation holds the value of the "confirmation" field.
+	Confirmation *schema.GrantConfirmation `json:"confirmation,omitzero"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the AuthorizeSocialPlatformInfoQuery when eager-loading is set.
 	Edges        AuthorizeSocialPlatformInfoEdges `json:"edges"`
@@ -60,6 +64,8 @@ func (*AuthorizeSocialPlatformInfo) scanValues(columns []string) ([]any, error) 
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
+		case authorizesocialplatforminfo.FieldConfirmation:
+			values[i] = new([]byte)
 		case authorizesocialplatforminfo.FieldAllowFastVerification:
 			values[i] = new(sql.NullBool)
 		case authorizesocialplatforminfo.FieldID, authorizesocialplatforminfo.FieldPlatformID:
@@ -123,6 +129,14 @@ func (_m *AuthorizeSocialPlatformInfo) assignValues(columns []string, values []a
 			} else if value.Valid {
 				_m.AllowFastVerification = value.Bool
 			}
+		case authorizesocialplatforminfo.FieldConfirmation:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field confirmation", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Confirmation); err != nil {
+					return fmt.Errorf("unmarshal field confirmation: %w", err)
+				}
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -181,6 +195,9 @@ func (_m *AuthorizeSocialPlatformInfo) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("allow_fast_verification=")
 	builder.WriteString(fmt.Sprintf("%v", _m.AllowFastVerification))
+	builder.WriteString(", ")
+	builder.WriteString("confirmation=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Confirmation))
 	builder.WriteByte(')')
 	return builder.String()
 }

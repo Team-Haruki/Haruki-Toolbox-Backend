@@ -14,6 +14,7 @@ import (
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/botsecurityalert"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/connection"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/migrate"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/riskevent"
@@ -104,6 +105,9 @@ func remaining(t *testing.T, db *postgresql.Client) []string {
 	for _, row := range db.BotSecurityAlert.Query().Order(botsecurityalert.ByID()).AllX(t.Context()) {
 		left = append(left, "bot_security_alerts "+row.Reason)
 	}
+	for _, row := range db.Connection.Query().Order(connection.ByPlatformUserID()).AllX(t.Context()) {
+		left = append(left, "connections "+row.PlatformUserID)
+	}
 	return left
 }
 
@@ -156,6 +160,26 @@ func fillLogs(t *testing.T, db *postgresql.Client) {
 		addBotSecurityAlert(t, db, status, daysAgo(365).Add(-second))
 		addBotSecurityAlert(t, db, status, daysAgo(365))
 	}
+
+	if err := db.User.Create().SetID("owner").SetName("owner").SetEmail("owner@example.com").Exec(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	addConnection(t, db, "active", time.Time{})
+	addConnection(t, db, "kept", daysAgo(90))
+	addConnection(t, db, "old", daysAgo(90).Add(-second))
+}
+
+// addConnection adds one of the user "owner"; ended is zero for an active one.
+func addConnection(t *testing.T, db *postgresql.Client, who string, ended time.Time) {
+	t.Helper()
+	row := db.Connection.Create().SetUserID("owner").SetApp("app").SetPlatform("qq").SetPlatformUserID(who).
+		SetAccountScope("all").SetDataTypes([]string{"suite"}).SetSource("qq_input").SetConfirmedAt(daysAgo(1000))
+	if !ended.IsZero() {
+		row.SetRevokedAt(ended)
+	}
+	if err := row.Exec(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func checkDefaultPeriods(t *testing.T, db *postgresql.Client) {
@@ -171,14 +195,14 @@ func checkDefaultPeriods(t *testing.T, db *postgresql.Client) {
 			want = append(want, "system_logs "+action+" "+kept)
 		}
 	}
-	want = append(want, "risk_events open "+day365, "risk_events resolved "+day365, "bot_security_alerts open "+day365, "bot_security_alerts resolved "+day365)
+	want = append(want, "risk_events open "+day365, "risk_events resolved "+day365, "bot_security_alerts open "+day365, "bot_security_alerts resolved "+day365, "connections active", "connections kept")
 	wantRemaining(t, db, want...)
-	wantLogLines(t, log, "log retention completed: deleted upload_logs=8 system_logs_upload=12 system_logs=12 risk_events=2 bot_security_alerts=2 duration=")
+	wantLogLines(t, log, "log retention completed: deleted upload_logs=8 system_logs_upload=12 system_logs=12 risk_events=2 bot_security_alerts=2 connections=1 duration=")
 
 	// Nothing is left for a second run.
 	runOnceFree(t.Context(), j, log)
 	wantRemaining(t, db, want...)
-	wantLogLines(t, log, "log retention completed: deleted upload_logs=0 system_logs_upload=0 system_logs=0 risk_events=0 bot_security_alerts=0 duration=")
+	wantLogLines(t, log, "log retention completed: deleted upload_logs=0 system_logs_upload=0 system_logs=0 risk_events=0 bot_security_alerts=0 connections=0 duration=")
 }
 
 func TestRunDeletesWhatIsOlderThanItsPeriod(t *testing.T) {
@@ -255,22 +279,32 @@ func TestStartRunsPeriodicallyUntilStopped(t *testing.T) {
 	}
 	cancel()
 	wait()
-	for _, want := range []string{"log retention enabled, first run in 1ms, days kept (0 = forever): upload_logs=180 system_logs_upload=90 system_logs=365 risk_events=365 bot_security_alerts=365", "deleted upload_logs=1 "} {
+	for _, want := range []string{"log retention enabled, first run in 1ms, days kept (0 = forever): upload_logs=180 system_logs_upload=90 system_logs=365 risk_events=365 bot_security_alerts=365 connections=90", "deleted upload_logs=1 "} {
 		if !strings.Contains(log.String(), want) {
 			t.Fatalf("log misses %q:\n%s", want, log)
 		}
 	}
 }
 
-func TestStartWithEverythingSwitchedOff(t *testing.T) {
+// The settings are for logs. Ended connections go even if all logs are kept.
+func TestEndedConnectionsGoWithEveryPeriodSwitchedOff(t *testing.T) {
 	db := newSQLite(t)
 	addUploadLog(t, db, daysAgo(4000))
-	j, log := newTestJob(db, harukiConfig.LogRetentionConfig{})
-	j.start(t.Context(), 0, time.Millisecond)()
-	if db.UploadLog.Query().CountX(t.Context()) != 1 {
-		t.Fatal("a row was deleted")
+	db.User.Create().SetID("owner").SetName("owner").SetEmail("owner@example.com").ExecX(t.Context())
+	addConnection(t, db, "old", time.Now().AddDate(0, 0, -91))
+	j, _ := newTestJob(db, harukiConfig.LogRetentionConfig{})
+	ctx, cancel := context.WithCancel(t.Context())
+	wait := j.start(ctx, 0, time.Hour)
+	for deadline := time.Now().Add(10 * time.Second); db.Connection.Query().ExistX(t.Context()); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the connection is still there")
+		}
 	}
-	wantLogLines(t, log, "log retention is switched off")
+	cancel()
+	wait()
+	if db.UploadLog.Query().CountX(t.Context()) != 1 {
+		t.Fatal("a log row was deleted")
+	}
 }
 
 // The job relies on an index in the order of the time for every query.

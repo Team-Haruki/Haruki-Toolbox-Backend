@@ -328,3 +328,63 @@ func TestDelayedLocalUpdateCannotReplaceNewerDistributedSnapshot(t *testing.T) {
 		t.Fatal("delayed local publication replaced the remote rotation")
 	}
 }
+
+func TestCurrentSaysWhetherItsSnapshotIsOfTheStore(t *testing.T) {
+	store := &memoryStore{snapshot: Snapshot{Connections: Connections{Mode: ConnectionsOn}}, found: true, loadErr: errors.New("offline")}
+	service := New(Snapshot{}, store)
+	if _, err := service.Current(t.Context()); !errors.Is(err, ErrNeverLoaded) || !errors.Is(err, store.loadErr) {
+		t.Errorf("before the first read: %v", err)
+	}
+	outage := store.loadErr
+	store.loadErr = nil
+	if _, err := service.Current(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	store.loadErr = outage
+	for name, ctx := range map[string]context.Context{"offline": t.Context(), "cancelled": cancelled(t)} {
+		if got, err := service.Current(ctx); err == nil || errors.Is(err, ErrNeverLoaded) || got.Connections.Mode != ConnectionsOn {
+			t.Errorf("%s: %+v %v", name, got.Connections, err)
+		}
+	}
+	if got, err := service.CurrentForAuthentication(t.Context()); err == nil || got.Connections.Mode != "" {
+		t.Errorf("a read for a credential used the last snapshot: %+v %v", got.Connections, err)
+	}
+}
+
+func cancelled(t *testing.T) context.Context {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	return ctx
+}
+
+func TestConnectionSettings(t *testing.T) {
+	for stored, want := range map[string]string{"": "off", "off": "off", "ON": "off", "beta": "off", "trial": "trial", "on": "on"} {
+		if got := (Snapshot{Connections: Connections{Mode: stored}}).ConnectionSettings().Mode; got != want {
+			t.Errorf("%q: %q, want %q", stored, got, want)
+		}
+	}
+}
+
+// Two changes at once must not undo each other, least of all that of the mode.
+func TestEachConnectionSettingChangesOnItsOwn(t *testing.T) {
+	end := time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC)
+	on, off, users, date := ConnectionsOn, ConnectionsOff, []string{"a"}, &end
+	service := New(Snapshot{}, &memoryStore{})
+	var none *time.Time
+	for i, step := range []struct {
+		update Update
+		want   Connections
+	}{
+		{Update{ConnectionsMode: &on, LegacyGrantsEndAt: &date}, Connections{Mode: on, LegacyGrantsEndAt: &end}},
+		{Update{ConnectionsTrialUserIDs: &users}, Connections{Mode: on, TrialUserIDs: users, LegacyGrantsEndAt: &end}},
+		{Update{ConnectionsMode: &off}, Connections{Mode: off, TrialUserIDs: users, LegacyGrantsEndAt: &end}},
+		{Update{LegacyGrantsEndAt: &none}, Connections{Mode: off, TrialUserIDs: users}},
+	} {
+		if err := service.Update(t.Context(), step.update); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := service.Current(t.Context()); err != nil || !reflect.DeepEqual(got.ConnectionSettings(), step.want) {
+			t.Errorf("step %d: %+v %v, want %+v", i, got.Connections, err, step.want)
+		}
+	}
+}

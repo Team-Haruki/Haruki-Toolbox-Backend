@@ -28,13 +28,13 @@ func TestGameBindingLookupIgnoresBannedGrantors(t *testing.T) {
 
 	app := fiber.New()
 	app.Get("/", handleGetGameBindings(env.helper))
-	const ownerBinding = `{"server":"jp","gameUserId":"1001","isDefault":false}`
+	const ownerBinding = `{"server":"jp","gameUserId":"1001","isDefault":false,"source":"qq_mail"}`
 	for _, tc := range []struct {
 		name, platformUserID, body string
 		status                     int
 	}{
 		{"owner with a banned grantor", "100", "[" + ownerBinding + "]", fiber.StatusOK},
-		{"grants of a banned and another user", "500", `[{"server":"en","gameUserId":"2001","isDefault":false}]`, fiber.StatusOK},
+		{"grants of a banned and another user", "500", `[{"server":"en","gameUserId":"2001","isDefault":false,"source":"legacy"}]`, fiber.StatusOK},
 		{"grant of a banned user only", "600", "[]", fiber.StatusOK},
 		{"banned owner", "102", `{"status":403,"message":"forbidden: account owner is banned"}`, fiber.StatusForbidden},
 		{"nobody", "700", "[]", fiber.StatusOK},

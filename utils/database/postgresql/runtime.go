@@ -8,6 +8,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/botsecurityalert"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/connection"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/friendlink"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountdatagrant"
@@ -146,6 +147,116 @@ func init() {
 	botsecurityalertDescHandledByUserID := botsecurityalertFields[16].Descriptor()
 	// botsecurityalert.HandledByUserIDValidator is a validator for the "handled_by_user_id" field. It is called by the builders before save.
 	botsecurityalert.HandledByUserIDValidator = botsecurityalertDescHandledByUserID.Validators[0].(func(string) error)
+	connectionFields := schema.Connection{}.Fields()
+	_ = connectionFields
+	// connectionDescApp is the schema descriptor for app field.
+	connectionDescApp := connectionFields[1].Descriptor()
+	// connection.AppValidator is a validator for the "app" field. It is called by the builders before save.
+	connection.AppValidator = func() func(string) error {
+		validators := connectionDescApp.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(app string) error {
+			for _, fn := range fns {
+				if err := fn(app); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// connectionDescPlatform is the schema descriptor for platform field.
+	connectionDescPlatform := connectionFields[2].Descriptor()
+	// connection.PlatformValidator is a validator for the "platform" field. It is called by the builders before save.
+	connection.PlatformValidator = func() func(string) error {
+		validators := connectionDescPlatform.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(platform string) error {
+			for _, fn := range fns {
+				if err := fn(platform); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// connectionDescPlatformUserID is the schema descriptor for platform_user_id field.
+	connectionDescPlatformUserID := connectionFields[3].Descriptor()
+	// connection.PlatformUserIDValidator is a validator for the "platform_user_id" field. It is called by the builders before save.
+	connection.PlatformUserIDValidator = func() func(string) error {
+		validators := connectionDescPlatformUserID.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(platform_user_id string) error {
+			for _, fn := range fns {
+				if err := fn(platform_user_id); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// connectionDescBotID is the schema descriptor for bot_id field.
+	connectionDescBotID := connectionFields[4].Descriptor()
+	// connection.DefaultBotID holds the default value on creation for the bot_id field.
+	connection.DefaultBotID = connectionDescBotID.Default.(string)
+	// connection.BotIDValidator is a validator for the "bot_id" field. It is called by the builders before save.
+	connection.BotIDValidator = connectionDescBotID.Validators[0].(func(string) error)
+	// connectionDescDisplayName is the schema descriptor for display_name field.
+	connectionDescDisplayName := connectionFields[5].Descriptor()
+	// connection.DefaultDisplayName holds the default value on creation for the display_name field.
+	connection.DefaultDisplayName = connectionDescDisplayName.Default.(string)
+	// connection.DisplayNameValidator is a validator for the "display_name" field. It is called by the builders before save.
+	connection.DisplayNameValidator = connectionDescDisplayName.Validators[0].(func(string) error)
+	// connectionDescIdentityGroup is the schema descriptor for identity_group field.
+	connectionDescIdentityGroup := connectionFields[6].Descriptor()
+	// connection.DefaultIdentityGroup holds the default value on creation for the identity_group field.
+	connection.DefaultIdentityGroup = connectionDescIdentityGroup.Default.(string)
+	// connection.IdentityGroupValidator is a validator for the "identity_group" field. It is called by the builders before save.
+	connection.IdentityGroupValidator = connectionDescIdentityGroup.Validators[0].(func(string) error)
+	// connectionDescNote is the schema descriptor for note field.
+	connectionDescNote := connectionFields[7].Descriptor()
+	// connection.DefaultNote holds the default value on creation for the note field.
+	connection.DefaultNote = connectionDescNote.Default.(string)
+	// connection.NoteValidator is a validator for the "note" field. It is called by the builders before save.
+	connection.NoteValidator = connectionDescNote.Validators[0].(func(string) error)
+	// connectionDescAccountScope is the schema descriptor for account_scope field.
+	connectionDescAccountScope := connectionFields[8].Descriptor()
+	// connection.AccountScopeValidator is a validator for the "account_scope" field. It is called by the builders before save.
+	connection.AccountScopeValidator = connectionDescAccountScope.Validators[0].(func(string) error)
+	// connectionDescAllowListAccounts is the schema descriptor for allow_list_accounts field.
+	connectionDescAllowListAccounts := connectionFields[10].Descriptor()
+	// connection.DefaultAllowListAccounts holds the default value on creation for the allow_list_accounts field.
+	connection.DefaultAllowListAccounts = connectionDescAllowListAccounts.Default.(bool)
+	// connectionDescSource is the schema descriptor for source field.
+	connectionDescSource := connectionFields[11].Descriptor()
+	// connection.SourceValidator is a validator for the "source" field. It is called by the builders before save.
+	connection.SourceValidator = connectionDescSource.Validators[0].(func(string) error)
+	// connectionDescVerified is the schema descriptor for verified field.
+	connectionDescVerified := connectionFields[12].Descriptor()
+	// connection.DefaultVerified holds the default value on creation for the verified field.
+	connection.DefaultVerified = connectionDescVerified.Default.(bool)
+	// connectionDescCreatedAt is the schema descriptor for created_at field.
+	connectionDescCreatedAt := connectionFields[13].Descriptor()
+	// connection.DefaultCreatedAt holds the default value on creation for the created_at field.
+	connection.DefaultCreatedAt = connectionDescCreatedAt.Default.(func() time.Time)
+	// connectionDescConfirmedAt is the schema descriptor for confirmed_at field.
+	connectionDescConfirmedAt := connectionFields[14].Descriptor()
+	// connection.DefaultConfirmedAt holds the default value on creation for the confirmed_at field.
+	connection.DefaultConfirmedAt = connectionDescConfirmedAt.Default.(func() time.Time)
+	// connectionDescRevokedReason is the schema descriptor for revoked_reason field.
+	connectionDescRevokedReason := connectionFields[17].Descriptor()
+	// connection.DefaultRevokedReason holds the default value on creation for the revoked_reason field.
+	connection.DefaultRevokedReason = connectionDescRevokedReason.Default.(string)
+	// connection.RevokedReasonValidator is a validator for the "revoked_reason" field. It is called by the builders before save.
+	connection.RevokedReasonValidator = connectionDescRevokedReason.Validators[0].(func(string) error)
 	friendlinkFields := schema.FriendLink{}.Fields()
 	_ = friendlinkFields
 	// friendlinkDescName is the schema descriptor for name field.

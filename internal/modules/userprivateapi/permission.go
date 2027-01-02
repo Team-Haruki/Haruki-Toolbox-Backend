@@ -35,6 +35,7 @@ func ValidateUserPermission(apiHelper *harukiApiHelper.HarukiToolboxRouterHelper
 		if requiredAgentKeyword != "" && !harukiApiHelper.StringContains(userAgent, requiredAgentKeyword) {
 			return harukiApiHelper.ErrorUnauthorized(c, "unauthorized user agent")
 		}
+		c.Locals(snapshotLocal{}, snapshot)
 		return c.Next()
 	}
 }

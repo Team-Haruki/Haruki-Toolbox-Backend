@@ -39,6 +39,8 @@ func RegisterAdminUserRoutes(
 	users.Get("/:target_user_id/social-platform", handleGetUserSocialPlatform(apiHelper))
 	users.Put("/:target_user_id/social-platform", requireReauth, handleUpsertUserSocialPlatform(apiHelper))
 	users.Delete("/:target_user_id/social-platform", requireReauth, handleClearUserSocialPlatform(apiHelper))
+	users.Get("/:target_user_id/connections", handleListUserConnections(apiHelper))
+	users.Delete("/:target_user_id/connections/:connection_id", requireReauth, handleRevokeUserConnection(apiHelper))
 	users.Get("/:target_user_id/authorized-social-platforms", handleListUserAuthorizedSocialPlatforms(apiHelper))
 	users.Put("/:target_user_id/authorized-social-platforms/:platform_id", requireReauth, handleUpsertUserAuthorizedSocialPlatform(apiHelper))
 	users.Delete("/:target_user_id/authorized-social-platforms/:platform_id", requireReauth, handleDeleteUserAuthorizedSocialPlatform(apiHelper))

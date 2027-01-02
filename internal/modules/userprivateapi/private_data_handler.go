@@ -9,9 +9,9 @@ import (
 
 	harukiApiHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api/data"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/connections"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 	harukiLogger "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/logger"
@@ -88,6 +88,7 @@ func handleGetPrivateData(apiHelper *harukiApiHelper.HarukiToolboxRouterHelpers)
 				dStamp.Round(time.Millisecond),
 				dCache.Round(time.Millisecond), dLoad.Round(time.Millisecond))
 		}()
+		policy := connectionPolicy(c)
 		platform := c.Query("platform")
 		platformUserID := c.Query("platform_user_id")
 		if platform == "" || platformUserID == "" {
@@ -142,41 +143,35 @@ func handleGetPrivateData(apiHelper *harukiApiHelper.HarukiToolboxRouterHelpers)
 			case fiber.StatusNotFound:
 				return harukiApiHelper.ErrorNotFound(c, ownerErr.Message)
 			case fiber.StatusForbidden:
-				return harukiApiHelper.ErrorForbidden(c, ownerErr.Message)
+				code := ""
+				if policy.EnabledFor(gameAccountBinding.Edges.User.ID) {
+					code = connections.CodeOwnerBanned
+				}
+				return respondCode(c, fiber.StatusForbidden, code, ownerErr.Message)
 			default:
 				return harukiApiHelper.ErrorInternal(c, fmt.Errorf("server=%s user_id=%s has no owner: %w", server, userIDStr, ownerErr), ownerErr.Message)
 			}
 		}
-		dbUser := gameAccountBinding.Edges.User
-
-		// The requester is authorized if either: they are the owner's own bound
-		// social account, or the owner authorized this platform account (any
-		// authorize-social grant — the direct data fetch intentionally does NOT
-		// require allow_fast_verification; that flag gates the bindings query API
-		// only). Both must be scoped to the resolved owner (dbUser.ID); querying
-		// the authorize table without the owner constraint is a cross-user IDOR.
-		authorized := dbUser.Edges.SocialPlatformInfo != nil &&
-			dbUser.Edges.SocialPlatformInfo.Verified &&
-			dbUser.Edges.SocialPlatformInfo.Platform == platform &&
-			dbUser.Edges.SocialPlatformInfo.PlatformUserID == platformUserID
-		if !authorized {
-			authStart := time.Now()
-			grantQuery := apiHelper.DBManager.DB.AuthorizeSocialPlatformInfo.Query().
-				Where(
-					authorizesocialplatforminfo.UserIDEQ(dbUser.ID),
-					authorizesocialplatforminfo.PlatformEQ(platform),
-					authorizesocialplatforminfo.PlatformUserIDEQ(platformUserID),
-				)
-			postgresql.ActiveSocialGrants(grantQuery)
-			exists, authErr := grantQuery.Exist(ctx)
-			dAuth = time.Since(authStart)
-			if authErr != nil {
-				return harukiApiHelper.ErrorInternal(c, fmt.Errorf("platform=%s platform_user_id=%s: %w", platform, platformUserID, authErr), "failed to verify authorization")
-			}
-			authorized = exists
+		// Everything about who may read is decided in one place, for the owner that
+		// the binding names now.
+		authStart := time.Now()
+		access, authErr := connections.Read(ctx, apiHelper.DBManager.DB, policy, gameAccountBinding,
+			connections.Identity{Platform: platform, PlatformUserID: platformUserID}, dataType)
+		dAuth = time.Since(authStart)
+		if authErr != nil {
+			return harukiApiHelper.ErrorInternal(c, fmt.Errorf("platform=%s: %w", platform, authErr), "failed to verify authorization")
 		}
-		if !authorized {
-			return harukiApiHelper.ErrorForbidden(c, "forbidden: invalid platform or platform_user_id for this user")
+		if !access.Allowed {
+			return respondCode(c, fiber.StatusForbidden, access.Code, messageNotAuthorized)
+		}
+		if access.NeedsConfirm {
+			c.Set(headerGrant, connections.SourceLegacy)
+			if end := policy.LegacyEnd(); end != nil {
+				c.Set(headerGrantUntil, end.UTC().Format(time.RFC3339))
+			}
+		}
+		if err := connections.RecordUse(ctx, apiHelper.DBManager.DB, access, time.Now()); err != nil {
+			harukiLogger.Warnf("Failed to record the use of a connection: %v", err)
 		}
 		requestKey := c.Query("key")
 		// Resolve the document generation once: it drives both the conditional

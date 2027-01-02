@@ -30,6 +30,12 @@ func appendUserMutationKeys(keys []string, ids []string) []string {
 	return keys
 }
 
+// LockIdentityAndUserMutations is LockUserMutations for a change that also has
+// to find out whether somebody else has the same social account.
+func (c *Client) LockIdentityAndUserMutations(ctx context.Context, platform, platformUserID string, ids ...string) (func(), error) {
+	return c.lockMutations(ctx, appendUserMutationKeys([]string{"identity:" + platform + ":" + platformUserID}, ids))
+}
+
 // LockGameAccountMutation serializes binding/grant changes with commits to the
 // separate game-data database.
 func (c *Client) LockGameAccountMutation(ctx context.Context, server, gameUserID string) (func(), error) {

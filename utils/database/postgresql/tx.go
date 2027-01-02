@@ -16,6 +16,10 @@ type Tx struct {
 	AuthorizeSocialPlatformInfo *AuthorizeSocialPlatformInfoClient
 	// BotSecurityAlert is the client for interacting with the BotSecurityAlert builders.
 	BotSecurityAlert *BotSecurityAlertClient
+	// Connection is the client for interacting with the Connection builders.
+	Connection *ConnectionClient
+	// ConnectionAccount is the client for interacting with the ConnectionAccount builders.
+	ConnectionAccount *ConnectionAccountClient
 	// FriendLink is the client for interacting with the FriendLink builders.
 	FriendLink *FriendLinkClient
 	// GameAccountBinding is the client for interacting with the GameAccountBinding builders.
@@ -199,6 +203,8 @@ func (tx *Tx) Client() *Client {
 func (tx *Tx) init() {
 	tx.AuthorizeSocialPlatformInfo = NewAuthorizeSocialPlatformInfoClient(tx.config)
 	tx.BotSecurityAlert = NewBotSecurityAlertClient(tx.config)
+	tx.Connection = NewConnectionClient(tx.config)
+	tx.ConnectionAccount = NewConnectionAccountClient(tx.config)
 	tx.FriendLink = NewFriendLinkClient(tx.config)
 	tx.GameAccountBinding = NewGameAccountBindingClient(tx.config)
 	tx.GameAccountDataGrant = NewGameAccountDataGrantClient(tx.config)

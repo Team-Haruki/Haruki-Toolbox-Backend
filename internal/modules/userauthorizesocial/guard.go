@@ -3,6 +3,7 @@ package userauthorizesocial
 import (
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/connections"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
 
@@ -19,6 +20,13 @@ func verifyUserHasVerifiedSocialPlatform(apiHelper *harukiAPIHelper.HarukiToolbo
 			return userCoreModule.RespondFiberOrInternal(c, err, "failed to reserve social authorization")
 		}
 		defer unlock()
+		policy, err := connections.LoadPolicy(ctx, apiHelper)
+		if err != nil {
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to read the settings of connections")
+		}
+		if policy.EnabledFor(toolboxUserID) {
+			return harukiAPIHelper.Responses.UpdatedDataResponse(c, fiber.StatusConflict, "connect the account under connections instead", &map[string]string{"code": "connections_enabled"})
+		}
 		info, err := db.SocialPlatformInfo.Query().
 			Where(
 				socialplatforminfo.UserSocialPlatformInfoEQ(toolboxUserID),

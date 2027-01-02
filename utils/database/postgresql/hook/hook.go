@@ -33,6 +33,30 @@ func (f BotSecurityAlertFunc) Mutate(ctx context.Context, m postgresql.Mutation)
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *postgresql.BotSecurityAlertMutation", m)
 }
 
+// The ConnectionFunc type is an adapter to allow the use of ordinary
+// function as Connection mutator.
+type ConnectionFunc func(context.Context, *postgresql.ConnectionMutation) (postgresql.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ConnectionFunc) Mutate(ctx context.Context, m postgresql.Mutation) (postgresql.Value, error) {
+	if mv, ok := m.(*postgresql.ConnectionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *postgresql.ConnectionMutation", m)
+}
+
+// The ConnectionAccountFunc type is an adapter to allow the use of ordinary
+// function as ConnectionAccount mutator.
+type ConnectionAccountFunc func(context.Context, *postgresql.ConnectionAccountMutation) (postgresql.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ConnectionAccountFunc) Mutate(ctx context.Context, m postgresql.Mutation) (postgresql.Value, error) {
+	if mv, ok := m.(*postgresql.ConnectionAccountMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *postgresql.ConnectionAccountMutation", m)
+}
+
 // The FriendLinkFunc type is an adapter to allow the use of ordinary
 // function as FriendLink mutator.
 type FriendLinkFunc func(context.Context, *postgresql.FriendLinkMutation) (postgresql.Value, error)

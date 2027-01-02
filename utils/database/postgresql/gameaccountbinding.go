@@ -44,9 +44,11 @@ type GameAccountBinding struct {
 type GameAccountBindingEdges struct {
 	// User holds the value of the user edge.
 	User *User `json:"user,omitzero"`
+	// ConnectionAccounts holds the value of the connection_accounts edge.
+	ConnectionAccounts []*ConnectionAccount `json:"connection_accounts,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [1]bool
+	loadedTypes [2]bool
 }
 
 // UserOrErr returns the User value or an error if the edge
@@ -58,6 +60,15 @@ func (e GameAccountBindingEdges) UserOrErr() (*User, error) {
 		return nil, &NotFoundError{label: user.Label}
 	}
 	return nil, &NotLoadedError{edge: "user"}
+}
+
+// ConnectionAccountsOrErr returns the ConnectionAccounts value or an error if the edge
+// was not loaded in eager-loading.
+func (e GameAccountBindingEdges) ConnectionAccountsOrErr() ([]*ConnectionAccount, error) {
+	if e.loadedTypes[1] {
+		return e.ConnectionAccounts, nil
+	}
+	return nil, &NotLoadedError{edge: "connection_accounts"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -166,6 +177,11 @@ func (_m *GameAccountBinding) Value(name string) (ent.Value, error) {
 // QueryUser queries the "user" edge of the GameAccountBinding entity.
 func (_m *GameAccountBinding) QueryUser() *UserQuery {
 	return NewGameAccountBindingClient(_m.config).QueryUser(_m)
+}
+
+// QueryConnectionAccounts queries the "connection_accounts" edge of the GameAccountBinding entity.
+func (_m *GameAccountBinding) QueryConnectionAccounts() *ConnectionAccountQuery {
+	return NewGameAccountBindingClient(_m.config).QueryConnectionAccounts(_m)
 }
 
 // Update returns a builder for updating this GameAccountBinding.

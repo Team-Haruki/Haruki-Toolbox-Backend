@@ -292,6 +292,7 @@ func TestPrepareToolboxDatabaseValidatesAndCleansUpManualSchema(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(uploadLogColumnsSQL)).WillReturnRows(uploadRows)
 	mock.ExpectQuery(regexp.QuoteMeta(checkSponsorDurationSchemaSQL)).WillReturnRows(sqlmock.NewRows([]string{"ok"}).AddRow(true))
 	expectSchemaExistsQuery(mock, checkFriendGroupLinkColumnSQL, true)
+	expectConnectionColumns(mock, "", "")
 	mock.ExpectQuery("SELECT EXISTS .*pg_constraint").WithArgs(canonicalBindingConstraint).WillReturnRows(sqlmock.NewRows([]string{"installed"}).AddRow(true))
 	mock.ExpectExec("DELETE FROM").WithArgs(sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 2))
 
