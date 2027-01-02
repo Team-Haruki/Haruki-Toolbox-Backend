@@ -15,13 +15,13 @@ const (
 const (
 	adminAuditTargetIDAll           = "all"
 	adminAuditTargetIDBatch         = "batch"
-	adminAuditTargetTypeGameAccount = "game_account"
+	adminAuditTargetTypeGameAccount = adminCoreModule.AuditTargetTypeGameAccount
 )
 
 const (
 	adminAuditActionGameAccountGlobalList          = "admin.game_account_binding.global.list"
-	adminAuditActionGameAccountGlobalDelete        = "admin.game_account_binding.global.delete"
-	adminAuditActionGameAccountGlobalReassign      = "admin.game_account_binding.global.reassign"
+	adminAuditActionGameAccountGlobalDelete        = adminCoreModule.AuditActionGameAccountBindingDelete
+	adminAuditActionGameAccountGlobalReassign      = adminCoreModule.AuditActionGameAccountBindingReassign
 	adminAuditActionGameAccountGlobalBatchDelete   = "admin.game_account_binding.global.batch_delete"
 	adminAuditActionGameAccountGlobalBatchReassign = "admin.game_account_binding.global.batch_reassign"
 )

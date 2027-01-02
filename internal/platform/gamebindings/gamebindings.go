@@ -114,8 +114,9 @@ func (r *Reservation) Bind(ctx context.Context, binding *postgresql.GameAccountB
 
 // Transfer moves a bound account to another user on an administrator's word.
 // The sharing switches record the previous owner's choices, so they do not
-// follow the account: the new owner starts with everything off.
-func (r *Reservation) Transfer(ctx context.Context, binding *postgresql.GameAccountBinding, userID string) error {
+// follow the account: the new owner starts with everything off. also are writes
+// that belong to the same transaction: an error of one undoes everything.
+func (r *Reservation) Transfer(ctx context.Context, binding *postgresql.GameAccountBinding, userID string, also ...func(*postgresql.Client) error) error {
 	return r.change(ctx, false, []string{ownerID(binding), userID}, func(db *postgresql.Client) error {
 		update, isDefault, err := assign(ctx, db, binding, userID)
 		if err != nil {
@@ -126,15 +127,15 @@ func (r *Reservation) Transfer(ctx context.Context, binding *postgresql.GameAcco
 			SetSuite(&schema.SuiteDataPrivacySettings{}).
 			SetMysekai(&schema.MysekaiDataPrivacySettings{}).
 			Exec(ctx)
-	})
+	}, also...)
 }
 
 // Unbind removes the binding. This cannot give anybody a second default, so the
-// account alone is enough to reserve.
-func (r *Reservation) Unbind(ctx context.Context, binding *postgresql.GameAccountBinding) error {
+// account alone is enough to reserve. also is as for Transfer.
+func (r *Reservation) Unbind(ctx context.Context, binding *postgresql.GameAccountBinding, also ...func(*postgresql.Client) error) error {
 	return r.change(ctx, false, nil, func(db *postgresql.Client) error {
 		return db.GameAccountBinding.DeleteOneID(binding.ID).Where(ownedAs(binding)).Exec(ctx)
-	})
+	}, also...)
 }
 
 // Update changes the submitted switches of a verified binding and, when
@@ -168,7 +169,7 @@ func (r *Reservation) Update(ctx context.Context, binding *postgresql.GameAccoun
 
 // change runs one write and what has to happen with it. It refuses the write
 // when one of the affected users is not reserved.
-func (r *Reservation) change(ctx context.Context, keepGrants bool, affected []string, write func(*postgresql.Client) error) error {
+func (r *Reservation) change(ctx context.Context, keepGrants bool, affected []string, write func(*postgresql.Client) error, also ...func(*postgresql.Client) error) error {
 	for _, id := range affected {
 		if id != "" && !slices.Contains(r.userIDs, id) {
 			return fmt.Errorf("user %s is not reserved for this game account change", id)
@@ -179,8 +180,10 @@ func (r *Reservation) change(ctx context.Context, keepGrants bool, affected []st
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := write(tx.Client()); err != nil {
-		return err
+	for _, run := range append([]func(*postgresql.Client) error{write}, also...) {
+		if err := run(tx.Client()); err != nil {
+			return err
+		}
 	}
 	if !keepGrants {
 		if _, err := tx.GameAccountDataGrant.Delete().Where(

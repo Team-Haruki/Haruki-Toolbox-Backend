@@ -141,12 +141,7 @@ func handleDeleteUserAuthorizedSocialPlatform(apiHelper *harukiAPIHelper.HarukiT
 			return harukiAPIHelper.ErrorBadRequest(c, "platform_id must be positive integer")
 		}
 
-		affected, err := apiHelper.DBManager.DB.AuthorizeSocialPlatformInfo.Delete().
-			Where(
-				authorizesocialplatforminfo.UserIDEQ(targetUser.ID),
-				authorizesocialplatforminfo.PlatformIDEQ(platformID),
-			).
-			Exec(c.Context())
+		affected, err := apiHelper.DBManager.DB.DeleteSocialGrant(c.Context(), targetUser.ID, platformID)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, action, adminAuditTargetTypeUser, targetUser.ID, harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonDeleteAuthorizedSocialPlatformFailed, nil))
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to delete authorized social platform")

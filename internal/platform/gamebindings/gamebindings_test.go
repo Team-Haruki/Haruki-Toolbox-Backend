@@ -2,6 +2,7 @@ package gamebindings
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -234,6 +235,49 @@ func TestChangesNeedTheAffectedUsersReserved(t *testing.T) {
 		}
 	}
 	f.wantDefaults("a", "1")
+}
+
+// What the caller adds belongs to the change: it sees the change, and without it
+// there is no change.
+func TestWritesThatBelongToAChange(t *testing.T) {
+	f := newFixture(t)
+	f.bind("1", "a")
+	refusal := errors.New("refused")
+	for _, change := range []struct {
+		name string
+		run  func(r *Reservation, b *postgresql.GameAccountBinding, also func(*postgresql.Client) error) error
+	}{
+		{"transfer", func(r *Reservation, b *postgresql.GameAccountBinding, also func(*postgresql.Client) error) error {
+			return r.Transfer(t.Context(), b, "b", also)
+		}},
+		{"unbind", func(r *Reservation, b *postgresql.GameAccountBinding, also func(*postgresql.Client) error) error {
+			return r.Unbind(t.Context(), b, also)
+		}},
+	} {
+		for _, err := range []error{refusal, nil} {
+			reservation, reserveErr := Reserve(t.Context(), f.manager, "jp", "1", "a", "b")
+			if reserveErr != nil {
+				t.Fatal(reserveErr)
+			}
+			before, readErr := reservation.Binding(t.Context())
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			ran := false
+			got := change.run(reservation, before, func(db *postgresql.Client) error {
+				now, _ := db.GameAccountBinding.Query().WithUser().Only(t.Context())
+				if ran = true; ownerID(now) == ownerID(before) {
+					t.Errorf("%s: the change is not made yet", change.name)
+				}
+				return err
+			})
+			after, readErr := reservation.Binding(t.Context())
+			reservation.Release()
+			if !ran || !errors.Is(got, err) || readErr != nil || (ownerID(after) == ownerID(before)) != (err != nil) {
+				t.Errorf("%s with %v: %v, owner %q after %q, %v", change.name, err, got, ownerID(after), ownerID(before), readErr)
+			}
+		}
+	}
 }
 
 func TestEveryChangeClearsThePublicAnswers(t *testing.T) {
