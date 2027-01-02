@@ -23,6 +23,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/playlist"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/predicate"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/uploadtrace"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 )
 
@@ -44,6 +45,7 @@ type UserQuery struct {
 	withPlaylists                     *PlaylistQuery
 	withAdminAgentTokens              *AdminAgentTokenQuery
 	withAdminAgentRequests            *AdminAgentRequestQuery
+	withUploadTraces                  *UploadTraceQuery
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -322,6 +324,28 @@ func (_q *UserQuery) QueryAdminAgentRequests() *AdminAgentRequestQuery {
 	return query
 }
 
+// QueryUploadTraces chains the current query on the "upload_traces" edge.
+func (_q *UserQuery) QueryUploadTraces() *UploadTraceQuery {
+	query := (&UploadTraceClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, selector),
+			sqlgraph.To(uploadtrace.Table, uploadtrace.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.UploadTracesTable, user.UploadTracesColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
 // First returns the first User entity from the query.
 // Returns a *NotFoundError when no User was found.
 func (_q *UserQuery) First(ctx context.Context) (*User, error) {
@@ -525,6 +549,7 @@ func (_q *UserQuery) Clone() *UserQuery {
 		withPlaylists:                     _q.withPlaylists.Clone(),
 		withAdminAgentTokens:              _q.withAdminAgentTokens.Clone(),
 		withAdminAgentRequests:            _q.withAdminAgentRequests.Clone(),
+		withUploadTraces:                  _q.withUploadTraces.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -652,6 +677,17 @@ func (_q *UserQuery) WithAdminAgentRequests(opts ...func(*AdminAgentRequestQuery
 	return _q
 }
 
+// WithUploadTraces tells the query-builder to eager-load the nodes that are connected to
+// the "upload_traces" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *UserQuery) WithUploadTraces(opts ...func(*UploadTraceQuery)) *UserQuery {
+	query := (&UploadTraceClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withUploadTraces = query
+	return _q
+}
+
 // GroupBy is used to group vertices by one or more fields/columns.
 // It is often used with aggregate functions, like: count, max, mean, min, sum.
 //
@@ -730,7 +766,7 @@ func (_q *UserQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*User, e
 	var (
 		nodes       = []*User{}
 		_spec       = _q.querySpec()
-		loadedTypes = [11]bool{
+		loadedTypes = [12]bool{
 			_q.withSocialPlatformInfo != nil,
 			_q.withAuthorizedSocialPlatforms != nil,
 			_q.withGameAccountBindings != nil,
@@ -742,6 +778,7 @@ func (_q *UserQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*User, e
 			_q.withPlaylists != nil,
 			_q.withAdminAgentTokens != nil,
 			_q.withAdminAgentRequests != nil,
+			_q.withUploadTraces != nil,
 		}
 	)
 	_spec.ScanValues = func(columns []string) ([]any, error) {
@@ -845,6 +882,13 @@ func (_q *UserQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*User, e
 			func(n *User, e *AdminAgentRequest) {
 				n.Edges.AdminAgentRequests = append(n.Edges.AdminAgentRequests, e)
 			}); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withUploadTraces; query != nil {
+		if err := _q.loadUploadTraces(ctx, query, nodes,
+			func(n *User) { n.Edges.UploadTraces = []*UploadTrace{} },
+			func(n *User, e *UploadTrace) { n.Edges.UploadTraces = append(n.Edges.UploadTraces, e) }); err != nil {
 			return nil, err
 		}
 	}
@@ -1158,6 +1202,36 @@ func (_q *UserQuery) loadAdminAgentRequests(ctx context.Context, query *AdminAge
 	}
 	query.Where(predicate.AdminAgentRequest(func(s *sql.Selector) {
 		s.Where(sql.InValues(s.C(user.AdminAgentRequestsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.UserID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "user_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *UserQuery) loadUploadTraces(ctx context.Context, query *UploadTraceQuery, nodes []*User, init func(*User), assign func(*User, *UploadTrace)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[string]*User)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(uploadtrace.FieldUserID)
+	}
+	query.Where(predicate.UploadTrace(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(user.UploadTracesColumn), fks...))
 	}))
 	neighbors, err := query.All(ctx)
 	if err != nil {

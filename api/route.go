@@ -46,6 +46,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	harukiHandler "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/uploadtrace"
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	harukiCloudflare "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/cloudflare"
 	harukiSekai "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
@@ -123,6 +124,7 @@ func RegisterRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, depen
 	publicModule.RegisterPublicRoutes(apiHelper)
 	storyModule.RegisterRoutes(apiHelper, dependencies.Story)
 	subscriptionModule.RegisterSubscriptionRoutes(apiHelper)
+	uploadTraces := uploadtrace.NewRecorder(apiHelper.DBManager.DB, dependencies.BackgroundTasks)
 	uploadModule.RegisterUploadRoutes(apiHelper, uploadModule.Dependencies{
 		HarukiProxyV3ClientPolicy: dependencies.HarukiProxyV3ClientPolicy,
 		BackgroundTasks:           dependencies.BackgroundTasks,
@@ -146,8 +148,9 @@ func RegisterRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, depen
 		InheritWAFSolverKey:       dependencies.InheritWAFSolverKey,
 		// Registered only when internal_upload.token_sha256_file is loaded.
 		InternalUpload: dependencies.InternalUpload,
+		Traces:         uploadTraces,
 	})
-	iosModule.RegisterIOSRoutes(apiHelper, dependencies.IOSEndpoints)
+	iosModule.RegisterIOSRoutes(apiHelper, dependencies.IOSEndpoints, uploadTraces)
 	oauth2Module.RegisterOAuth2Routes(apiHelper, oauth2Module.RouteOptions{
 		HydraConfig:   dependencies.HydraConfig,
 		AvatarBaseURL: dependencies.OAuth2AvatarBaseURL,

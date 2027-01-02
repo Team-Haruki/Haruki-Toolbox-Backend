@@ -7,6 +7,7 @@ import (
 
 	userCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/usercore"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/uploadtrace"
 	harukiUtils "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils"
 
 	"github.com/gofiber/fiber/v3"
@@ -64,5 +65,5 @@ func handleManualUpload(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, d
 func registerManualUploadRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, dependencies Dependencies) {
 	api := apiHelper.Router.Group("/api/manual/:server/:user_id/:data_type", userCoreModule.RouteHandlers(userCoreModule.RequireAuthenticatedUser(apiHelper))...)
 
-	api.Post("/upload", harukiAPIHelper.NoRequestDeadline, handleManualUpload(apiHelper, dependencies))
+	api.Post("/upload", harukiAPIHelper.NoRequestDeadline, noteArrival(dependencies.Traces, uploadtrace.ManualArrived), handleManualUpload(apiHelper, dependencies))
 }

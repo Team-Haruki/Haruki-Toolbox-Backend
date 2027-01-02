@@ -41,6 +41,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/uploadlog"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/uploadtrace"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 )
 
@@ -81,6 +82,7 @@ const (
 	TypeTicket                      = "Ticket"
 	TypeTicketMessage               = "TicketMessage"
 	TypeUploadLog                   = "UploadLog"
+	TypeUploadTrace                 = "UploadTrace"
 	TypeUser                        = "User"
 )
 
@@ -26769,6 +26771,494 @@ func (m *UploadLogMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown UploadLog edge %s", name)
 }
 
+// UploadTraceMutation represents an operation that mutates the UploadTrace nodes in the graph.
+type UploadTraceMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *int
+	step          *uploadtrace.Step
+	last_at       *time.Time
+	clearedFields map[string]struct{}
+	user          *string
+	cleareduser   bool
+	done          bool
+	oldValue      func(context.Context) (*UploadTrace, error)
+	predicates    []predicate.UploadTrace
+}
+
+var _ ent.Mutation = (*UploadTraceMutation)(nil)
+
+// uploadtraceOption allows management of the mutation configuration using functional options.
+type uploadtraceOption func(*UploadTraceMutation)
+
+// newUploadTraceMutation creates new mutation for the UploadTrace entity.
+func newUploadTraceMutation(c config, op Op, opts ...uploadtraceOption) *UploadTraceMutation {
+	m := &UploadTraceMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeUploadTrace,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withUploadTraceID sets the ID field of the mutation.
+func withUploadTraceID(id int) uploadtraceOption {
+	return func(m *UploadTraceMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *UploadTrace
+		)
+		m.oldValue = func(ctx context.Context) (*UploadTrace, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().UploadTrace.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withUploadTrace sets the old UploadTrace of the mutation.
+func withUploadTrace(node *UploadTrace) uploadtraceOption {
+	return func(m *UploadTraceMutation) {
+		m.oldValue = func(context.Context) (*UploadTrace, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m UploadTraceMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m UploadTraceMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("postgresql: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *UploadTraceMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *UploadTraceMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().UploadTrace.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetUserID sets the "user_id" field.
+func (m *UploadTraceMutation) SetUserID(s string) {
+	m.user = &s
+}
+
+// UserID returns the value of the "user_id" field in the mutation.
+func (m *UploadTraceMutation) UserID() (r string, exists bool) {
+	v := m.user
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUserID returns the old "user_id" field's value of the UploadTrace entity.
+// If the UploadTrace object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UploadTraceMutation) OldUserID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUserID: %w", err)
+	}
+	return oldValue.UserID, nil
+}
+
+// ResetUserID resets all changes to the "user_id" field.
+func (m *UploadTraceMutation) ResetUserID() {
+	m.user = nil
+}
+
+// SetStep sets the "step" field.
+func (m *UploadTraceMutation) SetStep(u uploadtrace.Step) {
+	m.step = &u
+}
+
+// Step returns the value of the "step" field in the mutation.
+func (m *UploadTraceMutation) Step() (r uploadtrace.Step, exists bool) {
+	v := m.step
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStep returns the old "step" field's value of the UploadTrace entity.
+// If the UploadTrace object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UploadTraceMutation) OldStep(ctx context.Context) (v uploadtrace.Step, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStep is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStep requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStep: %w", err)
+	}
+	return oldValue.Step, nil
+}
+
+// ResetStep resets all changes to the "step" field.
+func (m *UploadTraceMutation) ResetStep() {
+	m.step = nil
+}
+
+// SetLastAt sets the "last_at" field.
+func (m *UploadTraceMutation) SetLastAt(t time.Time) {
+	m.last_at = &t
+}
+
+// LastAt returns the value of the "last_at" field in the mutation.
+func (m *UploadTraceMutation) LastAt() (r time.Time, exists bool) {
+	v := m.last_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastAt returns the old "last_at" field's value of the UploadTrace entity.
+// If the UploadTrace object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UploadTraceMutation) OldLastAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastAt: %w", err)
+	}
+	return oldValue.LastAt, nil
+}
+
+// ResetLastAt resets all changes to the "last_at" field.
+func (m *UploadTraceMutation) ResetLastAt() {
+	m.last_at = nil
+}
+
+// ClearUser clears the "user" edge to the User entity.
+func (m *UploadTraceMutation) ClearUser() {
+	m.cleareduser = true
+	m.clearedFields[uploadtrace.FieldUserID] = struct{}{}
+}
+
+// UserCleared reports if the "user" edge to the User entity was cleared.
+func (m *UploadTraceMutation) UserCleared() bool {
+	return m.cleareduser
+}
+
+// UserIDs returns the "user" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// UserID instead. It exists only for internal usage by the builders.
+func (m *UploadTraceMutation) UserIDs() (ids []string) {
+	if id := m.user; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetUser resets all changes to the "user" edge.
+func (m *UploadTraceMutation) ResetUser() {
+	m.user = nil
+	m.cleareduser = false
+}
+
+// Where appends a list predicates to the UploadTraceMutation builder.
+func (m *UploadTraceMutation) Where(ps ...predicate.UploadTrace) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the UploadTraceMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *UploadTraceMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.UploadTrace, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *UploadTraceMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *UploadTraceMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (UploadTrace).
+func (m *UploadTraceMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *UploadTraceMutation) Fields() []string {
+	fields := make([]string, 0, 3)
+	if m.user != nil {
+		fields = append(fields, uploadtrace.FieldUserID)
+	}
+	if m.step != nil {
+		fields = append(fields, uploadtrace.FieldStep)
+	}
+	if m.last_at != nil {
+		fields = append(fields, uploadtrace.FieldLastAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *UploadTraceMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case uploadtrace.FieldUserID:
+		return m.UserID()
+	case uploadtrace.FieldStep:
+		return m.Step()
+	case uploadtrace.FieldLastAt:
+		return m.LastAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *UploadTraceMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case uploadtrace.FieldUserID:
+		return m.OldUserID(ctx)
+	case uploadtrace.FieldStep:
+		return m.OldStep(ctx)
+	case uploadtrace.FieldLastAt:
+		return m.OldLastAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown UploadTrace field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *UploadTraceMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case uploadtrace.FieldUserID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUserID(v)
+		return nil
+	case uploadtrace.FieldStep:
+		v, ok := value.(uploadtrace.Step)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStep(v)
+		return nil
+	case uploadtrace.FieldLastAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown UploadTrace field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *UploadTraceMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *UploadTraceMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *UploadTraceMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown UploadTrace numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *UploadTraceMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *UploadTraceMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *UploadTraceMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown UploadTrace nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *UploadTraceMutation) ResetField(name string) error {
+	switch name {
+	case uploadtrace.FieldUserID:
+		m.ResetUserID()
+		return nil
+	case uploadtrace.FieldStep:
+		m.ResetStep()
+		return nil
+	case uploadtrace.FieldLastAt:
+		m.ResetLastAt()
+		return nil
+	}
+	return fmt.Errorf("unknown UploadTrace field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *UploadTraceMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.user != nil {
+		edges = append(edges, uploadtrace.EdgeUser)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *UploadTraceMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case uploadtrace.EdgeUser:
+		if id := m.user; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *UploadTraceMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *UploadTraceMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *UploadTraceMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.cleareduser {
+		edges = append(edges, uploadtrace.EdgeUser)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *UploadTraceMutation) EdgeCleared(name string) bool {
+	switch name {
+	case uploadtrace.EdgeUser:
+		return m.cleareduser
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *UploadTraceMutation) ClearEdge(name string) error {
+	switch name {
+	case uploadtrace.EdgeUser:
+		m.ClearUser()
+		return nil
+	}
+	return fmt.Errorf("unknown UploadTrace unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *UploadTraceMutation) ResetEdge(name string) error {
+	switch name {
+	case uploadtrace.EdgeUser:
+		m.ResetUser()
+		return nil
+	}
+	return fmt.Errorf("unknown UploadTrace edge %s", name)
+}
+
 // UserMutation represents an operation that mutates the User nodes in the graph.
 type UserMutation struct {
 	config
@@ -26823,6 +27313,9 @@ type UserMutation struct {
 	admin_agent_requests                     map[int]struct{}
 	removedadmin_agent_requests              map[int]struct{}
 	clearedadmin_agent_requests              bool
+	upload_traces                            map[int]struct{}
+	removedupload_traces                     map[int]struct{}
+	clearedupload_traces                     bool
 	done                                     bool
 	oldValue                                 func(context.Context) (*User, error)
 	predicates                               []predicate.User
@@ -28236,6 +28729,60 @@ func (m *UserMutation) ResetAdminAgentRequests() {
 	m.removedadmin_agent_requests = nil
 }
 
+// AddUploadTraceIDs adds the "upload_traces" edge to the UploadTrace entity by ids.
+func (m *UserMutation) AddUploadTraceIDs(ids ...int) {
+	if m.upload_traces == nil {
+		m.upload_traces = make(map[int]struct{})
+	}
+	for i := range ids {
+		m.upload_traces[ids[i]] = struct{}{}
+	}
+}
+
+// ClearUploadTraces clears the "upload_traces" edge to the UploadTrace entity.
+func (m *UserMutation) ClearUploadTraces() {
+	m.clearedupload_traces = true
+}
+
+// UploadTracesCleared reports if the "upload_traces" edge to the UploadTrace entity was cleared.
+func (m *UserMutation) UploadTracesCleared() bool {
+	return m.clearedupload_traces
+}
+
+// RemoveUploadTraceIDs removes the "upload_traces" edge to the UploadTrace entity by IDs.
+func (m *UserMutation) RemoveUploadTraceIDs(ids ...int) {
+	if m.removedupload_traces == nil {
+		m.removedupload_traces = make(map[int]struct{})
+	}
+	for i := range ids {
+		delete(m.upload_traces, ids[i])
+		m.removedupload_traces[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedUploadTraces returns the removed IDs of the "upload_traces" edge to the UploadTrace entity.
+func (m *UserMutation) RemovedUploadTracesIDs() (ids []int) {
+	for id := range m.removedupload_traces {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// UploadTracesIDs returns the "upload_traces" edge IDs in the mutation.
+func (m *UserMutation) UploadTracesIDs() (ids []int) {
+	for id := range m.upload_traces {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetUploadTraces resets all changes to the "upload_traces" edge.
+func (m *UserMutation) ResetUploadTraces() {
+	m.upload_traces = nil
+	m.clearedupload_traces = false
+	m.removedupload_traces = nil
+}
+
 // Where appends a list predicates to the UserMutation builder.
 func (m *UserMutation) Where(ps ...predicate.User) {
 	m.predicates = append(m.predicates, ps...)
@@ -28710,7 +29257,7 @@ func (m *UserMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *UserMutation) AddedEdges() []string {
-	edges := make([]string, 0, 11)
+	edges := make([]string, 0, 12)
 	if m.social_platform_info != nil {
 		edges = append(edges, user.EdgeSocialPlatformInfo)
 	}
@@ -28743,6 +29290,9 @@ func (m *UserMutation) AddedEdges() []string {
 	}
 	if m.admin_agent_requests != nil {
 		edges = append(edges, user.EdgeAdminAgentRequests)
+	}
+	if m.upload_traces != nil {
+		edges = append(edges, user.EdgeUploadTraces)
 	}
 	return edges
 }
@@ -28811,13 +29361,19 @@ func (m *UserMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case user.EdgeUploadTraces:
+		ids := make([]ent.Value, 0, len(m.upload_traces))
+		for id := range m.upload_traces {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *UserMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 11)
+	edges := make([]string, 0, 12)
 	if m.removedauthorized_social_platforms != nil {
 		edges = append(edges, user.EdgeAuthorizedSocialPlatforms)
 	}
@@ -28841,6 +29397,9 @@ func (m *UserMutation) RemovedEdges() []string {
 	}
 	if m.removedadmin_agent_requests != nil {
 		edges = append(edges, user.EdgeAdminAgentRequests)
+	}
+	if m.removedupload_traces != nil {
+		edges = append(edges, user.EdgeUploadTraces)
 	}
 	return edges
 }
@@ -28897,13 +29456,19 @@ func (m *UserMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case user.EdgeUploadTraces:
+		ids := make([]ent.Value, 0, len(m.removedupload_traces))
+		for id := range m.removedupload_traces {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *UserMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 11)
+	edges := make([]string, 0, 12)
 	if m.clearedsocial_platform_info {
 		edges = append(edges, user.EdgeSocialPlatformInfo)
 	}
@@ -28937,6 +29502,9 @@ func (m *UserMutation) ClearedEdges() []string {
 	if m.clearedadmin_agent_requests {
 		edges = append(edges, user.EdgeAdminAgentRequests)
 	}
+	if m.clearedupload_traces {
+		edges = append(edges, user.EdgeUploadTraces)
+	}
 	return edges
 }
 
@@ -28966,6 +29534,8 @@ func (m *UserMutation) EdgeCleared(name string) bool {
 		return m.clearedadmin_agent_tokens
 	case user.EdgeAdminAgentRequests:
 		return m.clearedadmin_agent_requests
+	case user.EdgeUploadTraces:
+		return m.clearedupload_traces
 	}
 	return false
 }
@@ -29023,6 +29593,9 @@ func (m *UserMutation) ResetEdge(name string) error {
 		return nil
 	case user.EdgeAdminAgentRequests:
 		m.ResetAdminAgentRequests()
+		return nil
+	case user.EdgeUploadTraces:
+		m.ResetUploadTraces()
 		return nil
 	}
 	return fmt.Errorf("unknown User edge %s", name)

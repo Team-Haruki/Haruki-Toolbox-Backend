@@ -90,5 +90,8 @@ type TicketMessage func(*sql.Selector)
 // UploadLog is the predicate function for uploadlog builders.
 type UploadLog func(*sql.Selector)
 
+// UploadTrace is the predicate function for uploadtrace builders.
+type UploadTrace func(*sql.Selector)
+
 // User is the predicate function for user builders.
 type User func(*sql.Selector)

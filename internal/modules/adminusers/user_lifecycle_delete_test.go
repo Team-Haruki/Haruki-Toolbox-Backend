@@ -15,6 +15,7 @@ import (
 	json "encoding/json/v2"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/uploadtrace"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
@@ -175,6 +176,7 @@ func TestPermanentlyDeleteUserCleansBindingsAndIdentity(t *testing.T) {
 			db.AuthorizeSocialPlatformInfo.Create().SetPlatform("qqbot").SetPlatformUserID("qid").SetPlatformID(1).SetUserID("target").SaveX(ctx)
 			db.GameAccountBinding.Create().SetServer("jp").SetGameUserID("123").SetUserID("target").SaveX(ctx)
 			db.IOSScriptCode.Create().SetUserID("target").SetUploadCode("test-code").SaveX(ctx)
+			db.UploadTrace.Create().SetUserID("target").SetStep(uploadtrace.ScriptFetched).SetLastAt(time.Now()).SaveX(ctx)
 			for _, pair := range [][2]string{{"target", "other"}, {"other", "target"}} {
 				db.GameAccountDataGrant.Create().SetOwnerUserID(pair[0]).SetGranteeUserID(pair[1]).SetServer("jp").SetGameUserID("123").SetDataType("suite").SetExpiresAt(time.Now().Add(time.Hour)).SaveX(ctx)
 			}
@@ -217,7 +219,7 @@ func TestPermanentlyDeleteUserCleansBindingsAndIdentity(t *testing.T) {
 			if db.User.Query().CountX(ctx) != 1 || db.User.GetX(ctx, "other").Banned {
 				t.Fatal("wrong user deleted or changed")
 			}
-			counts := []int{db.SocialPlatformInfo.Query().CountX(ctx), db.AuthorizeSocialPlatformInfo.Query().CountX(ctx), db.GameAccountBinding.Query().CountX(ctx), db.GameAccountDataGrant.Query().CountX(ctx), db.IOSScriptCode.Query().CountX(ctx), db.InheritVaultEntry.Query().CountX(ctx), db.InheritVaultKey.Query().CountX(ctx), db.Playlist.Query().CountX(ctx), db.PlaylistItem.Query().CountX(ctx)}
+			counts := []int{db.SocialPlatformInfo.Query().CountX(ctx), db.AuthorizeSocialPlatformInfo.Query().CountX(ctx), db.GameAccountBinding.Query().CountX(ctx), db.GameAccountDataGrant.Query().CountX(ctx), db.IOSScriptCode.Query().CountX(ctx), db.InheritVaultEntry.Query().CountX(ctx), db.InheritVaultKey.Query().CountX(ctx), db.Playlist.Query().CountX(ctx), db.PlaylistItem.Query().CountX(ctx), db.UploadTrace.Query().CountX(ctx)}
 			for _, count := range counts {
 				if count != 0 {
 					t.Fatalf("account dependencies retained: %v", counts)

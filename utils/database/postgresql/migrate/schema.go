@@ -1037,6 +1037,34 @@ var (
 			},
 		},
 	}
+	// UploadTracesColumns holds the columns for the "upload_traces" table.
+	UploadTracesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "step", Type: field.TypeEnum, Enums: []string{"module_proxy_fetched", "module_script_fetched", "script_fetched", "ios_script_arrived", "haruki_proxy_arrived", "oauth2_arrived", "manual_arrived"}},
+		{Name: "last_at", Type: field.TypeTime},
+		{Name: "user_id", Type: field.TypeString},
+	}
+	// UploadTracesTable holds the schema information for the "upload_traces" table.
+	UploadTracesTable = &schema.Table{
+		Name:       "upload_traces",
+		Columns:    UploadTracesColumns,
+		PrimaryKey: []*schema.Column{UploadTracesColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "upload_traces_users_upload_traces",
+				Columns:    []*schema.Column{UploadTracesColumns[3]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "uploadtrace_user_id_step",
+				Unique:  true,
+				Columns: []*schema.Column{UploadTracesColumns[3], UploadTracesColumns[1]},
+			},
+		},
+	}
 	// UsersColumns holds the columns for the "users" table.
 	UsersColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true},
@@ -1106,6 +1134,7 @@ var (
 		TicketsTable,
 		TicketMessagesTable,
 		UploadLogsTable,
+		UploadTracesTable,
 		UsersTable,
 	}
 )
@@ -1184,5 +1213,9 @@ func init() {
 	TicketMessagesTable.ForeignKeys[0].RefTable = TicketsTable
 	TicketMessagesTable.Annotation = &entsql.Annotation{
 		Table: "ticket_messages",
+	}
+	UploadTracesTable.ForeignKeys[0].RefTable = UsersTable
+	UploadTracesTable.Annotation = &entsql.Annotation{
+		Table: "upload_traces",
 	}
 }

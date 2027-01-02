@@ -33,6 +33,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/uploadlog"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/uploadtrace"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 )
 
@@ -1200,6 +1201,12 @@ func init() {
 	uploadlogDescRequestBytes := uploadlogFields[28].Descriptor()
 	// uploadlog.RequestBytesValidator is a validator for the "request_bytes" field. It is called by the builders before save.
 	uploadlog.RequestBytesValidator = uploadlogDescRequestBytes.Validators[0].(func(int64) error)
+	uploadtraceFields := schema.UploadTrace{}.Fields()
+	_ = uploadtraceFields
+	// uploadtraceDescUserID is the schema descriptor for user_id field.
+	uploadtraceDescUserID := uploadtraceFields[0].Descriptor()
+	// uploadtrace.UserIDValidator is a validator for the "user_id" field. It is called by the builders before save.
+	uploadtrace.UserIDValidator = uploadtraceDescUserID.Validators[0].(func(string) error)
 	userFields := schema.User{}.Fields()
 	_ = userFields
 	// userDescAfdianUserID is the schema descriptor for afdian_user_id field.

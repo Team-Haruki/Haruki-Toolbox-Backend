@@ -10,6 +10,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	harukiDataHandler "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/upload"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/uploadtrace"
 	harukiBackground "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/background"
 	harukiSekai "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/game/sekai"
 	harukiHttp "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/http"
@@ -69,6 +70,8 @@ type Dependencies struct {
 	// InternalUpload gates the internal upload endpoint; its zero value
 	// leaves the route unregistered.
 	InternalUpload InternalUploadConfig
+	// Traces notes that a request with data of a user came in; nil notes nothing.
+	Traces *uploadtrace.Recorder
 }
 
 // gameDataRoutes are the POST routes whose request body is a whole game document.

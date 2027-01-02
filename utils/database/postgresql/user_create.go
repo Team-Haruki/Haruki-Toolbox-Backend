@@ -20,6 +20,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/iosscriptcode"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/playlist"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/socialplatforminfo"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/uploadtrace"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 )
 
@@ -435,6 +436,21 @@ func (_c *UserCreate) AddAdminAgentRequests(v ...*AdminAgentRequest) *UserCreate
 	return _c.AddAdminAgentRequestIDs(ids...)
 }
 
+// AddUploadTraceIDs adds the "upload_traces" edge to the UploadTrace entity by IDs.
+func (_c *UserCreate) AddUploadTraceIDs(ids ...int) *UserCreate {
+	_c.mutation.AddUploadTraceIDs(ids...)
+	return _c
+}
+
+// AddUploadTraces adds the "upload_traces" edges to the UploadTrace entity.
+func (_c *UserCreate) AddUploadTraces(v ...*UploadTrace) *UserCreate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddUploadTraceIDs(ids...)
+}
+
 // Mutation returns the UserMutation object of the builder.
 func (_c *UserCreate) Mutation() *UserMutation {
 	return _c.mutation
@@ -810,6 +826,22 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(adminagentrequest.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.UploadTracesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.UploadTracesTable,
+			Columns: []string{user.UploadTracesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(uploadtrace.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

@@ -39,9 +39,9 @@ func TestNotifyParameterSetsTheModuleDefault(t *testing.T) {
 	helper := &harukiAPIHelper.HarukiToolboxRouterHelpers{DBManager: &harukiDatabase.HarukiToolboxDBManager{DB: db}}
 	endpoints := NewEndpointConfig(EndpointConfigOptions{BackendURL: "https://toolbox.example"})
 	app := fiber.New()
-	app.Get("/module/:upload_code/*", handleModuleGeneration(helper, endpoints))
+	app.Get("/module/:upload_code/*", handleModuleGeneration(helper, endpoints, nil))
 	app.Get("/script/proxy-notify.js", handleProxyNotifyScript())
-	app.Get("/script/:upload_code", handleScriptGeneration(helper, endpoints))
+	app.Get("/script/:upload_code", handleScriptGeneration(helper, endpoints, nil))
 
 	get := func(path string) (int, string) {
 		t.Helper()
@@ -96,7 +96,7 @@ func TestNotifyParameterSetsTheModuleDefault(t *testing.T) {
 func TestProxyNotifyScriptRoute(t *testing.T) {
 	app := fiber.New()
 	helper := &harukiAPIHelper.HarukiToolboxRouterHelpers{Router: app}
-	RegisterIOSRoutes(helper, NewEndpointConfig(EndpointConfigOptions{BackendURL: "https://toolbox.example"}))
+	RegisterIOSRoutes(helper, NewEndpointConfig(EndpointConfigOptions{BackendURL: "https://toolbox.example"}), nil)
 	for _, path := range []string{iosGen.ProxyNotifyScriptPath, "/api" + iosGen.ProxyNotifyScriptPath} {
 		resp, err := app.Test(httptest.NewRequest("GET", path+"?v="+iosGen.ProxyNotifyScriptVersion, nil))
 		if err != nil {

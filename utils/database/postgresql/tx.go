@@ -68,6 +68,8 @@ type Tx struct {
 	TicketMessage *TicketMessageClient
 	// UploadLog is the client for interacting with the UploadLog builders.
 	UploadLog *UploadLogClient
+	// UploadTrace is the client for interacting with the UploadTrace builders.
+	UploadTrace *UploadTraceClient
 	// User is the client for interacting with the User builders.
 	User *UserClient
 
@@ -229,6 +231,7 @@ func (tx *Tx) init() {
 	tx.Ticket = NewTicketClient(tx.config)
 	tx.TicketMessage = NewTicketMessageClient(tx.config)
 	tx.UploadLog = NewUploadLogClient(tx.config)
+	tx.UploadTrace = NewUploadTraceClient(tx.config)
 	tx.User = NewUserClient(tx.config)
 }
 
