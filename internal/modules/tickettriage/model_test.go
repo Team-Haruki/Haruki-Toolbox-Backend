@@ -144,7 +144,7 @@ func TestModelResponses(t *testing.T) {
 		"broken connection": {func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, failProviderUnreachable, 2},
 		"half a response":   {halfResponse, failProviderUnreachable, 2},
 		"redirect to itself": {func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, r.URL.Path, http.StatusTemporaryRedirect)
+			http.Redirect(w, r, "/v1/chat/completions", http.StatusTemporaryRedirect)
 		}, "provider_status_307", 1},
 	} {
 		m, calls := fakeModel(t, tc.handler)
