@@ -83,7 +83,7 @@ RFC 8628 设备授权集中在 `internal/modules/oauth2`，不另建模块；行
 
 ### 工单预审的代码落点
 
-`internal/modules/tickettriage` 让一个语言模型先看新工单：它从固定的清单里选出类别、建议的处理方式（转人工、回答、追问、关闭）和还缺的信息，写一句摘要，后端规则复核后存入 `ticket_triages`（每张工单一行，随工单删除）。目前只判断和记录：工单、消息和通知邮件都不变，结果也没有接口返回。
+`internal/modules/tickettriage` 让一个语言模型先看新工单：它从固定的清单里选出类别、建议的处理方式（转人工、回答、追问、关闭）和还缺的信息，写一句摘要，后端规则复核后存入 `ticket_triages`（每张工单一行，随工单删除）。目前只判断和记录：工单、消息和通知邮件都不变。结果只给管理员看：启用预审时注册 `GET /api/admin/ticket-triage`（列表，可按建议和评价筛选）、`GET /api/admin/tickets/:ticket_id/triage` 与 `PUT /api/admin/tickets/:ticket_id/triage/verdict`（管理员标记判断是对是错）；摘要是模型写的，前端只能当纯文本显示。
 
 - **两个开关**：启动配置 `ticket_triage.enabled`（服务地址、模型、密钥文件、时限、每日上限与服务商自有的请求字段 `parameters`（例如关闭思考）在同一节，启用时在启动阶段校验）和运行时设置 `ticketTriageMode`：`off`、`observe`、`auto`，缺失或无法识别视为 `off`；`auto` 目前与 `observe` 相同，管理端接口拒绝设为它
 - **队列就是数据库**：创建工单的事务里顺带写一行 `pending`，写在 savepoint 中（`Tx.Attempt`），限时半秒，失败只记日志，工单照常创建。提交后唤醒本进程的 worker；它同时每 30 秒查一次，接手重启或其他实例留下的行。领取靠条件更新 `attempts`，多个实例不会重复判断；超过 5 分钟还没有判断的记为失败，不再补判。关闭进程时放弃正在进行的请求并归还这一行

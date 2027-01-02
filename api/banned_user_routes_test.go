@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
+	ticketTriageModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/tickettriage"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/runtimeconfig"
@@ -51,6 +52,7 @@ func TestProtectedRoutesRefuseABannedUser(t *testing.T) {
 		HydraConfig:      harukiOAuth2.NewHydraConfig(harukiOAuth2.HydraConfigOptions{Provider: harukiOAuth2.ProviderHydra, AdminURL: hydra.URL}),
 		OAuth2DeviceFlow: oauth2Module.NewDeviceFlowConfig(oauth2Module.DeviceFlowConfigOptions{Enabled: true, AllowedOrigins: []string{adminOrigin}}),
 		AdminFrontendURL: adminOrigin,
+		TicketTriage:     &ticketTriageModule.Service{},
 	})
 
 	param := regexp.MustCompile(`:[a-z_]+`)

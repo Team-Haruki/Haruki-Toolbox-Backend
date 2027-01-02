@@ -196,6 +196,9 @@ func registerAdminRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 	adminSyslogModule.RegisterAdminSystemLogRoutes(apiHelper, adminGroup)
 	adminStatsModule.RegisterAdminStatisticsRoutes(apiHelper, adminGroup)
 	adminTicketsModule.RegisterAdminTicketRoutes(apiHelper, adminGroup, dependencies.TicketNotifications)
+	if dependencies.TicketTriage != nil {
+		adminTicketsModule.RegisterAdminTicketTriageRoutes(apiHelper, adminGroup)
+	}
 	botSecurityModule.RegisterAdminRoutes(apiHelper, adminGroup, botSecurityModule.AdminRouteOptions{})
 	storyModule.RegisterAdminRoutes(apiHelper, adminGroup, dependencies.Story)
 }

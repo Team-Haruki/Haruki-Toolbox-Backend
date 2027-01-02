@@ -16,6 +16,7 @@ import (
 	"time"
 
 	oauth2Module "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
+	ticketTriageModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/tickettriage"
 	userAuthModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/userauth"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	harukiOAuth2 "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
@@ -109,6 +110,8 @@ func newManifestApp(t *testing.T) *fiber.App {
 		InternalUpload: testInternalUploadConfig(t),
 		// And the binding check of Event Tracker.
 		BindingCheckToken: testBindingCheckToken(t),
+		// And what administrators see of the first look at new tickets.
+		TicketTriage: &ticketTriageModule.Service{},
 	})
 	return app
 }
