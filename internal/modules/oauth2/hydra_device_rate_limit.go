@@ -6,6 +6,8 @@ import (
 	"math"
 	"strconv"
 	"time"
+
+	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 )
 
 // deviceRateWindow is the fixed window of every non-daily device-flow limit;
@@ -14,26 +16,6 @@ const (
 	deviceRateWindow    = 10 * time.Minute
 	deviceRateDayWindow = 24 * time.Hour
 )
-
-// deviceRateReserveScript reserves one unit on N fixed-window counters at once.
-// ARGV holds a (limit, window ms) pair per key. If any counter is already at
-// its limit nothing is incremented and the 1-based index of the first such key
-// is returned; otherwise every counter is incremented (setting its expiry on
-// the first increment) and {0, count1, …, countN} is returned. Checking all
-// counters before writing any keeps a refused request from consuming budget.
-const deviceRateReserveScript = `
-for i = 1, #KEYS do
-  local current = tonumber(redis.call('GET', KEYS[i]) or '0')
-  if current >= tonumber(ARGV[2 * i - 1]) then return {i} end
-end
-local counts = {0}
-for i = 1, #KEYS do
-  local n = redis.call('INCR', KEYS[i])
-  if n == 1 then redis.call('PEXPIRE', KEYS[i], ARGV[2 * i]) end
-  counts[#counts + 1] = n
-end
-return counts
-`
 
 // deviceRateReleaseScript gives back one reserved unit per key, as the
 // password-reset limiter does: DECR, or DEL when the count would reach zero.
@@ -53,11 +35,7 @@ return 1
 `
 
 // deviceRateCounter is one reserved counter.
-type deviceRateCounter struct {
-	Key    string
-	Limit  int
-	Window time.Duration
-}
+type deviceRateCounter = harukiRedis.Counter
 
 // deviceRateReservation is the result of reserve: LimitedIndex is -1 when the
 // reservation was taken, otherwise the index of the counter at its limit.
@@ -102,23 +80,11 @@ func (s *deviceFlowStore) reserve(ctx context.Context, counters []deviceRateCoun
 	if err != nil {
 		return deviceRateReservation{}, err
 	}
-	keys := make([]string, 0, len(counters))
-	args := make([]any, 0, 2*len(counters))
-	for _, counter := range counters {
-		keys = append(keys, counter.Key)
-		args = append(args, counter.Limit, counter.Window.Milliseconds())
-	}
-	values, err := manager.Redis.Eval(ctx, deviceRateReserveScript, keys, args...).Int64Slice()
+	limited, counts, err := manager.TakeFromAll(ctx, 1, counters...)
 	if err != nil {
 		return deviceRateReservation{}, err
 	}
-	switch {
-	case len(values) == 1 && values[0] >= 1 && int(values[0]) <= len(counters):
-		return deviceRateReservation{LimitedIndex: int(values[0]) - 1}, nil
-	case len(values) == len(counters)+1 && values[0] == 0:
-		return deviceRateReservation{LimitedIndex: -1, Counts: values[1:]}, nil
-	}
-	return deviceRateReservation{}, fmt.Errorf("unexpected device rate reservation result of %d values", len(values))
+	return deviceRateReservation{LimitedIndex: limited, Counts: counts}, nil
 }
 
 func (s *deviceFlowStore) release(ctx context.Context, counters []deviceRateCounter) error {
