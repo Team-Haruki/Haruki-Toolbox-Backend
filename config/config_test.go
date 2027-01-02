@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -92,6 +93,7 @@ func TestLoad(t *testing.T) {
 		}
 
 		t.Setenv("BACKEND_PORT", "4000")
+		t.Setenv("BACKEND_INTERNAL_PORT", "4001")
 		t.Setenv("REDIS_PASSWORD", "from-env")
 
 		cfg, err := Load(cfgPath)
@@ -101,8 +103,24 @@ func TestLoad(t *testing.T) {
 		if cfg.Backend.Port != 4000 {
 			t.Fatalf("Backend.Port = %d, want %d", cfg.Backend.Port, 4000)
 		}
+		if cfg.Backend.InternalPort != 4001 {
+			t.Fatalf("Backend.InternalPort = %d, want %d", cfg.Backend.InternalPort, 4001)
+		}
 		if cfg.Redis.Password != "from-env" {
 			t.Fatalf("Redis.Password = %q, want %q", cfg.Redis.Password, "from-env")
+		}
+	})
+
+	// Falling back to "off" would leave the identity services without the port
+	// and nobody told.
+	t.Run("reject an internal port that is no number", func(t *testing.T) {
+		cfgPath := filepath.Join(t.TempDir(), "cfg.yaml")
+		if err := os.WriteFile(cfgPath, []byte("{}\n"), 0600); err != nil {
+			t.Fatalf("WriteFile failed: %v", err)
+		}
+		t.Setenv("BACKEND_INTERNAL_PORT", "16667/tcp")
+		if _, err := Load(cfgPath); err == nil || !strings.Contains(err.Error(), "BACKEND_INTERNAL_PORT") {
+			t.Fatalf("Load error = %v, want one that names BACKEND_INTERNAL_PORT", err)
 		}
 	})
 
@@ -120,6 +138,9 @@ func TestLoad(t *testing.T) {
 		}
 		if cfg.Backend.AutoMigrate {
 			t.Fatalf("Backend.AutoMigrate = %v, want %v", cfg.Backend.AutoMigrate, false)
+		}
+		if cfg.Backend.InternalPort != 0 {
+			t.Fatalf("Backend.InternalPort = %d, want the port to be off", cfg.Backend.InternalPort)
 		}
 		if cfg.Backend.ShutdownTimeout != 10 {
 			t.Fatalf("Backend.ShutdownTimeout = %d, want %d", cfg.Backend.ShutdownTimeout, 10)

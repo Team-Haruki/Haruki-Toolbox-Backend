@@ -53,6 +53,7 @@ const (
 type ingressOptions struct {
 	kratos     string // upstream address; empty: nothing listens there
 	oathkeeper string
+	backend    string
 	mode       string // IDENTITY_INGRESS_ORIGIN_CHECK; empty: not set
 	origins    string // IDENTITY_INGRESS_ALLOWED_ORIGINS; empty: the usual two
 }
@@ -60,6 +61,7 @@ type ingressOptions struct {
 type ingressProcess struct {
 	kratos     string // listener addresses
 	oathkeeper string
+	relay      string
 	directory  string // the copy of external/identity-ingress it runs from
 	env        []string
 	output     *ingressOutput
@@ -96,6 +98,8 @@ func (o *ingressOutput) entries(keep func(map[string]any) bool) []map[string]any
 }
 
 func isOriginCheckEntry(entry map[string]any) bool { return entry["origin_check"] != nil }
+
+func isRequestEntry(entry map[string]any) bool { return entry["msg"] == "handled request" }
 
 // waitForOriginChecks returns the origin check lines once there are count of
 // them. Caddy writes a line after it has answered.
@@ -165,7 +169,7 @@ func prepareIngress(t *testing.T, options ingressOptions) *ingressProcess {
 	if err := os.Symlink(ingressCaddy(t), filepath.Join(bin, "caddy")); err != nil {
 		t.Fatal(err)
 	}
-	for _, upstream := range []*string{&options.kratos, &options.oathkeeper} {
+	for _, upstream := range []*string{&options.kratos, &options.oathkeeper, &options.backend} {
 		if *upstream == "" {
 			*upstream = "127.0.0.1:" + freeIngressPort(t)
 		}
@@ -173,10 +177,11 @@ func prepareIngress(t *testing.T, options ingressOptions) *ingressProcess {
 	if options.origins == "" {
 		options.origins = ingressOrigin + " " + ingressOtherOrigin
 	}
-	kratosPort, oathkeeperPort := freeIngressPort(t), freeIngressPort(t)
+	kratosPort, oathkeeperPort, relayPort := freeIngressPort(t), freeIngressPort(t), freeIngressPort(t)
 	p := &ingressProcess{
 		kratos:     "127.0.0.1:" + kratosPort,
 		oathkeeper: "127.0.0.1:" + oathkeeperPort,
+		relay:      "127.0.0.1:" + relayPort,
 		directory:  directory,
 		output:     &ingressOutput{},
 	}
@@ -187,8 +192,10 @@ func prepareIngress(t *testing.T, options ingressOptions) *ingressProcess {
 		"IDENTITY_INGRESS_ADMIN=127.0.0.1:" + freeIngressPort(t),
 		"IDENTITY_INGRESS_KRATOS_PORT=" + kratosPort,
 		"IDENTITY_INGRESS_OATHKEEPER_PORT=" + oathkeeperPort,
+		"IDENTITY_INGRESS_RELAY_PORT=" + relayPort,
 		"IDENTITY_INGRESS_KRATOS_UPSTREAM=" + options.kratos,
 		"IDENTITY_INGRESS_OATHKEEPER_UPSTREAM=" + options.oathkeeper,
+		"IDENTITY_INGRESS_BACKEND_UPSTREAM=" + options.backend,
 		"IDENTITY_INGRESS_ALLOWED_ORIGINS=" + options.origins,
 	}
 	if options.mode != "" {
@@ -235,7 +242,7 @@ func (p *ingressProcess) start(t *testing.T, extraEnv ...string) {
 		}
 	})
 	deadline := time.Now().Add(ingressTimeout)
-	for _, address := range []string{p.kratos, p.oathkeeper} {
+	for _, address := range []string{p.kratos, p.oathkeeper, p.relay} {
 		for {
 			conn, err := net.Dial("tcp", address)
 			if err == nil {
@@ -465,6 +472,76 @@ func TestIdentityIngressPassesEverythingThrough(t *testing.T) {
 	})
 }
 
+// The identity services reach the backend's internal port through the relay,
+// and through nothing else; the relay leads to nothing else.
+func TestIdentityIngressRelay(t *testing.T) {
+	t.Parallel()
+	backend, public := startIngressUpstream(t), startIngressUpstream(t)
+	p := startIngress(t, ingressOptions{kratos: public.address, oathkeeper: public.address, backend: backend.address})
+
+	call := rawIngressRequest("POST", "/internal/identity/test?flow=1", `{"a":1}`, "Authorization: Bearer token", "Content-Type: application/json")
+	sendIngress(t, backend.address, call)
+	want := backend.take()
+	if response := sendIngress(t, p.relay, call); response.Status != http.StatusSeeOther || response.Body != "stub answer" {
+		t.Errorf("the identity service saw %+v", response)
+	}
+	if got := backend.take(); !reflect.DeepEqual(got, want) {
+		t.Errorf("the backend saw\n%+v\nand without the ingress\n%+v", got, want)
+	}
+
+	for _, target := range []string{
+		"/", "/health/", "/api/user/me", "/internal/", "/internal/identity", "/internal/identityx/test", "/internal/other",
+		"/internal/identity/../other", "/internal/identity/%2e%2e/other", "/internal/identity/..%2fother", "/internal/identity/a/../../other",
+	} {
+		if response := sendIngress(t, p.relay, rawIngressRequest("GET", target, "")); response.Status != http.StatusNotFound {
+			t.Errorf("relay: %s: status %d", target, response.Status)
+		}
+	}
+	for _, address := range []string{p.kratos, p.oathkeeper} {
+		sendIngress(t, address, call)
+	}
+	if got := backend.take(); len(got) != 0 {
+		t.Errorf("the backend saw %+v", got)
+	}
+	if got := public.take(); len(got) != 2 {
+		t.Errorf("the services with a public port saw %+v", got)
+	}
+
+	// As long as the backend has no internal port.
+	const secret = "S3CRET"
+	off := startIngress(t, ingressOptions{})
+	if response := sendIngress(t, off.relay, rawIngressRequest("POST", "/internal/identity/"+secret+"?a="+secret, secret, "Authorization: Bearer "+secret)); response.Status != http.StatusBadGateway {
+		t.Errorf("status %d without an internal port", response.Status)
+	}
+	if strings.Contains(off.output.String(), secret) {
+		t.Error("the log contains the secret")
+	}
+}
+
+// The health check of docker-compose.yml, except that the port differs here.
+func TestIdentityIngressHealthCheck(t *testing.T) {
+	t.Parallel()
+	check := loadComposeServices(t, filepath.Join(repositoryRoot(t), "docker-compose.yml"))["identity-ingress"].Healthcheck.Test
+	if len(check) == 0 {
+		t.Fatal("the service has no health check")
+	}
+	path, ok := strings.CutPrefix(check[len(check)-1], "http://127.0.0.1:4480")
+	if !ok {
+		t.Fatalf("the health check %q does not ask the relay listener", check)
+	}
+	p := startIngress(t, ingressOptions{mode: "enforce"}) // healthy without any upstream
+	if response := sendIngress(t, p.relay, rawIngressRequest("GET", path, "")); response.Status != http.StatusOK {
+		t.Errorf("status %d", response.Status)
+	}
+	// A refusal is always logged. Once its line is there, one of the health
+	// check would be there too.
+	sendIngress(t, p.kratos, rawIngressRequest("POST", "/", "", "Content-Length: 0"))
+	p.output.waitForOriginChecks(t, 1)
+	if entries := p.output.entries(isRequestEntry); len(entries) != 1 {
+		t.Errorf("every health check is logged: %v", entries)
+	}
+}
+
 // ingressOriginCases drives both modes: what enforce refuses, log passes and
 // reports.
 var ingressOriginCases = []struct {
@@ -632,7 +709,7 @@ func TestIdentityIngressOriginCheck(t *testing.T) {
 			}
 			sendIngress(t, p.kratos, rawIngressRequest("POST", "/", "", "Content-Length: 0"))
 			p.output.waitForOriginChecks(t, logged+1)
-			if entries := p.output.entries(func(entry map[string]any) bool { return entry["msg"] == "handled request" }); len(entries) != logged+1 {
+			if entries := p.output.entries(isRequestEntry); len(entries) != logged+1 {
 				t.Errorf("%d requests logged, want %d", len(entries), logged+1)
 			}
 		})

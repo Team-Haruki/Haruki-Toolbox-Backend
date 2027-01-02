@@ -46,6 +46,7 @@ type applicationResources struct {
 	gameDataService *harukiGameData.Service
 	smtpClient      *harukiSMTP.HarukiSMTPClient
 	fiberApp        *fiber.App
+	internalApp     *fiber.App // nil without backend.internal_port
 	databaseManager *harukiDatabaseManager.HarukiToolboxDBManager
 	botSQLDB        *sql.DB
 }
@@ -228,7 +229,8 @@ func prepareToolboxDatabase(cfg harukiConfig.Config, entClient *dbManager.Client
 	return nil
 }
 
-// acquireHTTPResources constructs Fiber and owns the optional access-log file.
+// acquireHTTPResources constructs the Fiber apps and owns the optional
+// access-log file, which each of them opens for itself.
 func (r *applicationResources) acquireHTTPResources(cfg harukiConfig.Config, owner *Application) error {
 	app, closeAccessLogFile, err := newFiberApp(cfg)
 	if err != nil {
@@ -236,6 +238,14 @@ func (r *applicationResources) acquireHTTPResources(cfg harukiConfig.Config, own
 	}
 	r.fiberApp = app
 	owner.addResourceCloser("access log file", closeAccessLogFile)
+	if cfg.Backend.InternalPort == 0 {
+		return nil
+	}
+	r.internalApp, closeAccessLogFile, err = newInternalFiberApp(cfg)
+	if err != nil {
+		return err
+	}
+	owner.addResourceCloser("access log file of the internal port", closeAccessLogFile)
 	return nil
 }
 

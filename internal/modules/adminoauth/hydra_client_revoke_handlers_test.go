@@ -28,7 +28,7 @@ import (
 )
 
 // The Hydra fake answers client=X&all=true (and client alone) with 400, as Hydra
-// v25.4.0 does (TestFakeHydraConsentRevokeMatchesHydra), so these tests fail if a
+// v26.2.0 does (TestFakeHydraConsentRevokeMatchesHydra), so these tests fail if a
 // handler still revokes a whole client in one call.
 
 func TestDisableClientRevokesPerSubject(t *testing.T) {
