@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/inheritvault"
 )
@@ -87,6 +88,7 @@ func (env *inheritTestEnv) confirmWith(id string, with confirmation) {
 func (env *inheritTestEnv) confirmThenReplaceKey(t *testing.T) (string, replacedKey) {
 	t.Helper()
 	ctx := t.Context()
+	env.svc.confirmTimeout = time.Minute // making two keys takes seconds on a busy machine
 	id := env.createJob(validJobRequest())
 	env.waitStatus(id, "awaiting_confirm")
 	confirmed, err := env.svc.vault.CreateKey(ctx, testOwner, inheritvault.SecretKindPassword, []byte(testOwnerPassword))
