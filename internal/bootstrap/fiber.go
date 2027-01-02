@@ -13,6 +13,7 @@ import (
 	"time"
 
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/adminagent"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincontent"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/sponsor"
@@ -186,6 +187,9 @@ func requestBodyLimit(header *fasthttp.RequestHeader, uploadLimit int) int {
 		return admincontent.FriendLinkBodyLimit
 	}
 	if header.IsPost() {
+		if path == adminagent.MCPPath {
+			return adminagent.MCPRequestBodyLimit
+		}
 		if limit, ok := upload.GameDataBodyLimit(path, uploadLimit); ok {
 			return limit
 		}

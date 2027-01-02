@@ -37,13 +37,64 @@ func (s *isSet) UnmarshalJSON(raw []byte) error {
 // tells whether there is a password or a key. If that cannot be read, the answer
 // is an error: not knowing is not the same as having none.
 func (s *SessionHandler) KratosSignInMethods(ctx context.Context, identityID string) ([]string, error) {
+	kinds, _, err := s.readKratosSignInMethods(ctx, identityID)
+	return kinds, err
+}
+
+// KratosSignIn is how somebody signs in, as far as support has to know it.
+type KratosSignIn struct {
+	// Methods are those of KratosSignInMethods.
+	Methods []string
+	// Providers are the names of the linked oidc providers, sorted.
+	Providers []string
+	// EmailVerified is nil when Kratos has no record of the address.
+	EmailVerified *bool
+}
+
+// KratosSignIn returns the sign-in methods of the identity, and whether its
+// address is verified, from one answer of Kratos.
+func (s *SessionHandler) KratosSignIn(ctx context.Context, identityID string) (*KratosSignIn, error) {
+	kinds, answer, err := s.readKratosSignInMethods(ctx, identityID)
+	if err != nil {
+		return nil, err
+	}
+	var identity struct {
+		kratosIdentityRecord
+		Credentials struct {
+			// An identifier is the name of the provider, a colon and the ID that
+			// the person has there.
+			OIDC struct {
+				Identifiers []string `json:"identifiers"`
+			} `json:"oidc"`
+		} `json:"credentials"`
+	}
+	if json.Unmarshal(answer, &identity) != nil {
+		return nil, fmt.Errorf("%w: the identity cannot be read", errIdentityProviderUnavailable)
+	}
+	providers := make([]string, 0, len(identity.Credentials.OIDC.Identifiers))
+	for _, identifier := range identity.Credentials.OIDC.Identifiers {
+		if provider, _, ok := strings.Cut(identifier, ":"); ok {
+			providers = append(providers, provider)
+		}
+	}
+	slices.Sort(providers)
+	return &KratosSignIn{
+		Methods:       kinds,
+		Providers:     slices.Compact(providers),
+		EmailVerified: extractKratosIdentityEmailVerification(identity.kratosIdentityRecord),
+	}, nil
+}
+
+// readKratosSignInMethods also returns the whole answer, which holds the hash of
+// the password: it must not leave this file.
+func (s *SessionHandler) readKratosSignInMethods(ctx context.Context, identityID string) (kinds []string, answer []byte, err error) {
 	identityID = strings.TrimSpace(identityID)
 	if identityID == "" {
-		return nil, fmt.Errorf("%w: empty identity id", errKratosInvalidInput)
+		return nil, nil, fmt.Errorf("%w: empty identity id", errKratosInvalidInput)
 	}
-	answer, err := s.requestKratosAdmin(ctx, http.MethodGet, "/admin/identities/"+url.PathEscape(identityID)+"?include_credential="+kratosPassword+"&include_credential="+kratosSecurityKey, http.StatusOK, nil)
+	answer, err = s.requestKratosAdmin(ctx, http.MethodGet, "/admin/identities/"+url.PathEscape(identityID)+"?include_credential="+kratosPassword+"&include_credential="+kratosSecurityKey, http.StatusOK, nil)
 	if err != nil {
-		return nil, fmt.Errorf("get the sign-in methods: %w", err)
+		return nil, nil, fmt.Errorf("get the sign-in methods: %w", err)
 	}
 	var identity struct {
 		ID          string `json:"id"`
@@ -59,13 +110,13 @@ func (s *SessionHandler) KratosSignInMethods(ctx context.Context, identityID str
 	}
 	// The error of the decoder can quote the answer, so it is not passed on.
 	if json.Unmarshal(answer, &identity) != nil || !strings.EqualFold(identity.ID, identityID) {
-		return nil, fmt.Errorf("%w: the sign-in methods cannot be read", errIdentityProviderUnavailable)
+		return nil, nil, fmt.Errorf("%w: the sign-in methods cannot be read", errIdentityProviderUnavailable)
 	}
-	kinds := make([]string, 0, len(identity.Credentials))
+	kinds = make([]string, 0, len(identity.Credentials))
 	for kind, entry := range identity.Credentials {
 		if kind == kratosPassword || kind == kratosSecurityKey {
 			if entry.Config == nil {
-				return nil, fmt.Errorf("%w: the %s entry has no content", errIdentityProviderUnavailable, kind)
+				return nil, nil, fmt.Errorf("%w: the %s entry has no content", errIdentityProviderUnavailable, kind)
 			}
 			inUse := bool(entry.Config.Hash) || entry.Config.Elsewhere
 			if kind == kratosSecurityKey {
@@ -78,7 +129,7 @@ func (s *SessionHandler) KratosSignInMethods(ctx context.Context, identityID str
 		kinds = append(kinds, kind)
 	}
 	slices.Sort(kinds)
-	return kinds, nil
+	return kinds, answer, nil
 }
 
 // KratosIdentityHasSecondFactor reports whether the identity can reach the second

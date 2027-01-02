@@ -471,6 +471,10 @@ Kratos 自己的验证流程默认仍然开着，两种方式可以同时使用�
 - 客户端用 `If-None-Match` 回传同一路径和字段选择的 `ETag`，并附带 `known_upload_time`。指定 `key` 时需包含 `upload_time` 才可能收到 `304`。
 - 所有响应（含错误）带 `Cache-Control: no-cache`：可以缓存，但每次使用前要先向后端确认。
 
+### 9.4 客服代理的入口
+
+`POST /api/agent/mcp` 经 `haruki-public-agent-mcp` 规则放行：noop 认证，并清空全部身份头。身份只来自后端自己校验的 `Authorization: Bearer hta_…`，Kratos 会话在这里无效，这种令牌在其他路由上也无效。没有开启 `admin_agent` 时，后端没有这个路由，返回 404。
+
 ## 10. Hydra 在项目里的具体作用
 
 ### 10.1 OAuth2 浏览器兼容入口

@@ -351,6 +351,9 @@ bot_security:
 admin_agent:
   enabled: false # env ADMIN_AGENT_ENABLED
   allowed_user_ids: [] # env ADMIN_AGENT_ALLOWED_USER_IDS; Toolbox user IDs, comma separated
+  # The QQ numbers of the official bot. People enter them where their own ID
+  # belongs, and the diagnosis of an account points that out.
+  official_bot_qq: [] # env ADMIN_AGENT_OFFICIAL_BOT_QQ; comma separated
 
 # Event Tracker asks with a token of its own whether a user has bound a game
 # account; the token opens nothing else. Store only its SHA-256 here.

@@ -85,6 +85,8 @@ RFC 8628 设备授权集中在 `internal/modules/oauth2`，不另建模块；行
 
 `internal/modules/adminagent` 让名单内的超级管理员给自己电脑上的客服代理（AI 程序）一个短期令牌。`service.go` 保管并校验令牌，不依赖 Fiber；`token_handlers.go` 是管理端页面使用的接口；`authenticate.go` 是代理请求的入口检查；`audit.go` 写审计日志，同一个令牌反复被拒绝时写一条风险事件。配置是 `admin_agent`（`config/types.go`），没有开启时不注册任何路由，开启却没有写名单时拒绝启动。
 
+代理经 `POST /api/agent/mcp` 使用只读工具。`mcp_route.go` 把 Fiber 请求转给 MCP 官方库（它只认 `net/http`），请求体上限 256 KiB，带 `Origin` 的请求一律拒绝；`mcp_server.go` 在每次调用前计数并核对权限（同一属主同时最多执行两个，其余排队），之后写一条审计日志，只记被查询的 ID；`ticket_tools.go` 与 `account_tools.go` 定义工具的输入和回答，`accounts.go` 与 `account_queries.go` 是账号诊断的查询。读工单由 `tickets` 模块的 `agent_reads.go` 完成，经 `TicketReader` 在 `api/` 注入。拒绝上传的错误信息在 PostgreSQL 里先去掉网址、地址、引号内的文字和长数字再分组，同一组正则须在 PostgreSQL 与 Go 里含义相同（`TestErrorPatterns`）。
+
 ## 2. 依赖方向
 
 允许的核心依赖方向如下：

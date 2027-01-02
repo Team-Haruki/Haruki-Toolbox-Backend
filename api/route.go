@@ -117,6 +117,7 @@ func RegisterRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, depen
 	imagesModule.RegisterRoutes(apiHelper, dependencies.Images)
 	sponsorModule.RegisterSponsorRoutes(apiHelper, dependencies.AfdianConfig)
 	registerAdminRoutes(apiHelper, dependencies)
+	registerAgentRoutes(apiHelper, dependencies)
 	registerUserRoutes(apiHelper, dependencies)
 	harukiBotNeoModule.RegisterHarukiBotNeoRoutes(apiHelper)
 	publicModule.RegisterPublicRoutes(apiHelper)
@@ -201,6 +202,13 @@ func registerAdminRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 	storyModule.RegisterAdminRoutes(apiHelper, adminGroup, dependencies.Story)
 	// Registered only when admin_agent.enabled is set.
 	adminAgentModule.RegisterAdminRoutes(apiHelper, adminGroup, dependencies.AdminAgent, requireReauth)
+}
+
+// registerAgentRoutes registers what a support agent reaches with a token of its
+// own: nothing below /api/admin takes one. Registered only when
+// admin_agent.enabled is set.
+func registerAgentRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, dependencies Dependencies) {
+	adminAgentModule.RegisterAgentRoutes(apiHelper, dependencies.AdminAgent, ticketsModule.NewService(apiHelper.DBManager.DB, nil))
 }
 
 func registerUserRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, dependencies Dependencies) {

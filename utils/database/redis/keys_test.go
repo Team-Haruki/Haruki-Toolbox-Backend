@@ -70,6 +70,11 @@ func TestBuildKeys(t *testing.T) {
 			want: "haruki:admin:agent:refused:token-id",
 		},
 		{
+			name: "agent reads",
+			got:  keys.BuildAdminAgentReadKey("1234567890"),
+			want: "haruki:admin:agent:read:" + keys.hashExactIdentifier("admin-agent-owner", "1234567890"),
+		},
+		{
 			name: "game account verify",
 			got:  BuildGameAccountVerifyKey("u1", "jp", "123"),
 			want: "haruki:game-account:verify:u1:jp:123",

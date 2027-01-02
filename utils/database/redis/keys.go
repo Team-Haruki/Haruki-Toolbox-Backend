@@ -344,6 +344,12 @@ func (b KeyBuilder) BuildAdminAgentRefusalKey(tokenID string) string {
 	return buildKey(KeyPrefixHaruki, "admin", "agent", "refused", tokenID)
 }
 
+// BuildAdminAgentReadKey counts what the support agent reads for one
+// administrator.
+func (b KeyBuilder) BuildAdminAgentReadKey(userID string) string {
+	return buildKey(KeyPrefixHaruki, "admin", "agent", "read", b.hashExactIdentifier("admin-agent-owner", userID))
+}
+
 func BuildUploadIngressRateLimitKey(windowUnix int64, bucket string) string {
 	return buildKey(
 		KeyPrefixHaruki,

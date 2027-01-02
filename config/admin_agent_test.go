@@ -25,13 +25,14 @@ func TestAdminAgentDefaultsAndEnv(t *testing.T) {
 	if got := load("{}\n").AdminAgent; got.Enabled || len(got.AllowedUserIDs) != 0 {
 		t.Fatalf("default = %+v, want off", got)
 	}
-	const content = "admin_agent:\n  enabled: true\n  allowed_user_ids: [\"1\", \"2\"]\n"
-	if got := load(content).AdminAgent; !got.Enabled || !slices.Equal(got.AllowedUserIDs, []string{"1", "2"}) {
+	const content = "admin_agent:\n  enabled: true\n  allowed_user_ids: [\"1\", \"2\"]\n  official_bot_qq: [\"10001\"]\n"
+	if got := load(content).AdminAgent; !got.Enabled || !slices.Equal(got.AllowedUserIDs, []string{"1", "2"}) || !slices.Equal(got.OfficialBotQQ, []string{"10001"}) {
 		t.Fatalf("yaml = %+v", got)
 	}
 	t.Setenv("ADMIN_AGENT_ENABLED", "false")
 	t.Setenv("ADMIN_AGENT_ALLOWED_USER_IDS", "3, 4,")
-	if got := load(content).AdminAgent; got.Enabled || !slices.Equal(got.AllowedUserIDs, []string{"3", "4"}) {
+	t.Setenv("ADMIN_AGENT_OFFICIAL_BOT_QQ", "10002,10003")
+	if got := load(content).AdminAgent; got.Enabled || !slices.Equal(got.AllowedUserIDs, []string{"3", "4"}) || !slices.Equal(got.OfficialBotQQ, []string{"10002", "10003"}) {
 		t.Fatalf("env = %+v", got)
 	}
 }
@@ -42,7 +43,7 @@ func TestExampleConfigAdminAgentDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load example config: %v", err)
 	}
-	if got := cfg.AdminAgent; got.Enabled || len(got.AllowedUserIDs) != 0 {
+	if got := cfg.AdminAgent; got.Enabled || len(got.AllowedUserIDs) != 0 || len(got.OfficialBotQQ) != 0 {
 		t.Fatalf("example = %+v, want off", got)
 	}
 	contents, err := os.ReadFile("../docker-compose.yml")
@@ -61,6 +62,7 @@ func TestExampleConfigAdminAgentDisabled(t *testing.T) {
 	for name, want := range map[string][2]string{
 		"ADMIN_AGENT_ENABLED":          {"false", "${ADMIN_AGENT_ENABLED:-false}"},
 		"ADMIN_AGENT_ALLOWED_USER_IDS": {"", "${ADMIN_AGENT_ALLOWED_USER_IDS:-}"},
+		"ADMIN_AGENT_OFFICIAL_BOT_QQ":  {"", "${ADMIN_AGENT_OFFICIAL_BOT_QQ:-}"},
 	} {
 		if value, ok := example[name]; !ok || value != want[0] {
 			t.Errorf(".env.example %s = %q (present %v), want %q", name, value, ok, want[0])

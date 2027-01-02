@@ -55,6 +55,9 @@ func TestParseConfig(t *testing.T) {
 	if err != nil || !on.Enabled() || !on.allows("root") || !on.allows("second") || on.allows("third") || on.allows("") {
 		t.Fatalf("enabled: %+v, %v", on, err)
 	}
+	if bot, err := ParseConfig(Settings{Enabled: true, AllowedUserIDs: []string{"root"}, OfficialBotQQ: []string{"bot"}}); err == nil || bot.Enabled() {
+		t.Errorf("a bot that is no QQ number: %+v, %v", bot, err)
+	}
 	for _, ids := range [][]string{nil, {}, {""}, {"root", " "}, {"a b"}, {"a\x00"}} {
 		config, err := ParseConfig(Settings{Enabled: true, AllowedUserIDs: ids})
 		if err == nil || config.Enabled() || !strings.Contains(err.Error(), "admin_agent.allowed_user_ids") {
