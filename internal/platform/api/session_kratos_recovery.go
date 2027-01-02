@@ -212,6 +212,11 @@ func (s *SessionHandler) requestKratosAdmin(ctx context.Context, method, path st
 	}
 	resp, err := s.kratosHTTPClient().Do(req)
 	if err != nil {
+		// The error of the client names the whole URL, and a query can hold an
+		// address.
+		if failed, ok := errors.AsType[*url.Error](err); ok {
+			err = failed.Err
+		}
 		return nil, errors.Join(errIdentityProviderUnavailable, err)
 	}
 	defer func() { _ = resp.Body.Close() }()

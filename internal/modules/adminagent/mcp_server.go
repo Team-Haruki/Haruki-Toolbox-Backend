@@ -96,6 +96,7 @@ func (s *agentServer) handler() http.Handler {
 	s.addTicketTools(server)
 	s.addReplyTools(server)
 	s.addAccountTools(server)
+	s.addTraceTools(server)
 	s.addRequestTools(server)
 	server.AddReceivingMiddleware(s.guard)
 	options := mcpOptions

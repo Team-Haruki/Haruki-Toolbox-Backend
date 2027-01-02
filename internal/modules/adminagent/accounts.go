@@ -20,16 +20,17 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/redact"
 )
 
-// SignInReader asks the identity provider how somebody signs in.
-type SignInReader interface {
+// IdentityReader asks the identity provider about somebody.
+type IdentityReader interface {
 	KratosSignIn(ctx context.Context, identityID string) (*harukiAPIHelper.KratosSignIn, error)
+	KratosMails(ctx context.Context, identityID string, limit int) (address string, mails []harukiAPIHelper.KratosMail, err error)
 }
 
 const (
 	// diagnosisWindow is how far back refused uploads and actions are summed up.
 	diagnosisWindow = 30 * 24 * time.Hour
-	// signInBudget bounds the questions to the identity provider about all
-	// accounts of one call.
+	// signInBudget bounds the questions to the identity provider of one call, about
+	// all of its accounts.
 	signInBudget = 10 * time.Second
 	// queryTimeout leaves time to answer within the deadline of the request.
 	queryTimeout = 20 * time.Second
@@ -46,7 +47,7 @@ const (
 // address, no IP address and no credential.
 type accountService struct {
 	db            *postgresql.Client
-	signIns       SignInReader
+	identities    IdentityReader
 	tickets       TicketReader
 	officialBotQQ map[string]struct{}
 	now           func() time.Time
@@ -269,7 +270,7 @@ func (s *accountService) signInsOf(ctx context.Context, ids []string, users map[
 	for _, id := range ids {
 		state := signInState{State: signInNoIdentity, Methods: []string{}, Providers: []string{}}
 		if identity := users[id].KratosIdentityID; identity != nil && strings.TrimSpace(*identity) != "" {
-			signIn, err := s.signIns.KratosSignIn(ctx, *identity)
+			signIn, err := s.identities.KratosSignIn(ctx, *identity)
 			if err != nil {
 				state.State = signInUnavailable
 				failed, failure = failed+1, err
