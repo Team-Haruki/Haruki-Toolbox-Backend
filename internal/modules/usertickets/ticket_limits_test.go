@@ -92,7 +92,7 @@ func TestTicketBodyLimitsAndOwnerList(t *testing.T) {
 	helper := &api.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{DB: db}}
 	app := fiber.New()
 	app.Use(func(c fiber.Ctx) error { c.Locals("userID", "owner"); return c.Next() })
-	app.Post("/tickets", handleCreateOwnTicket(helper, tickets.NotificationConfig{}))
+	app.Post("/tickets", handleCreateOwnTicket(helper, tickets.NotificationConfig{}, nil))
 	app.Get("/tickets", handleListOwnTickets(helper))
 	app.Post("/tickets/:ticket_id/messages", handleAppendOwnTicketMessage(helper, tickets.NotificationConfig{}))
 	check := func(method, path, body, encoding string, want int) string {
@@ -175,7 +175,7 @@ func TestTicketTextLimitsCountCharacters(t *testing.T) {
 	helper := &api.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{DB: db}}
 	app := fiber.New()
 	app.Use(func(c fiber.Ctx) error { c.Locals("userID", "owner"); return c.Next() })
-	app.Post("/tickets", handleCreateOwnTicket(helper, tickets.NotificationConfig{}))
+	app.Post("/tickets", handleCreateOwnTicket(helper, tickets.NotificationConfig{}, nil))
 	app.Post("/tickets/:ticket_id/messages", handleAppendOwnTicketMessage(helper, tickets.NotificationConfig{}))
 	post := func(path string, payload any, want int) {
 		t.Helper()

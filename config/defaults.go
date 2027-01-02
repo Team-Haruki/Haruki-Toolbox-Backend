@@ -55,10 +55,21 @@ func DefaultLogRetention() LogRetentionConfig {
 	}
 }
 
+// DefaultTicketTriage: see TicketTriageConfig.
+func DefaultTicketTriage() TicketTriageConfig {
+	return TicketTriageConfig{
+		ResponseFormat:    "json_schema",
+		TimeoutSeconds:    30,
+		DailyLimit:        100,
+		PerUserDailyLimit: 5,
+	}
+}
+
 func defaultConfig() Config {
 	return Config{
 		UploadLimits: DefaultUploadLimits(),
 		LogRetention: DefaultLogRetention(),
+		TicketTriage: DefaultTicketTriage(),
 		Backend: BackendConfig{
 			AutoMigrate:          false,
 			ShutdownTimeout:      10,

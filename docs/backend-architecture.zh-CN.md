@@ -27,7 +27,7 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | `internal/platform/api` | HTTP 公共响应、会话验证、身份集成、审计及游戏数据访问；`data`、`ios` 为子包 |
 | `internal/platform/upload` | 游戏上传预处理、Suite 复原编排、同步与通知 |
 | `internal/platform/gamebindings` | 游戏账号绑定的规则：绑定、转移、解绑与默认账号，用户端与管理端共用 |
-| `internal/platform/runtimeconfig` | 可由管理员修改的运行期设置（如 `oauth2DeviceFlowEnabled`、`diagnosticsEnabled`） |
+| `internal/platform/runtimeconfig` | 可由管理员修改的运行期设置（如 `oauth2DeviceFlowEnabled`、`diagnosticsEnabled`、`ticketTriageMode`） |
 | `internal/platform/mailnotify` | 有界的通知邮件派发 |
 | `internal/platform/mailcode` | 寄到 QQ 邮箱的 6 位验证码：所有用户合计的错误上限 |
 | `internal/platform/mailtemplate` | 所有邮件（含生成的 Kratos 邮件模板）的统一版式与内容 |
@@ -81,6 +81,20 @@ RFC 8628 设备授权集中在 `internal/modules/oauth2`，不另建模块；行
 
 `internal/modules/botsecurity` 是一个完整业务域：Haruki Cloud 推送的 bot 安全告警（阈值越线）由内部接口接收并去重写入 Toolbox 库的 `bot_security_alerts`（不对外、不经 Oathkeeper，只在配置了 `bot_security.ingest_token_sha256` 时注册）；管理端在 `/api/admin/bot-security` 下列出、处理与汇总告警，告警所属 bot 的主人 QQ 按页批量从 Bot 库查询，Bot 库不可用时只置空、不让列表失败。
 
+### 工单预审的代码落点
+
+`internal/modules/tickettriage` 让一个语言模型先看新工单：它从固定的清单里选出类别、建议的处理方式（转人工、回答、追问、关闭）和还缺的信息，写一句摘要，后端规则复核后存入 `ticket_triages`（每张工单一行，随工单删除）。目前只判断和记录：工单、消息和通知邮件都不变，结果也没有接口返回。
+
+- **两个开关**：启动配置 `ticket_triage.enabled`（服务地址、模型、密钥文件、时限与每日上限在同一节，启用时在启动阶段校验）和运行时设置 `ticketTriageMode`：`off`、`observe`、`auto`，缺失或无法识别视为 `off`；`auto` 目前与 `observe` 相同，管理端接口拒绝设为它
+- **队列就是数据库**：创建工单的事务里顺带写一行 `pending`，写在 savepoint 中（`Tx.Attempt`），限时半秒，失败只记日志，工单照常创建。提交后唤醒本进程的 worker；它同时每 30 秒查一次，接手重启或其他实例留下的行。领取靠条件更新 `attempts`，多个实例不会重复判断；超过 5 分钟还没有判断的记为失败，不再补判。关闭进程时放弃正在进行的请求并归还这一行
+- **发出去的内容**：只有标题、分类和第一条消息，先经 `redactText` 去掉邮箱、链接、6 位以上数字和像密码、引继码、令牌的文字。没有用户 ID、工单编号或任何账号信息。工单文字放在单独一条消息的 JSON 值里，与指令分开
+- **收回来的内容**：`parseAnswer` 只接受清单中的值，多一个字段、摘要过长或含控制字符都算失败。失败的一律建议转人工，并记下错误代码
+- **后端规则**（`decide`、`saysNothing`）只会把模型的选择改成转人工。建议关闭要模型和 `saysNothing` 都同意；重复工单由 `nearlySame` 比较文字得出，不问模型
+- **费用**：每人和所有人的每日次数在 Redis 中原子计数，Redis 不可用时不发请求
+- **日志**：每张工单一行，只有工单编号、类别、处理方式、耗时与错误代码
+
+提示词在 `prompt.txt`，改动后 `prompt_version` 自动变化。`testdata/tickets.json` 是编造的例子与应有的结果，真实工单不得放进去；用真实模型评测的方法见 `live_test.go`。
+
 ## 2. 依赖方向
 
 允许的核心依赖方向如下：
@@ -117,7 +131,7 @@ main -> bootstrap -> api -> modules -> platform
 `Application.Serve` 只负责运行并响应取消；`Application.Close` 幂等完成关闭。收到停止信号后依次执行：
 
 1. **通知任务组**（`TaskGroup.BeginShutdown`）：立即执行，先于任何可能耗时的阶段。此后不再有任务能进入不可逆步骤（`background.EnterCritical` 返回 false），只在等待的任务（等确认、等验证码、等重试）马上结束。任务组这时仍接受新任务，因为正在收尾的请求可能还要派生后续工作。
-2. **停止长期 scheduler**：爱发电同步、OAuth2 设备授权回收器（`oauth2.device_flow.enabled=true` 时启动，不受运行时总开关影响）、日志保留期清理、性能采样、诊断监听器等。
+2. **停止长期 scheduler**：爱发电同步、OAuth2 设备授权回收器（`oauth2.device_flow.enabled=true` 时启动，不受运行时总开关影响）、日志保留期清理、工单预审、性能采样、诊断监听器等。
 3. **Fiber 停止接收请求并完成 handler drain**。
 4. **封口任务组并有界等待**（`TaskGroup.Drain`）：upload audit、上传 fanout、birthday/webhook 通知、iOS 异步组包、引继任务都属于请求派生的有限任务。
 

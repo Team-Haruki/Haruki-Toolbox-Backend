@@ -76,6 +76,7 @@ go run ./main.go                                # 运行（需要 haruki-toolbox
 - `internal/modules/images/` — 以文件保存的公开图片：头像（`/avatars/`，取自 `user_system.avatar_save_dir`）、友链图片与页面图标（`static_images.directory`，未配置则不提供）。只发 PNG、JPEG、GIF、WebP，文件名先按白名单核对再经 `os.OpenInRoot` 打开；正文以流发送，访问日志和中间件不得读取它（`TestAnswersFromFilesStayFiles`）
 - `internal/modules/harukibotneo/` — HarukiBot NEO 注册与凭据重置（状态、发信、注册/重置）
 - `internal/modules/botsecurity/` — Haruki Cloud 推送的 bot 安全告警：内部接收（`bot_security.ingest_token_sha256`，未配置不注册路由）与 `/api/admin/bot-security` 管理端；主人 QQ 从 Bot 库按页批量解析，Bot 库不可用时置空
+- `internal/modules/tickettriage/` — 新工单的预审：语言模型给出类别与建议，后端规则复核后写入 `ticket_triages`；目前只判断和记录，不改动、不回复、不关闭工单。`ticket_triage.enabled` 与运行时设置 `ticketTriageMode`（缺失视为 `off`）都打开才运行。工单文字只经 `redactText` 去掉隐私后发出，不进日志和错误信息；它的任何故障都不得影响创建工单；`testdata/` 只放编造的例子（`docs/backend-architecture.zh-CN.md` 的「工单预审的代码落点」）
 - `internal/modules/sponsor/` + `adminsponsor/` — 爱发电赞助墙（公开读取 + webhook；爱发电 webhook 无签名，真实性靠 URL secret 和/或经爱发电 API 回查订单）与管理端。赞助时长分两个来源：爱发电时长由 `sponsor_afdian_orders` 中的订单重算，手动时长是管理员录入的 `sponsor_manual_durations` 条目（带备注、录入人），实际到期 = 爱发电时长之后依次接上手动条目。订单分类（`ClassifyAfdianOrder`）、两源合并（`ComputeAfdianPeriod` / `ComputeEffectiveExpiry`）与「当前 / 曾经」分类（`SponsorCategory`，实际到期在未来即当前，其余一律为曾经）只在 `sponsor/duration.go` 与 `helpers.go` 各有一处，公开接口直接下发 `category`，不要在别处（包括前端）另行推导；`sponsors.plan_expires_at`、`is_active`、`has_duration` 等只是重算出的缓存。手动条目、备注与订单金额只出现在管理端接口。订单留言也是写给维护者的：`sponsors.message` 存最新的订单留言，赞助墙只显示 `public_message`（管理员写的，或管理员选择公开的文字，见 `sponsor/message.go`），新订单不会改动它
 - `internal/platform/gamebindings/` — 游戏账号绑定规则的唯一实现：绑定、转移、解绑、修改授权开关与选择默认账号都经 `Reserve` 得到的 `Reservation` 执行，它锁住游戏账号，在可能产生新的默认账号时一并锁住相关用户，并统一处理默认标记、赞助框、数据授权与公开缓存。用户端（`usergamebindings`）与管理端（`admingamebindings`、`adminusers`）共用，不要在模块里直接改绑定的属主或 `is_default`
 - `internal/platform/inheritvault/` — 引继码保险库：用户密钥对（私钥先经 Argon2id 由 Toolbox 密码或保险库 PIN 包裹、再经服务端主密钥包裹）、按用户公钥密封的游戏登录凭据与新引继码、PostgreSQL 写入失败时的 Redis 暂存与回填、回收器。引继任务与保险库的接口在 `internal/modules/upload/inherit_*.go`，契约见 `docs/inherit-jobs.md`
@@ -223,6 +224,7 @@ Hydra subject 当前采用“优先 Kratos identity ID，兼容 fallback 本地 
   - 本地没有设置变量时跳过；CI 设置了 `HARUKI_TEST_REQUIRE_PG`，缺少变量会直接失败。新增 DSN 变量时，同时加进 `ci.yml` 中 `go` job 的 `env`
   - 本地运行示例：`GAMEDATA_WRITE_TEST_PG='postgres://user:pass@localhost:5432/test?sslmode=disable' go test ./utils/database/gamedata`
 - 真实 Hydra 的设备授权测试（`internal/modules/oauth2/hydra_device_live_test.go`，build tag `hydra_live`）不在 `go test ./...` 里，需要真实 Hydra：本地步骤见 `docs/ory-suite-usage.zh-CN.md` §11.3，CI 见下文 `Device flow live`
+- 改工单预审的提示词、规则或例子后，用真实模型跑 `internal/modules/tickettriage` 的评测（build tag `triage_live`，不在 `go test ./...` 里，要花钱并把例子发给所配置的服务，命令与环境变量见 `live_test.go`）
 - 改 `external/identity-ingress/` 时跑身份入口测试（`internal/architecture/identity_ingress_live_test.go`，build tag `ingress_live`），需要真实 Caddy：步骤见 `external/identity-ingress/README.md`，CI 见下文 `Identity ingress`
 
 Ory 相关改动尤其建议关注：

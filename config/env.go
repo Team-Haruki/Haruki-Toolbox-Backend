@@ -53,11 +53,23 @@ func applyEnvOverrides(cfg *Config) error {
 		"LOG_RETENTION_SYSTEM_LOGS_DAYS":         &cfg.LogRetention.SystemLogsDays,
 		"LOG_RETENTION_RISK_EVENTS_DAYS":         &cfg.LogRetention.RiskEventsDays,
 		"LOG_RETENTION_BOT_SECURITY_ALERTS_DAYS": &cfg.LogRetention.BotSecurityAlertsDays,
+
+		"TICKET_TRIAGE_TIMEOUT_SECONDS":      &cfg.TicketTriage.TimeoutSeconds,
+		"TICKET_TRIAGE_DAILY_LIMIT":          &cfg.TicketTriage.DailyLimit,
+		"TICKET_TRIAGE_PER_USER_DAILY_LIMIT": &cfg.TicketTriage.PerUserDailyLimit,
 	} {
 		if err := overrideInt(target, key); err != nil {
 			return err
 		}
 	}
+
+	if err := overrideBool(&cfg.TicketTriage.Enabled, "TICKET_TRIAGE_ENABLED"); err != nil {
+		return err
+	}
+	overrideString(&cfg.TicketTriage.BaseURL, "TICKET_TRIAGE_BASE_URL")
+	overrideString(&cfg.TicketTriage.Model, "TICKET_TRIAGE_MODEL")
+	overrideString(&cfg.TicketTriage.APIKeyFile, "TICKET_TRIAGE_API_KEY_FILE")
+	overrideString(&cfg.TicketTriage.ResponseFormat, "TICKET_TRIAGE_RESPONSE_FORMAT")
 
 	overrideString(&cfg.Redis.Host, "REDIS_HOST")
 	if err := overrideInt(&cfg.Redis.Port, "REDIS_PORT"); err != nil {

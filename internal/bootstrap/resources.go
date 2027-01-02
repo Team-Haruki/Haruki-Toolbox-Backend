@@ -213,6 +213,12 @@ func prepareToolboxDatabase(cfg harukiConfig.Config, entClient *dbManager.Client
 			return fmt.Errorf("check inherit_vault_tombstones; apply the Toolbox Ent schema migration: %w", err)
 		}
 	}
+	if cfg.TicketTriage.Enabled {
+		if _, err := entClient.TicketTriage.Query().Limit(1).IDs(uploadSchemaCtx); err != nil {
+			cancelUploadSchema()
+			return fmt.Errorf("check ticket_triages; apply the Toolbox Ent schema migration: %w", err)
+		}
+	}
 	if err := ensureCanonicalGameAccountBindings(uploadSchemaCtx, entClient.SQLDB(), cfg.Backend.AutoMigrate); err != nil {
 		cancelUploadSchema()
 		return fmt.Errorf("ensure canonical game account identities: %w", err)
