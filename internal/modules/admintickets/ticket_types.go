@@ -68,6 +68,7 @@ type adminTicketMessageItem struct {
 	SenderRole     string    `json:"senderRole"`
 	Message        string    `json:"message"`
 	Internal       bool      `json:"internal"`
+	ViaAgent       bool      `json:"viaAgent"`
 	CreatedAt      time.Time `json:"createdAt"`
 }
 

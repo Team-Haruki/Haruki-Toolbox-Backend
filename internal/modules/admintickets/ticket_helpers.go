@@ -167,6 +167,7 @@ func buildAdminTicketMessageItems(rows []*postgresql.TicketMessage, userNameByUs
 			SenderRole: string(row.SenderRole),
 			Message:    row.Message,
 			Internal:   row.Internal,
+			ViaAgent:   row.ViaAgent,
 			CreatedAt:  row.CreatedAt.UTC(),
 		}
 		if row.SenderUserID != nil {

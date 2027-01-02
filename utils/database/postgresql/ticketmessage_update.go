@@ -105,6 +105,20 @@ func (_u *TicketMessageUpdate) SetNillableInternal(v *bool) *TicketMessageUpdate
 	return _u
 }
 
+// SetViaAgent sets the "via_agent" field.
+func (_u *TicketMessageUpdate) SetViaAgent(v bool) *TicketMessageUpdate {
+	_u.mutation.SetViaAgent(v)
+	return _u
+}
+
+// SetNillableViaAgent sets the "via_agent" field if the given value is not nil.
+func (_u *TicketMessageUpdate) SetNillableViaAgent(v *bool) *TicketMessageUpdate {
+	if v != nil {
+		_u.SetViaAgent(*v)
+	}
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *TicketMessageUpdate) SetCreatedAt(v time.Time) *TicketMessageUpdate {
 	_u.mutation.SetCreatedAt(v)
@@ -211,6 +225,9 @@ func (_u *TicketMessageUpdate) sqlSave(ctx context.Context) (_node int, err erro
 	}
 	if value, ok := _u.mutation.Internal(); ok {
 		_spec.SetField(ticketmessage.FieldInternal, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.ViaAgent(); ok {
+		_spec.SetField(ticketmessage.FieldViaAgent, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(ticketmessage.FieldCreatedAt, field.TypeTime, value)
@@ -336,6 +353,20 @@ func (_u *TicketMessageUpdateOne) SetInternal(v bool) *TicketMessageUpdateOne {
 func (_u *TicketMessageUpdateOne) SetNillableInternal(v *bool) *TicketMessageUpdateOne {
 	if v != nil {
 		_u.SetInternal(*v)
+	}
+	return _u
+}
+
+// SetViaAgent sets the "via_agent" field.
+func (_u *TicketMessageUpdateOne) SetViaAgent(v bool) *TicketMessageUpdateOne {
+	_u.mutation.SetViaAgent(v)
+	return _u
+}
+
+// SetNillableViaAgent sets the "via_agent" field if the given value is not nil.
+func (_u *TicketMessageUpdateOne) SetNillableViaAgent(v *bool) *TicketMessageUpdateOne {
+	if v != nil {
+		_u.SetViaAgent(*v)
 	}
 	return _u
 }
@@ -476,6 +507,9 @@ func (_u *TicketMessageUpdateOne) sqlSave(ctx context.Context) (_node *TicketMes
 	}
 	if value, ok := _u.mutation.Internal(); ok {
 		_spec.SetField(ticketmessage.FieldInternal, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.ViaAgent(); ok {
+		_spec.SetField(ticketmessage.FieldViaAgent, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(ticketmessage.FieldCreatedAt, field.TypeTime, value)

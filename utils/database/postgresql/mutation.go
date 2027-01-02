@@ -22250,6 +22250,7 @@ type TicketMessageMutation struct {
 	sender_role    *ticketmessage.SenderRole
 	message        *string
 	internal       *bool
+	via_agent      *bool
 	created_at     *time.Time
 	clearedFields  map[string]struct{}
 	ticket         *int
@@ -22550,6 +22551,42 @@ func (m *TicketMessageMutation) ResetInternal() {
 	m.internal = nil
 }
 
+// SetViaAgent sets the "via_agent" field.
+func (m *TicketMessageMutation) SetViaAgent(b bool) {
+	m.via_agent = &b
+}
+
+// ViaAgent returns the value of the "via_agent" field in the mutation.
+func (m *TicketMessageMutation) ViaAgent() (r bool, exists bool) {
+	v := m.via_agent
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldViaAgent returns the old "via_agent" field's value of the TicketMessage entity.
+// If the TicketMessage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TicketMessageMutation) OldViaAgent(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldViaAgent is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldViaAgent requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldViaAgent: %w", err)
+	}
+	return oldValue.ViaAgent, nil
+}
+
+// ResetViaAgent resets all changes to the "via_agent" field.
+func (m *TicketMessageMutation) ResetViaAgent() {
+	m.via_agent = nil
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *TicketMessageMutation) SetCreatedAt(t time.Time) {
 	m.created_at = &t
@@ -22647,7 +22684,7 @@ func (m *TicketMessageMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *TicketMessageMutation) Fields() []string {
-	fields := make([]string, 0, 6)
+	fields := make([]string, 0, 7)
 	if m.ticket != nil {
 		fields = append(fields, ticketmessage.FieldTicketID)
 	}
@@ -22662,6 +22699,9 @@ func (m *TicketMessageMutation) Fields() []string {
 	}
 	if m.internal != nil {
 		fields = append(fields, ticketmessage.FieldInternal)
+	}
+	if m.via_agent != nil {
+		fields = append(fields, ticketmessage.FieldViaAgent)
 	}
 	if m.created_at != nil {
 		fields = append(fields, ticketmessage.FieldCreatedAt)
@@ -22684,6 +22724,8 @@ func (m *TicketMessageMutation) Field(name string) (ent.Value, bool) {
 		return m.Message()
 	case ticketmessage.FieldInternal:
 		return m.Internal()
+	case ticketmessage.FieldViaAgent:
+		return m.ViaAgent()
 	case ticketmessage.FieldCreatedAt:
 		return m.CreatedAt()
 	}
@@ -22705,6 +22747,8 @@ func (m *TicketMessageMutation) OldField(ctx context.Context, name string) (ent.
 		return m.OldMessage(ctx)
 	case ticketmessage.FieldInternal:
 		return m.OldInternal(ctx)
+	case ticketmessage.FieldViaAgent:
+		return m.OldViaAgent(ctx)
 	case ticketmessage.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	}
@@ -22750,6 +22794,13 @@ func (m *TicketMessageMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetInternal(v)
+		return nil
+	case ticketmessage.FieldViaAgent:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetViaAgent(v)
 		return nil
 	case ticketmessage.FieldCreatedAt:
 		v, ok := value.(time.Time)
@@ -22833,6 +22884,9 @@ func (m *TicketMessageMutation) ResetField(name string) error {
 		return nil
 	case ticketmessage.FieldInternal:
 		m.ResetInternal()
+		return nil
+	case ticketmessage.FieldViaAgent:
+		m.ResetViaAgent()
 		return nil
 	case ticketmessage.FieldCreatedAt:
 		m.ResetCreatedAt()

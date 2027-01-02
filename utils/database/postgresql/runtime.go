@@ -1037,8 +1037,12 @@ func init() {
 	ticketmessageDescInternal := ticketmessageFields[4].Descriptor()
 	// ticketmessage.DefaultInternal holds the default value on creation for the internal field.
 	ticketmessage.DefaultInternal = ticketmessageDescInternal.Default.(bool)
+	// ticketmessageDescViaAgent is the schema descriptor for via_agent field.
+	ticketmessageDescViaAgent := ticketmessageFields[5].Descriptor()
+	// ticketmessage.DefaultViaAgent holds the default value on creation for the via_agent field.
+	ticketmessage.DefaultViaAgent = ticketmessageDescViaAgent.Default.(bool)
 	// ticketmessageDescCreatedAt is the schema descriptor for created_at field.
-	ticketmessageDescCreatedAt := ticketmessageFields[5].Descriptor()
+	ticketmessageDescCreatedAt := ticketmessageFields[6].Descriptor()
 	// ticketmessage.DefaultCreatedAt holds the default value on creation for the created_at field.
 	ticketmessage.DefaultCreatedAt = ticketmessageDescCreatedAt.Default.(func() time.Time)
 	uploadlogFields := schema.UploadLog{}.Fields()

@@ -75,6 +75,11 @@ func Internal(v bool) predicate.TicketMessage {
 	return predicate.TicketMessage(sql.FieldEQ(FieldInternal, v))
 }
 
+// ViaAgent applies equality check predicate on the "via_agent" field. It's identical to ViaAgentEQ.
+func ViaAgent(v bool) predicate.TicketMessage {
+	return predicate.TicketMessage(sql.FieldEQ(FieldViaAgent, v))
+}
+
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.TicketMessage {
 	return predicate.TicketMessage(sql.FieldEQ(FieldCreatedAt, v))
@@ -268,6 +273,16 @@ func InternalEQ(v bool) predicate.TicketMessage {
 // InternalNEQ applies the NEQ predicate on the "internal" field.
 func InternalNEQ(v bool) predicate.TicketMessage {
 	return predicate.TicketMessage(sql.FieldNEQ(FieldInternal, v))
+}
+
+// ViaAgentEQ applies the EQ predicate on the "via_agent" field.
+func ViaAgentEQ(v bool) predicate.TicketMessage {
+	return predicate.TicketMessage(sql.FieldEQ(FieldViaAgent, v))
+}
+
+// ViaAgentNEQ applies the NEQ predicate on the "via_agent" field.
+func ViaAgentNEQ(v bool) predicate.TicketMessage {
+	return predicate.TicketMessage(sql.FieldNEQ(FieldViaAgent, v))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

@@ -564,6 +564,31 @@ func requestAdminTicketView(t *testing.T, app *fiber.App, method, path, body str
 	return raw
 }
 
+func TestTicketDetailTellsWhatASupportAgentWrote(t *testing.T) {
+	helper := newAdminTicketVisibilityTestHelper(t)
+	seedAdminTicketVisibilityUser(t, helper, "admin", adminCoreModule.RoleAdmin)
+	seedAdminTicketVisibilityUser(t, helper, "creator", adminCoreModule.RoleUser)
+	seedAdminTicketVisibilityTicket(t, helper, "visible", "creator", time.Now().UTC())
+	row := helper.DBManager.DB.Ticket.Query().OnlyX(t.Context())
+	helper.DBManager.DB.TicketMessage.Create().SetTicketID(row.ID).SetSenderRole(ticketmessage.SenderRoleAdmin).SetSenderUserID("admin").
+		SetMessage("by the agent").SetViaAgent(true).ExecX(t.Context())
+	app := newAdminTicketVisibilityTestApp("admin", adminCoreModule.RoleAdmin)
+	app.Get("/tickets/:ticket_id", handleAdminGetTicketDetail(helper))
+	app.Post("/tickets/:ticket_id/messages", handleAdminAppendTicketMessage(helper, ticketsModule.NotificationConfig{}))
+	if answer := requestAdminTicketView(t, app, http.MethodPost, "/tickets/visible/messages", `{"message":"by hand"}`, http.StatusOK); !strings.Contains(string(answer), `"viaAgent":false`) {
+		t.Errorf("a reply by hand answers %s", answer)
+	}
+	var body struct {
+		UpdatedData adminTicketDetailResponse `json:"updatedData"`
+	}
+	if err := json.Unmarshal(requestAdminTicketView(t, app, http.MethodGet, "/tickets/visible", "", http.StatusOK), &body); err != nil {
+		t.Fatal(err)
+	}
+	if got := body.UpdatedData.Messages; len(got) != 2 || !got[0].ViaAgent || got[0].SenderUserID != "admin" || got[1].ViaAgent {
+		t.Fatalf("messages = %+v", got)
+	}
+}
+
 func TestOrdinaryAdminCanReplyAndResolveVisibleTicket(t *testing.T) {
 	helper := newAdminTicketVisibilityTestHelper(t)
 	seedAdminTicketVisibilityUser(t, helper, "admin", adminCoreModule.RoleAdmin)

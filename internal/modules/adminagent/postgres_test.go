@@ -12,6 +12,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/pgtest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/adminagenttoken"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 
 	_ "github.com/lib/pq"
@@ -77,5 +78,33 @@ func TestRacingRequestsMakeTwoTokens(t *testing.T) {
 	instances[1].User.DeleteOneID("root").ExecX(t.Context())
 	if n := instances[0].AdminAgentToken.Query().CountX(t.Context()); n != 0 {
 		t.Fatalf("%d tokens of a deleted user", n)
+	}
+}
+
+// A version from before the column shares the database until it is replaced, and
+// after a rollback.
+func TestOlderVersionsWriteTicketMessages(t *testing.T) {
+	db := openPostgres(t, pgtest.Schema(t, postgresDSN))
+	if err := db.Schema.Create(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	row := db.Ticket.Create().SetTicketID("TK-1").SetCreatorUserID("alice").SetSubject("x").SaveX(t.Context())
+	write := func(text string) {
+		t.Helper()
+		if _, err := db.SQLDB().ExecContext(t.Context(), `INSERT INTO ticket_messages (ticket_id, sender_role, message, internal, created_at)
+			VALUES ($1, 'user', $2, false, now())`, row.ID, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.SQLDB().ExecContext(t.Context(), `ALTER TABLE ticket_messages DROP COLUMN via_agent`); err != nil {
+		t.Fatal(err)
+	}
+	write("before the column")
+	if err := db.Schema.Create(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	write("after it")
+	if got := db.TicketMessage.Query().Where(ticketmessage.ViaAgent(false)).CountX(t.Context()); got != 2 {
+		t.Fatalf("%d messages are not by an agent, want 2", got)
 	}
 }
