@@ -12,7 +12,6 @@ import (
 	platformPagination "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/pagination"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 
 	sql "entgo.io/ent/dialect/sql"
@@ -38,10 +37,6 @@ func handleAdminListTickets(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelper
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to count tickets")
 		}
 		rows, err := baseQuery.Clone().
-			WithMessages(func(q *postgresql.TicketMessageQuery) {
-				q.Where(ticketsModule.LimitAdminMessageVisibility(actorRole)).
-					Order(ticketmessage.ByCreatedAt(sql.OrderDesc()), ticketmessage.ByID(sql.OrderDesc())).Limit(1)
-			}).
 			Order(ticket.ByUpdatedAt(sql.OrderDesc()), ticket.ByID(sql.OrderDesc())).
 			Offset((filters.Page-1)*filters.PageSize).
 			Limit(filters.PageSize).
@@ -51,6 +46,9 @@ func handleAdminListTickets(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelper
 			All(c.Context())
 		if err != nil {
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query tickets")
+		}
+		if err := ticketsModule.LoadLatestMessages(c.Context(), apiHelper.DBManager.DB, actorRole, rows...); err != nil {
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query the last messages of tickets")
 		}
 
 		totalPages := platformPagination.CalculateTotalPages(total, filters.PageSize)
@@ -110,7 +108,7 @@ func handleAdminGetTicketDetail(apiHelper *harukiAPIHelper.HarukiToolboxRouterHe
 		}
 		if beforeID == 0 {
 			row.Edges.Messages = messages
-		} else if err := loadLatestAdminTicketMessage(c.Context(), apiHelper.DBManager.DB, actorRole, row); err != nil {
+		} else if err := ticketsModule.LoadLatestMessages(c.Context(), apiHelper.DBManager.DB, actorRole, row); err != nil {
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query latest ticket message")
 		}
 		userIDs := append(collectAdminTicketUserIDs([]*postgresql.Ticket{row}), collectAdminTicketMessageSenderUserIDs(messages)...)
@@ -244,7 +242,7 @@ func handleAdminUpdateTicketStatus(apiHelper *harukiAPIHelper.HarukiToolboxRoute
 			}
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to update ticket status")
 		}
-		if err := loadLatestAdminTicketMessage(c.Context(), apiHelper.DBManager.DB, actorRole, updated); err != nil {
+		if err := ticketsModule.LoadLatestMessages(c.Context(), apiHelper.DBManager.DB, actorRole, updated); err != nil {
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query updated ticket")
 		}
 
@@ -355,7 +353,7 @@ func handleAdminAssignTicket(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpe
 		if err := tx.Commit(); err != nil {
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to assign ticket")
 		}
-		if err := loadLatestAdminTicketMessage(c.Context(), apiHelper.DBManager.DB, actorRole, updated); err != nil {
+		if err := ticketsModule.LoadLatestMessages(c.Context(), apiHelper.DBManager.DB, actorRole, updated); err != nil {
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query updated ticket")
 		}
 		userNameByUserID, err := loadAdminTicketUserNames(c.Context(), apiHelper.DBManager.DB, collectAdminTicketUserIDs([]*postgresql.Ticket{updated}))

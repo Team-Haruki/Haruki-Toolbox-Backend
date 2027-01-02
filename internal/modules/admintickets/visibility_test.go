@@ -147,6 +147,57 @@ func TestHandleAdminListTicketsScopesCountAndPaginationByCreatorRole(t *testing.
 	})
 }
 
+// Each ticket of a page shows its own last message, out of those that the
+// administrator may see.
+func TestTicketListShowsTheLastMessageOfEveryTicket(t *testing.T) {
+	apiHelper := newAdminTicketVisibilityTestHelper(t)
+	for id, role := range map[string]string{"admin-actor": adminCoreModule.RoleAdmin, "super-actor": adminCoreModule.RoleSuperAdmin, "user-creator": adminCoreModule.RoleUser} {
+		seedAdminTicketVisibilityUser(t, apiHelper, id, role)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	db := apiHelper.DBManager.DB
+	for _, id := range []string{"ticket-a", "ticket-b", "ticket-c"} {
+		seedAdminTicketVisibilityTicket(t, apiHelper, id, "user-creator", now)
+		row := db.Ticket.Query().Where(ticket.TicketIDEQ(id)).OnlyX(t.Context())
+		for i, sender := range []string{"user-creator", "admin-actor", "super-actor"} {
+			role := ticketmessage.SenderRoleAdmin
+			if i == 0 {
+				role = ticketmessage.SenderRoleUser
+			}
+			db.TicketMessage.Create().SetTicketID(row.ID).SetSenderUserID(sender).SetSenderRole(role).
+				SetMessage(id + " by " + sender).SetCreatedAt(now.Add(time.Duration(i) * time.Minute)).ExecX(t.Context())
+		}
+	}
+	seedAdminTicketVisibilityTicket(t, apiHelper, "ticket-empty", "user-creator", now)
+
+	for actor, want := range map[string]string{"admin-actor": " by admin-actor", "super-actor": " by super-actor"} {
+		role := adminCoreModule.RoleAdmin
+		if actor == "super-actor" {
+			role = adminCoreModule.RoleSuperAdmin
+		}
+		app := newAdminTicketVisibilityTestApp(actor, role)
+		app.Get("/tickets", handleAdminListTickets(apiHelper))
+		var decoded struct {
+			UpdatedData adminTicketListResponse `json:"updatedData"`
+		}
+		if err := json.Unmarshal(requestAdminTicketView(t, app, http.MethodGet, "/tickets", "", http.StatusOK), &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if len(decoded.UpdatedData.Items) != 4 {
+			t.Fatalf("%s sees %d tickets, want 4", actor, len(decoded.UpdatedData.Items))
+		}
+		for _, item := range decoded.UpdatedData.Items {
+			expected := item.TicketID + want
+			if item.TicketID == "ticket-empty" {
+				expected = ""
+			}
+			if item.LastMessagePreview != expected || (item.LastMessageAt == nil) != (expected == "") {
+				t.Errorf("%s: last message of %s = %q, want %q", actor, item.TicketID, item.LastMessagePreview, expected)
+			}
+		}
+	}
+}
+
 // Working on a ticket changes nothing of the account it comes from.
 func TestAdminsWorkOnTicketsOfOtherAdmins(t *testing.T) {
 	apiHelper := newAdminTicketVisibilityTestHelper(t)
