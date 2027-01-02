@@ -2,6 +2,7 @@ package redis
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -86,6 +87,30 @@ func TestGiveBack(t *testing.T) {
 	if srv.Exists(key) {
 		t.Fatal("an ended counter was started again")
 	}
+}
+
+func TestTakeFromAll(t *testing.T) {
+	t.Parallel()
+
+	manager, srv := newTestRedisManager(t)
+	counters := []Counter{{Key: "take:day", Limit: 15, Window: time.Hour}, {Key: "take:hour", Limit: 10, Window: time.Minute}}
+	take := func(amount, wantLimited int, wantCounts ...int64) {
+		t.Helper()
+		limited, counts, err := manager.TakeFromAll(t.Context(), amount, counters...)
+		if err != nil || limited != wantLimited || !slices.Equal(counts, wantCounts) {
+			t.Fatalf("take %d = %d, %v, %v, want %d, %v", amount, limited, counts, err, wantLimited, wantCounts)
+		}
+	}
+	take(4, -1, 4, 4)
+	srv.FastForward(20 * time.Second)
+	take(7, 1) // three too many, and none of the seven is counted
+	take(6, -1, 10, 10)
+	if day, hour := srv.TTL("take:day"), srv.TTL("take:hour"); day != time.Hour-20*time.Second || hour != 40*time.Second {
+		t.Fatalf("the windows end in %v and %v", day, hour)
+	}
+	srv.FastForward(40 * time.Second)
+	take(6, 0)
+	take(5, -1, 15, 5)
 }
 
 func TestDeleteCacheIfValueMatches(t *testing.T) {

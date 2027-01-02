@@ -17,6 +17,7 @@ import (
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
 	harukiRedis "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/redis"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/smtp"
 	"github.com/alicebob/miniredis/v2"
@@ -80,6 +81,42 @@ func TestOwnTicketDetailPagesMessagesAndRejectsForeignCursors(t *testing.T) {
 	read(fmt.Sprintf("?before_message_id=%d", internal.ID), http.StatusNotFound, false)
 	read(fmt.Sprintf("?before_message_id=%d", foreign.ID), http.StatusNotFound, false)
 	read("?before_message_id=0", http.StatusBadRequest, false)
+}
+
+// That a support agent wrote a reply is for administrators only.
+func TestUsersAreNotToldOfTheSupportAgent(t *testing.T) {
+	db := enttest.Open(t, "sqlite3", "file:"+t.Name()+"?mode=memory&cache=shared&_fk=1")
+	defer db.Close()
+	row := db.Ticket.Create().SetTicketID("owned").SetCreatorUserID("owner").SetSubject("fixture").SaveX(t.Context())
+	db.TicketMessage.Create().SetTicketID(row.ID).SetSenderRole(ticketmessage.SenderRoleAdmin).SetViaAgent(true).SetMessage("an answer").ExecX(t.Context())
+	helper := &api.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{DB: db}}
+	app := fiber.New()
+	app.Use(func(c fiber.Ctx) error { c.Locals("userID", "owner"); return c.Next() })
+	app.Get("/tickets", handleListOwnTickets(helper))
+	app.Get("/tickets/:ticket_id", handleGetOwnTicketDetail(helper))
+	app.Post("/tickets/:ticket_id/messages", handleAppendOwnTicketMessage(helper, tickets.NotificationConfig{}))
+	app.Post("/tickets/:ticket_id/close", handleCloseOwnTicket(helper))
+	for _, request := range []struct{ method, path, body, shows string }{
+		{http.MethodGet, "/tickets", "", "fixture"},
+		{http.MethodGet, "/tickets/owned", "", "an answer"},
+		{http.MethodPost, "/tickets/owned/messages", `{"message":"thanks"}`, "thanks"},
+		{http.MethodPost, "/tickets/owned/close", "", "fixture"},
+	} {
+		req := httptest.NewRequest(request.method, request.path, strings.NewReader(request.body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(body), request.shows) {
+			t.Fatalf("%s %s: %d %s, %v", request.method, request.path, resp.StatusCode, body, err)
+		}
+		if strings.Contains(strings.ToLower(string(body)), "agent") {
+			t.Errorf("%s %s tells the user: %s", request.method, request.path, body)
+		}
+	}
 }
 
 func TestTicketBodyLimitsAndOwnerList(t *testing.T) {

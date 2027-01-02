@@ -41,7 +41,8 @@ func (f fakeSignIns) KratosSignIn(_ context.Context, identityID string) (*haruki
 // serveAgent registers the entrance of the agent.
 func (f *fixture) serveAgent(signIns SignInReader) *agentServer {
 	f.Helper()
-	agent := newAgentServer(f.helper, f.tokens.config, ticketsModule.NewService(f.db, nil), signIns, func() time.Time { return f.now })
+	tickets := ticketsModule.NewService(f.db, nil)
+	agent := newAgentServer(f.helper, f.tokens.config, tickets, ticketsModule.NewAdminReplies(tickets, f.helper.SMTPClient, ticketsModule.NotificationConfig{}), signIns, func() time.Time { return f.now })
 	registerMCP(f.helper, f.tokens, agent)
 	return agent
 }
@@ -117,13 +118,15 @@ func (f *fixture) wantError(token, tool, arguments, code string) toolError {
 }
 
 var toolArguments = map[string]string{
-	"status":              `{}`,
-	"tickets_list":        `{}`,
-	"ticket_get":          `{"ticketId":"TK-1"}`,
-	"user_diagnose":       `{"userIds":["1"]}`,
-	"qq_holder":           `{"qq":"10001"}`,
-	"game_account_holder": `{"server":"jp","gameUserId":"1"}`,
-	"upload_failures":     `{"days":1}`,
+	"status":               `{}`,
+	"tickets_list":         `{}`,
+	"ticket_get":           `{"ticketId":"TK-1"}`,
+	"ticket_replies_check": `{"replies":[{"ticketId":"TK-1","expectedLastMessageId":"1","text":"x"}]}`,
+	"ticket_replies_send":  `{"checkId":"x","replies":[{"ticketId":"TK-1","expectedLastMessageId":"1","text":"x"}]}`,
+	"user_diagnose":        `{"userIds":["1"]}`,
+	"qq_holder":            `{"qq":"10001"}`,
+	"game_account_holder":  `{"server":"jp","gameUserId":"1"}`,
+	"upload_failures":      `{"days":1}`,
 }
 
 // A client of the official library, over a real connection.
@@ -167,8 +170,16 @@ func TestOfficialClient(t *testing.T) {
 	var names []string
 	for _, tool := range list.Tools {
 		names = append(names, tool.Name)
-		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint || tool.Description == "" {
-			t.Errorf("%s is not marked as a read: %+v", tool.Name, tool.Annotations)
+		if tool.Annotations == nil || tool.Description == "" {
+			t.Fatalf("%s has no annotations or no description", tool.Name)
+		}
+		if tool.Name == "ticket_replies_send" {
+			// What makes clients ask the person every time.
+			if hints := tool.Annotations; hints.ReadOnlyHint || hints.DestructiveHint == nil || !*hints.DestructiveHint || tool.Meta["anthropic/requiresUserInteraction"] != true {
+				t.Errorf("%s: %+v, %v", tool.Name, hints, tool.Meta)
+			}
+		} else if !tool.Annotations.ReadOnlyHint || len(tool.Meta) != 0 {
+			t.Errorf("%s is not marked as a read: %+v, %v", tool.Name, tool.Annotations, tool.Meta)
 		}
 	}
 	want := make([]string, 0, len(toolArguments))
@@ -307,7 +318,8 @@ func TestToolsNeedTheirScope(t *testing.T) {
 	agent := f.serveAgent(fakeSignIns{})
 	_, tickets := f.token("root", ScopeTicketsRead)
 	_, diagnose := f.token("root", ScopeUsersDiagnose)
-	tokens := map[Scope]string{ScopeTicketsRead: tickets, ScopeUsersDiagnose: diagnose}
+	_, reply := f.token("second", ScopeTicketsReply)
+	tokens := map[Scope]string{ScopeTicketsRead: tickets, ScopeUsersDiagnose: diagnose, ScopeTicketsReply: reply}
 	refusals := 0
 	for tool, arguments := range toolArguments {
 		scope, known := agent.scopes[tool]
@@ -334,7 +346,7 @@ func TestToolsNeedTheirScope(t *testing.T) {
 			audited++
 		}
 	}
-	if audited != refusals || refusals != len(toolArguments)-1 {
+	if audited != refusals || refusals != (len(toolArguments)-1)*(len(tokens)-1) {
 		t.Fatalf("%d refusals, %d of them audited", refusals, audited)
 	}
 }
@@ -425,7 +437,7 @@ func TestReadLimit(t *testing.T) {
 func TestNoReadsWithoutTheCounter(t *testing.T) {
 	f := newFixture(t)
 	f.serveAgent(fakeSignIns{})
-	_, token := f.token("root", ScopeTicketsRead, ScopeUsersDiagnose)
+	_, token := f.token("root", scopes...)
 	f.redis.Close()
 	for tool, arguments := range toolArguments {
 		f.wantError(token, tool, arguments, toolErrorUnavailable)

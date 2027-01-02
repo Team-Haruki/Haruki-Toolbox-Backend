@@ -9,7 +9,9 @@ import (
 
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
+	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/predicate"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
 )
@@ -85,7 +87,9 @@ func (s Service) AppendUserMessage(ctx context.Context, row *postgresql.Ticket, 
 	return created, nil
 }
 
-func (s Service) AppendAdminMessage(ctx context.Context, row *postgresql.Ticket, actorUserID, actorRole, message string, internal bool) (*postgresql.TicketMessage, ticket.Status, error) {
+// AppendAdminMessage stores a reply together with the status it gives the ticket.
+// What it expects of the ticket is checked once nobody else can write to it.
+func (s Service) AppendAdminMessage(ctx context.Context, row *postgresql.Ticket, reply adminCoreModule.TicketReply) (*postgresql.TicketMessage, ticket.Status, error) {
 	if s.db == nil || row == nil {
 		return nil, "", ErrServiceUnavailable
 	}
@@ -95,36 +99,91 @@ func (s Service) AppendAdminMessage(ctx context.Context, row *postgresql.Ticket,
 		return nil, "", err
 	}
 	rollback := func() { _ = tx.Rollback() }
-	current, err := LockAdminTicket(ctx, tx, row.ID, actorRole)
+	var audience []predicate.Ticket
+	if reply.ViaAgent {
+		audience = append(audience, notOfSuperAdmin)
+	}
+	current, err := LockAdminTicket(ctx, tx, row.ID, reply.ActorRole, audience...)
 	if err != nil {
+		rollback()
+		return nil, "", err
+	}
+	if err := checkExpected(ctx, tx.Client(), current, reply); err != nil {
 		rollback()
 		return nil, "", err
 	}
 
 	created, err := tx.TicketMessage.Create().
 		SetTicketID(row.ID).
-		SetSenderUserID(actorUserID).
+		SetSenderUserID(reply.ActorUserID).
 		SetSenderRole(ticketmessage.SenderRoleAdmin).
-		SetInternal(internal).
-		SetMessage(message).
+		SetInternal(reply.Internal).
+		SetViaAgent(reply.ViaAgent).
+		SetMessage(reply.Message).
 		Save(ctx)
 	if err != nil {
 		rollback()
 		return nil, "", err
 	}
 
-	if !internal && current.Status != ticket.StatusClosed {
-		current, err = tx.Ticket.UpdateOneID(row.ID).SetStatus(ticket.StatusPendingUser).ClearClosedAt().Save(ctx)
-		if err != nil {
+	status := current.Status
+	if next := statusAfter(status, reply); next != "" {
+		if _, err := s.setStatus(ctx, tx, current, next); err != nil {
 			rollback()
 			return nil, "", fmt.Errorf("%w: %v", ErrPersistTicketStatus, err)
 		}
+		if reply.Status != "" && next != status {
+			if err := AppendSystemMessage(ctx, tx, row.ID, reply.ActorUserID, BuildStatusEventMessage(status, next)); err != nil {
+				rollback()
+				return nil, "", fmt.Errorf("%w: %v", ErrAppendSystemMessage, err)
+			}
+		}
+		status = next
 	}
 	if err := tx.Commit(); err != nil {
 		rollback()
-		return nil, "", err
+		return nil, "", fmt.Errorf("%w: %w", adminCoreModule.ErrTicketReplyUnknown, err)
 	}
-	return created, current.Status, nil
+	return created, status, nil
+}
+
+// statusAfter is the status that a reply gives a ticket, "" for the one it has.
+func statusAfter(current ticket.Status, reply adminCoreModule.TicketReply) ticket.Status {
+	switch {
+	case reply.Status != "":
+		return reply.Status
+	case reply.Internal || current == ticket.StatusClosed:
+		return ""
+	}
+	return ticket.StatusPendingUser
+}
+
+// checkExpected returns ErrTicketChanged when the reply was written for another
+// state of the ticket.
+func checkExpected(ctx context.Context, db *postgresql.Client, row *postgresql.Ticket, reply adminCoreModule.TicketReply) error {
+	if reply.ExpectedStatus != "" && row.Status != reply.ExpectedStatus {
+		return adminCoreModule.ErrTicketChanged
+	}
+	if reply.ExpectedLastMessageID == 0 {
+		return nil
+	}
+	if err := LoadLatestMessages(ctx, db, reply.ActorRole, row); err != nil {
+		return err
+	}
+	if last := row.Edges.Messages; len(last) != 1 || last[0].ID != reply.ExpectedLastMessageID {
+		return adminCoreModule.ErrTicketChanged
+	}
+	return nil
+}
+
+func (s Service) setStatus(ctx context.Context, tx *postgresql.Tx, row *postgresql.Ticket, next ticket.Status) (*postgresql.Ticket, error) {
+	update := tx.Ticket.UpdateOneID(row.ID).SetStatus(next)
+	if next != ticket.StatusClosed {
+		update.ClearClosedAt()
+	} else if row.ClosedAt == nil {
+		update.SetClosedAt(s.now().UTC())
+	}
+	return update.Save(ctx)
 }
 
 func (s Service) Close(ctx context.Context, row *postgresql.Ticket) (*postgresql.Ticket, error) {
@@ -153,15 +212,7 @@ func (s Service) UpdateStatus(ctx context.Context, row *postgresql.Ticket, actor
 		return nil, err
 	}
 
-	update := tx.Ticket.UpdateOneID(row.ID).SetStatus(next)
-	if next == ticket.StatusClosed {
-		if row.ClosedAt == nil {
-			update.SetClosedAt(s.now().UTC())
-		}
-	} else {
-		update.ClearClosedAt()
-	}
-	updated, err := update.Save(ctx)
+	updated, err := s.setStatus(ctx, tx, row, next)
 	if err != nil {
 		rollback()
 		return nil, err
@@ -181,7 +232,7 @@ func (s Service) UpdateStatus(ctx context.Context, row *postgresql.Ticket, actor
 
 // LockAdminTicket serializes ticket writes, then checks the ticket audience
 // again in a fresh statement while the ticket row is reserved.
-func LockAdminTicket(ctx context.Context, tx *postgresql.Tx, id int, actorRole string) (*postgresql.Ticket, error) {
+func LockAdminTicket(ctx context.Context, tx *postgresql.Tx, id int, actorRole string, audience ...predicate.Ticket) (*postgresql.Ticket, error) {
 	if _, err := tx.Ticket.Query().Where(ticket.IDEQ(id), func(s *sql.Selector) {
 		if s.Dialect() == dialect.Postgres {
 			s.ForUpdate()
@@ -189,7 +240,7 @@ func LockAdminTicket(ctx context.Context, tx *postgresql.Tx, id int, actorRole s
 	}).OnlyID(ctx); err != nil {
 		return nil, err
 	}
-	return tx.Ticket.Query().Where(ticket.IDEQ(id), LimitAdminTicketVisibility(actorRole)).Only(ctx)
+	return tx.Ticket.Query().Where(ticket.IDEQ(id), LimitAdminTicketVisibility(actorRole)).Where(audience...).Only(ctx)
 }
 
 func AppendSystemMessage(ctx context.Context, tx *postgresql.Tx, ticketID int, actorUserID, message string) error {

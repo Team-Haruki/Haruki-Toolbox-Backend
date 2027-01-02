@@ -22,6 +22,9 @@ func (TicketMessage) Fields() []ent.Field {
 		field.Enum("sender_role").Values("user", "admin", "system").Default("user"),
 		field.String("message").MaxRuneLen(4000),
 		field.Bool("internal").Default(false),
+		// via_agent marks what a support agent wrote for the administrator who is
+		// the sender. Only administrators are shown it.
+		field.Bool("via_agent").Default(false),
 		field.Time("created_at").Default(time.Now),
 	}
 }

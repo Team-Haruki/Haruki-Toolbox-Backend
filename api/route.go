@@ -208,7 +208,8 @@ func registerAdminRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 // own: nothing below /api/admin takes one. Registered only when
 // admin_agent.enabled is set.
 func registerAgentRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, dependencies Dependencies) {
-	adminAgentModule.RegisterAgentRoutes(apiHelper, dependencies.AdminAgent, ticketsModule.NewService(apiHelper.DBManager.DB, nil))
+	tickets := ticketsModule.NewService(apiHelper.DBManager.DB, nil)
+	adminAgentModule.RegisterAgentRoutes(apiHelper, dependencies.AdminAgent, tickets, ticketsModule.NewAdminReplies(tickets, apiHelper.SMTPClient, dependencies.TicketNotifications))
 }
 
 func registerUserRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, dependencies Dependencies) {

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/enttest"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
@@ -39,7 +40,7 @@ func TestTicketRepliesStopAtBudgetWithoutChangingTicket(t *testing.T) {
 	if got := row.QueryMessages().CountX(t.Context()); got != maxUserTicketMessages {
 		t.Fatalf("message count = %d, want %d", got, maxUserTicketMessages)
 	}
-	if _, _, err := service.AppendAdminMessage(t.Context(), row, "admin-1", "admin", "support follow-up", false); err != nil {
+	if _, _, err := service.AppendAdminMessage(t.Context(), row, adminReply("support follow-up", false)); err != nil {
 		t.Fatalf("support cannot reply after the owner's budget: %v", err)
 	}
 }
@@ -50,7 +51,7 @@ func TestAdminTicketWritesRecheckScopeAgainstCurrentParticipation(t *testing.T) 
 	client.User.Create().SetID("super-1").SetName("Super").SetEmail("super@example.test").SetRole(userSchema.RoleSuperAdmin).ExecX(t.Context())
 	stale := seedServiceTicket(t, client, "TK-PROTECTED-ASSIGNEE", ticket.StatusOpen)
 	current := client.Ticket.UpdateOneID(stale.ID).SetAssigneeAdminID("super-1").SaveX(t.Context())
-	if _, _, err := service.AppendAdminMessage(t.Context(), stale, "admin-1", "admin", "must be denied", true); !postgresql.IsNotFound(err) {
+	if _, _, err := service.AppendAdminMessage(t.Context(), stale, adminReply("must be denied", true)); !postgresql.IsNotFound(err) {
 		t.Fatalf("reply error = %v, want hidden ticket", err)
 	}
 	if _, err := service.UpdateStatus(t.Context(), stale, "admin-1", "admin", ticket.StatusClosed); !postgresql.IsNotFound(err) {
@@ -128,6 +129,10 @@ func TestAdminMessagePagesKeepHistoricalVisibilityAndChronology(t *testing.T) {
 	}
 }
 
+func adminReply(message string, internal bool) adminCoreModule.TicketReply {
+	return adminCoreModule.TicketReply{ActorUserID: "admin-1", ActorRole: adminCoreModule.RoleAdmin, Message: message, Internal: internal}
+}
+
 func newTicketServiceTestClient(t *testing.T) *postgresql.Client {
 	t.Helper()
 	client := enttest.Open(t, "sqlite3", "file:ticket-service-test?mode=memory&cache=shared&_fk=1")
@@ -166,7 +171,7 @@ func TestServiceSharesUserAndAdminMessageTransitions(t *testing.T) {
 		t.Fatalf("status after user reply = %q, %v", row.Status, err)
 	}
 
-	adminMessage, status, err := service.AppendAdminMessage(t.Context(), row, "admin-1", "admin", "admin reply", false)
+	adminMessage, status, err := service.AppendAdminMessage(t.Context(), row, adminReply("admin reply", false))
 	if err != nil {
 		t.Fatalf("AppendAdminMessage: %v", err)
 	}
@@ -181,7 +186,7 @@ func TestServiceSharesUserAndAdminMessageTransitions(t *testing.T) {
 		t.Fatalf("status after admin reply = %q, %v", row.Status, err)
 	}
 
-	if _, _, err := service.AppendAdminMessage(t.Context(), row, "admin-1", "admin", "private note", true); err != nil {
+	if _, _, err := service.AppendAdminMessage(t.Context(), row, adminReply("private note", true)); err != nil {
 		t.Fatalf("AppendAdminMessage internal: %v", err)
 	}
 	afterInternal, err := client.Ticket.Get(t.Context(), row.ID)
@@ -197,7 +202,7 @@ func TestAppendAdminMessageReturnsStatusOfTicketClosedSinceRead(t *testing.T) {
 	if _, err := service.Close(t.Context(), row); err != nil {
 		t.Fatal(err)
 	}
-	message, status, err := service.AppendAdminMessage(t.Context(), row, "admin-1", "admin", "final reply", false)
+	message, status, err := service.AppendAdminMessage(t.Context(), row, adminReply("final reply", false))
 	if err != nil || status != ticket.StatusClosed || message == nil {
 		t.Fatalf("closed ticket reply = %v, %q, %v", message, status, err)
 	}

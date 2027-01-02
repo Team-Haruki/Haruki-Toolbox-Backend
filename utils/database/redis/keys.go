@@ -350,6 +350,18 @@ func (b KeyBuilder) BuildAdminAgentReadKey(userID string) string {
 	return buildKey(KeyPrefixHaruki, "admin", "agent", "read", b.hashExactIdentifier("admin-agent-owner", userID))
 }
 
+// BuildAdminAgentReplyKey counts the replies to tickets that the support agent
+// sends for one administrator in one window.
+func (b KeyBuilder) BuildAdminAgentReplyKey(window, userID string) string {
+	return buildKey(KeyPrefixHaruki, "admin", "agent", "reply", window, b.hashExactIdentifier("admin-agent-owner", userID))
+}
+
+// BuildAdminAgentBatchKey holds what one token has checked under checkID, which
+// may be anything that the support agent sends.
+func (b KeyBuilder) BuildAdminAgentBatchKey(tokenID, checkID string) string {
+	return buildKey(KeyPrefixHaruki, "admin", "agent", "batch", tokenID, b.hashExactIdentifier("admin-agent-check", checkID))
+}
+
 func BuildUploadIngressRateLimitKey(windowUnix int64, bucket string) string {
 	return buildKey(
 		KeyPrefixHaruki,

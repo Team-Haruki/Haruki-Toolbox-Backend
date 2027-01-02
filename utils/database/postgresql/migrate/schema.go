@@ -874,6 +874,7 @@ var (
 		{Name: "sender_role", Type: field.TypeEnum, Enums: []string{"user", "admin", "system"}, Default: "user"},
 		{Name: "message", Type: field.TypeString, Size: 4000},
 		{Name: "internal", Type: field.TypeBool, Default: false},
+		{Name: "via_agent", Type: field.TypeBool, Default: false},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "ticket_id", Type: field.TypeInt},
 	}
@@ -885,7 +886,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "ticket_messages_tickets_messages",
-				Columns:    []*schema.Column{TicketMessagesColumns[6]},
+				Columns:    []*schema.Column{TicketMessagesColumns[7]},
 				RefColumns: []*schema.Column{TicketsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -894,7 +895,7 @@ var (
 			{
 				Name:    "ticketmessage_ticket_id_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{TicketMessagesColumns[6], TicketMessagesColumns[5]},
+				Columns: []*schema.Column{TicketMessagesColumns[7], TicketMessagesColumns[6]},
 			},
 		},
 	}

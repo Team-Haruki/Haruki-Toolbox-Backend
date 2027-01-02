@@ -28,6 +28,8 @@ type TicketMessage struct {
 	Message string `json:"message,omitempty"`
 	// Internal holds the value of the "internal" field.
 	Internal bool `json:"internal,omitzero"`
+	// ViaAgent holds the value of the "via_agent" field.
+	ViaAgent bool `json:"via_agent,omitzero"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
@@ -61,7 +63,7 @@ func (*TicketMessage) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case ticketmessage.FieldInternal:
+		case ticketmessage.FieldInternal, ticketmessage.FieldViaAgent:
 			values[i] = new(sql.NullBool)
 		case ticketmessage.FieldID, ticketmessage.FieldTicketID:
 			values[i] = new(sql.NullInt64)
@@ -120,6 +122,12 @@ func (_m *TicketMessage) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field internal", values[i])
 			} else if value.Valid {
 				_m.Internal = value.Bool
+			}
+		case ticketmessage.FieldViaAgent:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field via_agent", values[i])
+			} else if value.Valid {
+				_m.ViaAgent = value.Bool
 			}
 		case ticketmessage.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -184,6 +192,9 @@ func (_m *TicketMessage) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("internal=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Internal))
+	builder.WriteString(", ")
+	builder.WriteString("via_agent=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ViaAgent))
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))

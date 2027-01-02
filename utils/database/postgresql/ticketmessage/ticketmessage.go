@@ -25,6 +25,8 @@ const (
 	FieldMessage = "message"
 	// FieldInternal holds the string denoting the internal field in the database.
 	FieldInternal = "internal"
+	// FieldViaAgent holds the string denoting the via_agent field in the database.
+	FieldViaAgent = "via_agent"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// EdgeTicket holds the string denoting the ticket edge name in mutations.
@@ -48,6 +50,7 @@ var Columns = []string{
 	FieldSenderRole,
 	FieldMessage,
 	FieldInternal,
+	FieldViaAgent,
 	FieldCreatedAt,
 }
 
@@ -68,6 +71,8 @@ var (
 	MessageValidator func(string) error
 	// DefaultInternal holds the default value on creation for the "internal" field.
 	DefaultInternal bool
+	// DefaultViaAgent holds the default value on creation for the "via_agent" field.
+	DefaultViaAgent bool
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
 )
@@ -130,6 +135,11 @@ func ByMessage(opts ...sql.OrderTermOption) OrderOption {
 // ByInternal orders the results by the internal field.
 func ByInternal(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldInternal, opts...).ToFunc()
+}
+
+// ByViaAgent orders the results by the via_agent field.
+func ByViaAgent(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldViaAgent, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

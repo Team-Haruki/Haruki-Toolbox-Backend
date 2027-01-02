@@ -13,9 +13,11 @@ import (
 // The support agent reads what the administrator it acts for may read, except
 // that the tickets a super administrator has opened do not exist for it.
 func (s Service) agentTickets(actorRole string) *postgresql.TicketQuery {
-	return s.db.Ticket.Query().Where(LimitAdminTicketVisibility(actorRole), func(s *sql.Selector) {
-		s.Where(sql.Not(adminCoreModule.HasSuperAdminReference(s, ticket.FieldCreatorUserID)))
-	})
+	return s.db.Ticket.Query().Where(LimitAdminTicketVisibility(actorRole), notOfSuperAdmin)
+}
+
+func notOfSuperAdmin(s *sql.Selector) {
+	s.Where(sql.Not(adminCoreModule.HasSuperAdminReference(s, ticket.FieldCreatorUserID)))
 }
 
 // AgentTicketChanges returns tickets in the order of their last change, each with
