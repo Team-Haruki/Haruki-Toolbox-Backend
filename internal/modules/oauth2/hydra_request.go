@@ -32,11 +32,17 @@ func getHydraConsentRequest(ctx context.Context, hydraConfig *harukiOAuth2.Hydra
 	if err != nil {
 		return nil, err
 	}
-	var parsed hydraConsentRequestResponse
+	var parsed struct {
+		hydraConsentRequestResponse
+		Context struct {
+			SignIn *signInFacts `json:"seiunx_auth"`
+		} `json:"context"`
+	}
 	if err := json.Unmarshal(response, &parsed); err != nil {
 		return nil, fmt.Errorf("failed to decode hydra consent request: %w", err)
 	}
-	return &parsed, nil
+	parsed.signIn = parsed.Context.SignIn
+	return &parsed.hydraConsentRequestResponse, nil
 }
 
 func getHydraLogoutRequest(ctx context.Context, hydraConfig *harukiOAuth2.HydraConfig, challenge string) (*hydraLogoutRequestResponse, error) {

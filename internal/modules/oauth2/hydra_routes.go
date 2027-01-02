@@ -37,27 +37,37 @@ func registerHydraOAuth2Routes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 	}
 
 	freshness := loginFreshness{apiHelper: apiHelper, enforce: login.EnforceFreshLogin}
-	apiHelper.Router.Get("/api/oauth2/login", handleHydraGetLoginRequest(hydraConfig, freshness))
-	loginAcceptHandler, loginAcceptRest := authenticatedUser(handleHydraAcceptLogin(hydraConfig, freshness, login.RememberSession))
+	getLogin, acceptLogin := handleHydraGetLoginRequest(hydraConfig, freshness), handleHydraAcceptLogin(hydraConfig, freshness, login.RememberSession)
+	transactions := newLoginTransactions(hydraConfig, apiHelper.SessionHandler, login)
+	if transactions != nil {
+		getLogin, acceptLogin = transactions.handleGet, transactions.handleAccept
+	}
+	apiHelper.Router.Get("/api/oauth2/login", getLogin)
+	loginAcceptHandler, loginAcceptRest := authenticatedUser(acceptLogin)
 	apiHelper.Router.Post("/api/oauth2/login/accept", loginAcceptHandler, loginAcceptRest...)
-	loginRejectHandler, loginRejectRest := authenticatedUser(handleHydraRejectLogin(hydraConfig))
+	loginRejectHandler, loginRejectRest := authenticatedUser(handleHydraRejectLogin(hydraConfig, transactions))
 	apiHelper.Router.Post("/api/oauth2/login/reject", loginRejectHandler, loginRejectRest...)
 
 	// Anonymous, unlike consent: see the comment on handleHydraGetLogoutRequest.
 	// A user arriving here is on their way out and may no longer have a session.
 	logoutLimit := limitLogoutRequests(apiHelper)
-	apiHelper.Router.Get(LogoutPath, logoutLimit, handleHydraGetLogoutRequest(hydraConfig))
-	apiHelper.Router.Post(LogoutPath+"/accept", logoutLimit, handleHydraAcceptLogout(hydraConfig))
+	getLogout, acceptLogout := handleHydraGetLogoutRequest(hydraConfig), handleHydraAcceptLogout(hydraConfig)
+	if transactions != nil && login.Transactions.LinkedLogout {
+		getLogout, acceptLogout = transactions.handleGetLogout, transactions.handleAcceptLogout
+	}
+	apiHelper.Router.Get(LogoutPath, logoutLimit, getLogout)
+	apiHelper.Router.Post(LogoutPath+"/accept", logoutLimit, acceptLogout)
 	apiHelper.Router.Post(LogoutPath+"/reject", logoutLimit, handleHydraRejectLogout(hydraConfig))
 
-	consentHandler, consentRest := authenticatedUser(handleHydraGetConsentRequest(hydraConfig))
+	firstParty := newFirstPartyClients(hydraConfig, login)
+	consentHandler, consentRest := authenticatedUser(handleHydraGetConsentRequest(hydraConfig, firstParty))
 	apiHelper.Router.Get("/api/oauth2/consent", consentHandler, consentRest...)
-	consentAcceptHandler, consentAcceptRest := authenticatedUser(handleHydraAcceptConsent(apiHelper, hydraConfig))
+	consentAcceptHandler, consentAcceptRest := authenticatedUser(handleHydraAcceptConsent(apiHelper, hydraConfig, firstParty))
 	apiHelper.Router.Post("/api/oauth2/consent/accept", consentAcceptHandler, consentAcceptRest...)
 	consentRejectHandler, consentRejectRest := authenticatedUser(handleHydraRejectConsent(hydraConfig))
 	apiHelper.Router.Post("/api/oauth2/consent/reject", consentRejectHandler, consentRejectRest...)
 
 	// Legacy frontend compatibility.
-	legacyConsentHandler, legacyConsentRest := authenticatedUser(handleHydraLegacyConsentDecision(apiHelper, hydraConfig))
+	legacyConsentHandler, legacyConsentRest := authenticatedUser(handleHydraLegacyConsentDecision(apiHelper, hydraConfig, firstParty))
 	apiHelper.Router.Post("/api/oauth2/authorize/consent", legacyConsentHandler, legacyConsentRest...)
 }

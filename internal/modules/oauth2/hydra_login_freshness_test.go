@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -235,7 +236,7 @@ func TestAnotherUsersRememberedLoginIsEnded(t *testing.T) {
 	if answer := env.accept(); answer.status != fiber.StatusOK || answer.Data.RedirectTo != fakeHydraBrowserURL {
 		t.Fatalf("accept = %+v, want the original request", answer)
 	}
-	if !env.hydra.called(hydraLoginEndCall) || env.hydra.called(hydraLoginAcceptCall) {
+	if ended := env.hydra.endedSessions(); !slices.Equal(ended, []string{fakeHydraLoginSessionID}) || env.hydra.called(hydraLoginAcceptCall) {
 		t.Fatal("the remembered login was not ended, or was accepted")
 	}
 	env.hydra.rememberedSubject = "kratos-1"

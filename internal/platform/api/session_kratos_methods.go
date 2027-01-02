@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	json "encoding/json/v2"
 )
@@ -79,6 +80,36 @@ func (s *SessionHandler) KratosSignInMethods(ctx context.Context, identityID str
 	}
 	slices.Sort(kinds)
 	return kinds, nil
+}
+
+// KratosCredentialChanges returns, by type, when the credentials of an identity
+// were last added or changed. Signing in does not count as a change, but for
+// recovery codes: Kratos rewrites those with every use.
+func (s *SessionHandler) KratosCredentialChanges(ctx context.Context, identityID string) (map[string]time.Time, error) {
+	identityID = strings.TrimSpace(identityID)
+	if identityID == "" {
+		return nil, fmt.Errorf("%w: empty identity id", errKratosInvalidInput)
+	}
+	answer, err := s.requestKratosAdmin(ctx, http.MethodGet, "/admin/identities/"+url.PathEscape(identityID), http.StatusOK, nil)
+	if err != nil {
+		return nil, fmt.Errorf("get the changes of the credentials: %w", err)
+	}
+	var identity struct {
+		Credentials map[string]struct {
+			UpdatedAt *time.Time `json:"updated_at"`
+		} `json:"credentials"`
+	}
+	// The error of the decoder can quote the answer, so it is not passed on.
+	if json.Unmarshal(answer, &identity) != nil {
+		return nil, fmt.Errorf("%w: the changes of the credentials cannot be read", errIdentityProviderUnavailable)
+	}
+	changes := make(map[string]time.Time, len(identity.Credentials))
+	for method, credential := range identity.Credentials {
+		if credential.UpdatedAt != nil {
+			changes[method] = *credential.UpdatedAt
+		}
+	}
+	return changes, nil
 }
 
 // KratosIdentityHasSecondFactor reports whether the identity can reach the second

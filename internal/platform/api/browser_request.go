@@ -41,7 +41,7 @@ func (s *SessionHandler) TrustsBrowserOrigin(origin string) bool {
 	return slices.Contains(s.trustedBrowserOrigins, origin)
 }
 
-// checkBrowserMutation rejects a state-changing request that another site's
+// CheckBrowserMutation rejects a state-changing request that another site's
 // page could have made with the visitor's session cookie. SameSite=Lax does not
 // cover sibling subdomains, and a form or a "simple" fetch needs no preflight.
 //
@@ -50,7 +50,7 @@ func (s *SessionHandler) TrustsBrowserOrigin(origin string) bool {
 //
 // Browsers always send Origin with these requests, so a request without one
 // comes from another kind of client and is let through.
-func (s *SessionHandler) checkBrowserMutation(c fiber.Ctx) *fiber.Error {
+func (s *SessionHandler) CheckBrowserMutation(c fiber.Ctx) *fiber.Error {
 	switch c.Method() {
 	case fiber.MethodGet, fiber.MethodHead, fiber.MethodOptions:
 		if c.Get(fiber.HeaderUpgrade) == "" {

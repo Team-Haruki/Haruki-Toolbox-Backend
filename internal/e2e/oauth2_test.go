@@ -26,7 +26,7 @@ const (
 	appGoodbye  = "https://app.e2e.test/goodbye"
 )
 
-// application is a public OAuth2 client that knows nothing but the issuer.
+// application is an OAuth2 client that knows nothing but the issuer.
 type application struct {
 	t *testing.T
 	oauth2.Config
@@ -34,10 +34,17 @@ type application struct {
 	http                     *http.Client
 }
 
+// newApplication registers a public client of somebody else.
 func newApplication(t *testing.T) *application {
 	t.Helper()
+	return registerApplication(t, "", "none")
+}
+
+// registerApplication registers a client under an ID, or under one that Hydra picks.
+func registerApplication(t *testing.T, id, authMethod string) *application {
+	t.Helper()
 	body, err := json.Marshal(map[string]any{
-		"client_name": "End to end app", "token_endpoint_auth_method": "none",
+		"client_id": id, "client_name": "End to end app", "token_endpoint_auth_method": authMethod,
 		"grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"},
 		"scope": "openid offline_access user:read", "redirect_uris": []string{appCallback}, "post_logout_redirect_uris": []string{appGoodbye},
 	})
@@ -50,7 +57,8 @@ func newApplication(t *testing.T) *application {
 	}
 	defer resp.Body.Close()
 	var client struct {
-		ID string `json:"client_id"`
+		ID     string `json:"client_id"`
+		Secret string `json:"client_secret"`
 	}
 	if err := json.UnmarshalRead(resp.Body, &client); err != nil || client.ID == "" {
 		t.Fatalf("registering the application: %d %v", resp.StatusCode, err)
@@ -67,7 +75,7 @@ func newApplication(t *testing.T) *application {
 	app.get(stack.api+"/.well-known/openid-configuration", "", &discovery)
 	app.issuer, app.jwks, app.endSession = discovery.Issuer, discovery.JWKS, discovery.EndSession
 	app.Config = oauth2.Config{
-		ClientID: client.ID, RedirectURL: appCallback, Scopes: []string{"openid", "offline_access", "user:read"},
+		ClientID: client.ID, ClientSecret: client.Secret, RedirectURL: appCallback, Scopes: []string{"openid", "offline_access", "user:read"},
 		Endpoint: oauth2.Endpoint{AuthURL: discovery.Authorization, TokenURL: discovery.Token, AuthStyle: oauth2.AuthStyleInParams},
 	}
 	return app
@@ -114,13 +122,25 @@ func (app *application) refresh(token *oauth2.Token) (*oauth2.Token, error) {
 	return app.TokenSource(app.context(), &oauth2.Token{RefreshToken: token.RefreshToken}).Token()
 }
 
-// checkIDToken verifies the ID token of an answer with the published keys and returns its subject.
-func (app *application) checkIDToken(token *oauth2.Token, nonce string) (subject string) {
+// idTokenClaims are the claims of an ID token that the tests look at.
+type idTokenClaims struct {
+	jwt.RegisteredClaims
+	Nonce string `json:"nonce"`
+	ACR   string `json:"acr"`
+	// SignIn is for our own applications alone.
+	SignIn *signInClaim `json:"seiunx_auth"`
+}
+
+// checkIDToken verifies the ID token of an answer with the published keys and returns its subject
+// and how strongly the user signed in, if the token tells.
+func (app *application) checkIDToken(token *oauth2.Token, nonce string) (subject, acr string) {
 	app.t.Helper()
-	var claims struct {
-		jwt.RegisteredClaims
-		Nonce string `json:"nonce"`
-	}
+	claims := app.idTokenClaims(token, nonce)
+	return claims.Subject, claims.ACR
+}
+
+func (app *application) idTokenClaims(token *oauth2.Token, nonce string) (claims idTokenClaims) {
+	app.t.Helper()
 	raw, _ := token.Extra("id_token").(string)
 	_, err := jwt.ParseWithClaims(raw, &claims, app.signingKey, jwt.WithValidMethods([]string{"RS256"}),
 		jwt.WithIssuer(app.issuer), jwt.WithAudience(app.ClientID), jwt.WithExpirationRequired())
@@ -130,7 +150,7 @@ func (app *application) checkIDToken(token *oauth2.Token, nonce string) (subject
 	if claims.Nonce != nonce {
 		app.t.Errorf("ID token: nonce %q, want %q", claims.Nonce, nonce)
 	}
-	return claims.Subject
+	return claims
 }
 
 func (app *application) signingKey(token *jwt.Token) (any, error) {
@@ -196,6 +216,10 @@ func (b *browser) openPage(address, page, parameter string) string {
 type decision struct {
 	RedirectTo string `json:"redirect_to"`
 	Code       string `json:"code"`
+	// Step is what the user has to do at RedirectTo first, with login transactions.
+	Step string `json:"step"`
+	// Incomplete says that a logout left something signed in, with linked logout.
+	Incomplete bool `json:"incomplete"`
 }
 
 func (b *browser) acceptLogin(challenge string) (status int, answer decision) {
@@ -204,16 +228,32 @@ func (b *browser) acceptLogin(challenge string) (status int, answer decision) {
 	return status, answer
 }
 
+func (b *browser) rejectLogin(challenge string) (status int, answer decision) {
+	b.t.Helper()
+	status = b.call(http.MethodPost, "/api/oauth2/login/reject", map[string]any{"loginChallenge": challenge}, &answer)
+	return status, answer
+}
+
+// consentRequest is what the consent page learns about the request it was opened for.
+type consentRequest struct {
+	// Skip has the page grant everything without asking.
+	Skip  bool     `json:"skip"`
+	Scope []string `json:"requested_scope"`
+}
+
+func (b *browser) consentRequest(challenge string) (request consentRequest) {
+	b.t.Helper()
+	if status := b.call(http.MethodGet, "/api/oauth2/consent?consent_challenge="+url.QueryEscape(challenge), nil, &request); status != http.StatusOK || len(request.Scope) == 0 {
+		b.t.Fatalf("consent request: %d %+v", status, request)
+	}
+	return request
+}
+
 // consent grants everything asked for on the consent page and returns the callback.
 func (b *browser) consent(address string) (callback *url.URL) {
 	b.t.Helper()
 	challenge := b.openPage(address, "/oauth2/consent", "consent_challenge")
-	var request struct {
-		Scope []string `json:"requested_scope"`
-	}
-	if status := b.call(http.MethodGet, "/api/oauth2/consent?consent_challenge="+url.QueryEscape(challenge), nil, &request); status != http.StatusOK || len(request.Scope) == 0 {
-		b.t.Fatalf("consent request: %d %+v", status, request)
-	}
+	request := b.consentRequest(challenge)
 	var answer decision
 	if status := b.call(http.MethodPost, "/api/oauth2/consent/accept", map[string]any{"consentChallenge": challenge, "grantScope": request.Scope}, &answer); status != http.StatusOK {
 		b.t.Fatalf("consent: %d %+v", status, answer)
@@ -244,6 +284,13 @@ type loginRequest struct {
 	Client struct {
 		Name string `json:"client_name"`
 	} `json:"client"`
+	// RedirectTo is set when there is nothing to show, with login transactions.
+	RedirectTo string `json:"redirect_to"`
+}
+
+// loginPage is the address of the login page for a challenge.
+func loginPage(challenge string) string {
+	return stack.frontend + "/oauth2/login?" + url.Values{"login_challenge": {challenge}}.Encode()
 }
 
 func (b *browser) loginRequest(challenge string) (request loginRequest) {
@@ -275,7 +322,7 @@ func TestAuthorizationCode(t *testing.T) {
 		t.Fatalf("accepting the login: %d %+v", status, login)
 	}
 	token := authorization.redeem(b.consent(login.RedirectTo))
-	if subject := app.checkIDToken(token, authorization.nonce); subject != user.identityID {
+	if subject, _ := app.checkIDToken(token, authorization.nonce); subject != user.identityID {
 		t.Errorf("subject %q, want the Kratos identity %q", subject, user.identityID)
 	}
 
@@ -325,22 +372,31 @@ func TestRevokedGrant(t *testing.T) {
 	}
 }
 
+// logoutURL is where the application sends a user who wants to sign out.
+func (app *application) logoutURL(token *oauth2.Token) string {
+	app.t.Helper()
+	idToken, _ := token.Extra("id_token").(string)
+	return app.endSession + "?" + url.Values{
+		"id_token_hint": {idToken}, "post_logout_redirect_uri": {appGoodbye}, "state": {"bye"},
+	}.Encode()
+}
+
+// remembered tells whether Hydra remembers a login of this browser.
+func (b *browser) remembered(app *application) bool {
+	b.t.Helper()
+	return b.loginRequest(b.openPage(app.newAuthorization().url(), "/oauth2/login", "login_challenge")).Skip
+}
+
 // TestLogoutByApplication covers RP-initiated logout. The user is asked on the frontend's
 // logout page only when OAUTH2_REMEMBER_LOGIN_SESSION is on, and Hydra has to forget the login
 // then; otherwise it sends the browser straight back.
 func TestLogoutByApplication(t *testing.T) {
 	app := newApplication(t)
 	b, _ := newUser(t, "Leaving user")
-	idToken, _ := b.connect(app).Extra("id_token").(string)
-	remembered := func() bool {
-		return b.loginRequest(b.openPage(app.newAuthorization().url(), "/oauth2/login", "login_challenge")).Skip
-	}
-	if remembered() != stack.rememberLogin {
+	logout := app.logoutURL(b.connect(app))
+	if b.remembered(app) != stack.rememberLogin {
 		t.Errorf("Hydra remembers the login: %t, want %t", !stack.rememberLogin, stack.rememberLogin)
 	}
-	logout := app.endSession + "?" + url.Values{
-		"id_token_hint": {idToken}, "post_logout_redirect_uri": {appGoodbye}, "state": {"bye"},
-	}.Encode()
 
 	if stack.rememberLogin {
 		challenge := b.openPage(logout, "/logout", "logout_challenge")
@@ -363,7 +419,7 @@ func TestLogoutByApplication(t *testing.T) {
 	if at := b.open(logout); at.String() != appGoodbye+"?state=bye" {
 		t.Errorf("after the logout: %s", at)
 	}
-	if remembered() {
+	if b.remembered(app) {
 		t.Error("Hydra still remembers the login after the logout")
 	}
 	want := http.StatusOK
@@ -379,7 +435,9 @@ func TestLogoutByApplication(t *testing.T) {
 // block is the whole expectation: whether that old session is good enough.
 func TestPromptLogin(t *testing.T) {
 	wantStatus, wantCode := http.StatusOK, ""
-	if stack.enforceFreshLogin {
+	if stack.loginTransactions {
+		wantCode = "login_step_required"
+	} else if stack.enforceFreshLogin {
 		wantStatus, wantCode = http.StatusForbidden, "fresh_login_required"
 	}
 
@@ -392,11 +450,11 @@ func TestPromptLogin(t *testing.T) {
 	if status != wantStatus || answer.Code != wantCode {
 		t.Fatalf("accepting the login with the old session: %d %q, want %d %q", status, answer.Code, wantStatus, wantCode)
 	}
-	if status != http.StatusOK {
-		if status, _ := b.signIn(user, "?refresh=true"); status != http.StatusOK {
+	if wantCode != "" {
+		if status, _ := b.signIn(user, "?"+url.Values{"refresh": {"true"}, "return_to": {loginPage(challenge)}}.Encode()); status != http.StatusOK {
 			t.Fatalf("signing in again: %d", status)
 		}
-		if status, answer = b.acceptLogin(challenge); status != http.StatusOK {
+		if status, answer = b.acceptLogin(challenge); status != http.StatusOK || answer.Code != "" {
 			t.Fatalf("accepting the login with the new session: %d %+v", status, answer)
 		}
 	}

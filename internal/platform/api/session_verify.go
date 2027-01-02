@@ -22,7 +22,7 @@ func (s *SessionHandler) requestSession(c fiber.Ctx) (token, cookieHeader string
 	// Behind the auth proxy every session comes from the cookie. Without it a
 	// token header, which no other site's page can set, may carry the session.
 	if s.UsesAuthProxy() || (cookieHeader != "" && token == "") {
-		problem = s.checkBrowserMutation(c)
+		problem = s.CheckBrowserMutation(c)
 	}
 	return token, cookieHeader, problem
 }

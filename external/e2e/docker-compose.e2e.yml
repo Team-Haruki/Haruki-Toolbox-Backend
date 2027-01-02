@@ -1,8 +1,8 @@
 # Turns the repository's docker-compose.yml into a disposable identity stack for the end to
 # end test in internal/e2e. Start it with stack.sh next to this file, not directly.
 #
-# The images, commands, environment and the mounted Kratos, Hydra and Oathkeeper files are
-# those of docker-compose.yml; this file only
+# The images, commands, environment and the mounted Kratos, Hydra, Oathkeeper and identity
+# ingress files are those of docker-compose.yml; this file only
 #   - drops the outbound proxy, so that nothing waits for it or uses it,
 #   - starts with empty databases (postgres-init.sh) in volumes that `down -v` removes,
 #   - builds the backend from this tree and gives it the example configuration,
@@ -46,8 +46,7 @@ services:
         condition: service_completed_successfully
       mailpit:
         condition: service_started
-    ports: !override
-      - "127.0.0.1:${KRATOS_PUBLIC_PORT}:4433"
+    ports: !reset []
     environment:
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
@@ -89,5 +88,10 @@ services:
         condition: service_started
       backend:
         condition: service_healthy
+
+  identity-ingress:
     ports: !override
+      - "127.0.0.1:${KRATOS_PUBLIC_PORT}:4433"
       - "127.0.0.1:${OATHKEEPER_PROXY_PORT}:4455"
+      # not published by docker-compose.yml; the test calls the relay in place of Kratos
+      - "127.0.0.1:${E2E_RELAY_PORT}:4480"

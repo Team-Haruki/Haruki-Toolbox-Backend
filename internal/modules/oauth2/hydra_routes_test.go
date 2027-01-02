@@ -128,7 +128,7 @@ func TestHandleHydraGetConsentRequestSubjectMismatch(t *testing.T) {
 		c.Locals("userID", "u1")
 		return c.Next()
 	})
-	app.Get("/", handleHydraGetConsentRequest(hydraConfig))
+	app.Get("/", handleHydraGetConsentRequest(hydraConfig, firstPartyClients{}))
 
 	req := httptest.NewRequest(http.MethodGet, "/?consent_challenge=test", nil)
 	resp, err := app.Test(req)

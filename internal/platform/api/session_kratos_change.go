@@ -108,10 +108,14 @@ func (c KratosChange) Keep(ctx context.Context, settle time.Duration, endSession
 			err = c.write(ctx)
 		}
 		if err == nil && endSessions {
-			err = c.sessions.RevokeKratosSessionsByIdentityID(ctx, c.identityID)
+			err = c.sessions.revokeKratosSessionsByIdentityID(ctx, c.identityID)
 		}
 		return !holds, err
 	})
+	// Not each time: without Hydra the change would not be written again.
+	if err == nil && endSessions && c.sessions.SessionsRevoked != nil {
+		err = c.sessions.SessionsRevoked(ctx, c.identityID)
+	}
 	if err != nil {
 		return fmt.Errorf("keep a change of an identity: %w", err)
 	}

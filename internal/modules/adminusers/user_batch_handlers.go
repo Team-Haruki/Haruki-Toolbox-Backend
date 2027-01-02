@@ -67,7 +67,7 @@ func handleBatchUserOperation(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelp
 			switch action {
 			case adminBatchActionBan:
 				affected, err = executeBatchBan(c.Context(), apiHelper, actorUserID, actorRole, targetUser.ID, reason)
-				if err == nil && affected == 1 && clearManagedUserSessions(c.Context(), apiHelper, targetUser.KratosIdentityID) {
+				if err == nil && affected == 1 && clearBannedUserSessions(c.Context(), apiHelper, targetUser.KratosIdentityID) {
 					item.Code = adminBatchResultCodeCleanupFailed
 					item.Message = banMessage(true, false)
 				}

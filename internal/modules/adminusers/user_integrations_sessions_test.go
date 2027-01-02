@@ -2,6 +2,7 @@ package adminusers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	json "encoding/json/v2"
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/oauth2"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database"
@@ -45,6 +47,51 @@ func newAdminUserIntegrationSessionHelper(t *testing.T) (*harukiAPIHelper.Haruki
 		SessionHandler: harukiAPIHelper.NewSessionHandler(client, "local-sign-key"),
 	}
 	return helper, redisManager, context.Background()
+}
+
+// With linked logout, the administrator learns that applications may still be
+// signed in, and from the next attempt that they are not any more.
+func TestForceLogoutReportsLoginsThatRemain(t *testing.T) {
+	helper, _, ctx := newAdminUserIntegrationSessionHelper(t)
+	helper.DBManager.DB = newAdminUserTicketNotificationTestHelper(t).DBManager.DB
+	db := helper.DBManager.DB
+	db.User.Create().SetID("target").SetName("Target").SetEmail("target@example.test").SetKratosIdentityID("identity-target").SaveX(ctx)
+	revocation := 0 // what Kratos answers, if it is not the usual
+	(&fakeIdentity{id: "identity-target", asked: func(r *http.Request) int {
+		if r.Method != http.MethodDelete {
+			return 0
+		}
+		return revocation
+	}}).serve(t, helper)
+	failure := errors.New("Hydra is down")
+	helper.SessionHandler.SessionsRevoked = func(context.Context, string) error { return failure }
+
+	app := fiber.New()
+	app.Post("/users/:target_user_id/force-logout", func(c fiber.Ctx) error {
+		c.Locals("userID", "actor")
+		c.Locals("userRole", roleSuperAdmin)
+		return c.Next()
+	}, handleForceLogoutUser(helper))
+	forceLogout := func(wantStatus int, wantMessage string) {
+		t.Helper()
+		resp, err := app.Test(httptest.NewRequest(http.MethodPost, "/users/target/force-logout", nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var answer harukiAPIHelper.GenericResponse[adminForceLogoutResponse]
+		if err := json.UnmarshalRead(resp.Body, &answer); err != nil {
+			t.Fatal(err)
+		}
+		cleared := answer.UpdatedData != nil && answer.UpdatedData.ClearedSessions
+		if resp.StatusCode != wantStatus || answer.Message != wantMessage || cleared != (wantStatus == http.StatusOK) {
+			t.Fatalf("force-logout: %d %+v, want %q", resp.StatusCode, answer, wantMessage)
+		}
+	}
+	forceLogout(http.StatusServiceUnavailable, "failed to clear user sessions")
+	// Kratos has no session left to end, and says so with a 404.
+	revocation, failure = http.StatusNotFound, nil
+	forceLogout(http.StatusOK, "user sessions cleared")
 }
 
 // Kratos alone keeps browser sessions, so whether a user was signed out depends
@@ -183,6 +230,10 @@ func TestBanEndsSessionsAndLeavesOAuthGrantsAlone(t *testing.T) {
 			db := newAdminUserTicketNotificationTestHelper(t).DBManager.DB
 			helper.DBManager.DB = db
 			kratos := newFakeKratos(t, helper)
+			helper.SessionHandler.SessionsRevoked = func(context.Context, string) error {
+				t.Error("the ban reached for the logins of other applications")
+				return nil
+			}
 			var hydraCalls atomic.Int32
 			hydra := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				hydraCalls.Add(1)

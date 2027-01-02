@@ -207,7 +207,7 @@ func (s *recoveryService) began(ctx context.Context, flowID, identityID, email s
 
 // fromTrustedPage reports whether the page that sent the code is one of ours.
 // A recovery that ends in a browser session follows the rule for every request
-// that changes something with one (see checkBrowserMutation). Kratos leaves it
+// that changes something with one (see CheckBrowserMutation). Kratos leaves it
 // to the backend for a recovery begun through the admin API. Browsers always
 // send Origin with a form, so a code without one comes from another kind of
 // client.

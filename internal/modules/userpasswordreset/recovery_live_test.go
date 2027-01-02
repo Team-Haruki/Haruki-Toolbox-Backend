@@ -141,6 +141,9 @@ func liveKratosEnvironment(t *testing.T, root, configDirectory string, values, l
 		if own, ok := local[name]; ok {
 			value = own
 		}
+		if strings.HasPrefix(value, "{${IDP_LOGIN_HOOK_TOKEN:+") {
+			value = "{}" // what Docker Compose makes of it: no login hook without the token
+		}
 		value = composeVariable.ReplaceAllStringFunc(value, func(match string) string {
 			parts := composeVariable.FindStringSubmatch(match)
 			return cmp.Or(values[parts[1]], parts[2])

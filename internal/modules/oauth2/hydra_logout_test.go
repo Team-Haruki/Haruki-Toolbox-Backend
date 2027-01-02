@@ -197,7 +197,7 @@ func TestOverlongChallengesDoNotReachHydra(t *testing.T) {
 	app.Get("/logout", handleHydraGetLogoutRequest(cfg))
 	app.Post("/logout/accept", handleHydraAcceptLogout(cfg))
 	app.Get("/login", handleHydraGetLoginRequest(cfg, loginFreshness{}))
-	app.Get("/consent", handleHydraGetConsentRequest(cfg))
+	app.Get("/consent", handleHydraGetConsentRequest(cfg, firstPartyClients{}))
 	for _, target := range []struct{ method, path string }{
 		{http.MethodGet, "/logout?logout_challenge="},
 		{http.MethodPost, "/logout/accept?logout_challenge="},

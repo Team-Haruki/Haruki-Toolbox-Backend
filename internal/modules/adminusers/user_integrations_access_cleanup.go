@@ -16,13 +16,23 @@ import (
 // keeps sessions, so an account without a Kratos identity has none. It runs after a
 // change to the user has been stored, so it does not end with the request.
 func clearManagedUserSessions(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, kratosIdentityID *string) (sessionClearFailed bool) {
-	if apiHelper != nil && apiHelper.SessionHandler != nil && apiHelper.SessionHandler.UsesKratosProvider() &&
-		kratosIdentityID != nil && strings.TrimSpace(*kratosIdentityID) != "" {
-		if err := apiHelper.SessionHandler.RevokeKratosSessionsAfterChange(ctx, strings.TrimSpace(*kratosIdentityID)); err != nil {
-			sessionClearFailed = true
-		}
+	return revokeManagedUserSessions(ctx, apiHelper, kratosIdentityID, (*harukiAPIHelper.SessionHandler).RevokeKratosSessionsAfterChange)
+}
+
+// clearBannedUserSessions is clearManagedUserSessions for a ban. It leaves the
+// OAuth2 grants and, with linked logout, the logins of other applications alone:
+// a ban closes Toolbox, not the applications the user has signed in to with this
+// account. Toolbox itself refuses the tokens of a banned user.
+func clearBannedUserSessions(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, kratosIdentityID *string) (sessionClearFailed bool) {
+	return revokeManagedUserSessions(ctx, apiHelper, kratosIdentityID, (*harukiAPIHelper.SessionHandler).RevokeKratosSessionsAfterBan)
+}
+
+func revokeManagedUserSessions(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, kratosIdentityID *string, revoke func(*harukiAPIHelper.SessionHandler, context.Context, string) error) (sessionClearFailed bool) {
+	if apiHelper == nil || apiHelper.SessionHandler == nil || !apiHelper.SessionHandler.UsesKratosProvider() ||
+		kratosIdentityID == nil || strings.TrimSpace(*kratosIdentityID) == "" {
+		return false
 	}
-	return sessionClearFailed
+	return revoke(apiHelper.SessionHandler, ctx, strings.TrimSpace(*kratosIdentityID)) != nil
 }
 
 // kratosSettleTime is a seam for tests.

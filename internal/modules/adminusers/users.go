@@ -168,7 +168,7 @@ func handleBanUser(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.
 
 		// The row is not read again for the answer: were that to fail, the access of
 		// the banned user would not be ended.
-		clearedSessions := !clearManagedUserSessions(c.Context(), apiHelper, targetUser.KratosIdentityID)
+		clearedSessions := !clearBannedUserSessions(c.Context(), apiHelper, targetUser.KratosIdentityID)
 		busy := awaitRunningOperations(c.Context(), newTargetLocks(apiHelper.DBManager.DB), targetUser.ID)
 		resp := userBanStatusResponse{
 			UserID:           targetUser.ID,
