@@ -9,6 +9,7 @@ import (
 
 	harukiAPI "github.com/Team-Haruki/Haruki-Toolbox-Backend/api"
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
+	adminAgentModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/adminagent"
 	botSecurityModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/botsecurity"
 	imagesModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/images"
 	iosModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/ios"
@@ -69,6 +70,12 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		return nil, err
 	}
 	if err := validateBotSecurityConfig(cfg); err != nil {
+		return nil, err
+	}
+	adminAgentConfig, err := adminAgentModule.ParseConfig(adminAgentModule.Settings{
+		Enabled: cfg.AdminAgent.Enabled, AllowedUserIDs: cfg.AdminAgent.AllowedUserIDs,
+	})
+	if err != nil {
 		return nil, err
 	}
 	bindingCheckToken, err := eventTrackerBindingCheckToken(cfg)
@@ -212,6 +219,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		BotSecurityIngest:   newBotSecurityIngestConfig(cfg),
 		RecoveryHook:        newRecoveryHookConfig(cfg),
 		BindingCheckToken:   bindingCheckToken,
+		AdminAgent:          adminAgentConfig,
 		InternalUpload:      newInternalUploadConfig(cfg, harukiLogger.NewLoggerFromGlobal("InternalUpload")),
 		OAuth2AvatarBaseURL: cfg.UserSystem.AvatarURL,
 		UploadHTTPClient:    harukiHttp.NewClient(strings.TrimSpace(cfg.Proxy), 15*time.Second),

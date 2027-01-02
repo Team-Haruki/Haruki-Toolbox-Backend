@@ -269,6 +269,12 @@ func applyEnvOverrides(cfg *Config) error {
 
 	// Checked by startup validation (64 hex characters when non-empty).
 	overrideString(&cfg.BotSecurity.IngestTokenSHA256, "BOT_SECURITY_INGEST_TOKEN_SHA256")
+	if err := overrideBool(&cfg.AdminAgent.Enabled, "ADMIN_AGENT_ENABLED"); err != nil {
+		return err
+	}
+	if err := overrideCSV(&cfg.AdminAgent.AllowedUserIDs, "ADMIN_AGENT_ALLOWED_USER_IDS"); err != nil {
+		return err
+	}
 	overrideString(&cfg.EventTracker.BindingCheckTokenSHA256, "EVENT_TRACKER_BINDING_CHECK_TOKEN_SHA256")
 	overrideString(&cfg.InternalUpload.TokenSHA256File, "INTERNAL_UPLOAD_TOKEN_SHA256_FILE")
 

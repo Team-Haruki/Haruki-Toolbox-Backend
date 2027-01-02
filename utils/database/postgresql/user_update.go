@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/adminagenttoken"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountdatagrant"
@@ -487,6 +488,21 @@ func (_u *UserUpdate) AddPlaylists(v ...*Playlist) *UserUpdate {
 	return _u.AddPlaylistIDs(ids...)
 }
 
+// AddAdminAgentTokenIDs adds the "admin_agent_tokens" edge to the AdminAgentToken entity by IDs.
+func (_u *UserUpdate) AddAdminAgentTokenIDs(ids ...string) *UserUpdate {
+	_u.mutation.AddAdminAgentTokenIDs(ids...)
+	return _u
+}
+
+// AddAdminAgentTokens adds the "admin_agent_tokens" edges to the AdminAgentToken entity.
+func (_u *UserUpdate) AddAdminAgentTokens(v ...*AdminAgentToken) *UserUpdate {
+	ids := make([]string, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddAdminAgentTokenIDs(ids...)
+}
+
 // Mutation returns the UserMutation object of the builder.
 func (_u *UserUpdate) Mutation() *UserMutation {
 	return _u.mutation
@@ -634,6 +650,27 @@ func (_u *UserUpdate) RemovePlaylists(v ...*Playlist) *UserUpdate {
 		ids[i] = v[i].ID
 	}
 	return _u.RemovePlaylistIDs(ids...)
+}
+
+// ClearAdminAgentTokens clears all "admin_agent_tokens" edges to the AdminAgentToken entity.
+func (_u *UserUpdate) ClearAdminAgentTokens() *UserUpdate {
+	_u.mutation.ClearAdminAgentTokens()
+	return _u
+}
+
+// RemoveAdminAgentTokenIDs removes the "admin_agent_tokens" edge to AdminAgentToken entities by IDs.
+func (_u *UserUpdate) RemoveAdminAgentTokenIDs(ids ...string) *UserUpdate {
+	_u.mutation.RemoveAdminAgentTokenIDs(ids...)
+	return _u
+}
+
+// RemoveAdminAgentTokens removes "admin_agent_tokens" edges to AdminAgentToken entities.
+func (_u *UserUpdate) RemoveAdminAgentTokens(v ...*AdminAgentToken) *UserUpdate {
+	ids := make([]string, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveAdminAgentTokenIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -1146,6 +1183,51 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
+	if _u.mutation.AdminAgentTokensCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AdminAgentTokensTable,
+			Columns: []string{user.AdminAgentTokensColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(adminagenttoken.FieldID, field.TypeString),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedAdminAgentTokensIDs(); len(nodes) > 0 && !_u.mutation.AdminAgentTokensCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AdminAgentTokensTable,
+			Columns: []string{user.AdminAgentTokensColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(adminagenttoken.FieldID, field.TypeString),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.AdminAgentTokensIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AdminAgentTokensTable,
+			Columns: []string{user.AdminAgentTokensColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(adminagenttoken.FieldID, field.TypeString),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{user.Label}
@@ -1617,6 +1699,21 @@ func (_u *UserUpdateOne) AddPlaylists(v ...*Playlist) *UserUpdateOne {
 	return _u.AddPlaylistIDs(ids...)
 }
 
+// AddAdminAgentTokenIDs adds the "admin_agent_tokens" edge to the AdminAgentToken entity by IDs.
+func (_u *UserUpdateOne) AddAdminAgentTokenIDs(ids ...string) *UserUpdateOne {
+	_u.mutation.AddAdminAgentTokenIDs(ids...)
+	return _u
+}
+
+// AddAdminAgentTokens adds the "admin_agent_tokens" edges to the AdminAgentToken entity.
+func (_u *UserUpdateOne) AddAdminAgentTokens(v ...*AdminAgentToken) *UserUpdateOne {
+	ids := make([]string, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddAdminAgentTokenIDs(ids...)
+}
+
 // Mutation returns the UserMutation object of the builder.
 func (_u *UserUpdateOne) Mutation() *UserMutation {
 	return _u.mutation
@@ -1764,6 +1861,27 @@ func (_u *UserUpdateOne) RemovePlaylists(v ...*Playlist) *UserUpdateOne {
 		ids[i] = v[i].ID
 	}
 	return _u.RemovePlaylistIDs(ids...)
+}
+
+// ClearAdminAgentTokens clears all "admin_agent_tokens" edges to the AdminAgentToken entity.
+func (_u *UserUpdateOne) ClearAdminAgentTokens() *UserUpdateOne {
+	_u.mutation.ClearAdminAgentTokens()
+	return _u
+}
+
+// RemoveAdminAgentTokenIDs removes the "admin_agent_tokens" edge to AdminAgentToken entities by IDs.
+func (_u *UserUpdateOne) RemoveAdminAgentTokenIDs(ids ...string) *UserUpdateOne {
+	_u.mutation.RemoveAdminAgentTokenIDs(ids...)
+	return _u
+}
+
+// RemoveAdminAgentTokens removes "admin_agent_tokens" edges to AdminAgentToken entities.
+func (_u *UserUpdateOne) RemoveAdminAgentTokens(v ...*AdminAgentToken) *UserUpdateOne {
+	ids := make([]string, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveAdminAgentTokenIDs(ids...)
 }
 
 // Where appends a list predicates to the UserUpdate builder.
@@ -2299,6 +2417,51 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(playlist.FieldID, field.TypeString),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.AdminAgentTokensCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AdminAgentTokensTable,
+			Columns: []string{user.AdminAgentTokensColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(adminagenttoken.FieldID, field.TypeString),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedAdminAgentTokensIDs(); len(nodes) > 0 && !_u.mutation.AdminAgentTokensCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AdminAgentTokensTable,
+			Columns: []string{user.AdminAgentTokensColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(adminagenttoken.FieldID, field.TypeString),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.AdminAgentTokensIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AdminAgentTokensTable,
+			Columns: []string{user.AdminAgentTokensColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(adminagenttoken.FieldID, field.TypeString),
 			},
 		}
 		for _, k := range nodes {

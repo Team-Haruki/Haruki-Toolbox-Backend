@@ -80,9 +80,11 @@ type UserEdges struct {
 	InheritVaultEntries []*InheritVaultEntry `json:"inherit_vault_entries,omitempty"`
 	// Playlists holds the value of the playlists edge.
 	Playlists []*Playlist `json:"playlists,omitempty"`
+	// AdminAgentTokens holds the value of the admin_agent_tokens edge.
+	AdminAgentTokens []*AdminAgentToken `json:"admin_agent_tokens,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [9]bool
+	loadedTypes [10]bool
 }
 
 // SocialPlatformInfoOrErr returns the SocialPlatformInfo value or an error if the edge
@@ -170,6 +172,15 @@ func (e UserEdges) PlaylistsOrErr() ([]*Playlist, error) {
 		return e.Playlists, nil
 	}
 	return nil, &NotLoadedError{edge: "playlists"}
+}
+
+// AdminAgentTokensOrErr returns the AdminAgentTokens value or an error if the edge
+// was not loaded in eager-loading.
+func (e UserEdges) AdminAgentTokensOrErr() ([]*AdminAgentToken, error) {
+	if e.loadedTypes[9] {
+		return e.AdminAgentTokens, nil
+	}
+	return nil, &NotLoadedError{edge: "admin_agent_tokens"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -373,6 +384,11 @@ func (_m *User) QueryInheritVaultEntries() *InheritVaultEntryQuery {
 // QueryPlaylists queries the "playlists" edge of the User entity.
 func (_m *User) QueryPlaylists() *PlaylistQuery {
 	return NewUserClient(_m.config).QueryPlaylists(_m)
+}
+
+// QueryAdminAgentTokens queries the "admin_agent_tokens" edge of the User entity.
+func (_m *User) QueryAdminAgentTokens() *AdminAgentTokenQuery {
+	return NewUserClient(_m.config).QueryAdminAgentTokens(_m)
 }
 
 // Update returns a builder for updating this User.

@@ -33,6 +33,7 @@ jobs:
       # HARUKI_TEST_REQUIRE_PG makes a test whose DSN is missing here fail instead of skip.
       env: |
         HARUKI_TEST_REQUIRE_PG=1
+        ADMIN_AGENT_TEST_PG=${CI_POSTGRES_URL}
         GAMEDATA_HANDLER_TEST_PG=${CI_POSTGRES_URL}
         GAMEDATA_OAUTH_TEST_PG=${CI_POSTGRES_URL}
         GAMEDATA_PUBLIC_TEST_PG=${CI_POSTGRES_URL}

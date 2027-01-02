@@ -61,6 +61,8 @@ func (User) Edges() []ent.Edge {
 			Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("playlists", Playlist.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("admin_agent_tokens", AdminAgentToken.Type).
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

@@ -81,6 +81,10 @@ RFC 8628 设备授权集中在 `internal/modules/oauth2`，不另建模块；行
 
 `internal/modules/botsecurity` 是一个完整业务域：Haruki Cloud 推送的 bot 安全告警（阈值越线）由内部接口接收并去重写入 Toolbox 库的 `bot_security_alerts`（不对外、不经 Oathkeeper，只在配置了 `bot_security.ingest_token_sha256` 时注册）；管理端在 `/api/admin/bot-security` 下列出、处理与汇总告警，告警所属 bot 的主人 QQ 按页批量从 Bot 库查询，Bot 库不可用时只置空、不让列表失败。
 
+### 客服代理的代码落点
+
+`internal/modules/adminagent` 让名单内的超级管理员给自己电脑上的客服代理（AI 程序）一个短期令牌。`service.go` 保管并校验令牌，不依赖 Fiber；`token_handlers.go` 是管理端页面使用的接口；`authenticate.go` 是代理请求的入口检查；`audit.go` 写审计日志，同一个令牌反复被拒绝时写一条风险事件。配置是 `admin_agent`（`config/types.go`），没有开启时不注册任何路由，开启却没有写名单时拒绝启动。
+
 ## 2. 依赖方向
 
 允许的核心依赖方向如下：

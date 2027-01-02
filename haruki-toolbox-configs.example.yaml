@@ -344,6 +344,14 @@ haruki_bot:
 bot_security:
   ingest_token_sha256: "" # env BOT_SECURITY_INGEST_TOKEN_SHA256; 64 hex characters; empty = ingest disabled
 
+# A support agent (AI) may act for the administrators named here, with a token
+# that they make in the admin pages. It lasts 7 days and holds only the chosen
+# permissions. The administrators must be super administrators. While this is off,
+# none of the routes exist.
+admin_agent:
+  enabled: false # env ADMIN_AGENT_ENABLED
+  allowed_user_ids: [] # env ADMIN_AGENT_ALLOWED_USER_IDS; Toolbox user IDs, comma separated
+
 # Event Tracker asks with a token of its own whether a user has bound a game
 # account; the token opens nothing else. Store only its SHA-256 here.
 event_tracker:

@@ -6,6 +6,9 @@ import (
 	"entgo.io/ent/dialect/sql"
 )
 
+// AdminAgentToken is the predicate function for adminagenttoken builders.
+type AdminAgentToken func(*sql.Selector)
+
 // AuthorizeSocialPlatformInfo is the predicate function for authorizesocialplatforminfo builders.
 type AuthorizeSocialPlatformInfo func(*sql.Selector)
 

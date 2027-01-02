@@ -16,6 +16,7 @@ import (
 // share. A subpackage belongs to its module. Keep one edge per line, sorted.
 var moduleImportEdges = []string{
 	"admin -> admincore",
+	"adminagent -> admincore",
 	"admincontent -> admincore",
 	"admingamebindings -> admincore",
 	"adminoauth -> admincore",

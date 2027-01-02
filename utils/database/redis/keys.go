@@ -338,6 +338,12 @@ func (b KeyBuilder) BuildAdminReauthAttemptKey(userID string) string {
 	return buildKey(KeyPrefixHaruki, "admin", "reauth", "attempt", b.hashExactIdentifier("admin-reauth-actor", userID))
 }
 
+// BuildAdminAgentRefusalKey counts how often one token of the support agent was
+// refused. It takes the ID of the token, which is no secret.
+func (b KeyBuilder) BuildAdminAgentRefusalKey(tokenID string) string {
+	return buildKey(KeyPrefixHaruki, "admin", "agent", "refused", tokenID)
+}
+
 func BuildUploadIngressRateLimitKey(windowUnix int64, bucket string) string {
 	return buildKey(
 		KeyPrefixHaruki,

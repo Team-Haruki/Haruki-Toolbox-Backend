@@ -10,6 +10,7 @@ import (
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/adminagenttoken"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountbinding"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/gameaccountdatagrant"
@@ -403,6 +404,21 @@ func (_c *UserCreate) AddPlaylists(v ...*Playlist) *UserCreate {
 	return _c.AddPlaylistIDs(ids...)
 }
 
+// AddAdminAgentTokenIDs adds the "admin_agent_tokens" edge to the AdminAgentToken entity by IDs.
+func (_c *UserCreate) AddAdminAgentTokenIDs(ids ...string) *UserCreate {
+	_c.mutation.AddAdminAgentTokenIDs(ids...)
+	return _c
+}
+
+// AddAdminAgentTokens adds the "admin_agent_tokens" edges to the AdminAgentToken entity.
+func (_c *UserCreate) AddAdminAgentTokens(v ...*AdminAgentToken) *UserCreate {
+	ids := make([]string, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddAdminAgentTokenIDs(ids...)
+}
+
 // Mutation returns the UserMutation object of the builder.
 func (_c *UserCreate) Mutation() *UserMutation {
 	return _c.mutation
@@ -746,6 +762,22 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(playlist.FieldID, field.TypeString),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.AdminAgentTokensIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AdminAgentTokensTable,
+			Columns: []string{user.AdminAgentTokensColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(adminagenttoken.FieldID, field.TypeString),
 			},
 		}
 		for _, k := range nodes {
