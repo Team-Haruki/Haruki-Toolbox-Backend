@@ -65,6 +65,11 @@ func TestBuildKeys(t *testing.T) {
 			want: "haruki:rate-limit:internal-upload:29000000:ip:10.0.0.1",
 		},
 		{
+			name: "agent token refusals",
+			got:  keys.BuildAdminAgentRefusalKey("token-id"),
+			want: "haruki:admin:agent:refused:token-id",
+		},
+		{
 			name: "game account verify",
 			got:  BuildGameAccountVerifyKey("u1", "jp", "123"),
 			want: "haruki:game-account:verify:u1:jp:123",

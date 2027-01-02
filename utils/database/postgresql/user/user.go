@@ -66,6 +66,8 @@ const (
 	EdgeInheritVaultEntries = "inherit_vault_entries"
 	// EdgePlaylists holds the string denoting the playlists edge name in mutations.
 	EdgePlaylists = "playlists"
+	// EdgeAdminAgentTokens holds the string denoting the admin_agent_tokens edge name in mutations.
+	EdgeAdminAgentTokens = "admin_agent_tokens"
 	// Table holds the table name of the user in the database.
 	Table = "users"
 	// SocialPlatformInfoTable is the table that holds the social_platform_info relation/edge.
@@ -131,6 +133,13 @@ const (
 	PlaylistsInverseTable = "playlists"
 	// PlaylistsColumn is the table column denoting the playlists relation/edge.
 	PlaylistsColumn = "user_id"
+	// AdminAgentTokensTable is the table that holds the admin_agent_tokens relation/edge.
+	AdminAgentTokensTable = "admin_agent_tokens"
+	// AdminAgentTokensInverseTable is the table name for the AdminAgentToken entity.
+	// It exists in this package in order to avoid circular dependency with the "adminagenttoken" package.
+	AdminAgentTokensInverseTable = "admin_agent_tokens"
+	// AdminAgentTokensColumn is the table column denoting the admin_agent_tokens relation/edge.
+	AdminAgentTokensColumn = "user_id"
 )
 
 // Columns holds all SQL columns for user fields.
@@ -450,6 +459,20 @@ func ByPlaylists(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
 		sqlgraph.OrderByNeighborTerms(s, newPlaylistsStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
 }
+
+// ByAdminAgentTokensCount orders the results by admin_agent_tokens count.
+func ByAdminAgentTokensCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newAdminAgentTokensStep(), opts...)
+	}
+}
+
+// ByAdminAgentTokens orders the results by admin_agent_tokens terms.
+func ByAdminAgentTokens(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newAdminAgentTokensStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
 func newSocialPlatformInfoStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
@@ -511,5 +534,12 @@ func newPlaylistsStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(PlaylistsInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, PlaylistsTable, PlaylistsColumn),
+	)
+}
+func newAdminAgentTokensStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(AdminAgentTokensInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, AdminAgentTokensTable, AdminAgentTokensColumn),
 	)
 }

@@ -211,6 +211,11 @@ func TestTextRedactsTokenLiterals(t *testing.T) {
 			want: "claim failed for <redacted>",
 		},
 		{
+			name: "token of the support agent alone in free text",
+			in:   "refused hta_FAKEagentToken-0123456789_abcdefghijklmnopqr for laptop",
+			want: "refused <redacted> for laptop",
+		},
+		{
 			name: "literal under a parameter name that is not a credential",
 			in:   "/cb?next=hdc_FAKEwrapped0123456789&state=keep",
 			want: "/cb?next=<redacted>&state=keep",

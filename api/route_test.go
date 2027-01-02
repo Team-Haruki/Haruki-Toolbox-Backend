@@ -109,6 +109,8 @@ func newManifestApp(t *testing.T) *fiber.App {
 		InternalUpload: testInternalUploadConfig(t),
 		// And the binding check of Event Tracker.
 		BindingCheckToken: testBindingCheckToken(t),
+		// And the support agent.
+		AdminAgent: testAdminAgentConfig(t),
 	})
 	return app
 }

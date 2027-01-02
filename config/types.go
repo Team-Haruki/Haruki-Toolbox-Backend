@@ -206,6 +206,16 @@ type BotSecurityConfig struct {
 	IngestTokenSHA256 string `yaml:"ingest_token_sha256"`
 }
 
+// AdminAgentConfig lets named administrators give a support agent a token that
+// acts for them for a few days.
+type AdminAgentConfig struct {
+	// Enabled is off by default. While it is off none of the routes exist.
+	Enabled bool `yaml:"enabled"`
+	// AllowedUserIDs are the Toolbox user IDs of the administrators who may make
+	// and use tokens. They also have to be super administrators at every use.
+	AllowedUserIDs []string `yaml:"allowed_user_ids"`
+}
+
 // EventTrackerConfig configures what Event Tracker may ask this backend.
 type EventTrackerConfig struct {
 	// BindingCheckTokenSHA256 is the hex SHA-256 (64 characters) of the bearer
@@ -483,6 +493,7 @@ type Config struct {
 	HarukiBot              HarukiBotConfig              `yaml:"haruki_bot"`
 	Subscription           SubscriptionConfig           `yaml:"subscription"`
 	BotSecurity            BotSecurityConfig            `yaml:"bot_security"`
+	AdminAgent             AdminAgentConfig             `yaml:"admin_agent"`
 	EventTracker           EventTrackerConfig           `yaml:"event_tracker"`
 	Story                  StoryConfig                  `yaml:"story"`
 	InheritVault           InheritVaultConfig           `yaml:"inherit_vault"`

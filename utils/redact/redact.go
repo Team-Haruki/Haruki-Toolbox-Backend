@@ -65,8 +65,9 @@ var secretJSONField = regexp.MustCompile(
 // secretTokenLiteral matches a credential by its prefix wherever it appears,
 // whatever parameter, field or header carries it: Hydra access tokens, refresh
 // tokens, authorization codes and device codes (ory_at_, ory_rt_, ory_ac_,
-// ory_dc_) and the OAuth2 device flow's wrapped device code (hdc_) and flow
-// handle (dfh_). The 10-character minimum leaves short identifiers such as
+// ory_dc_), the OAuth2 device flow's wrapped device code (hdc_) and flow
+// handle (dfh_), and the tokens of the support agent (hta_, see
+// internal/modules/adminagent). The 10-character minimum leaves short identifiers such as
 // hdc_x alone. User codes carry no prefix, so only secretQueryParam and
 // secretJSONField can catch them. A match needs no word boundary on its left,
 // so an identifier that merely ends in a prefix is over-redacted from there on
@@ -74,7 +75,7 @@ var secretJSONField = regexp.MustCompile(
 // direction, and a boundary guard must not let concatenations such as
 // "x_ory_at_..." through.
 var secretTokenLiteral = regexp.MustCompile(
-	`(?:ory_(?:at|rt|ac|dc)|hdc|dfh)_[A-Za-z0-9_\-.]{10,}`,
+	`(?:ory_(?:at|rt|ac|dc)|hdc|dfh|hta)_[A-Za-z0-9_\-.]{10,}`,
 )
 
 // Text returns s with credential-bearing path segments, query parameters, JSON
@@ -103,7 +104,7 @@ func Text(s string, secrets ...string) string {
 	// Runs after the name-based rules so a value they already replaced is left
 	// alone; run first, it would make the query rule append a second
 	// Placeholder after the one it left.
-	if strings.Contains(s, "ory_") || strings.Contains(s, "hdc_") || strings.Contains(s, "dfh_") {
+	if strings.Contains(s, "ory_") || strings.Contains(s, "hdc_") || strings.Contains(s, "dfh_") || strings.Contains(s, "hta_") {
 		s = secretTokenLiteral.ReplaceAllLiteralString(s, Placeholder)
 	}
 	return s

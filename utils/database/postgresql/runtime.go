@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/ent/toolbox/schema"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/adminagenttoken"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/authorizesocialplatforminfo"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/botsecurityalert"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/friendlink"
@@ -38,6 +39,66 @@ import (
 // (default values, validators, hooks and policies) and stitches it
 // to their package variables.
 func init() {
+	adminagenttokenFields := schema.AdminAgentToken{}.Fields()
+	_ = adminagenttokenFields
+	// adminagenttokenDescUserID is the schema descriptor for user_id field.
+	adminagenttokenDescUserID := adminagenttokenFields[1].Descriptor()
+	// adminagenttoken.UserIDValidator is a validator for the "user_id" field. It is called by the builders before save.
+	adminagenttoken.UserIDValidator = adminagenttokenDescUserID.Validators[0].(func(string) error)
+	// adminagenttokenDescName is the schema descriptor for name field.
+	adminagenttokenDescName := adminagenttokenFields[2].Descriptor()
+	// adminagenttoken.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	adminagenttoken.NameValidator = func() func(string) error {
+		validators := adminagenttokenDescName.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(name string) error {
+			for _, fn := range fns {
+				if err := fn(name); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// adminagenttokenDescTokenSha256 is the schema descriptor for token_sha256 field.
+	adminagenttokenDescTokenSha256 := adminagenttokenFields[3].Descriptor()
+	// adminagenttoken.TokenSha256Validator is a validator for the "token_sha256" field. It is called by the builders before save.
+	adminagenttoken.TokenSha256Validator = func() func(string) error {
+		validators := adminagenttokenDescTokenSha256.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(token_sha256 string) error {
+			for _, fn := range fns {
+				if err := fn(token_sha256); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// adminagenttokenDescID is the schema descriptor for id field.
+	adminagenttokenDescID := adminagenttokenFields[0].Descriptor()
+	// adminagenttoken.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	adminagenttoken.IDValidator = func() func(string) error {
+		validators := adminagenttokenDescID.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(id string) error {
+			for _, fn := range fns {
+				if err := fn(id); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
 	authorizesocialplatforminfoFields := schema.AuthorizeSocialPlatformInfo{}.Fields()
 	_ = authorizesocialplatforminfoFields
 	// authorizesocialplatforminfoDescAllowFastVerification is the schema descriptor for allow_fast_verification field.

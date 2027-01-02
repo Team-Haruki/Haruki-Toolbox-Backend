@@ -51,6 +51,7 @@ func TestProtectedRoutesRefuseABannedUser(t *testing.T) {
 		HydraConfig:      harukiOAuth2.NewHydraConfig(harukiOAuth2.HydraConfigOptions{Provider: harukiOAuth2.ProviderHydra, AdminURL: hydra.URL}),
 		OAuth2DeviceFlow: oauth2Module.NewDeviceFlowConfig(oauth2Module.DeviceFlowConfigOptions{Enabled: true, AllowedOrigins: []string{adminOrigin}}),
 		AdminFrontendURL: adminOrigin,
+		AdminAgent:       testAdminAgentConfig(t),
 	})
 
 	param := regexp.MustCompile(`:[a-z_]+`)
@@ -96,8 +97,8 @@ func TestProtectedRoutesRefuseABannedUser(t *testing.T) {
 			}
 		}
 	}
-	// So that a reworded refusal does not empty this test: 179 and 7 today.
-	if len(sessionRoutes) < 173 || len(tokenRoutes) < 7 {
+	// So that a reworded refusal does not empty this test: 182 and 7 today.
+	if len(sessionRoutes) < 176 || len(tokenRoutes) < 7 {
 		t.Fatalf("covered %d session and %d token routes; the refusal without credentials must have changed", len(sessionRoutes), len(tokenRoutes))
 	}
 	// Here a signed-in user approves an application. A grant that a banned user

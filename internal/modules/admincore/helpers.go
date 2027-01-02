@@ -1,6 +1,7 @@
 package admincore
 
 import (
+	"context"
 	"strconv"
 	"strings"
 
@@ -80,6 +81,12 @@ func ParseOptionalBoolField(raw, fieldName string) (*bool, error) {
 
 func WriteAdminAuditLog(c fiber.Ctx, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, action string, targetType string, targetID string, result string, metadata map[string]any) {
 	writeAdminAuditLog(c, apiHelper, action, targetType, targetID, result, metadata)
+}
+
+// AdmitDeniedAudit reports whether a refusal of subject for reason is to be
+// written to the audit log: the first of every minute is.
+func AdmitDeniedAudit(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, subject, reason string) bool {
+	return admitAccessDeniedAudit(ctx, apiHelper, subject, reason)
 }
 
 func AdminFailureMetadata(reason string, extra map[string]any) map[string]any {

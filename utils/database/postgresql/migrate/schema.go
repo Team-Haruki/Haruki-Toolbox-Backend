@@ -9,6 +9,39 @@ import (
 )
 
 var (
+	// AdminAgentTokensColumns holds the columns for the "admin_agent_tokens" table.
+	AdminAgentTokensColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, Size: 36},
+		{Name: "name", Type: field.TypeString, Size: 64},
+		{Name: "token_sha256", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "scopes", Type: field.TypeJSON},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "expires_at", Type: field.TypeTime},
+		{Name: "last_used_at", Type: field.TypeTime, Nullable: true},
+		{Name: "revoked_at", Type: field.TypeTime, Nullable: true},
+		{Name: "user_id", Type: field.TypeString},
+	}
+	// AdminAgentTokensTable holds the schema information for the "admin_agent_tokens" table.
+	AdminAgentTokensTable = &schema.Table{
+		Name:       "admin_agent_tokens",
+		Columns:    AdminAgentTokensColumns,
+		PrimaryKey: []*schema.Column{AdminAgentTokensColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "admin_agent_tokens_users_admin_agent_tokens",
+				Columns:    []*schema.Column{AdminAgentTokensColumns[8]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "adminagenttoken_user_id_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{AdminAgentTokensColumns[8], AdminAgentTokensColumns[4]},
+			},
+		},
+	}
 	// AuthorizeSocialPlatformInfosColumns holds the columns for the "authorize_social_platform_infos" table.
 	AuthorizeSocialPlatformInfosColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -999,6 +1032,7 @@ var (
 	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
+		AdminAgentTokensTable,
 		AuthorizeSocialPlatformInfosTable,
 		BotSecurityAlertsTable,
 		FriendLinksTable,
@@ -1030,6 +1064,10 @@ var (
 )
 
 func init() {
+	AdminAgentTokensTable.ForeignKeys[0].RefTable = UsersTable
+	AdminAgentTokensTable.Annotation = &entsql.Annotation{
+		Table: "admin_agent_tokens",
+	}
 	AuthorizeSocialPlatformInfosTable.ForeignKeys[0].RefTable = UsersTable
 	BotSecurityAlertsTable.Annotation = &entsql.Annotation{
 		Table: "bot_security_alerts",

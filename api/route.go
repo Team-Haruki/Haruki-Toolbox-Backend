@@ -4,6 +4,7 @@ import (
 	"context"
 	harukiConfig "github.com/Team-Haruki/Haruki-Toolbox-Backend/config"
 	adminModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admin"
+	adminAgentModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/adminagent"
 	adminContentModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincontent"
 	adminCoreModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admincore"
 	adminGameBindingsModule "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/modules/admingamebindings"
@@ -81,6 +82,8 @@ type Dependencies struct {
 	RecoveryHook userPasswordResetModule.HookConfig
 	// BotSecurityIngest gates POST /internal/bot-security/alerts.
 	BotSecurityIngest botSecurityModule.IngestConfig
+	// AdminAgent gates everything of the support agent.
+	AdminAgent adminAgentModule.Config
 	// BindingCheckToken gates the binding check of Event Tracker.
 	BindingCheckToken platformAuthHeader.TokenHash
 	// InternalUpload gates the internal upload endpoint.
@@ -196,6 +199,8 @@ func registerAdminRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, 
 	adminTicketsModule.RegisterAdminTicketRoutes(apiHelper, adminGroup, dependencies.TicketNotifications)
 	botSecurityModule.RegisterAdminRoutes(apiHelper, adminGroup, botSecurityModule.AdminRouteOptions{})
 	storyModule.RegisterAdminRoutes(apiHelper, adminGroup, dependencies.Story)
+	// Registered only when admin_agent.enabled is set.
+	adminAgentModule.RegisterAdminRoutes(apiHelper, adminGroup, dependencies.AdminAgent, requireReauth)
 }
 
 func registerUserRoutes(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, dependencies Dependencies) {
