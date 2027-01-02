@@ -12,6 +12,7 @@ import (
 	platformPagination "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/pagination"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/predicate"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/tickettriage"
 
 	sql "entgo.io/ent/dialect/sql"
@@ -50,8 +51,10 @@ type adminTicketTriageItem struct {
 }
 
 type adminTriagedTicket struct {
-	TicketID  string    `json:"ticketId"`
-	Subject   string    `json:"subject"`
+	TicketID string `json:"ticketId"`
+	Subject  string `json:"subject"`
+	// Message is the first one, which is what the model was asked about.
+	Message   string    `json:"message"`
 	Category  string    `json:"category"`
 	Status    string    `json:"status"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -164,6 +167,36 @@ func parseTriageFilters(c fiber.Ctx) (where []predicate.TicketTriage, page, page
 	return where, page, pageSize, nil
 }
 
+// loadFirstMessages returns what the creators of these tickets wrote first, by
+// the ID of the ticket.
+func loadFirstMessages(ctx context.Context, db *postgresql.Client, rows []*postgresql.TicketTriage) (map[int]string, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	ticketIDs := make([]any, len(rows))
+	for i, row := range rows {
+		ticketIDs[i] = row.TicketID
+	}
+	messages, err := db.TicketMessage.Query().Where(func(s *sql.Selector) {
+		written := sql.Dialect(s.Dialect()).Table(ticketmessage.Table).As("written")
+		s.Where(sql.In(s.C(ticketmessage.FieldID), sql.Dialect(s.Dialect()).
+			Select(sql.Min(written.C(ticketmessage.FieldID))).From(written).
+			Where(sql.And(
+				sql.In(written.C(ticketmessage.FieldTicketID), ticketIDs...),
+				sql.EQ(written.C(ticketmessage.FieldSenderRole), ticketmessage.SenderRoleUser),
+			)).
+			GroupBy(written.C(ticketmessage.FieldTicketID))))
+	}).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	first := make(map[int]string, len(messages))
+	for _, message := range messages {
+		first[message.TicketID] = message.Message
+	}
+	return first, nil
+}
+
 func countTicketTriage(ctx context.Context, query *postgresql.TicketTriageQuery) (adminTicketTriageCounts, error) {
 	var groups []struct {
 		State   string  `json:"state"`
@@ -218,6 +251,10 @@ func handleAdminListTicketTriage(apiHelper *harukiAPIHelper.HarukiToolboxRouterH
 		if err != nil {
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to query judged tickets")
 		}
+		messages, err := loadFirstMessages(c.Context(), apiHelper.DBManager.DB, rows)
+		if err != nil {
+			return harukiAPIHelper.ErrorInternal(c, err, "failed to query the messages of judged tickets")
+		}
 		totalPages := platformPagination.CalculateTotalPages(total, pageSize)
 		resp := adminTicketTriageListResponse{
 			Page: page, PageSize: pageSize, Total: total, TotalPages: totalPages,
@@ -231,7 +268,7 @@ func handleAdminListTicketTriage(apiHelper *harukiAPIHelper.HarukiToolboxRouterH
 				continue // deleted since
 			}
 			item := adminTriagedTicketItem{
-				Ticket: adminTriagedTicket{TicketID: of.TicketID, Subject: of.Subject, Status: string(of.Status), CreatedAt: of.CreatedAt.UTC()},
+				Ticket: adminTriagedTicket{TicketID: of.TicketID, Subject: of.Subject, Message: messages[of.ID], Status: string(of.Status), CreatedAt: of.CreatedAt.UTC()},
 				Triage: buildAdminTicketTriageItem(row),
 			}
 			if of.Category != nil {

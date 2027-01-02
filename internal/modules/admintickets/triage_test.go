@@ -10,6 +10,7 @@ import (
 	harukiAPIHelper "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/api"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/systemlog"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
+	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/tickettriage"
 
 	json "encoding/json/v2"
@@ -32,10 +33,20 @@ func seedTriagedTickets(t *testing.T, apiHelper *harukiAPIHelper.HarukiToolboxRo
 			creator = "super-actor"
 		}
 		seedAdminTicketVisibilityTicket(t, apiHelper, id, creator, now)
+		ticketRow := db.Ticket.Query().Where(ticket.TicketIDEQ(id)).OnlyX(t.Context()).ID
+		// The first message of the creator counts, not what came before or after it.
+		for _, message := range []struct {
+			role ticketmessage.SenderRole
+			text string
+		}{{ticketmessage.SenderRoleSystem, "event"}, {ticketmessage.SenderRoleUser, "first of " + id}, {ticketmessage.SenderRoleAdmin, "reply"}, {ticketmessage.SenderRoleUser, "second"}} {
+			if id != "pending" || message.role != ticketmessage.SenderRoleUser {
+				db.TicketMessage.Create().SetTicketID(ticketRow).SetSenderRole(message.role).SetMessage(message.text).ExecX(t.Context())
+			}
+		}
 		if id == "never" {
 			continue
 		}
-		create := db.TicketTriage.Create().SetTicketID(db.Ticket.Query().Where(ticket.TicketIDEQ(id)).OnlyX(t.Context()).ID).
+		create := db.TicketTriage.Create().SetTicketID(ticketRow).
 			SetMode(tickettriage.ModeObserve).SetCreatedAt(now)
 		switch id {
 		case "pending":
@@ -86,6 +97,15 @@ func TestListTicketTriage(t *testing.T) {
 	all, ids := listTriage(t, admin, "")
 	if ids != "failed pending close answer" || all.Total != 4 || all.Counts != (adminTicketTriageCounts{Pending: 1, Failed: 1, Unreviewed: 2}) {
 		t.Errorf("for an administrator: %s, total %d, %+v", ids, all.Total, all.Counts)
+	}
+	for _, item := range all.Items {
+		want := "first of " + item.Ticket.TicketID
+		if item.Ticket.TicketID == "pending" {
+			want = "" // the creator wrote nothing
+		}
+		if item.Ticket.Message != want {
+			t.Errorf("message %q of %s", item.Ticket.Message, item.Ticket.TicketID)
+		}
 	}
 	super := newTriageTestApp(apiHelper, "super-actor", adminCoreModule.RoleSuperAdmin)
 	if all, ids := listTriage(t, super, ""); ids != "of-super failed pending close answer" || all.Counts.Unreviewed != 3 {
