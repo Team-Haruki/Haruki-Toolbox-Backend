@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
@@ -83,7 +84,7 @@ func acquireApplicationResources(cfg harukiConfig.Config, owner *Application) (*
 
 	resources.redisClient = harukiRedis.NewRedisClient(cfg.Redis, cfg.UserSystem.SessionSignToken)
 	owner.addResourceCloser("Redis", resources.redisClient.Close)
-	redisCtx, cancelRedisInit := startupContext()
+	redisCtx, cancelRedisInit := context.WithTimeout(context.Background(), redisLoadingTimeout)
 	if err := ensureRedisReady(redisCtx, resources.redisClient); err != nil {
 		cancelRedisInit()
 		return nil, fmt.Errorf("init Redis: %w", err)

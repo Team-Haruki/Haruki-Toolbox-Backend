@@ -251,6 +251,37 @@ func TestEnsureRedisReadySuccess(t *testing.T) {
 	}
 }
 
+// Redis answers every command with an error while it reads its data from disk.
+func TestTheStartWaitsForARedisThatIsLoading(t *testing.T) {
+	poll := redisLoadingPoll
+	redisLoadingPoll = 5 * time.Millisecond
+	t.Cleanup(func() { redisLoadingPoll = poll })
+	srv := miniredis.RunT(t)
+	manager := &harukiRedis.HarukiRedisManager{Redis: goredis.NewClient(&goredis.Options{Addr: srv.Addr(), MaxRetries: -1})}
+	t.Cleanup(func() { _ = manager.Redis.Close() })
+
+	srv.SetError("LOADING Redis is loading the dataset in memory")
+	loaded := time.AfterFunc(200*time.Millisecond, func() { srv.SetError("") })
+	t.Cleanup(func() { loaded.Stop() })
+	if err := ensureRedisReady(t.Context(), manager); err != nil {
+		t.Fatalf("it was given up while loading: %v", err)
+	}
+
+	srv.SetError("LOADING Redis is loading the dataset in memory")
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if err := ensureRedisReady(ctx, manager); err == nil {
+		t.Fatal("it was taken for ready while loading")
+	}
+
+	// Waiting does not help against any other error.
+	srv.SetError("NOAUTH Authentication required.")
+	begun := time.Now()
+	if err := ensureRedisReady(t.Context(), manager); err == nil || time.Since(begun) > 5*time.Second {
+		t.Fatalf("err = %v after %s", err, time.Since(begun))
+	}
+}
+
 func newBootstrapSQLMockClient(t *testing.T) (*dbManager.Client, sqlmock.Sqlmock) {
 	t.Helper()
 
