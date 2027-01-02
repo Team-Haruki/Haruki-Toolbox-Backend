@@ -3,7 +3,6 @@ package admintickets
 import (
 	"context"
 	"fmt"
-
 	"strings"
 	"unicode/utf8"
 
@@ -13,10 +12,8 @@ import (
 	platformPagination "github.com/Team-Haruki/Haruki-Toolbox-Backend/internal/platform/pagination"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql"
 	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticket"
-	"github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/ticketmessage"
 	userSchema "github.com/Team-Haruki/Haruki-Toolbox-Backend/utils/database/postgresql/user"
 
-	"entgo.io/ent/dialect/sql"
 	"github.com/gofiber/fiber/v3"
 )
 
@@ -139,14 +136,6 @@ func applyAdminTicketLatestMessageSummary(item *adminTicketListItem, rows []*pos
 	item.LastMessageInternal = &internal
 	lastMessageAt := latest.CreatedAt.UTC()
 	item.LastMessageAt = &lastMessageAt
-}
-
-func loadLatestAdminTicketMessage(ctx context.Context, db *postgresql.Client, actorRole string, row *postgresql.Ticket) error {
-	messages, err := db.TicketMessage.Query().
-		Where(ticketmessage.TicketIDEQ(row.ID), ticketsModule.LimitAdminMessageVisibility(actorRole)).
-		Order(ticketmessage.ByCreatedAt(sql.OrderDesc()), ticketmessage.ByID(sql.OrderDesc())).Limit(1).All(ctx)
-	row.Edges.Messages = messages
-	return err
 }
 
 func buildAdminTicketStatusEventMessage(previous ticket.Status, next ticket.Status) string {
