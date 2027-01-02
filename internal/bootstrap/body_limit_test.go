@@ -59,6 +59,17 @@ func TestOnlyGameDataRoutesTakeLargeBodies(t *testing.T) {
 	}
 }
 
+func TestAgentRequestsAreSmall(t *testing.T) {
+	for _, path := range []string{"/api/agent/mcp", "/API/agent/mcp/", "/api/agent/mcp?x=1"} {
+		var header fasthttp.RequestHeader
+		header.SetMethod("POST")
+		header.SetRequestURI(path)
+		if limit := requestBodyLimit(&header, uploadBodyLimit(harukiConfig.Config{})); limit != 256<<10 {
+			t.Errorf("%s: body limit %d", path, limit)
+		}
+	}
+}
+
 // A path that only looks like an upload route gets no large body either.
 func TestLookalikesOfUploadRoutesTakeSmallBodies(t *testing.T) {
 	uploadLimit := uploadBodyLimit(harukiConfig.Config{})
@@ -78,6 +89,8 @@ func TestLookalikesOfUploadRoutesTakeSmallBodies(t *testing.T) {
 		{"POST", "/api/manual/", false},
 		{"POST", "/ios/script/a/b/upload", false},
 		{"POST", "/unknown", false},
+		{"PUT", "/api/agent/mcp", false},
+		{"POST", "/api/agent/mcp/more", false},
 	} {
 		var header fasthttp.RequestHeader
 		header.SetMethod(tc.method)

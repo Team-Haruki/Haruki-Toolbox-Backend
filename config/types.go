@@ -214,6 +214,9 @@ type AdminAgentConfig struct {
 	// AllowedUserIDs are the Toolbox user IDs of the administrators who may make
 	// and use tokens. They also have to be super administrators at every use.
 	AllowedUserIDs []string `yaml:"allowed_user_ids"`
+	// OfficialBotQQ are the QQ numbers of the official bot, which people enter
+	// where their own ID belongs. The diagnosis points that out.
+	OfficialBotQQ []string `yaml:"official_bot_qq"`
 }
 
 // EventTrackerConfig configures what Event Tracker may ask this backend.

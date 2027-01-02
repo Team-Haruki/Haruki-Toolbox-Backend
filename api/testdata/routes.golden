@@ -146,6 +146,7 @@ POST /api/admin/users/batch-ban
 POST /api/admin/users/batch-force-logout
 POST /api/admin/users/batch-role
 POST /api/admin/users/batch-unban
+POST /api/agent/mcp
 POST /api/haruki-bot-neo/register
 POST /api/haruki-bot-neo/send-mail
 POST /api/harukiproxy/:server/:user_id/:data_type/upload

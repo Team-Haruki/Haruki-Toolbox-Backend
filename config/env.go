@@ -275,6 +275,9 @@ func applyEnvOverrides(cfg *Config) error {
 	if err := overrideCSV(&cfg.AdminAgent.AllowedUserIDs, "ADMIN_AGENT_ALLOWED_USER_IDS"); err != nil {
 		return err
 	}
+	if err := overrideCSV(&cfg.AdminAgent.OfficialBotQQ, "ADMIN_AGENT_OFFICIAL_BOT_QQ"); err != nil {
+		return err
+	}
 	overrideString(&cfg.EventTracker.BindingCheckTokenSHA256, "EVENT_TRACKER_BINDING_CHECK_TOKEN_SHA256")
 	overrideString(&cfg.InternalUpload.TokenSHA256File, "INTERNAL_UPLOAD_TOKEN_SHA256_FILE")
 

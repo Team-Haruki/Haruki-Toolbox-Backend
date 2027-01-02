@@ -104,6 +104,12 @@ func TestRemovalLive(t *testing.T) {
 			if slices.Sort(want); !slices.Equal(l.kinds(account), want) {
 				l.Fatalf("before the recovery: %q, want %q", l.kinds(account), want)
 			}
+			// The names of the providers, which the support agent reads.
+			providers := map[bool][]string{true: {"google"}}[test.rest]
+			if signIn, err := l.backend.service.api.SessionHandler.KratosSignIn(l.Context(), account.id); err != nil ||
+				!slices.Equal(signIn.Methods, want) || !slices.Equal(signIn.Providers, providers) || signIn.EmailVerified == nil {
+				l.Fatalf("how the account signs in = %+v, %v; want %q and %q", signIn, err, want, providers)
+			}
 			users := fmt.Sprint(l.backend.db.User.Query().AllX(l.Context()))
 
 			browser := l.browser()

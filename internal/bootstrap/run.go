@@ -73,7 +73,7 @@ func Build(cfg harukiConfig.Config) (*Application, error) {
 		return nil, err
 	}
 	adminAgentConfig, err := adminAgentModule.ParseConfig(adminAgentModule.Settings{
-		Enabled: cfg.AdminAgent.Enabled, AllowedUserIDs: cfg.AdminAgent.AllowedUserIDs,
+		Enabled: cfg.AdminAgent.Enabled, AllowedUserIDs: cfg.AdminAgent.AllowedUserIDs, OfficialBotQQ: cfg.AdminAgent.OfficialBotQQ,
 	})
 	if err != nil {
 		return nil, err

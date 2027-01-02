@@ -27,6 +27,9 @@ import (
 // session middleware would.
 const sessionHeader = "X-Test-User"
 
+// officialBot is the number of the official bot in these tests.
+const officialBot = "1000000001"
+
 // fixture is the module with real stores. Its time stands still until it is
 // moved.
 type fixture struct {
@@ -45,6 +48,11 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	db := enttest.Open(t, "sqlite3", "file:"+strings.ReplaceAll(t.Name(), "/", "-")+"?mode=memory&cache=shared&_fk=1")
 	t.Cleanup(func() { _ = db.Close() })
+	return newFixtureWith(t, db)
+}
+
+func newFixtureWith(t *testing.T, db *postgresql.Client) *fixture {
+	t.Helper()
 	server := miniredis.RunT(t)
 	redis := goredis.NewClient(&goredis.Options{Addr: server.Addr(), MaxRetries: -1})
 	t.Cleanup(func() { _ = redis.Close() })
@@ -54,7 +62,7 @@ func newFixture(t *testing.T) *fixture {
 	f.user("second", userSchema.RoleSuperAdmin)
 	f.user("other", userSchema.RoleSuperAdmin)
 	f.user("alice", userSchema.RoleUser)
-	config, err := ParseConfig(Settings{Enabled: true, AllowedUserIDs: []string{"root", "second"}})
+	config, err := ParseConfig(Settings{Enabled: true, AllowedUserIDs: []string{"root", "second"}, OfficialBotQQ: []string{officialBot}})
 	if err != nil {
 		t.Fatal(err)
 	}

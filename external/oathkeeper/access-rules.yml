@@ -446,6 +446,31 @@
   mutators:
     - handler: header
 
+# The support agent shows a token that only the backend can check. A session is
+# not looked up here, and every header that stands for one is blanked.
+- id: haruki-public-agent-mcp
+  match:
+    url: <http|https>://<[^/]+>/api/agent/mcp
+    methods: [POST]
+  upstream:
+    url: http://backend:16666
+  authenticators:
+    - handler: noop
+  authorizer:
+    handler: allow
+  mutators:
+    - handler: header
+      config:
+        headers:
+          X-Auth-Proxy-Secret: ""
+          X-Kratos-Identity-Id: ""
+          X-User-Name: ""
+          X-User-Email: ""
+          X-User-Email-Verified: ""
+          X-Auth-Proxy-Session-Id: ""
+          X-Auth-Proxy-Session-Aal: ""
+          X-User-Id: ""
+
 - id: haruki-protected-bot-neo
   match:
     url: <http|https>://<[^/]+>/api/haruki-bot-neo/<send-mail|register>

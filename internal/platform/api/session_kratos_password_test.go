@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -112,6 +113,56 @@ func TestKratosSignInMethodsNeedAKeyInTheEntry(t *testing.T) {
 			}
 			if err != nil && strings.Contains(err.Error(), "secret") {
 				t.Fatalf("the error quotes the entry: %v", err)
+			}
+		})
+	}
+}
+
+func TestKratosSignIn(t *testing.T) {
+	t.Parallel()
+	yes, no := true, false
+	for name, test := range map[string]struct {
+		answer    string
+		methods   []string
+		providers []string
+		verified  *bool
+		err       bool
+	}{
+		"password and providers": {
+			`{"id":"identity-1","traits":{"email":"a@example.test"},"verifiable_addresses":[{"value":"a@example.test","verified":true}],
+			"credentials":{"password":{"config":{"hashed_password":"secret"}},"oidc":{"identifiers":["google:secret:1","apple:secret","google:secret:2"]}}}`,
+			[]string{"oidc", "password"}, []string{"apple", "google"}, &yes, false,
+		},
+		"nothing set, not verified": {
+			`{"id":"identity-1","traits":{"email":"a@example.test"},"verifiable_addresses":[{"value":"a@example.test","verified":false}],"credentials":{"password":{"config":{}}}}`,
+			nil, nil, &no, false,
+		},
+		"address of somebody else": {
+			`{"id":"identity-1","traits":{"email":"a@example.test"},"verifiable_addresses":[{"value":"b@example.test","verified":true}],"credentials":{}}`,
+			nil, nil, nil, false,
+		},
+		"another identity":  {`{"id":"identity-2","credentials":{}}`, nil, nil, nil, true},
+		"unreadable entry":  {`{"id":"identity-1","credentials":{"password":{}}}`, nil, nil, nil, true},
+		"unreadable traits": {`{"id":"identity-1","traits":"secret","credentials":{}}`, nil, nil, nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, test.answer) }))
+			defer server.Close()
+			handler := NewSessionHandler(newSessionTestRedisClient(t), "local-sign-key")
+			handler.ConfigureIdentityProvider("kratos", "http://unused", server.URL, "X-Session-Token", "ory_kratos_session", true, true, 2*time.Second, nil)
+			got, err := handler.KratosSignIn(t.Context(), "identity-1")
+			if (err != nil) != test.err {
+				t.Fatalf("err = %v, want one: %v", err, test.err)
+			}
+			if strings.Contains(fmt.Sprintf("%+v %v", got, err), "secret") {
+				t.Fatalf("more than the names is returned: %+v %v", got, err)
+			}
+			if err != nil {
+				return
+			}
+			if !slices.Equal(got.Methods, test.methods) || !slices.Equal(got.Providers, test.providers) ||
+				(got.EmailVerified == nil) != (test.verified == nil) || got.EmailVerified != nil && *got.EmailVerified != *test.verified {
+				t.Fatalf("sign-in = %+v", got)
 			}
 		})
 	}
