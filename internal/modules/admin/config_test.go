@@ -3,6 +3,7 @@ package admin
 import (
 	"bytes"
 	json "encoding/json/v2"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -135,7 +136,7 @@ func TestHandleUpdateRuntimeConfig(t *testing.T) {
 	helper.SetAllowedKeys([]string{"old-key"})
 
 	app := fiber.New()
-	app.Put("/", handleUpdateRuntimeConfig(helper))
+	app.Put("/", handleUpdateRuntimeConfig(helper, true))
 
 	payload := map[string]any{
 		"publicApiAllowedKeys": []string{" key-a ", "key-b"},
@@ -198,8 +199,8 @@ func TestHandleUpdateRuntimeConfigDiagnosticsSwitch(t *testing.T) {
 	helper, redisManager := newAdminConfigRedisHelper(t)
 	other := &harukiAPIHelper.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{Redis: redisManager}}
 	app := fiber.New()
-	app.Put("/", handleUpdateRuntimeConfig(helper))
-	app.Get("/", handleGetRuntimeConfig(helper))
+	app.Put("/", handleUpdateRuntimeConfig(helper, true))
+	app.Get("/", handleGetRuntimeConfig(helper, true))
 	// Omitting the field keeps the switch; before the first change it is off.
 	for _, tc := range []struct {
 		method, body string
@@ -233,8 +234,8 @@ func TestHandleUpdateRuntimeConfigTicketTriageMode(t *testing.T) {
 	helper.DBManager.DB = db
 	other := &harukiAPIHelper.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{Redis: redisManager}}
 	app := fiber.New()
-	app.Put("/", handleUpdateRuntimeConfig(helper))
-	app.Get("/", handleGetRuntimeConfig(helper))
+	app.Put("/", handleUpdateRuntimeConfig(helper, true))
+	app.Get("/", handleGetRuntimeConfig(helper, true))
 	// Omitting the field keeps the mode; before the first change it is off. The
 	// audit log has the new mode, or why it was refused.
 	for _, tc := range []struct {
@@ -289,8 +290,8 @@ func TestHandleUpdateRuntimeConfigDeviceFlowSwitch(t *testing.T) {
 	other := &harukiAPIHelper.HarukiToolboxRouterHelpers{DBManager: &database.HarukiToolboxDBManager{Redis: redisManager}}
 
 	app := fiber.New()
-	app.Put("/", handleUpdateRuntimeConfig(helper))
-	app.Get("/", handleGetRuntimeConfig(helper))
+	app.Put("/", handleUpdateRuntimeConfig(helper, true))
+	app.Get("/", handleGetRuntimeConfig(helper, true))
 	put := func(body string) runtimeConfigTestView {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPut, "/", bytes.NewReader([]byte(body)))
@@ -400,7 +401,7 @@ func TestHandleUpdateRuntimeConfigPropagatesAcrossHelpers(t *testing.T) {
 	}
 
 	app := fiber.New()
-	app.Put("/", handleUpdateRuntimeConfig(helper1))
+	app.Put("/", handleUpdateRuntimeConfig(helper1, true))
 
 	body, err := json.Marshal(map[string]any{
 		"publicApiAllowedKeys": []string{"shared-key"},
@@ -426,5 +427,37 @@ func TestHandleUpdateRuntimeConfigPropagatesAcrossHelpers(t *testing.T) {
 	keys := helper2.GetAllowedKeys()
 	if len(keys) != 1 || keys[0] != "shared-key" {
 		t.Fatalf("helper2 public api keys = %#v, want [shared-key]", keys)
+	}
+}
+
+// Without ticket_triage.enabled the page has nothing to show a switch for, and
+// whoever sets it all the same learns that it does nothing.
+func TestRuntimeConfigWithoutTicketTriage(t *testing.T) {
+	helper, _ := newAdminConfigRedisHelper(t)
+	app := fiber.New()
+	app.Put("/", handleUpdateRuntimeConfig(helper, false))
+	app.Get("/", handleGetRuntimeConfig(helper, false))
+	for _, tc := range []struct {
+		method, body string
+		status       int
+	}{
+		{http.MethodGet, "", fiber.StatusOK},
+		{http.MethodPut, `{"ticketTriageMode":"observe"}`, fiber.StatusBadRequest},
+		{http.MethodPut, `{"privateApiUserAgent":"agent"}`, fiber.StatusOK},
+	} {
+		req := httptest.NewRequest(tc.method, "/", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil || resp.StatusCode != tc.status || strings.Contains(string(answer), `"ticketTriageMode"`) {
+			t.Errorf("%s %s answered %d %s, %v", tc.method, tc.body, resp.StatusCode, answer, err)
+		}
+	}
+	if snapshot, err := helper.CurrentRuntimeConfig(t.Context()); err != nil || snapshot.TicketTriageMode != "" {
+		t.Errorf("the mode %q was stored, %v", snapshot.TicketTriageMode, err)
 	}
 }

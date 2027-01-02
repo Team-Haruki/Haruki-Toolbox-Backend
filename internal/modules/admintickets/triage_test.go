@@ -100,13 +100,14 @@ func TestListTicketTriage(t *testing.T) {
 	for query, want := range map[string]string{
 		"?verdict=none": "", "?verdict=right": "answer", "?verdict=wrong": "close", "?action=close": "close", "?action=human": "failed",
 		"?action=answer&verdict=right": "answer", "?action=answer&verdict=wrong": "",
+		"?state=failed": "failed", "?state=pending": "pending", "?state=done": "close answer", "?state=failed&verdict=none": "",
 	} {
 		// The counts are the same whatever the filter.
 		if list, ids := listTriage(t, admin, query); ids != want || list.Counts != (adminTicketTriageCounts{Pending: 1, Failed: 1, Right: 1, Wrong: 1}) {
 			t.Errorf("%s: %q, want %q; %+v", query, ids, want, list.Counts)
 		}
 	}
-	for _, query := range []string{"?verdict=maybe", "?action=delete", "?page=0", "?page_size=101"} {
+	for _, query := range []string{"?verdict=maybe", "?action=delete", "?state=gone", "?page=0", "?page_size=101"} {
 		requestAdminTicketView(t, admin, http.MethodGet, "/ticket-triage"+query, "", http.StatusBadRequest)
 	}
 }

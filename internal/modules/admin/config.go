@@ -44,9 +44,10 @@ type runtimeConfigResponse struct {
 	OAuth2DeviceFlowEnabled bool `json:"oauth2DeviceFlowEnabled"`
 	// DiagnosticsEnabled is the switch as well, not whether the listener is open.
 	DiagnosticsEnabled bool `json:"diagnosticsEnabled"`
-	// TicketTriageMode is the mode in effect: a missing field is off. Without
-	// ticket_triage.enabled in the startup configuration no mode does anything.
-	TicketTriageMode string `json:"ticketTriageMode"`
+	// TicketTriageMode is the mode in effect: a missing setting is off. It is left
+	// out without ticket_triage.enabled in the startup configuration, because no
+	// mode does anything then.
+	TicketTriageMode string `json:"ticketTriageMode,omitzero"`
 }
 
 func sanitizePublicAPIAllowedKeys(keys []string) ([]string, error) {
@@ -85,9 +86,12 @@ func sanitizeOptionalRuntimeSecret(raw *string, fieldName string) (*string, erro
 
 // parseTicketTriageMode refuses TicketTriageAuto: nothing acts on a judgement
 // yet, and an administrator who chose it would believe otherwise.
-func parseTicketTriageMode(raw *string) (*platformRuntimeConfig.TicketTriageMode, error) {
+func parseTicketTriageMode(raw *string, enabled bool) (*platformRuntimeConfig.TicketTriageMode, error) {
 	if raw == nil {
 		return nil, nil
+	}
+	if !enabled {
+		return nil, fiber.NewError(fiber.StatusBadRequest, "ticketTriageMode needs ticket_triage.enabled in the startup configuration")
 	}
 	switch mode := platformRuntimeConfig.TicketTriageMode(*raw); mode {
 	case platformRuntimeConfig.TicketTriageOff, platformRuntimeConfig.TicketTriageObserve:
@@ -99,12 +103,12 @@ func parseTicketTriageMode(raw *string) (*platformRuntimeConfig.TicketTriageMode
 	}
 }
 
-func buildRuntimeConfigResponse(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) runtimeConfigResponse {
+func buildRuntimeConfigResponse(ctx context.Context, apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, ticketTriage bool) runtimeConfigResponse {
 	privateAPIToken, privateAPIUserAgent := apiHelper.GetPrivateAPIAuth()
 	// On an error this is the last known snapshot, as for the values above.
 	snapshot, _ := apiHelper.CurrentRuntimeConfig(ctx)
 
-	return runtimeConfigResponse{
+	resp := runtimeConfigResponse{
 		AllowedKeys: append([]string(nil), apiHelper.GetAllowedKeys()...),
 
 		PrivateAPITokenConfigured: strings.TrimSpace(privateAPIToken) != "",
@@ -112,8 +116,11 @@ func buildRuntimeConfigResponse(ctx context.Context, apiHelper *harukiAPIHelper.
 		WebhookEnabled:            apiHelper.GetWebhookEnabled(),
 		OAuth2DeviceFlowEnabled:   apiHelper.GetOAuth2DeviceFlowEnabled(),
 		DiagnosticsEnabled:        snapshot.DiagnosticsSwitchOn(),
-		TicketTriageMode:          string(snapshot.TicketTriage()),
 	}
+	if ticketTriage {
+		resp.TicketTriageMode = string(snapshot.TicketTriage())
+	}
+	return resp
 }
 
 func clearPublicAccessCache(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, c fiber.Ctx) error {
@@ -184,14 +191,14 @@ func handleUpdatePublicAPIAllowedKeys(apiHelper *harukiAPIHelper.HarukiToolboxRo
 	}
 }
 
-func handleGetRuntimeConfig(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
+func handleGetRuntimeConfig(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, ticketTriage bool) fiber.Handler {
 	return func(c fiber.Ctx) error {
-		resp := buildRuntimeConfigResponse(c.Context(), apiHelper)
+		resp := buildRuntimeConfigResponse(c.Context(), apiHelper, ticketTriage)
 		return harukiAPIHelper.Responses.SuccessResponse(c, "success", &resp)
 	}
 }
 
-func handleUpdateRuntimeConfig(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers) fiber.Handler {
+func handleUpdateRuntimeConfig(apiHelper *harukiAPIHelper.HarukiToolboxRouterHelpers, ticketTriage bool) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		var payload runtimeConfigPayload
 		if err := c.Bind().Body(&payload); err != nil {
@@ -218,7 +225,7 @@ func handleUpdateRuntimeConfig(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 		if privateAPIToken != nil {
 			update.PrivateAPIToken = privateAPIToken
 		}
-		update.TicketTriageMode, err = parseTicketTriageMode(payload.TicketTriageMode)
+		update.TicketTriageMode, err = parseTicketTriageMode(payload.TicketTriageMode, ticketTriage)
 		if err != nil {
 			adminCoreModule.WriteAdminAuditLog(c, apiHelper, adminAuditActionConfigRuntimeUpdate, adminAuditTargetTypeConfig, "runtime", harukiAPIHelper.SystemLogResultFailure, adminCoreModule.AdminFailureMetadata(adminFailureReasonInvalidTicketTriageMode, nil))
 			return respondFiberOrBadRequest(c, err, "invalid ticketTriageMode")
@@ -246,7 +253,7 @@ func handleUpdateRuntimeConfig(apiHelper *harukiAPIHelper.HarukiToolboxRouterHel
 			return harukiAPIHelper.ErrorInternal(c, err, "failed to persist runtime config")
 		}
 
-		resp := buildRuntimeConfigResponse(c.Context(), apiHelper)
+		resp := buildRuntimeConfigResponse(c.Context(), apiHelper, ticketTriage)
 		auditMetadata := map[string]any{
 			"updatedPublicAPIKeys": payload.AllowedKeys != nil,
 			"updatedPrivateToken":  privateAPIToken != nil,

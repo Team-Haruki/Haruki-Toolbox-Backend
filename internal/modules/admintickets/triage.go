@@ -147,6 +147,13 @@ func parseTriageFilters(c fiber.Ctx) (where []predicate.TicketTriage, page, page
 		}
 		where = append(where, tickettriage.VerdictEQ(verdict))
 	}
+	if raw := strings.TrimSpace(c.Query("state")); raw != "" {
+		state := tickettriage.State(strings.Clone(raw))
+		if tickettriage.StateValidator(state) != nil {
+			return nil, 0, 0, fiber.NewError(fiber.StatusBadRequest, "state must be pending, done or failed")
+		}
+		where = append(where, tickettriage.StateEQ(state))
+	}
 	if raw := strings.TrimSpace(c.Query("action")); raw != "" {
 		action := tickettriage.SuggestedAction(strings.Clone(raw))
 		if tickettriage.SuggestedActionValidator(action) != nil {
