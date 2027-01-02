@@ -4,12 +4,7 @@ import (
 	"time"
 )
 
-const (
-	adminAuditActionTicketMessageAppend = "admin.ticket.message.append"
-	adminAuditActionTicketStatusUpdate  = "admin.ticket.status.update"
-	adminAuditActionTicketAssign        = "admin.ticket.assign"
-	adminAuditTargetTypeTicket          = "ticket"
-)
+const adminAuditActionTicketAssign = "admin.ticket.assign"
 
 var adminNow = time.Now
 
