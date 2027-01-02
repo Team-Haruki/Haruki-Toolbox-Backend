@@ -27,8 +27,9 @@ utils/database/neopg/            Bot Ent 生成产物（迁移期保持位置不
 | `internal/platform/api` | HTTP 公共响应、会话验证、身份集成、审计及游戏数据访问；`data`、`ios` 为子包 |
 | `internal/platform/upload` | 游戏上传预处理、Suite 复原编排、同步与通知 |
 | `internal/platform/gamebindings` | 游戏账号绑定的规则：绑定、转移、解绑与默认账号，用户端与管理端共用 |
+| `internal/platform/uploadtrace` | 用户最近一次取 iOS 模块、脚本和发来数据的时间（`upload_traces`），供客服排查；在后台写入，同一行 10 分钟内不重写 |
 | `internal/platform/runtimeconfig` | 可由管理员修改的运行期设置（如 `oauth2DeviceFlowEnabled`、`diagnosticsEnabled`） |
-| `internal/platform/mailnotify` | 有界的通知邮件派发 |
+| `internal/platform/mailnotify` | 有界的通知邮件派发；邮件被接受还是拒绝的记录（`Record`） |
 | `internal/platform/mailcode` | 寄到 QQ 邮箱的 6 位验证码：所有用户合计的错误上限 |
 | `internal/platform/mailtemplate` | 所有邮件（含生成的 Kratos 邮件模板）的统一版式与内容 |
 | `internal/platform/{authheader,filtering,identity,pagination,timeutil}` | bearer 头解析、CSV 过滤值、邮箱规范化、分页与时间范围工具 |
@@ -85,7 +86,7 @@ RFC 8628 设备授权集中在 `internal/modules/oauth2`，不另建模块；行
 
 `internal/modules/adminagent` 让名单内的超级管理员给自己电脑上的客服代理（AI 程序）一个短期令牌。`service.go` 保管并校验令牌，不依赖 Fiber；`token_handlers.go` 是管理端页面使用的接口；`authenticate.go` 是代理请求的入口检查；`audit.go` 写审计日志，同一个令牌反复被拒绝时写一条风险事件。配置是 `admin_agent`（`config/types.go`），没有开启时不注册任何路由，开启却没有写名单时拒绝启动。
 
-代理经 `POST /api/agent/mcp` 使用工具，只有 `ticket_replies_send` 与 `action_request` 会写入。`mcp_route.go` 把 Fiber 请求转给 MCP 官方库（它只认 `net/http`），请求体上限 256 KiB，带 `Origin` 的请求一律拒绝；`mcp_server.go` 在每次调用前计数并核对权限（同一属主同时最多执行两个，其余排队），之后写一条审计日志，只记被查询的 ID；`ticket_tools.go` 与 `account_tools.go` 定义工具的输入和回答，`accounts.go` 与 `account_queries.go` 是账号诊断的查询。读工单由 `tickets` 模块的 `agent_reads.go` 完成，经 `TicketReader` 在 `api/` 注入。拒绝上传的错误信息在 PostgreSQL 里先去掉网址、地址、引号内的文字和长数字再分组，同一组正则须在 PostgreSQL 与 Go 里含义相同（`TestErrorPatterns`）。
+代理经 `POST /api/agent/mcp` 使用工具，只有 `ticket_replies_send` 与 `action_request` 会写入。`mcp_route.go` 把 Fiber 请求转给 MCP 官方库（它只认 `net/http`），请求体上限 256 KiB，带 `Origin` 的请求一律拒绝；`mcp_server.go` 在每次调用前计数并核对权限（同一属主同时最多执行两个，其余排队），之后写一条审计日志，只记被查询的 ID；`ticket_tools.go` 与 `account_tools.go` 定义工具的输入和回答，`accounts.go` 与 `account_queries.go` 是账号诊断的查询。`trace_tools.go` 定义另外两个工具：`upload_trace`（`upload_trace.go`）按上传方式说明走到了哪一步，`mail_trace`（`mail_trace.go`）列出最近发给用户的邮件是否被接受，来源是 `system_logs` 与 Kratos 的 `GET /admin/courier/messages`（只读模板名、状态和时间）。iOS 模块的代理模式不带上传码，读出游戏账号之前被拒绝的请求认不出是谁的，所以这一方式没有单独的到达记录。读工单由 `tickets` 模块的 `agent_reads.go` 完成，经 `TicketReader` 在 `api/` 注入。拒绝上传的错误信息在 PostgreSQL 里先去掉网址、地址、引号内的文字和长数字再分组，同一组正则须在 PostgreSQL 与 Go 里含义相同（`TestErrorPatterns`）。
 
 回复工单分两步（`reply_tools.go`）：`ticket_replies_check` 说明每条回复会怎样，并给出 `checkId`；`ticket_replies_send` 在 30 分钟内凭它和同样的回复全文发送。Redis 里只存这一批的摘要和各工单当时的状态，发送后存结果，同一个 `checkId` 再次提交得到第一次的结果；中途中断的一批，结果是 `unknown`，由代理读工单确认。最后一条消息或状态已和检查时不同的工单，结果是 `changed`，不发送。同一属主的各批依次执行。写入由 `tickets` 模块的 `AdminReplies`（`admin_replies.go`）完成，后台页面的回复也经过它：先在邮件队列里占位，占不到就不写；回复与状态在同一个事务里提交。两边共用的类型与错误在 `admincore/ticket_replies.go`，经 `TicketReplier` 在 `api/` 注入。代理写的消息带 `ticket_messages.via_agent`，管理端工单详情以 `viaAgent` 返回，用户端接口不返回。回复数量按属主每小时和每天限制（`limits.go`），没有发出的不计。
 
